@@ -10,7 +10,9 @@
 @import "./settings.css";
 @import "./settings-onboarding.css";
 @import "./studio-pages.css";
+@import "./command-palette.css";
 @import "./studio-library.css";
+@import "./technique-card.css";
 @import "./studio-collab.css";
 @import "./studio-dashboard.css";
 @import "./technique-editor.css";

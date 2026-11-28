@@ -2,7 +2,13 @@ import type { SemanticTone } from "./tokens/tokens.js";
 export type StatusMode = "fanqie" | "toutiao";
 type StatusTone = "neutral" | "info" | "warning" | "success" | "danger";
 
-const FANQIE: Record<string, { label: string; tone: StatusTone; dot: string }> = {
+interface StatusInfo {
+  label: string;
+  tone: StatusTone;
+  dot: string;
+}
+
+const FANQIE: Record<string, StatusInfo> = {
   drafting: { label: "草稿", tone: "neutral", dot: "warning" },
   draft: { label: "草稿", tone: "neutral", dot: "warning" },
   drafted: { label: "草稿", tone: "neutral", dot: "warning" },
@@ -17,7 +23,7 @@ const FANQIE: Record<string, { label: string; tone: StatusTone; dot: string }> =
 /** 业务状态词；界面判断“已交稿”时用这个常量，不读展示文案。 */
 export const TOUTIAO_DELIVERED = "已交稿";
 
-const TOUTIAO: Record<string, { label: string; tone: StatusTone; dot: string }> = {
+const TOUTIAO: Record<string, StatusInfo> = {
   初稿待改: { label: "初稿待改", tone: "neutral", dot: "warning" },
   待验收: { label: "待验收", tone: "info", dot: "warning" },
   验收退回: { label: "验收退回", tone: "danger", dot: "error" },
@@ -25,18 +31,17 @@ const TOUTIAO: Record<string, { label: string; tone: StatusTone; dot: string }> 
   [TOUTIAO_DELIVERED]: { label: TOUTIAO_DELIVERED, tone: "success", dot: "done" },
 };
 
-export function statusInfo(mode: StatusMode, status?: string) {
+export function statusInfo(mode: StatusMode, status?: string): StatusInfo {
   if (!status)
     return {
       label: mode === "toutiao" ? "待写" : "待规划",
-      tone: "neutral" as StatusTone,
+      tone: "neutral",
       dot: "idle",
     };
   const table = mode === "toutiao" ? TOUTIAO : FANQIE;
   if (table[status]) return table[status];
-  if (/[\u4e00-\u9fa5]/.test(status))
-    return { label: status, tone: "neutral" as StatusTone, dot: "idle" };
-  return { label: "状态未知", tone: "warning" as StatusTone, dot: "warning" };
+  if (/[\u4e00-\u9fa5]/.test(status)) return { label: status, tone: "neutral", dot: "idle" };
+  return { label: "状态未知", tone: "warning", dot: "warning" };
 }
 
 const CHIP_TONE: Record<StatusTone, SemanticTone> = {

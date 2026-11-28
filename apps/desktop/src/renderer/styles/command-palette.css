@@ -1,0 +1,97 @@
+/* 命令面板 (Ctrl+K)：柔和纸面 C2 浮层与快捷键索引列表。仅使用 --zz-* 令牌。 */
+
+.zz-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: var(--zz-mask);
+  backdrop-filter: blur(4px);
+}
+
+.zz-palette {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 92vw);
+  max-height: 70vh;
+  overflow: hidden;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-lg);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-shadow-3);
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-palette__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--zz-space-2);
+  padding: var(--zz-space-3) var(--zz-space-4);
+  border-bottom: 1px solid var(--zz-border);
+  color: var(--zz-text-3);
+}
+
+.zz-palette__input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--zz-text-1);
+  font: var(--zz-text-body) / var(--zz-leading-body) var(--zz-font-ui);
+}
+
+.zz-palette__input:focus {
+  outline: none;
+}
+
+.zz-palette__list {
+  flex: 1;
+  margin: 0;
+  padding: var(--zz-space-2);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.zz-palette__item {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--zz-space-3);
+  width: 100%;
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border: none;
+  border-radius: var(--zz-radius-sm);
+  background: transparent;
+  color: var(--zz-text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zz-palette__item[data-active="true"],
+.zz-palette__item:hover {
+  background: var(--zz-hover);
+}
+
+.zz-palette__group,
+.zz-palette__detail {
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-caption);
+  white-space: nowrap;
+}
+
+.zz-palette__empty {
+  padding: var(--zz-space-5);
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-meta);
+  text-align: center;
+}
+
+.zz-palette__foot {
+  padding: var(--zz-space-2) var(--zz-space-4);
+  border-top: 1px solid var(--zz-border);
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-caption);
+}

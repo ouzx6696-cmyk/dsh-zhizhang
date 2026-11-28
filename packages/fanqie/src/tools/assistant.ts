@@ -5,12 +5,12 @@
  */
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
-import { AppError } from "@zhizhang/core/errors";
 import { readTextIfExists } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
-import { loadProfile, methodFor } from "@zhizhang/core/methods";
+import { createReadMethodTool } from "@zhizhang/core/methods";
 import type { ModeTarget } from "@zhizhang/core/pipeline";
 import { desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { clipText } from "@zhizhang/core/text";
 import { defineTool, type Role, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { createBibleStore } from "../bible/store.js";
 import { listCandidates, readCandidate } from "../commands/candidate.js";
@@ -37,12 +37,6 @@ const STAGE_ALIASES: Record<string, string> = {
   dissect: "library.dissect",
 };
 
-function clip(text: string, max: number): { text: string; truncated: boolean } {
-  return text.length > max
-    ? { text: text.slice(0, max), truncated: true }
-    : { text, truncated: false };
-}
-
 const ChapterArgs = obj({
   chapterId: desc(str({ min: 1 }), "章节 id，例如 ch-003"),
   maxChars: desc(opt(int({ min: 200, max: 40000 })), "正文最多返回的字数，缺省 6000"),
@@ -56,13 +50,6 @@ const CandidateArgs = obj({
   chapterId: desc(str({ min: 1 }), "章节 id"),
   candidateId: desc(str({ min: 1 }), "候选 id"),
   maxChars: desc(opt(int({ min: 200, max: 40000 })), "最多返回的字数，缺省 6000"),
-});
-const MethodArgs = obj({
-  stage: desc(
-    str({ min: 1 }),
-    "阶段名或简称，例如 concept/structure/outline/beats/draft/select/review/revise/ledger 或完整阶段 id",
-  ),
-  pace: desc(opt(lit("fast", "steady", "slow")), "可选节奏档位，默认按本书书卡自动识别"),
 });
 const PreviewContextArgs = obj({
   chapterId: desc(str({ min: 1 }), "章节 id，例如 ch-003"),
@@ -120,9 +107,9 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
         actsCount,
         outlinesCount: plan.outlines.length,
         rollupsCount: bible?.rollups?.length ?? 0,
-        structure: structureRaw ? clip(structureRaw, 4000).text : "[]",
-        card: cardRaw ? clip(cardRaw, 4000).text : null,
-        foundation: foundationRaw ? clip(foundationRaw, 4000).text : null,
+        structure: structureRaw ? clipText(structureRaw, 4000).text : "[]",
+        card: cardRaw ? clipText(cardRaw, 4000).text : null,
+        foundation: foundationRaw ? clipText(foundationRaw, 4000).text : null,
       };
     },
   });
@@ -135,7 +122,7 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
     readonly: true,
     async run(args: Infer<typeof ChapterArgs>) {
       const doc = await readChapter(work, args.chapterId);
-      const body = clip(doc.body, args.maxChars ?? DEFAULT_MAX_CHARS);
+      const body = clipText(doc.body, args.maxChars ?? DEFAULT_MAX_CHARS);
       return {
         id: doc.meta.id,
         title: doc.meta.title,
@@ -237,39 +224,23 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
     readonly: true,
     async run(args: Infer<typeof CandidateArgs>) {
       const cand = await readCandidate(work, args.chapterId, args.candidateId);
-      const body = clip(cand.body, args.maxChars ?? DEFAULT_MAX_CHARS);
+      const body = clipText(cand.body, args.maxChars ?? DEFAULT_MAX_CHARS);
       return { ...cand, body: body.text, truncated: body.truncated };
     },
   });
 
-  const readMethodTool = defineTool({
+  const readMethodTool = createReadMethodTool({
     name: "fanqie_read_method",
     description:
       "查阅当前方法方案中某个阶段取用的方法原文（支持简称 draft/review/revise/beats/concept/structure/outline/ledger 或完整阶段 id）。",
-    params: MethodArgs,
-    roles: ["assistant"],
-    readonly: true,
-    async run(args: Infer<typeof MethodArgs>, ctx: ToolCtx) {
-      if (!ctx.profileRoots) throw new AppError("input.not_found", "未配置方法方案目录");
-      const meta = await readWorkMeta(work);
-      const profile = await loadProfile("fanqie", meta.profile, ctx.profileRoots);
-      const stage = STAGE_ALIASES[args.stage.trim()] ?? args.stage.trim();
-      const pace = args.pace ?? (await resolveWorkPace(work));
-      const method = methodFor(profile, stage, { pace });
-      if (!method.text) {
-        throw new AppError("input.not_found", `方案中没有阶段 ${args.stage} 的方法`, {
-          stage: args.stage,
-          stages: Object.keys(profile.stageMap),
-        });
-      }
-      return {
-        profile: profile.id,
-        stage,
-        pace,
-        text: clip(method.text, 8000).text,
-        omitted: method.omitted,
-      };
-    },
+    mode: "fanqie",
+    stageDescription:
+      "阶段名或简称，例如 concept/structure/outline/beats/draft/select/review/revise/ledger 或完整阶段 id",
+    stageAliases: STAGE_ALIASES,
+    allowPaceParam: true,
+    includeProfileInResult: true,
+    resolveProfileId: async () => (await readWorkMeta(work)).profile,
+    resolvePace: async (requested) => requested ?? (await resolveWorkPace(work)),
   });
 
   const previewContextTool = defineTool({

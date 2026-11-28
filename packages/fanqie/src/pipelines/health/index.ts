@@ -38,24 +38,26 @@ const EditorHealthSchema = obj({
   recommendations: arr(str({ min: 1 }), { max: 20 }),
 });
 
-export const healthEditorStage: StageSpec<
+function createHealthEditorStage(
+  upToChapter: number,
+  localFindings: AuditFinding[],
+  chapterSummaries: string[],
+): StageSpec<
   { upToChapter: number; localFindings: AuditFinding[]; chapterSummaries: string[] },
   HealthEditorReview
-> = {
-  id: "editor-review",
-  title: "编辑十章体检复核",
-  role: "editor",
-  method: { stage: "fanqie.chapter.review" },
-  input: (ctx) => ({
-    upToChapter: (ctx.request as HealthInput).upToChapter,
-    localFindings: (ctx.state.localFindings as AuditFinding[] | undefined) ?? [],
-    chapterSummaries: (ctx.state.chapterSummaries as string[] | undefined) ?? [],
-  }),
-  shape:
-    'JSON 格式：{"findings":[{"kind":"forgotten_thread|due_unpaid|knowledge_leak|state_conflict","severity":"warn|bad","title":"标题","detail":"详情","refId":"关联ID"}],"summary":"体检总结","recommendations":["建议"]}',
-  format: "json",
-  parse: (raw) => parseJson(raw, EditorHealthSchema, "health.editor"),
-};
+> {
+  return {
+    id: "editor-review",
+    title: "编辑十章体检复核",
+    role: "editor",
+    method: { stage: "fanqie.chapter.review" },
+    input: () => ({ upToChapter, localFindings, chapterSummaries }),
+    shape:
+      'JSON 格式：{"findings":[{"kind":"forgotten_thread|due_unpaid|knowledge_leak|state_conflict","severity":"warn|bad","title":"标题","detail":"详情","refId":"关联ID"}],"summary":"体检总结","recommendations":["建议"]}',
+    format: "json",
+    parse: (raw) => parseJson(raw, EditorHealthSchema, "health.editor"),
+  };
+}
 
 export interface HealthResult {
   upToChapter: number;
@@ -121,7 +123,10 @@ export const healthPipeline: PipelineDefinition<HealthInput, HealthResult> = {
     };
 
     // 2. editor 复核
-    const editorReview = await runner.stage(healthEditorStage, packet);
+    const editorReview = await runner.stage(
+      createHealthEditorStage(req.upToChapter, audited.localFindings, audited.chapterSummaries),
+      packet,
+    );
 
     const seen = new Set<string>();
     const merged: AuditFinding[] = [];

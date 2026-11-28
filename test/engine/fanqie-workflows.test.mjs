@@ -92,7 +92,7 @@ test("番茄整书规划将提案隔离在 plan/proposals/<runId>/，应用后�
     await fs.mkdir(path.join(dir, "plan"), { recursive: true });
     await fs.writeFile(
       path.join(dir, "plan", "card.json"),
-      JSON.stringify({ format: "zhizhang/2.0", title: "旧书名" }),
+      JSON.stringify({ format: FORMAT_VERSION, title: "旧书名" }),
       "utf8",
     );
 
@@ -180,7 +180,7 @@ test("番茄整书规划将提案隔离在 plan/proposals/<runId>/，应用后�
     const proposalCard = JSON.parse(
       await fs.readFile(path.join(dir, "plan", "proposals", ctx.runId, "card.json"), "utf8"),
     );
-    assert.equal(proposalCard.format, "zhizhang/2.0");
+    assert.equal(proposalCard.format, FORMAT_VERSION);
     assert.equal(proposalCard.title, "云海闻铃");
     assert.equal(proposalCard.pace, "slow");
 

@@ -1,0 +1,140 @@
+/**
+ * PI 消息与回答转换纯函数：
+ *  - 把 PI AssistantMessage 映射成应用错误、用量、费用、正文、思考链与校验后的工具调用；
+ *  - 把持久化对话消息转回 PI Context 所需的 Message 序列（自动修复孤立工具调用）。
+ */
+import {
+  isContextOverflow,
+  isRetryableAssistantError,
+  validateToolArguments,
+  type Api,
+  type AssistantMessage,
+  type Message,
+  type Model,
+  type Tool,
+  type ToolCall,
+} from "@earendil-works/pi-ai";
+import { AppError } from "@zhizhang/core/errors";
+import type { ModelAnswer } from "@zhizhang/core/model";
+import { isRecord } from "@zhizhang/core/schema";
+import {
+  extractStatusCode,
+  extractTextParts,
+  extractThinkingParts,
+  toJsonObject,
+  ZERO_PI_USAGE,
+} from "./pi-helpers.js";
+import { repairOrphanedToolCalls } from "./transcript.js";
+import type { AgentMessage, AgentToolCall, AssistantTurnRequest } from "./types.js";
+
+/** 把失败的回答映射成错误码；优先看结构化 HTTP 状态码与 PI 判定，不匹配中文文案。 */
+export function answerError(message: AssistantMessage, contextWindow: number): AppError {
+  const text = message.errorMessage ?? "";
+  if (message.stopReason === "aborted") return new AppError("run.stopped", "模型请求已取消");
+  if (isContextOverflow(message, contextWindow)) {
+    return new AppError("model.context_overflow", text || "上下文超出模型窗口");
+  }
+  const status = extractStatusCode(message, text);
+  if (status === 401 || status === 403) return new AppError("model.auth", text, { status });
+  if (status === 402) return new AppError("model.balance", text, { status: 402 });
+  if (status === 429) return new AppError("model.rate_limited", text, { status: 429 });
+  if (isRetryableAssistantError(message)) return new AppError("model.unavailable", text);
+  return new AppError("model.unavailable", text || "模型请求失败");
+}
+
+export function usageOf(message: AssistantMessage): ModelAnswer["usage"] {
+  return {
+    input: message.usage.input,
+    cachedInput: message.usage.cacheRead,
+    output: message.usage.output,
+  };
+}
+
+export function costOf(message: AssistantMessage, model: Model<Api>): number | null {
+  const priced = model.cost.input > 0 || model.cost.output > 0;
+  return priced ? message.usage.cost.total : null;
+}
+
+export const textOf = (message: AssistantMessage): string => extractTextParts(message.content);
+export const thinkingOf = (message: AssistantMessage): string =>
+  extractThinkingParts(message.content);
+
+export function toolCallsOf(message: AssistantMessage, tools: readonly Tool[]): AgentToolCall[] {
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  return message.content
+    .filter((part): part is ToolCall => part.type === "toolCall")
+    .map((part) => {
+      const def = byName.get(part.name);
+      if (def) {
+        try {
+          const coerced: unknown = validateToolArguments(def, part);
+          if (isRecord(coerced)) return { id: part.id, name: part.name, args: coerced };
+        } catch {
+          // 留给 executeTool 返回结构化参数错误，不中断当前轮次
+        }
+      }
+      return { id: part.id, name: part.name, args: { ...part.arguments } };
+    });
+}
+
+function isPiAssistant(value: unknown): value is AssistantMessage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "role" in value &&
+    value.role === "assistant" &&
+    "content" in value &&
+    Array.isArray(value.content)
+  );
+}
+
+export function toPiMessages(
+  messages: AgentMessage[],
+  request: AssistantTurnRequest,
+  model: Model<Api>,
+): Message[] {
+  const repaired = repairOrphanedToolCalls(messages);
+  const out: Message[] = [];
+  for (const msg of repaired) {
+    if (msg.role === "user") {
+      out.push({ role: "user", content: msg.text, timestamp: msg.at });
+    } else if (msg.role === "summary") {
+      out.push({ role: "user", content: `【此前对话摘要】\n${msg.text}`, timestamp: msg.at });
+    } else if (msg.role === "tool") {
+      out.push({
+        role: "toolResult",
+        toolCallId: msg.callId,
+        toolName: msg.name,
+        content: [{ type: "text", text: msg.text }],
+        isError: msg.isError,
+        timestamp: msg.at,
+      });
+    } else {
+      const sameOrigin =
+        msg.origin?.connection === request.connection && msg.origin.model === request.model;
+      if (sameOrigin && isPiAssistant(msg.raw)) {
+        out.push(msg.raw);
+        continue;
+      }
+      out.push({
+        role: "assistant",
+        content: [
+          ...(msg.text ? [{ type: "text" as const, text: msg.text }] : []),
+          ...msg.toolCalls.map((call): ToolCall => ({
+            type: "toolCall",
+            id: call.id,
+            name: call.name,
+            arguments: toJsonObject(call.args),
+          })),
+        ],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: ZERO_PI_USAGE,
+        stopReason: msg.toolCalls.length > 0 ? "toolUse" : "stop",
+        timestamp: msg.at,
+      });
+    }
+  }
+  return out;
+}

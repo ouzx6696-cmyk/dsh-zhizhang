@@ -1,6 +1,7 @@
 import { AppError } from "@zhizhang/core/errors";
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock, ContextPacket } from "@zhizhang/core/pipeline";
+import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import { extractClaimCandidates, type ClaimCandidate } from "../../domain/claims.js";
 import type {
   AntiGamingCounts,
@@ -104,10 +105,6 @@ export interface RegisteredSourceRef {
   hash: string;
 }
 
-function normalizeForLocate(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
 export function filterChangedParagraphClaims(
   nextDraft: string,
   prevClaims: ClaimCandidate[],
@@ -189,7 +186,7 @@ export function mergeFactResults(
 ): { merged: ClaimCandidate[]; notes: string[] } {
   const byId = new Map(factOut.claims.map((c) => [c.id, c]));
   const sourceById = sources
-    ? new Map(sources.map((s) => [s.id, { ...s, norm: normalizeForLocate(s.text) }]))
+    ? new Map(sources.map((s) => [s.id, { ...s, norm: normalizeQuoteWhitespace(s.text) }]))
     : undefined;
   let unlocatedCount = 0;
   let unsupportedCount = 0;
@@ -202,8 +199,9 @@ export function mergeFactResults(
     }
     if (hit.status === "supported" && sourceById) {
       const src = hit.sourceId ? sourceById.get(hit.sourceId) : undefined;
-      const evidenceNorm = hit.evidence ? normalizeForLocate(hit.evidence) : "";
-      const locatedInSource = Boolean(src && evidenceNorm && src.norm.includes(evidenceNorm));
+      const locatedInSource = Boolean(
+        src && hit.evidence && hasNormalizedQuote(src.norm, hit.evidence),
+      );
       if (!locatedInSource) {
         unlocatedCount++;
         downgradedCount++;

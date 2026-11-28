@@ -39,7 +39,6 @@ export const BANDS: Record<string, [number, number]> = {
   micro: [300, 1000],
 };
 
-export const MODE_ALIAS: Record<string, string> = { quick: "short", deep: "short" };
 export const MODE_NAME: Record<string, string> = {
   long: "长图文",
   short: "短图文",
@@ -49,8 +48,6 @@ export const GENRE_MODE: Record<string, string> = {
   长图文: "long",
   短图文: "short",
   微头条: "micro",
-  快图文: "short",
-  深图文: "short",
 };
 
 export const LONG_SPLIT: Record<"main" | "ext", readonly [number, number]> = {

@@ -40,7 +40,7 @@ test("commitIntent writes targets and cleans up intent journal", async () => {
     await commitIntent(
       journalDir,
       {
-        format: "zhizhang/2.0",
+        format: "zhizhang/3.0",
         id: "intent-1",
         writes: [{ path: target, beforeHash, after: "v2" }],
         meta: { op: "save" },
@@ -58,7 +58,7 @@ test("commitIntent writes targets and cleans up intent journal", async () => {
         commitIntent(
           journalDir,
           {
-            format: "zhizhang/2.0",
+            format: "zhizhang/3.0",
             id: "intent-stale",
             writes: [{ path: target, beforeHash, after: "v3-stale" }],
             meta: { op: "save" },
@@ -87,7 +87,7 @@ test("replayIntents resumes safe intents, flags conflicts, and blocks sandbox es
     await atomicWrite(
       path.join(journalDir, "ok.json"),
       JSON.stringify({
-        format: "zhizhang/2.0",
+        format: "zhizhang/3.0",
         id: "ok",
         writes: [{ path: safeFile, beforeHash: sha256("old"), after: "new" }],
         meta: {},
@@ -99,7 +99,7 @@ test("replayIntents resumes safe intents, flags conflicts, and blocks sandbox es
     await atomicWrite(
       path.join(journalDir, "bad.json"),
       JSON.stringify({
-        format: "zhizhang/2.0",
+        format: "zhizhang/3.0",
         id: "bad",
         writes: [{ path: conflictFile, beforeHash: sha256("original"), after: "new" }],
         meta: {},
@@ -109,7 +109,7 @@ test("replayIntents resumes safe intents, flags conflicts, and blocks sandbox es
     await atomicWrite(
       path.join(journalDir, "escape.json"),
       JSON.stringify({
-        format: "zhizhang/2.0",
+        format: "zhizhang/3.0",
         id: "escape",
         writes: [{ path: outsideFile, beforeHash: null, after: "pwned" }],
         meta: {},

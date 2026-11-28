@@ -90,7 +90,7 @@ export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
-    const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     total += buf.length;
     if (total > MAX_BODY_BYTES) {
       throw new AppError("input.invalid", "请求体过大", { maxBytes: MAX_BODY_BYTES });

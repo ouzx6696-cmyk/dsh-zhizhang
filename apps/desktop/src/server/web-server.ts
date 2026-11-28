@@ -258,12 +258,9 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           throw new AppError("ipc.invalid_args", `未知 RPC 通道：${channel}`, { channel });
         }
         const parsed = await readJsonBody(req);
-        const args =
-          typeof parsed === "object" &&
-          parsed !== null &&
-          Array.isArray(Reflect.get(parsed, "args"))
-            ? (Reflect.get(parsed, "args") as unknown[])
-            : [];
+        const rawArgs =
+          typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "args") : undefined;
+        const args: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
         const reply = await rpc.invoke(channel, args);
         sendJson(res, 200, reply);
       } catch (err) {

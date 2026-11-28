@@ -15,7 +15,7 @@ test("workspace packages, APP_VERSION, and FORMAT_VERSION stay aligned", () => {
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(rootPkg.name, "zhizhang");
   assert.equal(rootPkg.version, APP_VERSION);
-  assert.equal(FORMAT_VERSION, "zhizhang/2.0");
+  assert.equal(FORMAT_VERSION, "zhizhang/3.0");
   assert.deepEqual(rootPkg.workspaces, ["apps/*", "packages/*"]);
 
   for (const pkgDir of [

@@ -98,7 +98,7 @@ export function initialState(initialWork?: string): FanqieState {
     chapterId: readPref(PREF.chapter, ""),
     candidateId: readPref(PREF.candidate, ""),
     readerView: oneOf(readPref(PREF.readerView, "official"), READER_VIEWS, "official"),
-    fontStep: (FONT_STEPS as readonly number[]).includes(fontStep) ? fontStep : 0,
+    fontStep: FONT_STEPS.some((step) => step === fontStep) ? fontStep : 0,
     chapter: idleBody,
     bodyEpoch: 0,
     edit: false,

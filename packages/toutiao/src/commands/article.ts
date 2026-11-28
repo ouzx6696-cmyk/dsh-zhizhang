@@ -2,7 +2,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readJson, readTextIfExists, resolveInside, sha256 } from "@zhizhang/core/fs";
+import {
+  assertRevisionMatch,
+  atomicWrite,
+  contentRevision,
+  readJson,
+  readTextIfExists,
+  resolveInside,
+} from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { assertArticleTransition, ARTICLE_STATUSES, type ArticleStatus } from "../domain/status.js";
@@ -94,7 +101,7 @@ export async function transitionArticleCommand(
     let acceptedRevision: string | null | undefined;
     if (input.to === "已验收") {
       const latest = await readLatestDraftFile(input.articleDir);
-      acceptedRevision = latest ? sha256(latest.text).slice(0, 12) : undefined;
+      acceptedRevision = latest ? contentRevision(latest.text) : undefined;
     } else {
       acceptedRevision = null;
     }
@@ -123,13 +130,10 @@ export async function deliverArticleCommand(
     }
     assertArticleTransition(meta.status, "已交稿");
     const latest = await readLatestDraftFile(input.articleDir);
-    const latestRev = latest ? sha256(latest.text).slice(0, 12) : "";
-    if (input.expectedRevision !== undefined && input.expectedRevision !== latestRev) {
-      throw new AppError("storage.conflict", "草稿版本已变更，请刷新后再交稿", {
-        expected: input.expectedRevision,
-        actual: latestRev,
-      });
-    }
+    const latestRev = latest ? contentRevision(latest.text) : "";
+    assertRevisionMatch(input.expectedRevision, latestRev, "草稿版本已变更，请刷新后再交稿", {
+      allowEmptyExpected: true,
+    });
     if (meta.acceptedRevision && latestRev && meta.acceptedRevision !== latestRev) {
       throw new AppError("storage.conflict", "草稿在验收后已发生变更，请重新验收后再交稿", {
         acceptedRevision: meta.acceptedRevision,
@@ -261,7 +265,7 @@ export async function readDraftCommand(
     file: latest.file,
     title: heading ? heading[1].trim() : "",
     body: (heading ? latest.text.slice(heading[0].length) : latest.text).trimEnd(),
-    revision: sha256(latest.text).slice(0, 12),
+    revision: contentRevision(latest.text),
   };
 }
 
@@ -286,15 +290,12 @@ export async function saveDraftCommand(
       });
     }
     const latest = await readLatestDraftFile(input.articleDir);
-    const latestRevision = latest ? sha256(latest.text).slice(0, 12) : "";
-    if (input.revision !== undefined && input.revision !== latestRevision) {
-      throw new AppError("storage.conflict", "草稿已有更新的版本，请刷新后再保存", {
-        expected: input.revision,
-        actual: latestRevision,
-      });
-    }
+    const latestRevision = latest ? contentRevision(latest.text) : "";
+    assertRevisionMatch(input.revision, latestRevision, "草稿已有更新的版本，请刷新后再保存", {
+      allowEmptyExpected: true,
+    });
     const text = `${input.title?.trim() ? `# ${input.title.trim()}\n\n` : ""}${input.body.trim()}\n`;
-    const nextRevision = sha256(text).slice(0, 12);
+    const nextRevision = contentRevision(text);
     const existing = (
       await fs.readdir(path.join(input.articleDir, "drafts")).catch(() => [])
     ).filter((n) => /^rev-\d{3,}\.md$/.test(n));

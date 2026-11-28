@@ -8,3 +8,4 @@ export {
   resolveResourcePathAsync,
 } from "./sandbox.js";
 export { loadRecentTargets, recordRecentTarget, type RecentEntry } from "./recent-targets.js";
+export { assertRevisionMatch, contentRevision } from "./revision.js";

@@ -1,5 +1,7 @@
 export {
   COMMAND_POLICY,
+  parseCommandInput,
+  type CommandAccess,
   type CommandInput,
   type CommandPolicy,
   type CommandRefreshScope,
@@ -8,5 +10,4 @@ export {
   type ProfileSummaryView,
   type TechniqueCardView,
   type WorkbenchCommand,
-  type WorkbenchCommandMap,
 } from "./commands.js";

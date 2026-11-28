@@ -3,7 +3,9 @@ import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
+  assertRevisionMatch,
   atomicWrite,
+  contentRevision,
   isEnoent,
   resolveResourcePath,
   readJson,
@@ -180,12 +182,12 @@ export async function acceptCandidate(
     const chapterPath = resolveResourcePath(workPath, "chapters", `${input.chapterId}.md`);
     const prevRaw = await readTextIfExists(chapterPath);
     const prev = await readChapter(workPath, input.chapterId).catch(() => undefined);
-    if (
-      input.expectedRevision !== undefined &&
-      (prev?.meta.revision ?? "") !== input.expectedRevision
-    ) {
-      throw new AppError("storage.conflict", "正文已在别处修改，请刷新后再采纳");
-    }
+    assertRevisionMatch(
+      input.expectedRevision,
+      prev?.meta.revision ?? "",
+      "正文已在别处修改，请刷新后再采纳",
+      { allowEmptyExpected: true },
+    );
     const reviewed = await readJson(
       resolveResourcePath(
         workPath,
@@ -226,7 +228,7 @@ export async function acceptCandidate(
         id: input.chapterId,
         title: cand.title || prev?.meta.title || input.chapterId,
         status: nextStatus,
-        revision: `rev-${nextBodyHash.slice(0, 8)}`,
+        revision: contentRevision(nextBody, { prefix: "rev-", length: 8 }),
         outline: prev?.meta.outline,
         scenes: prev?.meta.scenes,
         editorPass: review?.editorPass ?? false,

@@ -15,7 +15,6 @@ import {
   INTERACT,
   LONG_BUDGET_SCALE,
   LOW_NUMBER_DRIVERS,
-  MODE_ALIAS,
   NUM_RE,
   NUMBER_CREDIT_FLOOR,
   OPEN_TPL,
@@ -48,7 +47,7 @@ export function analyzeManuscript(input: {
   names?: readonly string[];
   bold?: number;
 }): QaReport {
-  const mode = input.mode ? (MODE_ALIAS[input.mode] ?? input.mode) : undefined;
+  const mode = input.mode;
   const micro = mode === "micro";
   const story = input.driver === "故事型" || input.line === "故事线";
   const { title, headings, paras, images } = input;

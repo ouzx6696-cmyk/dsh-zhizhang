@@ -10,7 +10,6 @@ import {
   FAKE_KIN_RE,
   GENRE_MODE,
   LINES,
-  MODE_ALIAS,
   MOTIFS,
   OPENINGS,
   SAMPLE_NAMES,
@@ -70,8 +69,6 @@ function checkCardAgainstDraft(
   const genre = asStr(card["体裁"]);
   if (!Object.hasOwn(GENRE_MODE, genre)) {
     out.push(["warn", `立项卡体裁“${genre}”应为 长图文/短图文/微头条`]);
-  } else if (genre === "快图文" || genre === "深图文") {
-    out.push(["warn", `“${genre}”是 3.x 的体裁名，4.0.0 起统一叫“短图文”`]);
   }
   if (!asStr(card["主问题"]).trim()) {
     out.push(["warn", "立项卡没写“主问题”：主稿要回答读者心里的哪一个问号，立项时就定下"]);
@@ -266,7 +263,6 @@ export async function evaluateDraftFile(args: {
     card && Object.hasOwn(DRIVERS, asStr(card["主驱动"])) ? asStr(card["主驱动"]) : undefined;
   if (line && !driver) driver = LINES[line]?.defaultDriver ?? undefined;
   if (driver === "故事型" && !line) line = "故事线";
-  mode = mode ? (MODE_ALIAS[mode] ?? mode) : undefined;
 
   let doc: LoadedManuscript;
   try {

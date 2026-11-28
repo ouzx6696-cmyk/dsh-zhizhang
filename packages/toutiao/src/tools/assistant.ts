@@ -6,9 +6,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { resolveResourcePathAsync, readJson, readTextIfExists } from "@zhizhang/core/fs";
-import { loadProfile, methodFor } from "@zhizhang/core/methods";
+import { createReadMethodTool } from "@zhizhang/core/methods";
 import type { ModeTarget } from "@zhizhang/core/pipeline";
 import { desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { clipText } from "@zhizhang/core/text";
 import {
   assertWorkspaceWritable,
   defineTool,
@@ -20,12 +21,6 @@ import { ledgerShowCommand } from "../commands/ledger.js";
 import { ArticleMetaSchema, SourceRecordSchema } from "../storage/articles.js";
 
 const DEFAULT_MAX_CHARS = 6000;
-
-function clip(text: string, max: number): { text: string; truncated: boolean } {
-  return text.length > max
-    ? { text: text.slice(0, max), truncated: true }
-    : { text, truncated: false };
-}
 
 async function readMeta(articleDir: string) {
   const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
@@ -56,9 +51,6 @@ const SourceArgs = obj({
 });
 const LedgerArgs = obj({
   last: desc(opt(int({ min: 1, max: 50 })), "最近几行，缺省 10"),
-});
-const MethodArgs = obj({
-  stage: desc(str({ min: 1 }), "阶段 id"),
 });
 const StartArgs = obj({
   note: desc(opt(str({ max: 2000 })), "作者要求"),
@@ -111,7 +103,7 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
     async run() {
       const raw = await readTextIfExists(path.join(articleDir, "card.json"));
       if (raw === undefined) throw new AppError("input.not_found", "这篇文章还没有立项卡");
-      return { card: clip(raw, 8000).text };
+      return { card: clipText(raw, 8000).text };
     },
   });
 
@@ -132,7 +124,7 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
       );
       if (text === undefined)
         throw new AppError("input.not_found", `未找到草稿：${file}`, { file });
-      const body = clip(text, args.maxChars ?? DEFAULT_MAX_CHARS);
+      const body = clipText(text, args.maxChars ?? DEFAULT_MAX_CHARS);
       return { file, text: body.text, truncated: body.truncated };
     },
   });
@@ -173,7 +165,7 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
           sourceId: args.sourceId,
         });
       }
-      const body = clip(text, args.maxChars ?? DEFAULT_MAX_CHARS);
+      const body = clipText(text, args.maxChars ?? DEFAULT_MAX_CHARS);
       return { sourceId: args.sourceId, text: body.text, truncated: body.truncated };
     },
   });
@@ -200,30 +192,17 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
     readonly: true,
     async run() {
       const text = (await readTextIfExists(path.join(toutiaoRoot, "feedback.md"))) ?? "";
-      return { text: clip(text, 6000).text };
+      return { text: clipText(text, 6000).text };
     },
   });
 
-  const methodTool = defineTool({
+  const methodTool = createReadMethodTool({
     name: "toutiao_read_method",
     description:
       "查阅当前方法方案中某个阶段取用的方法原文（例如 card、title、draft、review、qa）。",
-    params: MethodArgs,
-    roles: ["assistant"],
-    readonly: true,
-    async run(args: Infer<typeof MethodArgs>, ctx: ToolCtx) {
-      if (!ctx.profileRoots) throw new AppError("input.not_found", "未配置方法方案目录");
-      const profileId = process.env.ZHIZHANG_TOUTIAO_PROFILE_ID?.trim() || "default";
-      const profile = await loadProfile("toutiao", profileId, ctx.profileRoots);
-      const method = methodFor(profile, args.stage);
-      if (!method.text) {
-        throw new AppError("input.not_found", `方案中没有阶段 ${args.stage} 的方法`, {
-          stage: args.stage,
-          stages: Object.keys(profile.stageMap),
-        });
-      }
-      return { stage: args.stage, text: clip(method.text, 8000).text, omitted: method.omitted };
-    },
+    mode: "toutiao",
+    stageDescription: "阶段 id",
+    resolveProfileId: () => process.env.ZHIZHANG_TOUTIAO_PROFILE_ID?.trim() || "default",
   });
 
   const startTool = defineTool({
@@ -273,7 +252,7 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
       if (qaRaw === undefined) {
         return { available: false, summary: "尚未生成质检报告" };
       }
-      return { available: true, report: clip(qaRaw, 6000).text };
+      return { available: true, report: clipText(qaRaw, 6000).text };
     },
   });
 

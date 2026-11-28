@@ -1,7 +1,9 @@
 /**
- * 拆书量化测绘、分层抽样与逐字引文核验（纯函数模块）。
- * 与 novel_scanner.py / quote_check.py 保持一致的章界、章末钩子与核心汉字比对口径。
+ * 拆书量化测绘、分层抽样与逐字引文核验（纯 TypeScript 模块）。
+ * 提供统一的章界识别、章末钩子分类与核心汉字逐字引文比对能力。
  */
+
+import { locateQuote, type QuoteLocateResult, type QuoteLocateStatus } from "@zhizhang/core/text";
 
 const CHAPTER_PAT =
   /^\s*(?:#{1,4}\s*)?(序章|楔子|引子|尾声|番外.*|C\d{3,4}[\s·:：].*|第[零一二三四五六七八九十百千万0-9]{1,6}[章节回幕折]\s*.*)$/;
@@ -12,8 +14,6 @@ const HOOK_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: "反转揭秘型", pattern: /竟然|居然|原来|根本不是|而是|露出|真正的/ },
   { label: "收获期待型", pattern: /到账|突破|成了|系统|奖励|到手|发财|归我/ },
 ];
-
-const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
 
 export interface ScannedChapter {
   index: number;
@@ -35,21 +35,12 @@ export interface SamplingReport {
   hookSummary: string;
 }
 
-export type QuoteAuditStatus = "verified" | "partial" | "unverified";
-
-export interface QuoteAuditResult {
-  status: QuoteAuditStatus;
-  sourceLine?: number;
-  overlap: number;
-}
+export type QuoteAuditStatus = QuoteLocateStatus;
+export type QuoteAuditResult = QuoteLocateResult;
 
 function classifyHook(tail: string): string {
   const matched = HOOK_PATTERNS.filter((h) => h.pattern.test(tail)).map((h) => h.label);
   return matched.length > 0 ? matched.join("+") : "余韵/动作落点型";
-}
-
-function cjkCore(text: string): string {
-  return (text.match(CJK_RE) ?? []).join("");
 }
 
 /** 按章节标题切分原文并统计字数与章末钩子类型。 */
@@ -164,56 +155,9 @@ export function stratifiedSampleSource(
   };
 }
 
-/** 核对引文是否为原文逐字内容（去标点与空白后比对核心汉字串）。 */
+/** 核对引文是否为原文逐字内容（复用核心逐字引文定位原语）。 */
 export function verifyQuoteAgainstSource(sourceText: string, quote: string): QuoteAuditResult {
-  const target = cjkCore(quote);
-  if (target.length < 4) {
-    return { status: "unverified", overlap: 0 };
-  }
-
-  const lines = sourceText.split(/\r?\n/);
-  const chars: string[] = [];
-  const lineOf: number[] = [];
-  for (let no = 0; no < lines.length; no++) {
-    const core = cjkCore(lines[no]);
-    for (let j = 0; j < core.length; j++) {
-      chars.push(core[j]);
-      lineOf.push(no + 1);
-    }
-  }
-  const src = chars.join("");
-  const exactPos = src.indexOf(target);
-  if (exactPos >= 0) {
-    return { status: "verified", sourceLine: lineOf[exactPos], overlap: 1 };
-  }
-
-  // 滑动窗口检测最长连续公共片段，判断是否为部分命中（记错/删改）
-  const probeLen = Math.max(4, Math.floor(target.length / 2));
-  let bestMatch = 0;
-  let bestLine: number | undefined;
-  for (let start = 0; start <= target.length - probeLen; start++) {
-    const sub = target.slice(start, start + probeLen);
-    const hit = src.indexOf(sub);
-    if (hit < 0) continue;
-    let len = probeLen;
-    while (
-      start + len < target.length &&
-      hit + len < src.length &&
-      target[start + len] === src[hit + len]
-    ) {
-      len += 1;
-    }
-    if (len > bestMatch) {
-      bestMatch = len;
-      bestLine = lineOf[hit];
-    }
-  }
-  const overlap = Number((bestMatch / target.length).toFixed(2));
-  return {
-    status: overlap >= 0.5 ? "partial" : "unverified",
-    ...(bestLine !== undefined ? { sourceLine: bestLine } : {}),
-    overlap,
-  };
+  return locateQuote(sourceText, quote);
 }
 
 export interface QuoteAuditableCard {

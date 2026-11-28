@@ -10,7 +10,7 @@ export interface ModeTarget {
 
 /**
  * 一种写作模式对组合根暴露的能力：流水线表、助手工具与默认方法方案。
- * 写作区命令按 WorkbenchCommandMap 由组合根分派（命令契约在 workbench 层）。
+ * 写作区命令按 COMMAND_SPECS 单源契约由组合根分派（命令契约在 workbench 层）。
  */
 export interface ModeModule<M extends string = string> {
   mode: M;

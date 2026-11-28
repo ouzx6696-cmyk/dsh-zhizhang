@@ -1,38 +1,38 @@
 # 项目状态
 
-当前版本：`2.3.1` ｜ 磁盘格式：`zhizhang/2.0`
+当前版本：`3.0.0` ｜ 磁盘格式：`zhizhang/3.0`
 
 ## 1. 本地验证矩阵
 
-> 以下为全仓清理与架构整合后的全量静态守卫、构建与自动化测试实测基线：
+> 以下为 v3.0.0 同核性大优化后的全量静态守卫、资产校验、构建与自动化测试实测基线：
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 + 代码规范 + 格式 + 架构守卫 | `npm run check` | 通过（`tsc -b` 零错误、`eslint` 零警告、`prettier` 全合规、`guard.mjs` 零提示） |
-| 资产清单与引用完整性 | `npm run assets -- check` | 通过（全部哈希、版本与 `stage-map.json` 文件/二级标题切片完整有效，全阶段零静默截断） |
-| 自动化测试（Node） | `npm test` | 通过（`130` 项单元与引擎集成测试，`0` 失败） |
+| 资产清单与引用完整性 | `npm run assets -- check` | 通过（`schemaVersion: 3`，唯一真源 `profiles/default/` 51 份资产哈希与 `stage-map.json` 切片全有效，零旧版 `skill/` 与 `.py` 文件） |
+| 自动化测试（Node） | `npm test` | 通过（`135` 项单元与引擎集成测试，`0` 失败） |
 | Web 预览与全仓构建 | `npm run build` | 通过（全仓 TS 包 + `apps/desktop/out/web` + `out/server`） |
 | Electron 桌面端构建与暂存 | `npm run desktop:build` | 通过（主进程 + 预加载 + 渲染层 + 离线字体与资产暂存） |
 
 ## 2. 架构守卫基线
 
-由 `scripts/guard.mjs` 与 `scripts/any-baseline.json` 持续守卫（当前巡检范围：`332` 个 TS/TSX 文件、`36` 个 CSS 文件、`6` 份核心文档）：
+由 `scripts/guard.mjs` 与 `scripts/any-baseline.json` 持续守卫（当前巡检范围：`341` 个 TS/TSX 文件、`38` 个 CSS 文件、`6` 份核心文档）：
 
-- **类型安全**：`any = 0`、`! = 0`、`!: = 0`、`as = 97`（受 `any-baseline.json` 约束只减不增）
+- **类型安全**：`any = 0`、`! = 0`、`!: = 0`、`as = 84`（受 `any-baseline.json` 约束只减不增）
 - **错误规范**：`packages/*/src/`、`apps/desktop/src/main/` 与 `apps/desktop/src/server/` 裸 `throw new Error(` 为 `0`
 - **模块健康**：全仓无死导出（`unusedExports = 0`），`[G-size]` 超过 400 行的文件提示为 `0`
-- **视觉、规则与文档**：全仓 `.tsx` 零 JSX 中文硬编码，非令牌 CSS 零十六进制色，头条 `PASS_SCORE = 84` 与 `TITLE_MAX = 34` 单一真源于 `packages/toutiao/src/rules/constants.ts`，核心文档数严格控制在 `6` 份
+- **资产、视觉、规则与文档**：`[G-assets]` 永久禁止旧版 `packages/*/skill/` 与 `.py` 文件回流；全仓 `.tsx` 零 JSX 中文硬编码；非令牌 CSS 零十六进制色；头条 `PASS_SCORE = 84` 与 `TITLE_MAX = 34` 单一真源于 `packages/toutiao/src/rules/constants.ts`；核心文档数严格控制在 `6` 份
 
 ## 3. 工作区包与模块清单
 
 | 包名 | 职责 | 依赖关系 |
 | --- | --- | --- |
-| `@zhizhang/core` | 纯机制层（Schema/`isRecord`、错误、原子文件/`isEnoent`、写锁/`isPidAlive`、意图日志/`makeIntentWrite`、流水线与差异化扇出、预算、模型网关、并行/缓存方法加载） | 零外部依赖（仅 `node:*`） |
+| `@zhizhang/core` | 纯机制层（Schema/`obj` 可选属性推导/`isRecord`、错误、原子文件/`isEnoent`/乐观锁 `contentRevision`、文本引文定位 `@zhizhang/core/text`、写锁/`isPidAlive`、意图日志/`makeIntentWrite`、流水线与差异化扇出、预算、模型网关、方法加载与 `createReadMethodTool`） | 零外部依赖（仅 `node:*`） |
 | `@zhizhang/ui` | 柔和纸面 C2 三层令牌、纯 React 无障碍原语、状态词与收口后的唯一文案门面（`@zhizhang/ui/copy`） | `@zhizhang/core`、React、Markdown |
-| `@zhizhang/fanqie` | 番茄长篇领域、卷-幕-章三级纲要与按幕滚动生成、双层记忆（铁律强锁 + 阶段记忆沉淀 + 精准记账）、动静分层上下文引擎与发稿前透视 | `@zhizhang/core` |
-| `@zhizhang/toutiao` | 头条图文领域、纯 TypeScript 规则引擎（`PASS_SCORE`/`TITLE_MAX` 单一真源）、四阶段文章流水线、证据核验、反刷分监测、交稿单与台账 | `@zhizhang/core` |
-| `@zhizhang/workbench` | 56 条跨模式强类型命令契约、稿纸阅读与源码编辑器、原子草稿暂存 | `@zhizhang/{core,ui,fanqie,toutiao}` |
-| `@zhizhang/desktop` | Electron 主进程、Web 预览服务、并行 `RunStore`/目标服务、PI 只读会话引擎与 C2 React 渲染层 | `@zhizhang/{core,ui,fanqie,toutiao,workbench}` |
+| `@zhizhang/fanqie` | 番茄长篇领域、卷-幕-章三级纲要与按幕滚动生成、双层记忆（铁律强锁 + 阶段记忆沉淀 + 精准记账）、动静分层上下文引擎、发稿前透视与唯一真源 `profiles/default/` | `@zhizhang/core` |
+| `@zhizhang/toutiao` | 头条图文领域、纯 TypeScript 规则引擎（`PASS_SCORE`/`TITLE_MAX` 单一真源）、四阶段文章流水线、证据核验、反刷分监测、交稿单、台账与唯一真源 `profiles/default/` | `@zhizhang/core` |
+| `@zhizhang/workbench` | 单一真源 56 条命令注册表（`COMMAND_SPECS` 自动派生类型、校验与策略）、稿纸阅读与源码编辑器、原子草稿暂存 | `@zhizhang/{core,ui,fanqie,toutiao}` |
+| `@zhizhang/desktop` | Electron 主进程、Web 预览服务、并行 `RunStore`/目标服务、PI 只读会话引擎（`pi-{adapter,messages}.ts` 隔离）与 C2 React 渲染层 | `@zhizhang/{core,ui,fanqie,toutiao,workbench}` |
 
 ## 4. 远端 CI 覆盖与外部环境验证项
 

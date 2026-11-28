@@ -84,13 +84,14 @@ for (const file of allTs) {
     }
   }
 
-  // G-pi: @earendil-works/pi-* only allowed in apps/desktop/src/session/pi-adapter.ts
+  // G-pi: @earendil-works/pi-* only allowed in apps/desktop/src/session/pi-{adapter,messages}.ts
   if (
     /(?:from|import\s*\()\s*["']@earendil-works\/pi-/.test(noComments) &&
-    rel !== "apps/desktop/src/session/pi-adapter.ts"
+    rel !== "apps/desktop/src/session/pi-adapter.ts" &&
+    rel !== "apps/desktop/src/session/pi-messages.ts"
   ) {
     errors.push(
-      `[G-pi] @earendil-works/pi-* only allowed in session/pi-adapter.ts (found in ${rel})`,
+      `[G-pi] @earendil-works/pi-* only allowed in session/pi-{adapter,messages}.ts (found in ${rel})`,
     );
   }
 
@@ -293,6 +294,21 @@ if (!/PASS_SCORE\s*=\s*84/.test(rulesTs) || !/TITLE_MAX\s*=\s*34/.test(rulesTs))
   errors.push(
     "[G-rules] packages/toutiao/src/rules/constants.ts missing PASS_SCORE = 84 or TITLE_MAX = 34",
   );
+}
+
+// 7b. G-assets: forbid legacy packages/*/skill directories and .py files under packages/ or desktop resources
+for (const mode of ["fanqie", "toutiao"]) {
+  const legacySkillDir = path.join(ROOT, "packages", mode, "skill");
+  if (fs.existsSync(legacySkillDir)) {
+    errors.push(`[G-assets] Forbidden legacy directory packages/${mode}/skill`);
+  }
+}
+const strayPyFiles = [
+  ...walk(path.join(ROOT, "packages"), [".py"]),
+  ...walk(path.join(ROOT, "apps/desktop/resources"), [".py"]),
+];
+for (const pyFile of strayPyFiles) {
+  errors.push(`[G-assets] Forbidden Python asset file: ${toPosix(path.relative(ROOT, pyFile))}`);
 }
 
 // 8. G-css: forbid --ui-/--wb- and hex colors in non-token CSS files

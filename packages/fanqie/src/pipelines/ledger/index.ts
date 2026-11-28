@@ -200,7 +200,10 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
           },
         });
       }
-      if (built.length === 0) return [] as PendingItem[];
+      if (built.length === 0) {
+        const empty: PendingItem[] = [];
+        return empty;
+      }
       return bibleStore.propose(
         ctx.target.path,
         built.map((b) => b.op),

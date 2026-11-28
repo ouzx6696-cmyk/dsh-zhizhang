@@ -107,7 +107,7 @@ test("StageRunner fanOut 并发阶段串行合并状态、完整落盘且按序�
       },
     });
 
-    assert.equal(finalRecord.format, "zhizhang/2.0");
+    assert.equal(finalRecord.format, FORMAT_VERSION);
     assert.equal(finalRecord.state, "awaiting-author");
     assert.equal(finalRecord.steps.length, 3);
     assert.deepEqual(finalRecord.steps.map((s) => s.id).sort(), ["draft-0", "draft-1", "draft-2"]);
@@ -153,7 +153,7 @@ test("BibleStore.decide 通过 commitIntent 原子提交并清理临时意图日
     );
     assert.equal(entitiesDisk[0].name, "苏晚");
     const indexDisk = JSON.parse(await fs.readFile(path.join(dir, "bible", "index.json"), "utf8"));
-    assert.equal(indexDisk.format, "zhizhang/2.0");
+    assert.equal(indexDisk.format, FORMAT_VERSION);
     const journalEntries = await fs.readdir(path.join(dir, ".journal"));
     assert.deepEqual(journalEntries, []);
   } finally {

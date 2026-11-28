@@ -1,5 +1,6 @@
 import { AppError } from "@zhizhang/core/errors";
 import { parseJson } from "@zhizhang/core/schema";
+import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import type { PreviousTextMode } from "../../context/builder.js";
 import { countChineseWords } from "../../domain/chapter.js";
 import {
@@ -172,10 +173,11 @@ export function filterLocatedIssues(
   body: string,
 ): { value: ReviewIssue[]; notes: string[] } {
   if (issues.length === 0) return { value: [], notes: [] };
+  const normBody = normalizeQuoteWhitespace(body);
   const kept: ReviewIssue[] = [];
   const notes: string[] = [];
   for (const item of issues) {
-    if (item.quote && body.includes(item.quote)) {
+    if (item.quote && (body.includes(item.quote) || hasNormalizedQuote(normBody, item.quote))) {
       kept.push(item);
     } else {
       notes.push(`已剔除不可定位引文：${item.quote || "(空)"}`);

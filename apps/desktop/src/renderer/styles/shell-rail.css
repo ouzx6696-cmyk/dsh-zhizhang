@@ -261,14 +261,7 @@
 }
 
 /* —— 章节 / 文章列表 Portal 槽位 —— */
-.zz-rail__scroll {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
+.zz-rail__scroll,
 .zz-rail__slot {
   display: flex;
   flex: 1;

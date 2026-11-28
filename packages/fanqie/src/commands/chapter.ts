@@ -3,11 +3,12 @@ import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
+  assertRevisionMatch,
   atomicWrite,
+  contentRevision,
   isEnoent,
   resolveResourcePath,
   readTextIfExists,
-  sha256,
 } from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import {
@@ -88,18 +89,19 @@ export async function saveChapter(
     const existingRaw = await readTextIfExists(filePath);
     const prev = existingRaw ? parseChapterMarkdown(existingRaw) : undefined;
 
-    if (prev && input.expectedRevision && prev.meta.revision !== input.expectedRevision) {
-      throw new AppError("storage.conflict", "章节版本已变更，请刷新后重试", {
-        expected: input.expectedRevision,
-        actual: prev.meta.revision,
-      });
+    if (prev) {
+      assertRevisionMatch(
+        input.expectedRevision,
+        prev.meta.revision,
+        "章节版本已变更，请刷新后重试",
+      );
     }
 
     const bodyChanged = !prev || prev.body !== input.body;
     const nextStatus: ChapterStatus =
       input.status ??
       (prev ? (bodyChanged ? downgradeOnEdit(prev.meta.status) : prev.meta.status) : "drafted");
-    const nextRevision = `rev-${sha256(input.body).slice(0, 8)}`;
+    const nextRevision = contentRevision(input.body, { prefix: "rev-", length: 8 });
 
     const meta: ChapterFrontMatter = {
       id: input.chapterId,
@@ -131,12 +133,7 @@ export async function reviewChapter(
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const doc = await readChapter(workPath, input.chapterId);
-    if (input.expectedRevision && doc.meta.revision !== input.expectedRevision) {
-      throw new AppError("storage.conflict", "章节版本已变更，无法标记审读", {
-        expected: input.expectedRevision,
-        actual: doc.meta.revision,
-      });
-    }
+    assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法标记审读");
 
     const round = (doc.meta.review?.round ?? 0) + 1;
     const updated: ChapterDocument = {
@@ -170,12 +167,7 @@ export async function finalizeChapter(
   return lock.write({ kind: "work", path: workPath }, async () => {
     const workMeta = await readWorkMeta(workPath);
     const doc = await readChapter(workPath, input.chapterId);
-    if (input.expectedRevision && doc.meta.revision !== input.expectedRevision) {
-      throw new AppError("storage.conflict", "章节版本已变更，无法定稿", {
-        expected: input.expectedRevision,
-        actual: doc.meta.revision,
-      });
-    }
+    assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法定稿");
 
     assertCanFinalize({
       status: doc.meta.status,

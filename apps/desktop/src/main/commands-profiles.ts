@@ -13,47 +13,13 @@ import {
   readUserAssetFile,
   saveUserAssetFile,
 } from "@zhizhang/core/methods";
-import { arr, bool, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
-import type { CommandInput, CommandResult, WorkbenchCommand } from "@zhizhang/workbench/contract";
 import type { Mode } from "../shared/views.js";
+import type { CommandGroup, CommandHandler } from "./commands-shared.js";
 
 export interface ProfileDirs {
   builtin(mode: Mode): string;
   userDir: string;
 }
-
-type ProfileCommand = Extract<WorkbenchCommand, `profiles.${string}`>;
-type Handler<K extends WorkbenchCommand> = (
-  input: CommandInput<K>,
-  dirs: ProfileDirs,
-  now: () => number,
-) => Promise<CommandResult<K>>;
-
-const mode = lit("fanqie", "toutiao");
-const fileId = str({ min: 1, max: 120 });
-
-export const PROFILE_INPUTS: { [K in ProfileCommand]: Parser<CommandInput<K>> } = {
-  "profiles.list": obj({ mode }),
-  "profiles.detail": obj({ mode, profile: opt(str({ min: 1 })) }),
-  "profiles.method": obj({ mode, profile: opt(str({ min: 1 })), id: fileId }),
-  "profiles.use": obj({ mode, profile: str({ min: 1 }) }),
-  "profiles.create": obj({
-    mode,
-    name: opt(str({ min: 1, max: 60 })),
-    base: opt(str({ min: 1 })),
-    note: opt(str({ max: 400 })),
-    files: opt(arr(obj({ id: fileId, text: str({ max: 400_000 }) }), { max: 80 })),
-  }),
-  "profiles.save": obj({ mode, profile: str({ min: 1 }), id: fileId, text: str({ max: 400_000 }) }),
-  "profiles.reset": obj({ mode, profile: str({ min: 1 }), id: fileId }),
-  "profiles.rename": obj({
-    mode,
-    profile: str({ min: 1 }),
-    name: str({ min: 1, max: 60 }),
-    note: opt(str({ max: 400 })),
-  }),
-  "profiles.delete": obj({ mode, profile: str({ min: 1 }), confirm: bool }),
-};
 
 interface ProfileMeta {
   name?: string;
@@ -148,8 +114,9 @@ async function writeMeta(dir: string, meta: ProfileMeta & { id: string }): Promi
   await atomicWrite(path.join(dir, "profile.json"), `${JSON.stringify(meta, null, 2)}\n`);
 }
 
-export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
-  async "profiles.list"(input, dirs) {
+export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler<K> } = {
+  async "profiles.list"(input, ctx) {
+    const dirs = ctx.profiles;
     const profiles = [];
     for (const id of await builtinIds(dirs, input.mode)) {
       const meta = await readMeta(path.join(dirs.builtin(input.mode), id));
@@ -173,7 +140,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { mode: input.mode, active: await activeProfile(dirs, input.mode), profiles };
   },
 
-  async "profiles.detail"(input, dirs) {
+  async "profiles.detail"(input, ctx) {
+    const dirs = ctx.profiles;
     const id = input.profile ?? (await activeProfile(dirs, input.mode));
     const found = await locate(dirs, input.mode, id);
     const meta = await readMeta(found.dir);
@@ -196,7 +164,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { id, name: meta.name ?? id, files };
   },
 
-  async "profiles.method"(input, dirs) {
+  async "profiles.method"(input, ctx) {
+    const dirs = ctx.profiles;
     const id = input.profile ?? (await activeProfile(dirs, input.mode));
     const found = await locate(dirs, input.mode, id);
     const file = safeSegment(input.id, "id");
@@ -213,7 +182,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     };
   },
 
-  async "profiles.use"(input, dirs) {
+  async "profiles.use"(input, ctx) {
+    const dirs = ctx.profiles;
     await locate(dirs, input.mode, input.profile);
     await atomicWrite(
       path.join(dirs.userDir, input.mode, "active.json"),
@@ -222,12 +192,13 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { profile: input.profile };
   },
 
-  async "profiles.create"(input, dirs, now) {
+  async "profiles.create"(input, ctx) {
+    const dirs = ctx.profiles;
     const base = input.base ?? "default";
     const builtin = await locate(dirs, input.mode, base);
     if (!builtin.builtin)
       throw new AppError("input.invalid", "只能以内置方案为底复制", { field: "base" });
-    const id = `p-${now().toString(36)}`;
+    const id = `p-${ctx.clock.now().toString(36)}`;
     const name = input.name ?? `${base} 副本`;
     const info = await forkBuiltinProfile(
       { builtinDir: dirs.builtin(input.mode), userDir: dirs.userDir },
@@ -243,7 +214,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { profile: id };
   },
 
-  async "profiles.save"(input, dirs) {
+  async "profiles.save"(input, ctx) {
+    const dirs = ctx.profiles;
     await requireUserProfile(dirs, input.mode, input.profile);
     if (input.id === "profile.json")
       throw new AppError("input.invalid", "方案描述请用重命名修改", { field: "id" });
@@ -257,7 +229,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { saved: true };
   },
 
-  async "profiles.reset"(input, dirs) {
+  async "profiles.reset"(input, ctx) {
+    const dirs = ctx.profiles;
     const dir = await requireUserProfile(dirs, input.mode, input.profile);
     const file = safeSegment(input.id, "id");
     const original = await baseText(dirs, input.mode, dir, file);
@@ -268,7 +241,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { reset: true };
   },
 
-  async "profiles.rename"(input, dirs) {
+  async "profiles.rename"(input, ctx) {
+    const dirs = ctx.profiles;
     const dir = await requireUserProfile(dirs, input.mode, input.profile);
     const meta = await readMeta(dir);
     await writeMeta(dir, {
@@ -280,7 +254,8 @@ export const PROFILE_HANDLERS: { [K in ProfileCommand]: Handler<K> } = {
     return { profile: input.profile };
   },
 
-  async "profiles.delete"(input, dirs) {
+  async "profiles.delete"(input, ctx) {
+    const dirs = ctx.profiles;
     if (!input.confirm)
       throw new AppError("gate.denied", "删除方案需要作者确认", { field: "confirm" });
     const dir = await requireUserProfile(dirs, input.mode, input.profile);

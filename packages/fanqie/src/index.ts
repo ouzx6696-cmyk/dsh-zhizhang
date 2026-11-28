@@ -24,6 +24,14 @@ export * from "./learning/index.js";
 export * from "./storage/index.js";
 export * from "./view/index.js";
 export * as commands from "./commands/index.js";
+export type {
+  CandidateView,
+  LibrarySourceMeta,
+  LibrarySourceSummary,
+  PreviewLegacyWorkResult,
+  StaleDownstreamCandidate,
+  WorkSummary,
+} from "./commands/index.js";
 
 export {
   auditTechniqueCards,

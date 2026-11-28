@@ -210,10 +210,6 @@
   overflow: hidden;
 }
 
-.zz-compare-sheet--candidate {
-  box-shadow: var(--zz-paper-shadow);
-}
-
 .zz-compare-sheet__head {
   display: flex;
   align-items: baseline;

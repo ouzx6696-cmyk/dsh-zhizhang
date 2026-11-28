@@ -12,11 +12,9 @@ const { createLockService } = await importTs("packages/core/src/lock/index.ts");
 const { FIXED_DELIVERY_ENDING, createArticle, transitionArticleStatus, writeDeliverySheet } =
   await importTs("packages/toutiao/src/index.ts");
 
-const SCRIPTS = "packages/toutiao/skill/scripts";
-
 test("toutiao pure-TS limits、styles 与 checkCard 完整校验规则表与立项卡", async () => {
   const { createRulesBridge } = await importBundle("packages/toutiao/src/rules/bridge.ts");
-  const bridge = createRulesBridge(SCRIPTS);
+  const bridge = createRulesBridge();
 
   const info = await bridge.limits();
   assert.equal(info.title_max, 34);
@@ -45,7 +43,7 @@ test("toutiao pure-TS limits、styles 与 checkCard 完整校验规则表与立�
 
 test("toutiao pure-TS qa、ledgerAdd/Show/Status 与 metricsImport 闭环（含公式防注入）", async () => {
   const { createRulesBridge } = await importBundle("packages/toutiao/src/rules/bridge.ts");
-  const bridge = createRulesBridge(SCRIPTS);
+  const bridge = createRulesBridge();
   const dir = await fs.mkdtemp(path.join(tmpdir(), "zz-qa-ts-"));
   try {
     const ledgerPath = path.join(dir, "ledger.csv");
@@ -170,9 +168,9 @@ test("toutiao pure-TS qa、ledgerAdd/Show/Status 与 metricsImport 闭环（含�
 
 test("toutiao S3 motifs are read from the 母体 table", async () => {
   const { parseMotifsFromS3 } = await importBundle("packages/toutiao/src/domain/motifs.ts");
-  const md = readFileSync("packages/toutiao/skill/references/s3-headline.md", "utf8");
+  const md = readFileSync("packages/toutiao/profiles/default/s3-headline.md", "utf8");
   const names = parseMotifsFromS3(md).map((m) => m.name);
-  assert.deepEqual(names, ["数字反差式", "身份点名式", "悬念缺口式", "原话现场式", "时间坐标式"]);
+  assert.deepEqual(names, ["数字反差", "身份点名", "悬念缺口", "原话现场", "时间坐标"]);
 });
 
 test("头条 writeDeliverySheet 幂等防重复追加固定末句", async () => {

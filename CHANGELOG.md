@@ -1,5 +1,23 @@
 # 更新日志
 
+## 3.0.0
+
+### 资产单源化与历史清理
+- **清除全部旧版 `skill/` 与 Python 资产**：彻底删除 `packages/{fanqie,toutiao}/skill/` 及桌面暂存副本，确立 `packages/{fanqie,toutiao}/profiles/default/` 为全仓唯一方法论资产真源（共 51 个受检文件）。
+- **资产清单升级与静态门禁**：`assets/sources.json` 升级至 `schemaVersion: 3`，精简 `scripts/assets.mjs` 与 `scripts/runtime-assets.mjs`，并在 `scripts/guard.mjs` 新增 `[G-assets]` 规则永久禁止旧版 `skill/` 与 `.py` 文件回流。
+
+### 单一真源命令契约与 L0 同核基元
+- **56 条命令单一真源注册表**：增强 `@zhizhang/core/schema` 的 `obj()` 原生可选属性推导与 `undefined` 键裁剪；在 `@zhizhang/workbench/contract` 以 `defineCommand<Result>()({ input, access, refresh })` 统一声明 `COMMAND_SPECS`，自动派生 `WorkbenchCommand`、`CommandInput<K>`、`CommandResult<K>`、`COMMAND_POLICY` 与 `parseCommandInput()`，消除原 `contract/policy.ts` 与 `main/commands-inputs.ts` 等多份平行表（净删 312+ 行）。
+- **双模式同核基元收敛**：
+  - 新增 `@zhizhang/core/text`（`clipText`、`extractCjkCore`、`normalizeQuoteWhitespace`、`hasNormalizedQuote`、`locateQuote`），统一驱动拆书引文核验、番茄审读引文定位过滤与头条逐字证据核验；
+  - 新增 `@zhizhang/core/fs` 乐观锁基元 `contentRevision` / `assertRevisionMatch`，统一章节定稿、候选编辑与头条草稿保存的版本冲突检查；
+  - 新增 `@zhizhang/core/methods` 助手工具工厂 `createReadMethodTool()`，统一番茄与头条只读方法查阅工具。
+- **`zhizhang/3.0` 洁净格式升级**：全仓版本号升级至 `3.0.0`，磁盘格式升级至 `FORMAT_VERSION = "zhizhang/3.0"`，清除头条 `快图文` / `深图文` 等旧版兼容别名。
+
+### 模块化收口、CSS 整洁与类型加固
+- **长文件拆分与样式模块整理**：拆分 `pi-adapter.ts` → `pi-messages.ts`、`WorkflowStartForm.tsx` → `useWorkflowStartState.ts`、`studio-pages.css` → `command-palette.css` 与 `studio-library.css` → `technique-card.css`，消除全部接近 400 行边界的拥挤模块，保持全仓 `0` 个 `[G-size]` 提示。
+- **类型断言再收紧**：消除 `status.ts`、`health/index.ts`、`ledger/index.ts`、`prefs.ts`、`http-io.ts`、`web-server.ts` 等 12 处可避免的 `as` 断言，将 `scripts/any-baseline.json` 中 `as` 门禁基线从 `97` 进一步收紧至 `84`，并新增 `test/unit/core-primitives.test.mjs` 单元测试（全仓测试增至 `135` 项）。
+
 ## 2.3.1
 
 ### 写作工作流精简与方法论统一

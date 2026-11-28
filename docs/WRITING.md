@@ -139,7 +139,8 @@
 
 ## 6. 内置资产与方法论维护规范
 
-- 资产来源元数据登记于 `assets/sources.json`，文件校验清单位于 `assets/manifest.json`。
+- **唯一资产真源**：番茄长篇（`packages/fanqie/profiles/default/`，20 个文件）与今日头条（`packages/toutiao/profiles/default/`，31 个文件）的默认方法论方案是全仓唯一资产真源；旧版 `packages/*/skill/` 与 Python 资产文件已彻底清除，并由 `scripts/guard.mjs` `[G-assets]` 门禁永久禁止回流。
+- 资产来源元数据登记于 `assets/sources.json`（`schemaVersion: 3`），文件校验清单位于 `assets/manifest.json`。
 - 修改 `packages/fanqie/profiles/default/`、`packages/toutiao/profiles/default/` 或任意 `stage-map.json` 后，必须依次执行：
   1. `npm run assets -- manifest` 刷新校验清单；
   2. `npm run assets -- check` 校验文件哈希、来源版本以及所有 `stage-map.json` 引用的文件与二级标题切片均真实存在。

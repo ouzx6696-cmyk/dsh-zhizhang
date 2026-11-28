@@ -10,19 +10,19 @@
 
 ```text
 L3   apps/desktop (@zhizhang/desktop)
-       ├── main/       宿主无关组合根（app-runtime）、宿主抽象（platform）、56 条命令分发、IPC/RPC 处理器与后台服务
+       ├── main/       宿主无关组合根（app-runtime）、宿主抽象（platform）、56 条命令处理器、IPC/RPC 与后台服务
        ├── server/     Web 预览宿主（0.0.0.0:3000 HTTP RPC + SSE + 示例工作区初始化）
-       ├── session/    PI 只读会话引擎（仅 pi-adapter.ts 导入 @earendil-works/pi-*）
+       ├── session/    PI 只读会话引擎（仅 pi-adapter.ts 与 pi-messages.ts 导入 @earendil-works/pi-*）
        └── renderer/   柔和纸面 C2 React 渲染层（IPC / HTTP-SSE 自动桥接）
           │
 L2.5 packages/workbench (@zhizhang/workbench)
-       └── 56 条跨模式强类型命令契约（contract/）、稿纸阅读与源码编辑器、原子草稿暂存
+       └── 单一真源 56 条命令注册表（COMMAND_SPECS 自动派生类型、输入解析与权限策略）、稿纸阅读与源码编辑器、原子草稿暂存
           │
 L2   packages/fanqie (@zhizhang/fanqie)     packages/toutiao (@zhizhang/toutiao)
        └── 番茄长篇领域、卷-幕-章三级纲要、      └── 头条图文领域、纯 TypeScript 规则引擎、
            双层记忆库、动静分层上下文引擎、          四阶段文章流水线、原文逐字证据核验、
            单轨/多路线流水线、命令与只读工具         反刷分监测、发稿台账与只读工具
-       （两业务模式严格隔离，严禁互相依赖）
+       （两业务模式严格隔离，严禁互相依赖；唯一资产真源为各自 profiles/default/）
           │                                        │
 L1   packages/ui (@zhizhang/ui)
        └── 三层 CSS 令牌（palette / semantic / component）、纯 React 无障碍原语、
@@ -30,7 +30,7 @@ L1   packages/ui (@zhizhang/ui)
           │
 L0   packages/core (@zhizhang/core)
        └── 纯机制层：零外部依赖，仅允许 node:* 与包内相对导入，严禁出现业务模式词汇
-           （clock / errors / schema / fs / lock / journal / tool / pipeline /
+           （clock / errors / schema / fs / lock / journal / text / tool / pipeline /
              model / methods / paths / version）
 ```
 
@@ -38,12 +38,14 @@ L0   packages/core (@zhizhang/core)
 
 ## 2. 核心工程机制与单一公共基元
 
-### 2.1 共享基础基元收敛
-为避免各业务包与服务端重复造轮子，基础能力统一收敛在 `@zhizhang/core` 与对应领域层：
-- **`@zhizhang/core/schema`**：提供 `Parser` 组合子、单源 `toJsonSchema()` 与规范类型守卫 `isRecord(value)`，磁盘文件、IPC/RPC 参数与模型结构化响应全部走 Schema 校验，严禁裸 `JSON.parse(...) as T`。
-- **`@zhizhang/core/fs`**：提供 `atomicWrite`、`readJson`、`readTextIfExists`、`resolveInsideAsync`、`sha256`、`shortHash` 与规范文件系统错误守卫 `isEnoent(err)`，彻底消除零散 `(err as { code?: string }).code === "ENOENT"` 断言。
-- **`@zhizhang/core/journal`**：提供 `makeIntentWrite(file, after)`、`commitIntent` 与 `replayIntents`，供设定集提交、三级纲要保存、全书规划晋升与旧书导入复用同一套前置哈希构造逻辑。
-- **`@zhizhang/core/lock`**：提供 `createLockService`、`createSerialRunner`、`inspectStaleLocks`、`clearStaleLock` 与唯一进程存活探针 `isPidAlive`（写锁与租约共同复用）。
+### 2.1 同核公共基元与单源命令注册表
+为消除跨包重复实现并保证双模式内核同构，所有公共机制统一收口在 `@zhizhang/core` 与 `@zhizhang/workbench/contract`：
+- **`@zhizhang/core/schema`**：提供 `Parser` 组合子（`obj()` 原生支持可选字段推导与 `undefined` 键裁剪）、单源 `toJsonSchema()` 与规范类型守卫 `isRecord(value)`，磁盘文件、IPC/RPC 参数与模型结构化响应全部走 Schema 校验，严禁裸 `JSON.parse(...) as T`。
+- **`@zhizhang/core/fs`**：提供 `atomicWrite`、`readJson`、`readTextIfExists`、`resolveInsideAsync`、`sha256`、`shortHash`、规范文件错误守卫 `isEnoent(err)`，以及双模式共享乐观锁基元 `contentRevision` / `assertRevisionMatch`。
+- **`@zhizhang/core/text`**：提供引文定位与文本归一原语 `clipText`、`extractCjkCore`、`normalizeQuoteWhitespace`、`hasNormalizedQuote`、`locateQuote`，统一驱动拆书引文验证、番茄审读定位过滤与头条逐字证据核验。
+- **`@zhizhang/core/methods`**：提供 `loadProfile()` 并行/缓存加载器、`methodFor()` 安全切片器，以及双模式只读助手共享的 `createReadMethodTool()` 工厂。
+- **`@zhizhang/core/journal` & `@zhizhang/core/lock`**：提供 `makeIntentWrite`、`commitIntent`、`replayIntents`、`createLockService`、`createSerialRunner`、`inspectStaleLocks`、`clearStaleLock` 与唯一进程存活探针 `isPidAlive`。
+- **单源命令注册表（`@zhizhang/workbench/contract`）**：56 条跨模式命令通过 `defineCommand<Result>()({ input, access, refresh })` 在 `contract/{fanqie,library,toutiao,profiles}.ts` 一次声明，自动派生 `WorkbenchCommand`、`CommandInput<K>`、`CommandResult<K>`、`COMMAND_POLICY` 与 `parseCommandInput()`，彻底消除主进程与契约层多份平行表漂移。
 - **`@zhizhang/fanqie` 领域基元**：中文正文统计统一收口于 `packages/fanqie/src/domain/chapter.ts` 的 `countChineseWords`；三级纲要规范化与章纲合并统一收口于 `domain/plan.ts`。
 
 ### 2.2 统一错误模型
@@ -56,7 +58,7 @@ L0   packages/core (@zhizhang/core)
 - **Web 预览安全边界**（`apps/desktop/src/server/{web-server,http-io}.ts`）：监听 `0.0.0.0:3000`；所有 `POST /api/rpc/*` 校验同源 `Origin` 与 `application/json`；静态文件与 `/api/exports/:file` 全部走 `resolveInsideAsync` 路径沙箱；输出基础安全响应头且不阻断 iframe 预览。
 
 ### 2.4 磁盘格式、并发锁与原子意图
-- 统一磁盘格式为 `FORMAT_VERSION = "zhizhang/2.0"`（`packages/core/src/version.ts`），无法识别的格式统一抛出 `storage.format_unsupported`。
+- 统一磁盘格式为 `FORMAT_VERSION = "zhizhang/3.0"`（`packages/core/src/paths.ts`），无法识别的格式统一抛出 `storage.format_unsupported`。
 - **单文件写入**：全部经 `atomicWrite`（写临时文件 → 刷盘 → 原子重命名），密钥文件强制 `0o600` 权限。
 - **跨文件变更**：设定集提交、三级纲要保存、全书规划晋升、候选采纳、旧书批量导入与头条交稿均经 `LockService` 加锁并走 `commitIntent` 意图日志：写锁内校验 `beforeHash` 防静默覆盖，启动或恢复时经 `replayIntents` 在 `allowedRoots` 沙箱与写锁保护下安全回放。
 - **工作区单写者保护**：跨进程租约（`.zhizhang/lease.json`）防止多实例同时写入同一写作文件夹；只读窗口允许查阅并拦截全部写操作，作者确认后可显式接管。
@@ -72,7 +74,7 @@ L0   packages/core (@zhizhang/core)
 - **运行记录与目标并行加载**：`RunStore` 的 `readDir()` / `listAll()` 与 `recentTargets()` 均采用 `Promise.all` 并行 I/O；`pruneTerminal()` 在文件数未超上限时短路返回。
 
 ### 2.7 PI 只读助手会话内核
-- SDK 严格隔离在 `apps/desktop/src/session/pi-adapter.ts`（纯辅助逻辑拆分于 `pi-helpers.ts`）。
+- SDK 严格隔离在 `apps/desktop/src/session/pi-adapter.ts` 与 `pi-messages.ts`（纯辅助逻辑拆分于 `pi-helpers.ts`）。
 - `SessionManager` 按目标串行化 `send` / `compact` / `newConversation` / `view`；`turn-runner.ts` 对连续 `readonly: true` 工具自动并发批处理，非只读工具保持串行；单次工具返回超长自动截断至安全上限。
 - **作品创作画像预注入**（`apps/desktop/src/main/services/book-profile.ts`）：每轮会话自动把当前作品的紧凑画像（题材、节奏档、核心钩子/承诺、世界观铁律、激活文风规则或头条稿件状态）注入助手系统提示。
 - **只读与受控流程发起边界**：助手（`assistant` 角色）严格受限于只读查阅（含 `fanqie_read_method` 短别名与 `pace` 感知、完整 `foundation`/三级大纲统计与 `rollups` 读取、零调用上下文透视 `fanqie_preview_context`）、任务单草拟与受控流程发起（`fanqie_start_chapter`、`fanqie_start_book`、`fanqie_start_outline`、`fanqie_start_ledger` 等，均受工作区写锁门禁保护），严禁直接修改正文或设定集。
@@ -112,8 +114,8 @@ L0   packages/core (@zhizhang/core)
 
 - **`[G-core]`**：`@zhizhang/core` 仅导入 `node:*` 与包内相对路径，严禁出现 `fanqie` / `toutiao`。
 - **`[G-layer]` / `[G-facade]`**：`fanqie` 与 `toutiao` 严格隔离；`@zhizhang/ui` 不依赖业务模式或应用包；禁止深层 `packages/*/src/*` 导入。
-- **`[G-app]` / `[G-pi]`**：`session/` 与 `renderer/` 禁止导入 `main/`；`@earendil-works/pi-*` 仅允许出现在 `session/pi-adapter.ts`。
+- **`[G-app]` / `[G-pi]`**：`session/` 与 `renderer/` 禁止导入 `main/`；`@earendil-works/pi-*` 仅允许出现在 `session/pi-{adapter,messages}.ts`。
 - **`[G-type]` / `[G-error]` / `[G-exports]`**：`any = 0`、`! = 0`、`!: = 0`、`as` 受 `scripts/any-baseline.json` 约束只减不增；核心与服务端裸 `throw new Error(` 为 `0`；非 barrel 死导出 `unusedExports = 0`。
 - **`[G-size]`**：单个 `.ts` / `.tsx` / `.css` 文件保持在 400 行以内，超出即报提示，确保模块高内聚、易维护。
-- **`[G-copy]` / `[G-css]` / `[G-rules]` / `[G-docs]` / `[G-brand]`**：零 JSX 中文硬编码、非令牌 CSS 禁十六进制色、头条 `PASS_SCORE = 84` 与 `TITLE_MAX = 34` 严格单一真源于 `packages/toutiao/src/rules/constants.ts`、核心文档数 ≤ 6 份、无遗留品牌标识。
-- **`npm run assets -- check`**：校验 `assets/manifest.json` 全部文件 SHA-256 哈希、上游元数据版本，以及 `packages/{fanqie,toutiao}/profiles/default/stage-map.json` 中每一个文件引用与 `sections` 二级标题切片均有效存在。
+- **`[G-copy]` / `[G-css]` / `[G-rules]` / `[G-assets]` / `[G-docs]` / `[G-brand]`**：零 JSX 中文硬编码、非令牌 CSS 禁十六进制色、头条 `PASS_SCORE = 84` 与 `TITLE_MAX = 34` 严格单一真源于 `packages/toutiao/src/rules/constants.ts`、严禁旧版 `packages/*/skill` 目录及任意 `.py` 资产文件、核心文档数 ≤ 6 份、无遗留品牌标识。
+- **`npm run assets -- check`**：校验 `assets/sources.json`（`schemaVersion: 3`）、`assets/manifest.json` 全部文件 SHA-256 哈希，以及 `packages/{fanqie,toutiao}/profiles/default/stage-map.json` 中每一个文件引用与 `sections` 二级标题切片均有效存在。

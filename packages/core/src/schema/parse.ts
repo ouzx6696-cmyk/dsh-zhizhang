@@ -126,10 +126,29 @@ export function arr<T>(item: Parser<T>, opts?: { max?: number }): Parser<T[]> {
   );
 }
 
+type ObjOptionalKeys<S extends Record<string, Parser<unknown>>> = {
+  [K in keyof S]: unknown extends ReturnType<S[K]>
+    ? never
+    : undefined extends ReturnType<S[K]>
+      ? K
+      : never;
+}[keyof S];
+
+type ObjRequiredKeys<S extends Record<string, Parser<unknown>>> = Exclude<
+  keyof S,
+  ObjOptionalKeys<S>
+>;
+
+type ObjResult<S extends Record<string, Parser<unknown>>> = {
+  [K in ObjRequiredKeys<S>]: ReturnType<S[K]>;
+} & {
+  [K in ObjOptionalKeys<S>]?: Exclude<ReturnType<S[K]>, undefined>;
+};
+
 export function obj<S extends Record<string, Parser<unknown>>>(
   shape: S,
   opts: { strict?: boolean } = { strict: true },
-): Parser<{ [K in keyof S]: ReturnType<S[K]> }> {
+): Parser<ObjResult<S>> {
   const properties: Record<string, JsonSchema> = {};
   const required: string[] = [];
   for (const [key, parser] of Object.entries(shape)) {
@@ -158,9 +177,10 @@ export function obj<S extends Record<string, Parser<unknown>>>(
       }
       const out: Record<string, unknown> = {};
       for (const [key, parser] of Object.entries(shape)) {
-        out[key] = parser(raw[key], `${path}.${key}`);
+        const parsed = parser(raw[key], `${path}.${key}`);
+        if (parsed !== undefined) out[key] = parsed;
       }
-      return out as { [K in keyof S]: ReturnType<S[K]> };
+      return out as ObjResult<S>;
     },
     { schema },
   );

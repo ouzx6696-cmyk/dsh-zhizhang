@@ -47,11 +47,12 @@ npm run desktop:build
 ## 数据目录与隐私边界
 
 - **应用状态目录**：`~/.zhizhang/`（可用 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（`0600` 权限）、运行记录、会话历史、自定义方法论覆盖（`profiles/`）与去敏日志；不随写作文件夹同步或备份。
-- **本地写作文件夹**：统一采用 `zhizhang/2.0` 磁盘格式：
+- **本地写作文件夹**：统一采用 `zhizhang/3.0` 磁盘格式：
   - `.zhizhang/`：跨进程租约（`lease.json`）、写锁目录（`.zhizhang-lock/`）、原子意图日志（`intents/`）、未保存草稿暂存（`drafts/`）与回收站（`trash/`）。
   - `长篇/`：番茄长篇作品目录（`work.json`、`plan/` 三级纲要与提案隔离、`bible/` 实体铁律与阶段记忆、`chapters/`、`candidates/`、`sources/legacy-import/`）。
   - `头条/`：头条文章目录（`meta.json`、`sources/`、`drafts/`、`qa/`、`delivery.md`）与发稿台账 `ledger.csv`。
   - `拆书库/`：拆书原文来源与结构化技法参考卡。
+- **内置方法论资产**：唯一真源位于 `packages/{fanqie,toutiao}/profiles/default/`，由 `assets/sources.json`（`schemaVersion: 3`）与 `assets/manifest.json` 校验完整性，零旧版 `skill/` 与 Python 资产残留。
 
 ## 文档导航
 

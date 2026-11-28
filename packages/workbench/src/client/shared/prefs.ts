@@ -42,5 +42,5 @@ export function writePref(key: string, value: unknown): void {
 
 /** Constrain a stored value to an allowed set. */
 export function oneOf<T extends string>(value: string, allowed: readonly T[], fallback: T): T {
-  return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+  return allowed.find((item) => item === value) ?? fallback;
 }
