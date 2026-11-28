@@ -266,6 +266,64 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
   assert.equal(traced.matchedEntity?.id, "e-linchuan");
   assert.ok(traced.events.length >= 1);
 
+  const lockedRes = await run(ctx, mark("fanqie.bible.updateEntityLocks"), {
+    work,
+    entityId: "e-linchuan",
+    locked: ["左腕戴旧怀表"],
+  });
+  assert.deepEqual(lockedRes.locked, ["左腕戴旧怀表"]);
+
+  const rollupRes = await run(ctx, mark("fanqie.bible.upsertRollup"), {
+    work,
+    rollup: {
+      id: "rollup-act-v1-1-5",
+      scope: "act",
+      volume: 1,
+      title: "第一幕",
+      startChapter: 1,
+      endChapter: 5,
+      summary: "初入迷雾航线。",
+      keyTurns: ["夜航启程"],
+      openThreads: ["怀表来历"],
+    },
+  });
+  assert.equal(rollupRes.id, "rollup-act-v1-1-5");
+
+  const emptyPlan = await run(ctx, mark("fanqie.plan.get"), { work });
+  assert.deepEqual(emptyPlan.volumes, []);
+  const savedPlan = await run(ctx, mark("fanqie.plan.save"), {
+    work,
+    volumes: [
+      {
+        volume: 1,
+        title: "第一卷 迷雾航线",
+        summary: "出航遇险",
+        startChapter: 1,
+        endChapter: 10,
+        acts: [{ id: "v1-a1", title: "第一幕", startChapter: 1, endChapter: 5, goal: "启航" }],
+      },
+    ],
+    outlines: [
+      {
+        position: 2,
+        volume: 1,
+        actId: "v1-a1",
+        title: "雾中灯塔",
+        synopsis: "林川发现废弃灯塔信号",
+        conflict: "暗礁阻路",
+        hook: "灯光拼出摩尔斯电码",
+      },
+    ],
+  });
+  assert.equal(savedPlan.volumes.length, 1);
+  assert.equal(savedPlan.outlines.length, 1);
+
+  const createdCh = await run(ctx, mark("fanqie.chapter.createFromOutline"), { work, position: 2 });
+  assert.equal(createdCh.id, "ch-002");
+  const ctxPreview = await run(ctx, mark("fanqie.context.preview"), { work, chapterId: "ch-002" });
+  assert.equal(ctxPreview.outlineSource, "book-outline");
+  assert.equal(ctxPreview.volumeTitle, "第一卷 迷雾航线");
+
   const legacyTxt = path.join(roots.fanqie, "old-sample.txt");
   await fs.writeFile(legacyTxt, "第一章 旧书开局\n\n这是导入的第一章正文内容。", "utf8");
   const previewed = await run(ctx, mark("fanqie.work.previewLegacy"), {
@@ -626,9 +684,9 @@ test("拆书库命令：导入、列出、读卡；拆解经流水线发起，�
   assert.equal(dissectCalls[0].target.path, roots.library);
 });
 
-test("命令分派覆盖契约里的全部 50 条命令，读写策略齐全，未知命令被拒绝", async () => {
+test("命令分派覆盖契约里的全部 56 条命令，读写策略齐全，未知命令被拒绝", async () => {
   const all = Object.keys(desk.COMMAND_POLICY);
-  assert.equal(all.length, 50);
+  assert.equal(all.length, 56);
   for (const command of all) assert.equal(desk.isWorkbenchCommand(command), true, command);
   assert.deepEqual(
     all.filter((c) => !covered.has(c)),

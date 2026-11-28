@@ -68,6 +68,24 @@ export interface DesktopState {
   lastSavedAt: string;
   /** 采纳候选稿后的可撤销快照：点击“撤销采纳”即可恢复采纳前正文。 */
   adoptedUndo: AdoptedUndo | null;
+  /** 助手任务单同步到流水线表单的待填充草稿（消费后清空）。 */
+  pendingBrief: PendingBrief | null;
+  /** 当前运行中流水线阶段的实时输出尾段预览。 */
+  runStream: RunStreamState | null;
+}
+
+export interface RunStreamState {
+  runId: string;
+  stageId: string;
+  text: string;
+}
+
+export interface PendingBrief {
+  chapterId?: string;
+  goal?: string;
+  beats?: string;
+  keep?: string;
+  avoid?: string;
 }
 
 export interface AdoptedUndo {
@@ -122,6 +140,8 @@ export const desktopStore = createStore<DesktopState>({
   dockSplit: true,
   lastSavedAt: "",
   adoptedUndo: null,
+  pendingBrief: null,
+  runStream: null,
 });
 
 export function useDesktop<R>(selector: (state: DesktopState) => R): R {

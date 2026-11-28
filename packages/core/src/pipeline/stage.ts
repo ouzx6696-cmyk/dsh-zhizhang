@@ -51,9 +51,9 @@ export interface StageSpec<
   role: Role;
   method?: {
     stage: string;
-    vars?(ctx: RunCtx<Req, State>): Record<string, string | undefined>;
+    vars?(ctx: RunCtx<Req, State>, branchIndex?: number): Record<string, string | undefined>;
   };
-  input(ctx: RunCtx<Req, State>): I | Promise<I>;
+  input(ctx: RunCtx<Req, State>, branchIndex?: number): I | Promise<I>;
   shape: string;
   format: "text" | "json";
   parse(raw: string): O;
@@ -76,11 +76,12 @@ export interface StageRunner<
 }
 
 export interface PipelineEvent {
-  type: "stage.start" | "stage.done" | "stage.failed";
+  type: "stage.start" | "stage.delta" | "stage.done" | "stage.failed";
   runId: string;
   stageId: string;
   title?: string;
   role: string;
+  delta?: string;
   at: string;
 }
 

@@ -12,14 +12,16 @@ export async function decideRun(
   chapter: string,
   decision: "apply" | "discard",
   sides: CompareSides | null,
+  candidateId?: string,
 ): Promise<RunSummary> {
+  const chosenCandidateId = candidateId || run.id;
   // 章节候选稿：先经写作区命令落盘（采纳写正文 / 放弃记拒收），再结束这次运行。
   if (hasCandidate(run.kind) && chapter && sides) {
     if (decision === "apply") {
       const res = await desktop.workbench("fanqie.candidate.accept", {
         work: target.path,
         chapter,
-        candidateId: run.id,
+        candidateId: chosenCandidateId,
         base: sides.official.revision,
       });
       if (res.staleDownstreamCandidates && res.staleDownstreamCandidates.length > 0) {
@@ -32,7 +34,7 @@ export async function decideRun(
       await desktop.workbench("fanqie.candidate.reject", {
         work: target.path,
         chapter,
-        candidateId: run.id,
+        candidateId: chosenCandidateId,
       });
     }
   }

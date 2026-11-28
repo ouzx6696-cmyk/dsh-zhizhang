@@ -11,6 +11,8 @@ import type {
   Bible,
   BibleOp,
   BibleView,
+  Entity,
+  MemoryRollup,
   PendingItem,
   Provenance,
 } from "../bible/types.js";
@@ -48,6 +50,23 @@ export async function decideBiblePending(
   lock: LockService = createLockService(systemClock),
 ): Promise<void> {
   return createBibleStore(lock).decide(workPath, id, decision);
+}
+
+export async function updateEntityLockedRules(
+  workPath: string,
+  entityId: string,
+  locked: string[],
+  lock: LockService = createLockService(systemClock),
+): Promise<Entity> {
+  return createBibleStore(lock).updateEntityLocks(workPath, entityId, locked);
+}
+
+export async function upsertMemoryRollup(
+  workPath: string,
+  rollup: Omit<MemoryRollup, "provenance"> & { provenance?: Provenance },
+  lock: LockService = createLockService(systemClock),
+): Promise<MemoryRollup> {
+  return createBibleStore(lock).upsertRollup(workPath, rollup);
 }
 
 export async function auditBible(

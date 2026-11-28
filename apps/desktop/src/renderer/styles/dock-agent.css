@@ -138,8 +138,7 @@
   }
 
   .zz-agent__welcome-icon,
-  .zz-agent__welcome > p,
-  .zz-suggest__text span {
+  .zz-agent__welcome > p {
     display: none;
   }
 }
@@ -216,6 +215,22 @@
   color: var(--zz-text-3);
   font-size: 11px;
   line-height: 1.4;
+}
+
+@container agent-list (max-height: 220px) {
+  .zz-agent__welcome {
+    justify-content: flex-start;
+    padding: var(--zz-space-1) 0;
+  }
+
+  .zz-suggest__text span {
+    display: none;
+  }
+
+  .zz-suggest__item {
+    min-height: 34px;
+    padding: 6px 10px;
+  }
 }
 
 .zz-agent__status {

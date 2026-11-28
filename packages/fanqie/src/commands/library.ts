@@ -2,7 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, resolveResourcePath, readJson, readTextIfExists } from "@zhizhang/core/fs";
+import {
+  atomicWrite,
+  isEnoent,
+  resolveResourcePath,
+  readJson,
+  readTextIfExists,
+} from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { arr, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
@@ -78,7 +84,7 @@ export async function listLibrarySources(libraryRoot: string): Promise<LibrarySo
   try {
     files = await fs.readdir(sourcesDir);
   } catch (err) {
-    if ((err as { code?: string }).code === "ENOENT") return [];
+    if (isEnoent(err)) return [];
     throw new AppError("storage.io", `无法读取拆书库目录：${sourcesDir}`, { sourcesDir });
   }
 

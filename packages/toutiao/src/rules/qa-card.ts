@@ -1,7 +1,7 @@
 /**
  * 头条立项卡校验与端到端质检入口（纯 TypeScript 实现）。
  */
-import fs from "node:fs/promises";
+import { isRecord } from "@zhizhang/core/schema";
 import {
   ADAPT_WAYS,
   DRIVERS,
@@ -19,6 +19,7 @@ import {
   lineOf,
 } from "./constants.js";
 import { readLedgerFile } from "./ledger-store.js";
+import { asList, asStr, loadCardFile, QAInputError } from "./qa-card-schema.js";
 import { checkHomogeneity, loadHistory } from "./qa-homogeneity.js";
 import {
   loadManuscript,
@@ -29,90 +30,11 @@ import {
 } from "./qa-parse.js";
 import { analyzeManuscript, type QaReport } from "./qa-score.js";
 
+export { loadCardFile, QAInputError };
+
 const SAMPLE_NAME_SET = new Set<string>(SAMPLE_NAMES);
 const ADAPT_WAY_SET = new Set<string>(ADAPT_WAYS);
 const MOTIF_SET = new Set<string>(MOTIFS);
-
-export class QAInputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "QAInputError";
-  }
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function asStr(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function asList(value: unknown): unknown[] {
-  if (!value) return [];
-  return Array.isArray(value) ? value : [value];
-}
-
-const CARD_STRING_FIELDS = [
-  "内容线",
-  "体裁",
-  "主驱动",
-  "主问题",
-  "主标题",
-  "垂类",
-  "人群",
-  "故事",
-  "母题",
-  "母体",
-  "改编方式",
-  "主数字",
-  "主数字出处",
-] as const;
-
-function validateCardTypes(card: unknown): Record<string, unknown> {
-  if (!isPlainRecord(card)) throw new QAInputError("立项卡须为对象");
-  for (const key of CARD_STRING_FIELDS) {
-    if (key in card && typeof card[key] !== "string") {
-      throw new QAInputError(`立项卡 ${key} 须为文本`);
-    }
-  }
-  for (const [key, fields] of [
-    ["延伸", ["起始小标题", "接的问题", "接法"]],
-    ["锚点人物", ["名字"]],
-  ] as const) {
-    if (!(key in card)) continue;
-    const val = card[key];
-    if (!isPlainRecord(val)) throw new QAInputError(`立项卡 ${key} 须为对象`);
-    for (const field of fields) {
-      if (field in val && typeof val[field] !== "string") {
-        throw new QAInputError(`立项卡 ${key}.${field} 须为文本`);
-      }
-    }
-  }
-  if ("蓝图" in card) {
-    const bp = card["蓝图"];
-    if (
-      !Array.isArray(bp) ||
-      bp.some(
-        (row) => !isPlainRecord(row) || ("小标题" in row && typeof row["小标题"] !== "string"),
-      )
-    ) {
-      throw new QAInputError("立项卡 蓝图须为对象数组，小标题须为文本");
-    }
-  }
-  return card;
-}
-
-export async function loadCardFile(cardPath: string): Promise<Record<string, unknown>> {
-  try {
-    const raw = await fs.readFile(cardPath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return validateCardTypes(parsed);
-  } catch (err) {
-    if (err instanceof QAInputError) throw err;
-    throw new QAInputError(`读不到立项卡：${err instanceof Error ? err.message : String(err)}`);
-  }
-}
 
 function daysAgo(dateStr: string | undefined, todayMs: number): number | null {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
@@ -156,7 +78,7 @@ function checkCardAgainstDraft(
   }
 
   if (GENRE_MODE[genre] === "long") {
-    const ext = isPlainRecord(card["延伸"]) ? card["延伸"] : {};
+    const ext = isRecord(card["延伸"]) ? card["延伸"] : {};
     const startH = asStr(ext["起始小标题"]).trim();
     const followQ = asStr(ext["接的问题"]).trim();
     if (!startH) out.push(["fail", "长图文立项卡要写“延伸.起始小标题”"]);
@@ -177,7 +99,7 @@ function checkCardAgainstDraft(
       if (!split) {
         out.push(["fail", `正文里找不到延伸节小标题“${startH}”`]);
       } else {
-        const anchor = isPlainRecord(card["锚点人物"]) ? card["锚点人物"] : {};
+        const anchor = isRecord(card["锚点人物"]) ? card["锚点人物"] : {};
         const nm = asStr(anchor["名字"]).trim();
         if (nm && !split[1].join("\n").includes(nm)) {
           out.push(["warn", `延伸节里“${nm}”没再出现：延伸要接着同一个人或同一个问题往下走`]);
@@ -190,7 +112,7 @@ function checkCardAgainstDraft(
     const hs = headings.map(normH);
     const miss: string[] = [];
     for (const row of card["蓝图"]) {
-      const sub = isPlainRecord(row) ? asStr(row["小标题"]) : "";
+      const sub = isRecord(row) ? asStr(row["小标题"]) : "";
       if (!sub) continue;
       const nsub = normH(sub);
       if (!hs.some((h) => h && (h.includes(nsub) || nsub.includes(h)))) miss.push(sub);
@@ -203,7 +125,7 @@ function checkCardAgainstDraft(
     }
   }
 
-  const anchor = isPlainRecord(card["锚点人物"]) ? card["锚点人物"] : {};
+  const anchor = isRecord(card["锚点人物"]) ? card["锚点人物"] : {};
   const name = asStr(anchor["名字"]).trim();
   if (!name) {
     out.push(["warn", "立项卡没写锚点人物名字"]);
@@ -361,9 +283,9 @@ export async function evaluateDraftFile(args: {
       "缺少标题（--title、文内 # 一级标题或立项卡主标题）；微头条请加 --mode micro",
     );
   }
-  const extObj = card && isPlainRecord(card["延伸"]) ? card["延伸"] : undefined;
+  const extObj = card && isRecord(card["延伸"]) ? card["延伸"] : undefined;
   const extStart = extObj ? asStr(extObj["起始小标题"]) : "";
-  const anchorObj = card && isPlainRecord(card["锚点人物"]) ? card["锚点人物"] : undefined;
+  const anchorObj = card && isRecord(card["锚点人物"]) ? card["锚点人物"] : undefined;
   const names = anchorObj ? [asStr(anchorObj["名字"])] : [];
 
   const report = analyzeManuscript({

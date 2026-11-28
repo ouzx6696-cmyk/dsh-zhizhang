@@ -212,3 +212,19 @@
 .zz-bible > .zz-btn {
   align-self: flex-start;
 }
+
+.zz-stage-stream {
+  max-height: 112px;
+  margin: var(--zz-space-2) 0 0;
+  padding: var(--zz-space-2);
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-paper);
+  color: var(--zz-text-2);
+  font-family: var(--zz-font-paper);
+  font-size: var(--zz-text-caption);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+}

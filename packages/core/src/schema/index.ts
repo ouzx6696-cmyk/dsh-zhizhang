@@ -3,6 +3,7 @@ export {
   bool,
   desc,
   int,
+  isRecord,
   lit,
   nullable,
   num,

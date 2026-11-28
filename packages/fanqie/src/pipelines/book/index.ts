@@ -14,15 +14,16 @@ import {
   type RunCtx,
   type RunRecord,
 } from "@zhizhang/core/pipeline";
+import { isRecord } from "@zhizhang/core/schema";
 import { readLibraryCards, readWorkReferenceBindings } from "../../commands/library.js";
-import { applyBookPlan, isRecord, proposalDirOf, resolveBookPlanChoice } from "./apply.js";
+import { applyBookPlan, proposalDirOf, resolveBookPlanChoice } from "./apply.js";
 import {
   BookPipelineReq,
   type BookPipelineState,
   type BookPlanResult,
   type BookReq,
 } from "./schemas.js";
-import { cardStage, foundationStage, outlineStage, structureStage } from "./stages.js";
+import { conceptStage, outlineStage, structureStage } from "./stages.js";
 
 export * from "./schemas.js";
 export * from "./stages.js";
@@ -112,10 +113,9 @@ export const bookPipeline: PipelineDefinition<BookReq, BookPlanResult, BookPipel
         estimate: prefix.reduce((sum, b) => sum + b.tokens, 0),
       };
 
-      const card = await runner.stage(cardStage, packet);
+      const concept = await runner.stage(conceptStage, packet);
+      const { card, foundation } = concept;
       ctx.state.card = card;
-
-      const foundation = await runner.stage(foundationStage, packet);
       ctx.state.foundation = foundation;
 
       const structure = await runner.stage(structureStage, packet);

@@ -2,17 +2,15 @@ import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, resolveResourcePath, readTextIfExists, sha256 } from "@zhizhang/core/fs";
-import type { ContextPacket, DeliveryReceipt, PipelineDefinition } from "@zhizhang/core/pipeline";
+import { createLockService } from "@zhizhang/core/lock";
+import type { DeliveryReceipt, PipelineDefinition } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
 import { obj, opt, str, type Infer } from "@zhizhang/core/schema";
-import { parseChapterMarkdown } from "../../domain/chapter.js";
+import { createBibleStore } from "../../bible/store.js";
 import { reviewChapter } from "../../commands/chapter.js";
-import {
-  continuityStage,
-  makeReviewStage,
-  type ReviewIssue,
-  type ReviewResult,
-} from "../chapter/index.js";
+import { parseChapterMarkdown } from "../../domain/chapter.js";
+import { makeReviewStage, type ReviewIssue, type ReviewResult } from "../chapter/index.js";
+import { buildContinuityContextPacket } from "../chapter/review-context.js";
 
 export const ReviewPipelineReq = obj({
   chapterId: str({ min: 1 }),
@@ -41,10 +39,16 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
       clock,
       lock: env?.lock,
       budget: env?.budget,
+      profileId: env?.profileId,
+      profile: env?.profile,
+      profileRoots: env?.profileRoots,
     };
   },
   async run(runner, ctx) {
     const req = ctx.request;
+    const clock = ctx.clock ?? systemClock;
+    const lock = ctx.lock ?? createLockService(clock);
+    const bibleStore = createBibleStore(lock, clock);
     const prepared = await runner.local("prepare", async () => {
       const chapterPath = resolveResourcePath(ctx.target.path, "chapters", `${req.chapterId}.md`);
       const raw = await readTextIfExists(chapterPath);
@@ -54,50 +58,36 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
         });
       }
       const doc = parseChapterMarkdown(raw);
+      const title = doc.meta.title || req.chapterId;
+      const continuity = await buildContinuityContextPacket({
+        workPath: ctx.target.path,
+        chapterId: req.chapterId,
+        title,
+        body: doc.body,
+        outline: doc.meta.outline,
+        note: req.note,
+        budget: ctx.budget?.inputBudget,
+        bibleStore,
+      });
       return {
-        title: doc.meta.title || req.chapterId,
+        title,
         body: doc.body,
         revision: doc.meta.revision,
+        pace: continuity.pace,
+        packet: continuity.packet,
       };
     });
 
-    ctx.state.currentDraft = prepared;
-    const packet: ContextPacket = {
-      prefix: [
-        {
-          id: "review-target",
-          layer: 0,
-          text: `# ${prepared.title}\n\n${prepared.body}`,
-          required: true,
-          tokens: Math.ceil(prepared.body.length / 2),
-          reason: "待审读章节正文",
-          source: { kind: "chapter", ref: req.chapterId },
-        },
-      ],
-      suffix: req.note
-        ? [
-            {
-              id: "author-note",
-              layer: 0,
-              text: `【审读侧重点】\n${req.note}`,
-              required: true,
-              tokens: Math.ceil(req.note.length / 2),
-              reason: "作者附言",
-              source: { kind: "author", ref: "note" },
-            },
-          ]
-        : [],
-      omitted: [],
-      estimate: Math.ceil(prepared.body.length / 2),
-    };
+    ctx.state.currentDraft = { title: prepared.title, body: prepared.body };
+    ctx.state.pace = prepared.pace;
 
-    const continuity = await runner.stage(continuityStage, packet);
-    const review = await runner.stage(makeReviewStage(1), packet);
+    const review = await runner.stage(makeReviewStage(1), prepared.packet);
+    const continuityIssues = review.issues.filter((i) => i.kind === "continuity");
 
     return {
       chapterId: req.chapterId,
       title: prepared.title,
-      continuityIssues: continuity.issues,
+      continuityIssues,
       review,
     };
   },
@@ -116,11 +106,12 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
     const reportPath = path.join(outDir, `${ctx.runId}.review.json`);
     await atomicWrite(reportPath, payload);
     await atomicWrite(marker, buildDeliveryMarker(ctx.runId, payload));
+    const readerCount = res.review.issues.length - res.continuityIssues.length;
     return {
       runId: ctx.runId,
       deliveredPaths: [reportPath],
       contentHash: sha256(payload),
-      summary: `审读完成（${res.review.verdict}），发现连续性问题 ${res.continuityIssues.length} 项、正文问题 ${res.review.issues.length} 项`,
+      summary: `审读完成（${res.review.verdict}），发现连续性问题 ${res.continuityIssues.length} 项、阅读问题 ${readerCount} 项`,
     };
   },
   async recover(record, ctx) {
@@ -137,8 +128,7 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
     const req = ReviewPipelineReq(ctx.request);
     const prepared = obj({ revision: str() }, { strict: false })(ctx.state.prepare);
     const review = makeReviewStage(1).parse(JSON.stringify(ctx.state.review));
-    const continuity = continuityStage.parse(JSON.stringify(ctx.state["continuity-check"]));
-    const issues = [...continuity.issues, ...review.issues];
+    const issues = review.issues;
     await reviewChapter(
       ctx.target.path,
       {

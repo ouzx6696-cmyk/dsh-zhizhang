@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readJson } from "@zhizhang/core/fs";
+import { atomicWrite, isEnoent, readJson } from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { createWorkLayout, readWorkMeta, WorkMetaSchema, type WorkMeta } from "../storage/work.js";
 
@@ -46,7 +46,7 @@ export async function listWorks(worksRoot: string): Promise<WorkSummary[]> {
   try {
     entries = await fs.readdir(worksRoot, { withFileTypes: true });
   } catch (err) {
-    if ((err as { code?: string }).code === "ENOENT") return [];
+    if (isEnoent(err)) return [];
     throw new AppError("storage.io", `无法读取作品目录：${worksRoot}`, { worksRoot });
   }
 

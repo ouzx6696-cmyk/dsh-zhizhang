@@ -19,6 +19,8 @@ export function opSummary(op: BibleOp): string {
       return `${C.bible.kind.knowledge} · ${op.row.holder}（${op.row.level}）${op.row.fact}`;
     case "chapter.record":
       return `${C.bible.kind.chapter} · ${op.record.summary}`;
+    case "rollup.upsert":
+      return `${C.bible.kind.rollup} · ${op.rollup.title}`;
     default: {
       const never: never = op;
       return never;

@@ -10,34 +10,37 @@ import { readTextIfExists } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
 import { loadProfile, methodFor } from "@zhizhang/core/methods";
 import type { ModeTarget } from "@zhizhang/core/pipeline";
-import { arr, bool, desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
-import {
-  assertWorkspaceWritable,
-  defineTool,
-  type Role,
-  type ToolCtx,
-  type ToolDefinition,
-} from "@zhizhang/core/tool";
+import { desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { defineTool, type Role, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { createBibleStore } from "../bible/store.js";
 import { listCandidates, readCandidate } from "../commands/candidate.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
-import { WritingBriefSchema } from "../pipelines/chapter/schemas.js";
+import { readWorkPlan } from "../commands/plan.js";
+import { previewChapterContext } from "../pipelines/chapter/prepare.js";
+import { resolveWorkPace } from "../pipelines/chapter/review-context.js";
 import { readWorkMeta } from "../storage/work.js";
 import { fanqieInsightTools } from "./assistant-insights.js";
+import { fanqiePipelineTools } from "./assistant-pipelines.js";
 
 const DEFAULT_MAX_CHARS = 6000;
+
+const STAGE_ALIASES: Record<string, string> = {
+  concept: "fanqie.book.concept",
+  structure: "fanqie.book.structure",
+  outline: "fanqie.book.outline",
+  beats: "fanqie.chapter.beats",
+  draft: "fanqie.chapter.draft",
+  select: "fanqie.chapter.select",
+  review: "fanqie.chapter.review",
+  revise: "fanqie.chapter.revise",
+  ledger: "fanqie.ledger.extract",
+  dissect: "library.dissect",
+};
 
 function clip(text: string, max: number): { text: string; truncated: boolean } {
   return text.length > max
     ? { text: text.slice(0, max), truncated: true }
     : { text, truncated: false };
-}
-
-function requireHost(ctx: ToolCtx) {
-  if (!ctx.host) {
-    throw new AppError("gate.denied", "当前会话不能发起流水线");
-  }
-  return ctx.host;
 }
 
 const ChapterArgs = obj({
@@ -54,45 +57,17 @@ const CandidateArgs = obj({
   candidateId: desc(str({ min: 1 }), "候选 id"),
   maxChars: desc(opt(int({ min: 200, max: 40000 })), "最多返回的字数，缺省 6000"),
 });
-const MethodArgs = obj({ stage: desc(str({ min: 1 }), "阶段 id") });
-const StartChapterArgs = obj({
-  chapterId: desc(str({ min: 1 }), "要写的章节 id"),
-  note: desc(opt(str({ max: 2000 })), "作者的写作要求"),
-  grade: desc(opt(lit("economy", "standard", "premium")), "写作档位"),
-  continueFromExisting: desc(opt(bool), "基于本章已有正文从断点续写后半段"),
-  previousCandidateId: desc(opt(str({ min: 1 })), "指定上一章某份候选稿作为续写上下文"),
-  brief: desc(
-    opt(WritingBriefSchema),
-    "结构化写作任务单（目标/确认节拍/必须保留句/规避项/参考卡）",
+const MethodArgs = obj({
+  stage: desc(
+    str({ min: 1 }),
+    "阶段名或简称，例如 concept/structure/outline/beats/draft/select/review/revise/ledger 或完整阶段 id",
   ),
+  pace: desc(opt(lit("fast", "steady", "slow")), "可选节奏档位，默认按本书书卡自动识别"),
 });
-const StartReviewArgs = obj({
-  chapterId: desc(str({ min: 1 }), "章节 id"),
-  note: desc(opt(str({ max: 2000 })), "审读侧重点"),
-});
-const StartReviseArgs = obj({
-  chapterId: desc(str({ min: 1 }), "章节 id"),
-  mode: desc(
-    opt(lit("revise", "deai", "polish")),
-    "修稿模式：revise(问题修订) / deai(去AI腔) / polish(轻润色)",
-  ),
-  note: desc(opt(str({ max: 2000 })), "修改要求（deai/polish 模式可省略）"),
-  issues: opt(
-    arr(
-      obj({
-        kind: lit("continuity", "reader"),
-        quote: str(),
-        issue: str({ min: 1 }),
-        fix: str({ min: 1 }),
-      }),
-      { max: 20 },
-    ),
-  ),
-});
-const StartHealthArgs = obj({ upToChapter: desc(int({ min: 1 }), "体检截至的章序号") });
-const OpenCompareArgs = obj({
-  chapterId: desc(str({ min: 1 }), "章节 id"),
-  candidateId: desc(str({ min: 1 }), "候选 id"),
+const PreviewContextArgs = obj({
+  chapterId: desc(str({ min: 1 }), "章节 id，例如 ch-003"),
+  note: desc(opt(str({ max: 2000 })), "可选写作要求"),
+  grade: desc(opt(lit("economy", "standard", "premium")), "可选档位"),
 });
 const NoArgs = obj({});
 
@@ -119,21 +94,35 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
 
   const workInfoTool = defineTool({
     name: "fanqie_work_info",
-    description: "读取作品信息：书名、档位、方法方案、作品设置与卷章结构。",
+    description:
+      "读取作品信息：书名、档位、方法方案、作品设置、书卡、创作基石与卷/幕/章三级纲要概览。",
     params: NoArgs,
     roles: ["assistant"],
     readonly: true,
-    async run() {
-      const meta = await readWorkMeta(work);
-      const structureRaw = await readTextIfExists(path.join(work, "plan", "structure.json"));
-      const cardRaw = await readTextIfExists(path.join(work, "plan", "card.json"));
+    async run(_args, ctx: ToolCtx) {
+      const [meta, structureRaw, cardRaw, foundationRaw, plan, bible] = await Promise.all([
+        readWorkMeta(work),
+        readTextIfExists(path.join(work, "plan", "structure.json")),
+        readTextIfExists(path.join(work, "plan", "card.json")),
+        readTextIfExists(path.join(work, "plan", "foundation.json")),
+        readWorkPlan(work).catch(() => ({ volumes: [], outlines: [] })),
+        bibleFor(ctx)
+          .read(work)
+          .catch(() => undefined),
+      ]);
+      const actsCount = plan.volumes.reduce((sum, v) => sum + v.acts.length, 0);
       return {
         title: meta.title,
         grade: meta.grade,
         profile: meta.profile,
         settings: meta.settings,
+        volumesCount: plan.volumes.length,
+        actsCount,
+        outlinesCount: plan.outlines.length,
+        rollupsCount: bible?.rollups?.length ?? 0,
         structure: structureRaw ? clip(structureRaw, 4000).text : "[]",
         card: cardRaw ? clip(cardRaw, 4000).text : null,
+        foundation: foundationRaw ? clip(foundationRaw, 4000).text : null,
       };
     },
   });
@@ -178,6 +167,8 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
           name: e.name,
           aliases: e.aliases,
           summary: e.summary,
+          locked: e.locked,
+          global: Boolean(e.global),
         })),
         states: view.states.map((s) => ({
           entity: s.entity,
@@ -200,6 +191,14 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
           holder: k.holder,
           level: k.level,
           since: k.since,
+        })),
+        rollups: (view.rollups ?? []).map((r) => ({
+          id: r.id,
+          scope: r.scope,
+          title: r.title,
+          startChapter: r.startChapter,
+          endChapter: r.endChapter,
+          summary: r.summary,
         })),
         pending: all.pending.length,
       };
@@ -245,7 +244,8 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
 
   const readMethodTool = defineTool({
     name: "fanqie_read_method",
-    description: "查阅当前方法方案中某个阶段取用的方法原文（例如 draft、review、revise、beats）。",
+    description:
+      "查阅当前方法方案中某个阶段取用的方法原文（支持简称 draft/review/revise/beats/concept/structure/outline/ledger 或完整阶段 id）。",
     params: MethodArgs,
     roles: ["assistant"],
     readonly: true,
@@ -253,7 +253,9 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
       if (!ctx.profileRoots) throw new AppError("input.not_found", "未配置方法方案目录");
       const meta = await readWorkMeta(work);
       const profile = await loadProfile("fanqie", meta.profile, ctx.profileRoots);
-      const method = methodFor(profile, args.stage);
+      const stage = STAGE_ALIASES[args.stage.trim()] ?? args.stage.trim();
+      const pace = args.pace ?? (await resolveWorkPace(work));
+      const method = methodFor(profile, stage, { pace });
       if (!method.text) {
         throw new AppError("input.not_found", `方案中没有阶段 ${args.stage} 的方法`, {
           stage: args.stage,
@@ -262,92 +264,31 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
       }
       return {
         profile: profile.id,
-        stage: args.stage,
+        stage,
+        pace,
         text: clip(method.text, 8000).text,
         omitted: method.omitted,
       };
     },
   });
 
-  const startChapterTool = defineTool({
-    name: "fanqie_start_chapter",
-    description: "发起章节流水线（支持全新起稿或半章断点续写），结果交付为候选稿，不改正文。",
-    params: StartChapterArgs,
+  const previewContextTool = defineTool({
+    name: "fanqie_preview_context",
+    description:
+      "零模型调用预览指定章节的上下文包分层预算、静态前缀/动态后缀构成、命中实体与裁剪项。",
+    params: PreviewContextArgs,
     roles: ["assistant"],
-    async run(args: Infer<typeof StartChapterArgs>, ctx: ToolCtx) {
-      assertWorkspaceWritable(ctx.readonly);
-      const request = {
-        chapterId: args.chapterId,
-        ...(args.note ? { note: args.note } : {}),
-        ...(args.grade ? { grade: args.grade } : {}),
-        ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
-        ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
-        ...(args.brief ? { brief: args.brief } : {}),
-      };
-      return requireHost(ctx).startPipeline("fanqie.chapter", request);
-    },
-  });
-
-  const startReviewTool = defineTool({
-    name: "fanqie_start_review",
-    description: "派独立编辑审读指定章节（发起审读流水线），审读报告交付到候选目录。",
-    params: StartReviewArgs,
-    roles: ["assistant"],
-    async run(args: Infer<typeof StartReviewArgs>, ctx: ToolCtx) {
-      assertWorkspaceWritable(ctx.readonly);
-      return requireHost(ctx).startPipeline("fanqie.review", {
-        chapterId: args.chapterId,
-        ...(args.note ? { note: args.note } : {}),
-      });
-    },
-  });
-
-  const startReviseTool = defineTool({
-    name: "fanqie_start_revise",
-    description: "发起定向修订、去 AI 腔或轻润色流水线；结果交付为候选稿，由作者对照采纳。",
-    params: StartReviseArgs,
-    roles: ["assistant"],
-    async run(args: Infer<typeof StartReviseArgs>, ctx: ToolCtx) {
-      assertWorkspaceWritable(ctx.readonly);
-      const mode = args.mode ?? "revise";
-      if (mode === "revise" && !args.note?.trim() && !(args.issues && args.issues.length > 0)) {
-        throw new AppError("input.invalid", "问题修订模式需提供修改要求或问题列表", {
-          field: "note",
-        });
-      }
-      return requireHost(ctx).startPipeline("fanqie.revise", {
-        chapterId: args.chapterId,
-        ...(args.mode ? { mode: args.mode } : {}),
-        ...(args.note ? { note: args.note } : {}),
-        ...(args.issues ? { issues: args.issues } : {}),
-      });
-    },
-  });
-
-  const startHealthTool = defineTool({
-    name: "fanqie_start_health",
-    description: "发起全书体检流水线（截至第 N 章），报告写入 plan/health。",
-    params: StartHealthArgs,
-    roles: ["assistant"],
-    async run(args: Infer<typeof StartHealthArgs>, ctx: ToolCtx) {
-      assertWorkspaceWritable(ctx.readonly);
-      return requireHost(ctx).startPipeline("fanqie.health", { upToChapter: args.upToChapter });
-    },
-  });
-
-  const openCompareTool = defineTool({
-    name: "fanqie_open_compare",
-    description: "在中栏打开正文与候选稿的对照视图，供作者决定是否采纳。",
-    params: OpenCompareArgs,
-    roles: ["assistant"],
-    async run(args: Infer<typeof OpenCompareArgs>, ctx: ToolCtx) {
-      await readCandidate(work, args.chapterId, args.candidateId);
-      requireHost(ctx).navigate({
-        chapter: args.chapterId,
-        candidate: args.candidateId,
-        source: "split",
-      });
-      return { opened: true };
+    readonly: true,
+    async run(args: Infer<typeof PreviewContextArgs>, ctx: ToolCtx) {
+      return previewChapterContext(
+        work,
+        {
+          chapterId: args.chapterId,
+          ...(args.note ? { note: args.note } : {}),
+          ...(args.grade ? { grade: args.grade } : {}),
+        },
+        { lock: ctx.lock },
+      );
     },
   });
 
@@ -360,11 +301,8 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
     listCandidatesTool,
     readCandidateTool,
     readMethodTool,
-    startChapterTool,
-    startReviewTool,
-    startReviseTool,
-    startHealthTool,
-    openCompareTool,
+    previewContextTool,
+    ...fanqiePipelineTools(work),
     ...fanqieInsightTools(work),
   ];
   return tools.map((tool): ToolDefinition => tool);

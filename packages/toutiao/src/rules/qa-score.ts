@@ -1,5 +1,5 @@
 /**
- * 头条六维质检评分引擎（纯 TypeScript 实现，对齐 qa_check.py 4.0.0）。
+ * 头条六维质检评分引擎（纯 TypeScript 实现）。
  */
 import {
   AI_WORDS,
@@ -8,7 +8,6 @@ import {
   BILL_RE,
   BUZZ_WORDS,
   CONVERT_RE,
-  DEFAULT_LINE,
   DRIVERS,
   EMPTY_END,
   HUMAN_MARKERS,
@@ -18,61 +17,21 @@ import {
   LOW_NUMBER_DRIVERS,
   MODE_ALIAS,
   NUM_RE,
-  NUM_T,
   NUMBER_CREDIT_FLOOR,
   OPEN_TPL,
   PARTICLE_RE,
-  PASS_LINE,
-  PASS_SCORE,
   PRONOUN_STRIP,
-  RULES_VERSION,
   SAMPLE_NAMES,
   STRUCTURE_BASE,
   T1_PATTERNS,
   T2_WORDS,
   TITLE_MAX,
-  WEIGHTS,
 } from "./constants.js";
 import { evaluateCompliance } from "./qa-compliance.js";
-import {
-  clamp,
-  cnLen,
-  countMatches,
-  countStr,
-  punctIssues,
-  splitSents,
-  titleScore,
-} from "./qa-parse.js";
+import { clamp, cnLen, countMatches, countStr, splitSents, titleScore } from "./qa-parse.js";
+import { buildQaReport, type QaItem, type QaReport } from "./qa-report.js";
 
-export interface QaItem {
-  key: string;
-  score: number;
-  status: "pass" | "warn" | "fail";
-  note: string;
-}
-
-export interface QaReport {
-  version: string;
-  overall: number;
-  passed: boolean;
-  chars: number;
-  mode: string;
-  line: string;
-  hard_gates: string[];
-  extension: { start: string; main_chars: number; ext_chars: number; overlap: number } | null;
-  budget: Record<string, unknown> | null;
-  items: QaItem[];
-  ai_traces: Array<[string, number]>;
-  t1: string[];
-  t2: string[];
-  risk_flags: string[];
-  hints: string[];
-  verdict: string;
-  title: string;
-  title_len: number;
-  homogeneity?: { samples: number; checks: Array<["warn" | "note", string]> };
-  card_checks?: Array<["fail" | "warn", string]>;
-}
+export type { QaItem, QaReport };
 
 const LOW_NUMBER_DRIVER_SET = new Set<string>(LOW_NUMBER_DRIVERS);
 
@@ -176,8 +135,10 @@ export function analyzeManuscript(input: {
       t2Pen += cluster * 4;
     }
   }
+  const markersPer1k = markers / Math.max(0.3, chars / 1000);
+  const oralStuffPen = Math.min(12, Math.round(Math.max(0, markersPer1k - 10) * 1.5));
   let ai =
-    78 -
+    86 -
     hits * 7 -
     parallel * 9 -
     pronounMix * 3 -
@@ -186,22 +147,24 @@ export function analyzeManuscript(input: {
     t1Pen -
     t2Pen -
     leak * 25 -
+    oralStuffPen -
     (buzz * 4 + openTpl * 8 + emptyEnd * 7 + ladder * 3 + seesaw * 6 + uniformPen + along);
   if (hookLen > 100) ai -= 5;
   if (longPara) ai -= 5;
-  ai += Math.min(11, variance) + Math.min(9, markers * 0.5);
+  ai += Math.min(14, variance * 1.1);
   if (unfilled.length) ai -= 45;
   ai = clamp(ai);
 
-  // 2. 可读性
+  // 2. 可读性（不奖励凑破折号/省略号，过度堆砌扣分）
   const plens = paras.map((p) => splitSents(p).length);
   const good = plens.filter((n) => n >= 1 && n <= 6).length / Math.max(1, plens.length);
   const breaths = countMatches(text, /—{1,2}|…{1,2}/g);
+  const breathStuffPen = Math.min(8, Math.max(0, breaths - 8) * 2);
   const rd = clamp(
-    58 +
+    64 +
       (avg >= 16 && avg <= 32 ? 22 : avg < 16 ? 8 : -6) +
-      good * 12 +
-      Math.min(6, breaths * 1.5) -
+      good * 12 -
+      breathStuffPen -
       opener * 5,
   );
 
@@ -324,123 +287,50 @@ export function analyzeManuscript(input: {
   }
   if (t1Found.length) hints.push(`句式信号只是线索，读着顺就留：${t1Found.join("、")}`);
 
-  const scores: Record<string, number> = {
-    ai,
-    read: rd,
-    title: hl,
-    detail: dt,
-    structure: st,
-    compliance: cp,
-  };
-  const overall = clamp(Object.keys(WEIGHTS).reduce((acc, k) => acc + scores[k] * WEIGHTS[k], 0));
-  const mk = (key: string, note: string): QaItem => {
-    const score = scores[key];
-    const passLine = PASS_LINE[key];
-    const status = score >= passLine ? "pass" : score >= passLine - 10 ? "warn" : "fail";
-    return { key, score, status, note };
-  };
-  const items: QaItem[] = [
-    mk(
-      "ai",
-      `机器腔${hits}处（${
-        traces
-          .slice(0, 3)
-          .map(([w]) => w)
-          .join("、") || "零命中"
-      }）` +
-        (t1Found.length ? ` · 句式信号[${t1Found.slice(0, 3).join("、")}]` : "") +
-        (t2Found.length ? ` · 聚集[${t2Found.slice(0, 3).join("、")}]` : "") +
-        ` · 句长方差${variance.toFixed(1)} · 口语标记${markers}处` +
-        (pronounMix ? ` · 人称错位${pronounMix}段` : "") +
-        (leak ? ` · 身份泄漏${leak}处` : "") +
-        (buzz ? ` · 黑话${buzz}处` : "") +
-        (openTpl ? ` · 万能开头${openTpl}处` : "") +
-        (emptyEnd ? ` · 空洞收尾${emptyEnd}处` : "") +
-        (nAlong ? ` · 裸“随着”${nAlong}处(中性词,仅提示)` : "") +
-        (uniformPen ? ` · 段长均匀(机器排版)${uniformPen}` : "") +
-        (hookLen > 100 ? ` · 首段${hookLen}字` : "") +
-        (longPara ? ` · 超长段${longPara}个` : ""),
-    ),
-    mk("read", `平均句长${avg.toFixed(1)}字 · 段首重复${opener}处 · 破折号/省略号${breaths}处`),
-    mk(
-      "title",
-      (micro ? `首句${effectiveTitle.length}字` : `${effectiveTitle.length}字`) +
-        (new RegExp(NUM_T).test(effectiveTitle) ? "" : "，无数字（非必需）") +
-        (titleTooLong ? `，超 ${TITLE_MAX} 字硬上限` : ""),
-    ),
-    mk(
-      "detail",
-      `每千字${per1k.toFixed(1)}个具体数值 · 直接引语${quotes}处` +
-        (billPen
-          ? ` · 账单味-${billPen}（数字堆段${denseParas}段 · 算账词每千字${billPer1k.toFixed(1)}）`
-          : "") +
-        (driverPen ? ` · ${input.driver}预算-${driverPen}` : "") +
-        (unfilled.length ? ` · 占位符残留${unfilled.length}` : ""),
-    ),
-    mk(
-      "structure",
-      (micro ? `${paras.length}段 · ${images}图` : `${headings.length}个小节`) +
-        ` · 全文${chars}字`,
-    ),
-    mk("compliance", risk.length ? risk.slice(0, 2).join("；") : "未命中违禁词与绝对化用语"),
-  ];
-
-  const titleNums = micro ? [] : [...title.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
-  const missingNums = titleNums.filter((n) => !text.includes(n));
-  const first5 = paras.slice(0, 5).join("\n");
-  const lateNums = titleNums.filter((n) => text.includes(n) && !first5.includes(n));
-  if (missingNums.length) risk.push(`标题里的数字 ${missingNums.join("、")} 正文没有出现`);
-  if (lateNums.length)
-    hints.push(`标题数字 ${lateNums.join("、")} 到第 5 段以后才出现，读者点进来要尽快接住`);
-
-  const punct = punctIssues([title, ...headings, ...paras]);
-  if (input.bold) {
-    punct.push([
-      "Markdown 加粗",
-      "头条编辑器不认 **，粘进去会原样露出；要强调就在编辑器里加粗",
-      `${input.bold}处 **…**`,
-    ]);
-  }
-  for (const [label, fix, sample] of punct.slice(0, 6)) {
-    risk.push(`非规范标点·${label}：在“${sample}”处（${fix}）`);
-  }
-
-  const hardGates: string[] = [];
-  if (punct.length) hardGates.push("非规范标点");
-  if (missingNums.length) hardGates.push("标题数字正文没接住");
-  if (unfilled.length) hardGates.push("未替换占位符");
-  if (titleTooLong) hardGates.push(`标题超${TITLE_MAX}字`);
-  if (leak) hardGates.push("AI身份泄漏");
-  if (extGate) hardGates.push("延伸节重复主稿");
-
-  const passed =
-    overall >= PASS_SCORE && !items.some((i) => i.status === "fail") && hardGates.length === 0;
-  const bad = items
-    .filter((i) => i.status !== "pass")
-    .map((i) => `${i.key}${i.score}分`)
-    .join("；");
-  const verdict = passed
-    ? `综合${overall}分，过线，转人工验收。${hits ? `还有${hits}处机器腔，建议再顺一遍。` : ""}`
-    : `综合${overall}分，打回。${hardGates.length ? `触发硬闸：${hardGates.join("、")}。` : ""}${bad ? `${bad}。` : ""}回 S5 改具体句子和节奏，不要只换词、不要堆数字凑分。`;
-
-  return {
-    version: RULES_VERSION,
-    overall,
-    passed,
+  return buildQaReport({
+    scores: { ai, read: rd, title: hl, detail: dt, structure: st, compliance: cp },
+    title,
+    effectiveTitle,
+    headings,
+    paras,
+    text,
+    images,
     chars,
-    mode: mode ?? "auto",
-    line: input.line ?? (input.driver === "故事型" ? "故事线" : DEFAULT_LINE),
-    hard_gates: hardGates,
-    extension: extInfo,
-    budget,
-    items,
-    ai_traces: traces.slice(0, 8),
-    t1: t1Found,
-    t2: t2Found,
-    risk_flags: risk,
+    mode,
+    line: input.line,
+    driver: input.driver,
+    micro,
+    bold: input.bold,
+    hits,
+    traces,
+    t1Found,
+    t2Found,
+    variance,
+    markers,
+    pronounMix,
+    leak,
+    buzz,
+    openTpl,
+    emptyEnd,
+    nAlong,
+    uniformPen,
+    hookLen,
+    longPara,
+    avg,
+    opener,
+    breaths,
+    titleTooLong,
+    per1k,
+    quotes,
+    billPen,
+    denseParas,
+    billPer1k,
+    driverPen,
+    unfilled,
+    risk,
     hints,
-    verdict,
-    title: effectiveTitle,
-    title_len: effectiveTitle.length,
-  };
+    extInfo,
+    extGate,
+    budget,
+  });
 }

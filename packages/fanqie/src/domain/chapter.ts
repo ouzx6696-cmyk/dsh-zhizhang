@@ -38,3 +38,7 @@ export function parseChapterMarkdown(raw: string): ChapterDocument {
 export function serializeChapterMarkdown(doc: ChapterDocument): string {
   return `<!-- zhizhang:meta\n${JSON.stringify(doc.meta, null, 2)}\n-->\n${doc.body}`;
 }
+
+export function countChineseWords(text: string): number {
+  return text.replace(/\s+/g, "").length;
+}

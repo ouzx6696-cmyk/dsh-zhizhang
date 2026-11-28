@@ -4,6 +4,7 @@ import { atomicWrite, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import { computeSerialBuffer } from "@zhizhang/fanqie/view";
 import { wordDocument } from "../exports.js";
+import { FANQIE_PLAN_HANDLERS } from "./commands-fanqie-plan.js";
 import {
   assertOutPath,
   safeId,
@@ -22,6 +23,7 @@ async function snapshotRevision(
 }
 
 export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K> } = {
+  ...FANQIE_PLAN_HANDLERS,
   async "fanqie.snapshot"(input, ctx) {
     const work = ctx.inside(input.work);
     const meta = await fanqie.getWork(work);

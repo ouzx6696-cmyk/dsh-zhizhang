@@ -69,11 +69,6 @@ export interface DissectResult {
   quoteAudit: { verified: number; partial: number; unverified: number };
 }
 
-export const DissectPlanSchema = obj({
-  dimensions: arr(str({ min: 1 }), { max: 12 }),
-  focusQuestions: arr(str({ min: 1 }), { max: 20 }),
-});
-
 export const DissectAnalyzeSchema = obj({
   observations: arr(
     obj({
@@ -90,3 +85,31 @@ export const DissectCardsSchema = obj({
   cards: arr(TechniqueCardSchema, { max: 30 }),
   summary: str({ min: 1 }),
 });
+
+export interface DissectQuickOutput {
+  dimensions?: string[];
+  pacingNotes: string;
+  observations?: Array<{ dimension: string; finding: string; evidence: string }>;
+  cards: TechniqueCard[];
+  summary: string;
+}
+
+export const DissectQuickSchema = obj(
+  {
+    dimensions: opt(arr(str({ min: 1 }), { max: 12 })),
+    pacingNotes: str({ min: 1 }),
+    observations: opt(
+      arr(
+        obj({
+          dimension: str({ min: 1 }),
+          finding: str({ min: 1 }),
+          evidence: str({ min: 1 }),
+        }),
+        { max: 40 },
+      ),
+    ),
+    cards: arr(TechniqueCardSchema, { max: 30 }),
+    summary: str({ min: 1 }),
+  },
+  { strict: false },
+);

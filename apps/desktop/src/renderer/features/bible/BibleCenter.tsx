@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Search } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
+import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, Notice, Skeleton } from "@zhizhang/ui/primitives";
-import type { AuditFinding, Bible, BibleView, EntityTimelineResult } from "@zhizhang/fanqie/bible";
+import type {
+  AuditFinding,
+  Bible,
+  BibleView,
+  EntityTimelineResult,
+  MemoryRollup,
+} from "@zhizhang/fanqie/bible";
 import type { LearningView, Target } from "../../../shared/views";
 import { modelReady, openDock, sendMessage } from "../../state/controller";
 import { desktop } from "../../state/desktop";
@@ -14,9 +21,11 @@ import {
   BiblePendingTab,
   BibleTraceTab,
 } from "./BibleCenterTabs";
+import { BibleEntitiesTab } from "./BibleEntitiesTab";
+import { BibleRollupsTab } from "./BibleRollupsTab";
 
 const C = DESKTOP_COPY;
-type BibleTab = "entities" | "threads" | "knowledge" | "pending" | "learning" | "trace";
+type BibleTab = "entities" | "threads" | "knowledge" | "rollups" | "pending" | "learning" | "trace";
 
 export function BibleCenter({ target }: { target: Target }) {
   const work = target.path;
@@ -29,7 +38,6 @@ export function BibleCenter({ target }: { target: Target }) {
   const [bible, setBible] = useState<Bible | null>(null);
   const [snapshot, setSnapshot] = useState<BibleView | null>(null);
   const [asOf, setAsOf] = useState(0);
-  const [query, setQuery] = useState("");
   const [findings, setFindings] = useState<AuditFinding[] | null>(null);
   const [traceResult, setTraceResult] = useState<EntityTimelineResult | null>(null);
   const [learning, setLearning] = useState<LearningView | null>(null);
@@ -76,6 +84,28 @@ export function BibleCenter({ target }: { target: Target }) {
     try {
       await desktop.workbench("fanqie.bible.decide", { work, id, decision });
       await load();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const acceptAllLocated = async () => {
+    if (!bible) return;
+    const targets = bible.pending.filter((item) => item.located !== false);
+    if (!targets.length) return;
+    setBusy("accept-all");
+    try {
+      for (const item of targets) {
+        await desktop.workbench("fanqie.bible.decide", {
+          work,
+          id: item.id,
+          decision: "accept",
+        });
+      }
+      await load();
+      notify({ tone: "success", text: C.bible.acceptAllDone(targets.length) });
     } catch (err) {
       notifyError(err);
     } finally {
@@ -132,6 +162,32 @@ export function BibleCenter({ target }: { target: Target }) {
     }
   };
 
+  const updateLocks = async (entityId: string, locked: string[]) => {
+    setBusy(`lock-${entityId}`);
+    try {
+      await desktop.workbench("fanqie.bible.updateEntityLocks", { work, entityId, locked });
+      notify({ tone: "success", text: C.memoryCenter.lockSaved });
+      await load();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const upsertRollup = async (rollup: Omit<MemoryRollup, "provenance">) => {
+    setBusy("rollup");
+    try {
+      await desktop.workbench("fanqie.bible.upsertRollup", { work, rollup });
+      notify({ tone: "success", text: C.memoryCenter.rollupSaved });
+      await load();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const activeEntities = useMemo(
     () => (snapshot ? snapshot.entities : (bible?.entities ?? [])),
     [snapshot, bible],
@@ -139,17 +195,7 @@ export function BibleCenter({ target }: { target: Target }) {
   const activeStates = snapshot ? snapshot.states : (bible?.states ?? []);
   const activeThreads = snapshot ? snapshot.threads : (bible?.threads ?? []);
   const activeKnowledge = snapshot ? snapshot.knowledge : (bible?.knowledge ?? []);
-
-  const filteredEntities = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return activeEntities;
-    return activeEntities.filter(
-      (e) =>
-        e.name.toLowerCase().includes(q) ||
-        e.summary.toLowerCase().includes(q) ||
-        e.aliases.some((a) => a.toLowerCase().includes(q)),
-    );
-  }, [activeEntities, query]);
+  const activeRollups = snapshot ? (snapshot.rollups ?? []) : (bible?.rollups ?? []);
 
   if (error) {
     return (
@@ -171,6 +217,7 @@ export function BibleCenter({ target }: { target: Target }) {
     { id: "entities", label: C.bibleCenter.tabEntities, count: activeEntities.length },
     { id: "threads", label: C.bibleCenter.tabThreads, count: openThreadsCount },
     { id: "knowledge", label: C.bibleCenter.tabKnowledge, count: activeKnowledge.length },
+    { id: "rollups", label: C.memoryCenter.tabRollups, count: activeRollups.length },
     { id: "pending", label: C.bibleCenter.tabPending, count: bible.pending.length },
     { id: "learning", label: C.bibleCenter.tabLearning, count: learning?.rules.length ?? 0 },
     { id: "trace", label: C.bibleCenter.tabTrace, count: traceResult?.events.length },
@@ -189,7 +236,8 @@ export function BibleCenter({ target }: { target: Target }) {
             {C.bible.stats(bible.entities.length, openThreadsCount, bible.knowledge.length)}
           </p>
         </div>
-        {maxChapter > 0 && (tab === "entities" || tab === "threads" || tab === "knowledge") ? (
+        {maxChapter > 0 &&
+        (tab === "entities" || tab === "threads" || tab === "knowledge" || tab === "rollups") ? (
           <label className="zz-timeline-scrub">
             <span>{asOf > 0 ? C.bibleCenter.asOfLabel(asOf) : C.bibleCenter.allChapters}</span>
             <input
@@ -221,52 +269,22 @@ export function BibleCenter({ target }: { target: Target }) {
       </nav>
 
       {tab === "entities" ? (
-        <div className="zz-bible-center__body">
-          <div className="zz-hub__search">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              placeholder={C.bibleCenter.searchPlaceholder}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          {filteredEntities.length ? (
-            <div className="zz-card-grid">
-              {filteredEntities.map((entity) => {
-                const states = activeStates.filter(
-                  (s) => s.entity === entity.id || s.entity === entity.name,
-                );
-                return (
-                  <article key={entity.id} className="zz-entity-card">
-                    <header className="zz-entity-card__head">
-                      <strong>{entity.name}</strong>
-                      <span className="zz-meta-tag">
-                        {C.bibleCenter.entityKindLabel(entity.kind)}
-                      </span>
-                    </header>
-                    {entity.aliases.length ? (
-                      <p className="zz-muted">{entity.aliases.join(" / ")}</p>
-                    ) : null}
-                    <p>{entity.summary}</p>
-                    {states.length ? (
-                      <ul className="zz-state-list">
-                        {states.slice(0, 4).map((st) => (
-                          <li key={st.id}>
-                            <span>{st.field}</span>
-                            <strong>{st.value}</strong>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <Empty title={C.bibleCenter.emptyEntities} />
-          )}
-        </div>
+        <BibleEntitiesTab
+          entities={activeEntities}
+          states={activeStates}
+          readonly={readonly}
+          busy={busy}
+          onUpdateLocks={updateLocks}
+        />
+      ) : null}
+
+      {tab === "rollups" ? (
+        <BibleRollupsTab
+          rollups={activeRollups}
+          readonly={readonly}
+          busy={busy === "rollup"}
+          onUpsert={upsertRollup}
+        />
       ) : null}
 
       {tab === "threads" ? (
@@ -316,6 +334,7 @@ export function BibleCenter({ target }: { target: Target }) {
           onRunAudit={() => void runAudit()}
           onAskAssistantAudit={() => void askAssistantAudit()}
           onDecide={(id, decision) => void decide(id, decision)}
+          onAcceptAllLocated={() => void acceptAllLocated()}
         />
       ) : null}
 

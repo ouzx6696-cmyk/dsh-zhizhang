@@ -7,6 +7,7 @@ import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
 import { createLockService } from "@zhizhang/core/lock";
+import { isRecord } from "@zhizhang/core/schema";
 import { APP_VERSION } from "@zhizhang/core/version";
 import { commands as fanqie, createLearningStore } from "@zhizhang/fanqie";
 import type { DesktopEvent } from "../shared/events.js";
@@ -26,6 +27,7 @@ import type { MainServices } from "./ipc/handlers.js";
 import { createModelServices } from "./models.js";
 import { ModeRegistry } from "./modes.js";
 import type { HostPlatform } from "./platform.js";
+import { loadTargetCreativeProfile } from "./services/book-profile.js";
 import { createConfigService } from "./services/config.js";
 import { createDiagnostics } from "./services/diagnostics.js";
 import { createRunStore } from "./services/runs.js";
@@ -61,10 +63,6 @@ function focusOf(raw: Record<string, string>): Focus {
       ? { source }
       : {}),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRuntime> {
@@ -192,6 +190,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       if (target.mode !== "fanqie") return undefined;
       return (await fanqie.getWork(target.path).catch(() => undefined))?.title;
     },
+    profile: (target) => loadTargetCreativeProfile(target, locks),
     emit: opts.emit,
     onBusyChange: () =>
       opts.emit({ kind: "running", rows: [...workflow.running(), ...sessions.running()] }),

@@ -1,5 +1,7 @@
 import path from "node:path";
 import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
+import { isRecord } from "@zhizhang/core/schema";
+import { countChineseWords } from "../domain/chapter.js";
 import type { ChapterStatus } from "../domain/status.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
@@ -68,14 +70,6 @@ export interface ExportDocxResult {
   totalWords: number;
   payload: ExportBookPayload;
   outPath?: string;
-}
-
-function countChineseWords(text: string): number {
-  return text.replace(/\s+/g, "").length;
-}
-
-function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === "object" && val !== null;
 }
 
 function isStructureVolume(item: unknown): item is StructureVolume {

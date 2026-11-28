@@ -4,6 +4,7 @@ import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { sha256 } from "../fs/hash.js";
+import { isEnoent, readTextIfExists } from "../fs/read.js";
 import type { LockService, ResourceKey } from "../lock/index.js";
 import type { FormatVersion } from "../paths.js";
 
@@ -20,8 +21,13 @@ export interface Intent {
   meta: Record<string, string>;
 }
 
-function isEnoent(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
+export async function makeIntentWrite(file: string, after: string): Promise<IntentWrite> {
+  const prev = await readTextIfExists(file);
+  return {
+    path: file,
+    beforeHash: prev === undefined ? null : sha256(prev),
+    after,
+  };
 }
 
 export async function commitIntent(

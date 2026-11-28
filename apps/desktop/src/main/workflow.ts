@@ -30,6 +30,7 @@ import type {
 } from "../shared/views.js";
 import { ModeRegistry } from "./modes.js";
 import { summarizeRun, targetOfRun, withError, type RunStore } from "./services/runs.js";
+import { createRunDeltaBroadcaster } from "./services/workflow-stream.js";
 
 export interface WorkflowDeps {
   clock: Clock;
@@ -139,6 +140,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
     };
     run.promise = (async (): Promise<RunDetail> => {
       let latest: RunRecord = record;
+      const streamer = createRunDeltaBroadcaster(deps.emit, target, record.id);
       try {
         latest = await executePipeline(
           def,
@@ -158,7 +160,10 @@ export function createWorkflowService(deps: WorkflowDeps) {
             onEvent: (event) => {
               if (event.type === "stage.start") {
                 run.stage = event.stageId;
+                streamer.startStage(event.stageId);
                 emitRunning();
+              } else if (event.type === "stage.delta" && event.delta) {
+                streamer.pushDelta(event.stageId, event.delta);
               }
             },
           },
@@ -186,6 +191,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
         emitRun(detail);
         return detail;
       } finally {
+        streamer.dispose();
         if (active.get(keyOf(target)) === run) active.delete(keyOf(target));
         emitRunning();
       }

@@ -1,4 +1,6 @@
 import { AppError } from "@zhizhang/core/errors";
+import { estimateTokensRaw } from "@zhizhang/core/model";
+import type { ContextBlock, ContextPacket } from "@zhizhang/core/pipeline";
 import { extractClaimCandidates, type ClaimCandidate } from "../../domain/claims.js";
 import type {
   AntiGamingCounts,
@@ -36,6 +38,41 @@ export function resolveDraftTrack(
   if (req.genre === "微头条") return "micro";
   if (req.driver === "故事型" || req.line === "故事线") return "story";
   return "news";
+}
+
+export interface ArticleRouteDirective {
+  index: number;
+  label: string;
+  directive: string;
+}
+
+const ARTICLE_ROUTES: ReadonlyArray<ArticleRouteDirective> = [
+  {
+    index: 0,
+    label: "处境切口",
+    directive:
+      "切角 A（处境切口）：从锚点人物此刻最具体的现场动作与窘境切入，重细节代入、对话质感与普通人共鸣。",
+  },
+  {
+    index: 1,
+    label: "反常识痛点",
+    directive:
+      "切角 B（反常识痛点）：开篇直球戳破大众常见误解或隐藏代价，重信息增量、利益对比与观点锐度。",
+  },
+  {
+    index: 2,
+    label: "双面视角",
+    directive:
+      "切角 C（双面视角）：并置同一事件下两方当事人的底线与难处，让事实与原话自己碰撞出讨论空间。",
+  },
+];
+
+export function articleRouteForBranch(
+  branchIndex: number | undefined,
+  totalBranches: number,
+): ArticleRouteDirective | undefined {
+  if (totalBranches <= 1) return undefined;
+  return ARTICLE_ROUTES[(branchIndex ?? 0) % ARTICLE_ROUTES.length];
 }
 
 export function validateTitleMatrix(
@@ -262,4 +299,40 @@ export function selectBestDraftCandidate(
   }
 
   return { draft: candidates[bestIndex], index: bestIndex, score: bestScore };
+}
+
+export function makeArticlePacket(
+  parts: Array<{ id: string; text: string; reason: string; kind: ContextBlock["source"]["kind"] }>,
+  budget: number,
+): ContextPacket {
+  const prefix: ContextBlock[] = [];
+  const omitted: { id: string; why: string }[] = [];
+  let remaining = budget;
+  for (const part of parts) {
+    const trimmed = part.text.trim();
+    if (!trimmed) continue;
+    let text = trimmed;
+    let tokens = estimateTokensRaw(text);
+    if (tokens > remaining && remaining > 200) {
+      const keepChars = Math.max(200, Math.floor(remaining * 1.4));
+      text = `${trimmed.slice(0, keepChars)}\n…（按预算截断）`;
+      tokens = estimateTokensRaw(text);
+    }
+    if (tokens <= remaining || prefix.length === 0) {
+      prefix.push({
+        id: part.id,
+        layer: 0,
+        text,
+        required: prefix.length === 0,
+        tokens,
+        reason: part.reason,
+        source: { kind: part.kind, ref: part.id },
+      });
+      remaining = Math.max(0, remaining - tokens);
+    } else {
+      omitted.push({ id: part.id, why: "超出文章上下文预算" });
+    }
+  }
+  const estimate = prefix.reduce((sum, b) => sum + b.tokens, 0);
+  return { prefix, suffix: [], omitted, estimate };
 }

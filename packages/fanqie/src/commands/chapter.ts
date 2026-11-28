@@ -2,9 +2,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, resolveResourcePath, readTextIfExists, sha256 } from "@zhizhang/core/fs";
+import {
+  atomicWrite,
+  isEnoent,
+  resolveResourcePath,
+  readTextIfExists,
+  sha256,
+} from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import {
+  countChineseWords,
   parseChapterMarkdown,
   serializeChapterMarkdown,
   type ChapterDocument,
@@ -12,7 +19,6 @@ import {
 } from "../domain/chapter.js";
 import { assertCanFinalize, downgradeOnEdit, type ChapterStatus } from "../domain/status.js";
 import { alignTwoLevel, classifyHunks, createLearningStore } from "../learning/index.js";
-import { countChineseWords } from "../pipelines/chapter/rules.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 
@@ -39,7 +45,7 @@ export async function listChapters(workPath: string): Promise<ChapterRowView[]> 
   try {
     files = await fs.readdir(dir);
   } catch (err) {
-    if ((err as { code?: string }).code === "ENOENT") return [];
+    if (isEnoent(err)) return [];
     throw new AppError("storage.io", `无法读取章节目录：${dir}`, { dir });
   }
 

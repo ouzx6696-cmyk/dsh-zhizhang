@@ -4,14 +4,11 @@ import { systemClock } from "@zhizhang/core/clock";
 import { atomicWrite, readJson, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
 import { loadProfile } from "@zhizhang/core/methods";
-import { estimateTokensRaw } from "@zhizhang/core/model";
 import { isAppError } from "@zhizhang/core/errors";
 import {
   buildDeliveryMarker,
   definePipeline,
   isAlreadyDelivered,
-  type ContextBlock,
-  type ContextPacket,
   type DeliveryReceipt,
   type PipelineDefinition,
 } from "@zhizhang/core/pipeline";
@@ -25,8 +22,10 @@ import {
   transitionArticleStatus,
 } from "../../storage/articles.js";
 import {
+  articleRouteForBranch,
   evaluateAntiGaming,
   filterChangedParagraphClaims,
+  makeArticlePacket,
   pickRotatedStyles,
   resolveDraftTrack,
   selectBestDraftCandidate,
@@ -37,58 +36,13 @@ import {
   type ArticlePipelineState,
   type ArticleReq,
 } from "./schemas.js";
-import {
-  buildBlueprintStage,
-  buildCardStage,
-  buildDraftStage,
-  buildFactsStage,
-  buildQaReviseStage,
-  buildReviewStage,
-  buildReviseStage,
-  buildTitleStage,
-} from "./stages.js";
+import { buildDraftStage, buildFactsStage, buildPlanStage, buildPolishStage } from "./stages.js";
 
 export * from "./schemas.js";
 export * from "./rules.js";
 
 const DEFAULT_PROFILES_ROOT = path.resolve(import.meta.dirname, "../../../profiles");
 const DEFAULT_ARTICLE_BUDGET = 12_000;
-
-function makeArticlePacket(
-  parts: Array<{ id: string; text: string; reason: string; kind: ContextBlock["source"]["kind"] }>,
-  budget: number,
-): ContextPacket {
-  const prefix: ContextBlock[] = [];
-  const omitted: { id: string; why: string }[] = [];
-  let remaining = budget;
-  for (const part of parts) {
-    const trimmed = part.text.trim();
-    if (!trimmed) continue;
-    let text = trimmed;
-    let tokens = estimateTokensRaw(text);
-    if (tokens > remaining && remaining > 200) {
-      const keepChars = Math.max(200, Math.floor(remaining * 1.4));
-      text = `${trimmed.slice(0, keepChars)}\n…（按预算截断）`;
-      tokens = estimateTokensRaw(text);
-    }
-    if (tokens <= remaining || prefix.length === 0) {
-      prefix.push({
-        id: part.id,
-        layer: 0,
-        text,
-        required: prefix.length === 0,
-        tokens,
-        reason: part.reason,
-        source: { kind: part.kind, ref: part.id },
-      });
-      remaining = Math.max(0, remaining - tokens);
-    } else {
-      omitted.push({ id: part.id, why: "超出文章上下文预算" });
-    }
-  }
-  const estimate = prefix.reduce((sum, b) => sum + b.tokens, 0);
-  return { prefix, suffix: [], omitted, estimate };
-}
 
 function resolveProfileDir(req: ArticleReq): string {
   return (
@@ -169,6 +123,20 @@ export const articlePipeline: PipelineDefinition<
     });
 
     const limits = await runner.local("rules-limits", () => bridge.limits());
+    const stylesCatalog = await runner.local("rules-styles", () => bridge.styles());
+    const activeLine = req.line ?? (req.driver === "故事型" ? "故事线" : "资讯线");
+    const lineStyles = stylesCatalog.byLine[activeLine];
+    const openingPool = lineStyles?.openings.length
+      ? lineStyles.openings
+      : stylesCatalog.allOpenings;
+    const endingPool = lineStyles?.endings.length ? lineStyles.endings : stylesCatalog.allEndings;
+    const rotated = pickRotatedStyles(
+      req.recentOpenings,
+      req.recentEndings,
+      openingPool,
+      endingPool,
+    );
+
     const sourcePacket = makeArticlePacket(
       [
         {
@@ -187,17 +155,32 @@ export const articlePipeline: PipelineDefinition<
       inputBudget,
     );
 
-    // 2. card: 立项卡生成 + rules/bridge 预检（方法由 stage-map 单源注入）
+    // 2. plan: 立项卡 + 标题矩阵 + 结构蓝图 合并 1 次调用 + 本地硬校验
     const cardPath = path.join(articleDir, "card.json");
-    const card = await runner.stage(
-      buildCardStage({
+    const s3Text =
+      ctx.profile?.files["s3-headline.md"] ??
+      (await readTextIfExists(path.join(resolveProfileDir(req), "s3-headline.md"))) ??
+      "";
+    const s3Motifs = parseMotifsFromS3(s3Text);
+    const plan = await runner.stage(
+      buildPlanStage({
         req,
         sourceText: sourceData.combinedText,
         cardPath,
+        limits,
+        motifs: s3Motifs,
+        recommendedOpening: rotated.openingStyle,
+        recommendedEnding: rotated.endingStyle,
+        recentOpenings: req.recentOpenings ?? [],
+        recentEndings: req.recentEndings ?? [],
         checkCard: (p) => bridge.checkCard(p),
       }),
       sourcePacket,
     );
+    const { card, title: titleMatrix, blueprint } = plan;
+    if (typeof card["垂类"] === "string") {
+      ctx.state.vertical = card["垂类"];
+    }
 
     const cardPacket = makeArticlePacket(
       [
@@ -217,44 +200,8 @@ export const articlePipeline: PipelineDefinition<
       inputBudget,
     );
 
-    // 3. title: parseMotifsFromS3 + validateTitleMatrix
-    const s3Text =
-      ctx.profile?.files["s3-headline.md"] ??
-      (await readTextIfExists(path.join(resolveProfileDir(req), "s3-headline.md"))) ??
-      "";
-    const s3Motifs = parseMotifsFromS3(s3Text);
-    const titleMatrix = await runner.stage(
-      buildTitleStage({ card, limits, motifs: s3Motifs }),
-      cardPacket,
-    );
-
-    // 4. blueprint: 开头/结尾轮换（从 rules/bridge 结构化清单读取）
-    const stylesCatalog = await runner.local("rules-styles", () => bridge.styles());
-    const activeLine = req.line ?? (req.driver === "故事型" ? "故事线" : "资讯线");
-    const lineStyles = stylesCatalog.byLine[activeLine];
-    const openingPool = lineStyles?.openings.length
-      ? lineStyles.openings
-      : stylesCatalog.allOpenings;
-    const endingPool = lineStyles?.endings.length ? lineStyles.endings : stylesCatalog.allEndings;
-    const rotated = pickRotatedStyles(
-      req.recentOpenings,
-      req.recentEndings,
-      openingPool,
-      endingPool,
-    );
-    const blueprint = await runner.stage(
-      buildBlueprintStage({
-        card,
-        title: titleMatrix.main,
-        recommendedOpening: rotated.openingStyle,
-        recommendedEnding: rotated.endingStyle,
-        recentOpenings: req.recentOpenings ?? [],
-        recentEndings: req.recentEndings ?? [],
-      }),
-      cardPacket,
-    );
-
-    // 5. draft×N + 轻量择优（按体裁仅注入对应 s4-* 规范）
+    // 3. draft（默认单轨直出；多切角对比时差异化扇出并保留备选稿）
+    const totalBranches = req.draftCount ?? 1;
     const draftCandidates = await runner.fanOut(
       buildDraftStage({
         card,
@@ -269,14 +216,25 @@ export const articlePipeline: PipelineDefinition<
     );
     ctx.state.selectedDraftIndex = selected.index;
     const initialDraft = selected.draft;
+    const alternateDrafts =
+      draftCandidates.length > 1
+        ? draftCandidates
+            .map((draft, idx) => ({
+              idx,
+              label: articleRouteForBranch(idx, totalBranches)?.label ?? `方案 ${idx + 1}`,
+              draft,
+            }))
+            .filter((item) => item.idx !== selected.index)
+            .map(({ label, draft }) => ({ label, draft }))
+        : undefined;
 
-    // 6. claims + 7. facts
+    // 4. claims + 条件 facts（仅有可核验断言且存在素材时才触发）
     const claimCandidates = await runner.local("claims", async () =>
       extractClaimCandidates(initialDraft),
     );
     const sourceHashMap = new Map(sourceData.sources.map((s) => [s.id, s.hash]));
     const runFacts = async (stepId: string, list: ClaimCandidate[]): Promise<ClaimCandidate[]> => {
-      if (list.length === 0) return [];
+      if (list.length === 0 || sourceData.sources.length === 0) return list;
       return runner.stage(
         buildFactsStage(stepId, list, sourceData.combinedText, sourceData.sources),
         sourcePacket,
@@ -284,17 +242,7 @@ export const articlePipeline: PipelineDefinition<
     };
     let verifiedClaims = await runFacts("facts", claimCandidates);
 
-    // 8. review + 9. revise（方法均由 stage-map 单源注入 s5-editing）
-    const review = await runner.stage(
-      buildReviewStage({ draft: initialDraft, card, claims: verifiedClaims }),
-      cardPacket,
-    );
-    const revisedDraft = await runner.stage(
-      buildReviseStage({ draft: initialDraft, review, claims: verifiedClaims }),
-      cardPacket,
-    );
-
-    // 10. qa: 纯 TS 质检 ≥ pass_score (84)；临时文件隔离在 .tmp/ 并在结束后清理，不污染 drafts/
+    // 5. 本地纯 TS 质检（先检再决定是否需要精修）
     const runQaOnText = async (stepId: string, text: string): Promise<QaCheckResult> => {
       return runner.local(stepId, async () => {
         const qaDir = path.join(articleDir, ".tmp");
@@ -321,26 +269,48 @@ export const articlePipeline: PipelineDefinition<
       const checked = await runFacts(`${stepId}-facts`, incremental.toVerify);
       verifiedClaims = [...incremental.reused, ...checked];
     };
-    await verifyRevision(revisedDraft, "revise");
 
-    let currentDraft = revisedDraft;
+    let currentDraft = initialDraft;
     let qaResult = await runQaOnText("qa", currentDraft);
     const passScore = limits.pass_score;
+    const unsupportedNow = () => verifiedClaims.filter((c) => c.status === "unsupported");
 
-    // 11. qa-revise×≤2: filterChangedParagraphClaims 增量复核
-    for (let round = 1; round <= 2; round++) {
-      if (qaResult.overall >= passScore && qaResult.passed) break;
+    // 6. 条件单轮合并红笔精修：已过线且无错误事实则直接跳过；否则 1 轮合并修订 + 仅硬闸残留时补 1 轮
+    const needsPolish =
+      !(qaResult.overall >= passScore && qaResult.passed) || unsupportedNow().length > 0;
+    if (needsPolish) {
       currentDraft = await runner.stage(
-        buildQaReviseStage({ draft: currentDraft, qa: qaResult, round }),
+        buildPolishStage({
+          draft: currentDraft,
+          card,
+          qa: qaResult,
+          unsupportedClaims: unsupportedNow(),
+          round: 1,
+        }),
         cardPacket,
       );
-      await verifyRevision(currentDraft, `qa-revise-${round}`);
-      qaResult = await runQaOnText(`qa-recheck-${round}`, currentDraft);
+      await verifyRevision(currentDraft, "polish");
+      qaResult = await runQaOnText("qa-recheck-1", currentDraft);
+
+      if (qaResult.hard_gates.length > 0) {
+        currentDraft = await runner.stage(
+          buildPolishStage({
+            draft: currentDraft,
+            card,
+            qa: qaResult,
+            unsupportedClaims: unsupportedNow(),
+            round: 2,
+          }),
+          cardPacket,
+        );
+        await verifyRevision(currentDraft, "polish-hardgate");
+        qaResult = await runQaOnText("qa-recheck-2", currentDraft);
+      }
     }
 
-    // 12. antigaming: 统计口语标记/小标题增量提示
+    // 7. antigaming: 统计口语标记/小标题增量提示
     const antigaming = await runner.local("antigaming", async () =>
-      evaluateAntiGaming(revisedDraft, currentDraft),
+      evaluateAntiGaming(initialDraft, currentDraft),
     );
 
     ctx.state.finalStatus = "待验收" satisfies ArticleStatus;
@@ -348,6 +318,7 @@ export const articlePipeline: PipelineDefinition<
       articleId: req.articleId,
       title: titleMatrix.main.text,
       draft: currentDraft,
+      ...(alternateDrafts && alternateDrafts.length > 0 ? { alternateDrafts } : {}),
       qa: qaResult,
       claims: verifiedClaims,
       antigaming,
@@ -369,6 +340,20 @@ export const articlePipeline: PipelineDefinition<
     }
     const content = res.draft.startsWith("# ") ? res.draft : `# ${res.title}\n\n${res.draft}`;
     await atomicWrite(draftPath, content);
+    const deliveredPaths = [draftPath];
+
+    if (res.alternateDrafts && res.alternateDrafts.length > 0) {
+      for (let i = 0; i < res.alternateDrafts.length; i++) {
+        const alt = res.alternateDrafts[i];
+        const altPath = path.join(ctx.target.path, "drafts", `rev-${ctx.runId}-alt-${i + 1}.md`);
+        const altContent = alt.draft.startsWith("# ")
+          ? alt.draft
+          : `# ${res.title}（${alt.label}）\n\n${alt.draft}`;
+        await atomicWrite(altPath, altContent);
+        deliveredPaths.push(altPath);
+      }
+    }
+
     await atomicWrite(marker, buildDeliveryMarker(ctx.runId, res.draft));
 
     const meta = await readJson(path.join(ctx.target.path, "meta.json"), ArticleMetaSchema);
@@ -376,11 +361,14 @@ export const articlePipeline: PipelineDefinition<
       await transitionArticleStatus(ctx.target.path, "待验收", clock.iso(), lock);
     }
 
+    const altNote = res.alternateDrafts?.length
+      ? `，另存 ${res.alternateDrafts.length} 份对比切角`
+      : "";
     return {
       runId: ctx.runId,
-      deliveredPaths: [draftPath],
+      deliveredPaths,
       contentHash: sha256(res.draft),
-      summary: `已生成待验收草稿「${res.title}」（QA ${res.qa.overall} 分）`,
+      summary: `已生成待验收草稿「${res.title}」（QA ${res.qa.overall} 分${altNote}）`,
     };
   },
   async recover(record, ctx) {

@@ -10,6 +10,7 @@ const { FIXED_DELIVERY_ENDING, ARTICLE_STATUSES, assertArticleTransition } = awa
 );
 const { extractClaimCandidates } = await importTs("packages/toutiao/src/domain/index.ts");
 const { createRulesBridge } = await importTs("packages/toutiao/src/rules/index.ts");
+const { evaluateDraftFile } = await importTs("packages/toutiao/src/rules/qa-card.ts");
 const {
   filterChangedParagraphClaims,
   mergeFactResults,
@@ -153,4 +154,63 @@ test("mergeFactResults downgrades fabricated quotes and filterChangedParagraphCl
   const changedCheck = filterChangedParagraphClaims(draft, merged, new Map([["s1", "hash-s1-v2"]]));
   assert.equal(changedCheck.reused.length, 0, "来源内容变化后旧 supported 结论必须重新核对");
   assert.ok(changedCheck.toVerify.length >= 2);
+});
+
+test("toutiao de-gamed qa score rewards natural prose and penalizes oral-filler / dash stuffing", async () => {
+  const bridge = createRulesBridge();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-tt-degamed-"));
+  try {
+    const cleanText = [
+      "# 菜市场这三笔账算清楚再买菜",
+      "",
+      "## 先看早市价差",
+      "",
+      "早上六点半进门，排骨每斤便宜四块钱。摊主老陈把带骨和纯瘦分开摆，熟客顺手挑两斤，一顿饭就能省下一碗面钱。",
+      "",
+      "到了九点以后，好部位挑得差不多了，剩下边角料看着便宜，回家剔骨才发现并不划算。买菜这事，时间比讲价管用。",
+      "",
+      "## 再算损耗和存放",
+      "",
+      "绿叶菜一次别囤三天，冰箱放蔫了扔掉一半，等于单价翻倍。按两顿分量买，既新鲜又不浪费。",
+      "",
+      FIXED_DELIVERY_ENDING,
+    ].join("\n");
+    const stuffedText = [
+      "# 菜市场这三笔账算清楚再买菜",
+      "",
+      "## 先看早市价差",
+      "",
+      "说白了，老实说，讲真，其实呢，哎呀，你想想，排骨便宜四块钱——真的吗……真香！",
+      "",
+      "说白了，老实说，讲真，其实吧，哎呀，你说呢，早市就是这样——太卷了……真香！",
+      "",
+      "说白了，老实说，讲真，其实呢，哎呀，你想想——买菜要赶早……别冲动——真香……哈哈！",
+      "",
+      "说白了，老实说，讲真，其实吧，哎呀——再看看……这事儿——真复杂……算了吧！",
+      "",
+      FIXED_DELIVERY_ENDING,
+    ].join("\n");
+
+    const cleanFile = path.join(dir, "clean.md");
+    const stuffedFile = path.join(dir, "stuffed.md");
+    await fs.writeFile(cleanFile, cleanText, "utf8");
+    await fs.writeFile(stuffedFile, stuffedText, "utf8");
+
+    const cleanQa = await evaluateDraftFile({ file: cleanFile });
+    const stuffedQa = await evaluateDraftFile({ file: stuffedFile });
+    const scoreOf = (qa, key) => qa.items.find((item) => item.key === key)?.score ?? -1;
+    const cleanAi = scoreOf(cleanQa, "ai");
+    const stuffedAi = scoreOf(stuffedQa, "ai");
+    const cleanRead = scoreOf(cleanQa, "read");
+    const stuffedRead = scoreOf(stuffedQa, "read");
+    assert.ok(cleanAi > stuffedAi, `自然行文 AI 分 (${cleanAi}) 应高于硬塞口语词 (${stuffedAi})`);
+    assert.ok(
+      cleanRead >= stuffedRead,
+      `自然行文可读性 (${cleanRead}) 不应低于硬塞破折号/省略号 (${stuffedRead})`,
+    );
+    const bridgeClean = await bridge.qa({ file: cleanFile });
+    assert.ok(bridgeClean.overall >= 70);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

@@ -1,0 +1,206 @@
+/**
+ * 卷 → 幕 → 章三级纲要规范化与统一解析器：
+ * 1. 自动为缺省起止章号或 id 的历史幕推导稳定区间（兼容 zhizhang/2.0 旧作品）；
+ * 2. 以“单章覆盖 > 全局 plan/outline.json > 无”的单一真源规则定位任意章节的卷、幕、章纲与下章预告。
+ */
+import type {
+  ActStatus,
+  BookAct,
+  BookCardOutput,
+  BookFoundationOutput,
+  BookVolume,
+  ChapterOutlineItem,
+} from "../pipelines/book/schemas.js";
+
+export type { ActStatus, BookAct, BookVolume, ChapterOutlineItem };
+
+export interface NormalizedAct {
+  id: string;
+  volume: number;
+  index: number;
+  title: string;
+  startChapter: number;
+  endChapter: number;
+  goal: string;
+  escalation?: string;
+  climax?: string;
+  status: ActStatus;
+}
+
+export interface NormalizedVolume {
+  volume: number;
+  title: string;
+  summary: string;
+  startChapter: number;
+  endChapter: number;
+  entryCondition?: string;
+  exitGoal?: string;
+  acts: NormalizedAct[];
+}
+
+export interface WorkPlanView {
+  card?: BookCardOutput;
+  foundation?: BookFoundationOutput;
+  volumes: NormalizedVolume[];
+  outlines: ChapterOutlineItem[];
+}
+
+export interface ResolvedChapterPlan {
+  position: number;
+  volume?: NormalizedVolume;
+  act?: NormalizedAct;
+  actProgress?: { index: number; total: number };
+  outlineSource: "chapter-override" | "book-outline" | "none";
+  outlineItem?: ChapterOutlineItem;
+  outlineText: string;
+  involvedEntities: string[];
+  payoffThreads: string[];
+  nextChapter?: ChapterOutlineItem;
+}
+
+function normalizeActsForVolume(volume: BookVolume): NormalizedAct[] {
+  const rawActs: BookAct[] = volume.acts ?? [];
+  if (rawActs.length === 0) return [];
+  const volStart = Math.max(1, volume.startChapter);
+  const volEnd = Math.max(volStart, volume.endChapter);
+  const totalChapters = volEnd - volStart + 1;
+  const span = Math.max(1, Math.floor(totalChapters / rawActs.length));
+
+  return rawActs.map((act, idx) => {
+    const defaultStart = Math.min(volEnd, volStart + idx * span);
+    const defaultEnd =
+      idx === rawActs.length - 1 ? volEnd : Math.min(volEnd, defaultStart + span - 1);
+    const startChapter =
+      act.startChapter !== undefined && act.startChapter >= 1 ? act.startChapter : defaultStart;
+    const endChapter =
+      act.endChapter !== undefined && act.endChapter >= startChapter
+        ? act.endChapter
+        : Math.max(startChapter, defaultEnd);
+    return {
+      id: act.id?.trim() || `v${volume.volume}-a${idx + 1}`,
+      volume: volume.volume,
+      index: idx + 1,
+      title: act.title,
+      startChapter,
+      endChapter,
+      goal: act.goal,
+      ...(act.escalation ? { escalation: act.escalation } : {}),
+      ...(act.climax ? { climax: act.climax } : {}),
+      status: act.status ?? "planned",
+    };
+  });
+}
+
+export function normalizeVolumes(volumes: readonly BookVolume[]): NormalizedVolume[] {
+  return [...volumes]
+    .sort((a, b) => a.volume - b.volume || a.startChapter - b.startChapter)
+    .map((vol) => ({
+      volume: vol.volume,
+      title: vol.title,
+      summary: vol.summary,
+      startChapter: vol.startChapter,
+      endChapter: Math.max(vol.startChapter, vol.endChapter),
+      ...(vol.entryCondition ? { entryCondition: vol.entryCondition } : {}),
+      ...(vol.exitGoal ? { exitGoal: vol.exitGoal } : {}),
+      acts: normalizeActsForVolume(vol),
+    }));
+}
+
+export function formatOutlineRecord(outline: Record<string, string>): string {
+  return Object.entries(outline)
+    .filter(([, v]) => v.trim().length > 0)
+    .map(([k, v]) => `${k}：${v.trim()}`)
+    .join("\n");
+}
+
+export function formatChapterOutlineItem(item: ChapterOutlineItem): string {
+  const lines = [
+    `标题：${item.title}`,
+    `梗概：${item.synopsis}`,
+    `核心冲突：${item.conflict}`,
+    `章末钩子：${item.hook}`,
+  ];
+  if (item.emotionBeat) lines.push(`情绪节拍：${item.emotionBeat}`);
+  if (item.involvedEntities?.length) {
+    lines.push(`预计出场：${item.involvedEntities.join("、")}`);
+  }
+  if (item.payoffThreads?.length) {
+    lines.push(`关联伏笔：${item.payoffThreads.join("；")}`);
+  }
+  return lines.join("\n");
+}
+
+export function outlineItemToRecord(item: ChapterOutlineItem): Record<string, string> {
+  return {
+    梗概: item.synopsis,
+    冲突: item.conflict,
+    钩子: item.hook,
+    ...(item.emotionBeat ? { 情绪节拍: item.emotionBeat } : {}),
+    ...(item.involvedEntities?.length ? { 出场实体: item.involvedEntities.join("、") } : {}),
+    ...(item.payoffThreads?.length ? { 关联伏笔: item.payoffThreads.join("；") } : {}),
+  };
+}
+
+export function resolveChapterPlan(params: {
+  position: number;
+  volumes: readonly NormalizedVolume[];
+  outlines: readonly ChapterOutlineItem[];
+  chapterOverride?: string | Record<string, string>;
+  fallbackText?: string;
+}): ResolvedChapterPlan {
+  const { position, volumes, outlines, chapterOverride, fallbackText } = params;
+  const outlineItem = outlines.find((o) => o.position === position);
+  const nextChapter = outlines.find((o) => o.position === position + 1);
+
+  const volume =
+    (outlineItem?.volume !== undefined
+      ? volumes.find((v) => v.volume === outlineItem.volume)
+      : undefined) ?? volumes.find((v) => v.startChapter <= position && v.endChapter >= position);
+
+  const act =
+    (outlineItem?.actId && volume
+      ? volume.acts.find((a) => a.id === outlineItem.actId)
+      : undefined) ??
+    volume?.acts.find((a) => a.startChapter <= position && a.endChapter >= position);
+
+  const actProgress = act
+    ? {
+        index: Math.max(1, position - act.startChapter + 1),
+        total: Math.max(1, act.endChapter - act.startChapter + 1),
+      }
+    : undefined;
+
+  const overrideText =
+    typeof chapterOverride === "string"
+      ? chapterOverride.trim()
+      : chapterOverride && Object.keys(chapterOverride).length > 0
+        ? formatOutlineRecord(chapterOverride)
+        : "";
+  const isSameAsBookOutline =
+    outlineItem !== undefined &&
+    overrideText.length > 0 &&
+    overrideText === formatOutlineRecord(outlineItemToRecord(outlineItem));
+
+  let outlineSource: ResolvedChapterPlan["outlineSource"] = "none";
+  let outlineText = fallbackText ?? "";
+  if (overrideText && !isSameAsBookOutline) {
+    outlineSource = "chapter-override";
+    outlineText = overrideText;
+  } else if (outlineItem) {
+    outlineSource = "book-outline";
+    outlineText = formatChapterOutlineItem(outlineItem);
+  }
+
+  return {
+    position,
+    ...(volume ? { volume } : {}),
+    ...(act ? { act } : {}),
+    ...(actProgress ? { actProgress } : {}),
+    outlineSource,
+    ...(outlineItem ? { outlineItem } : {}),
+    outlineText,
+    involvedEntities: outlineItem?.involvedEntities ?? [],
+    payoffThreads: outlineItem?.payoffThreads ?? [],
+    ...(nextChapter ? { nextChapter } : {}),
+  };
+}

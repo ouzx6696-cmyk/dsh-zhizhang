@@ -3,13 +3,22 @@ import type {
   Bible,
   BibleOp,
   BibleView,
+  Entity,
   EntityTimelineResult,
+  MemoryRollup,
   PendingItem,
   Provenance,
 } from "@zhizhang/fanqie/bible";
 import type { WorkMeta } from "@zhizhang/fanqie/storage";
 import type { ChapterRowView, FanqieSnapshotDelta } from "@zhizhang/fanqie/view";
-import type { commands as fanqieCommands } from "@zhizhang/fanqie";
+import type {
+  BookVolume,
+  ChapterOutlineItem,
+  commands as fanqieCommands,
+  ContextPreviewResult,
+  WorkPlanView,
+  WritingBrief,
+} from "@zhizhang/fanqie";
 import type { LedgerMutateResult, LedgerShowResult } from "@zhizhang/toutiao/rules";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 
@@ -28,6 +37,9 @@ export type {
   ReferenceBindingView,
   TechniqueCardView,
 } from "./views.js";
+
+type WorkGrade = "economy" | "standard" | "premium";
+type AppMode = "fanqie" | "toutiao";
 
 export interface WorkbenchCommandMap {
   "fanqie.snapshot": {
@@ -54,6 +66,36 @@ export interface WorkbenchCommandMap {
     input: { work: string; chapter: string; base?: string };
     result: { status: "final" };
     access: "write";
+  };
+  "fanqie.chapter.createFromOutline": {
+    input: { work: string; position: number; chapterId?: string };
+    result: { id: string; title: string; revision: string; row: ChapterRowView };
+    access: "write";
+  };
+  "fanqie.plan.get": {
+    input: { work: string };
+    result: WorkPlanView;
+    access: "read";
+  };
+  "fanqie.plan.save": {
+    input: { work: string; volumes?: BookVolume[]; outlines?: ChapterOutlineItem[] };
+    result: WorkPlanView;
+    access: "write";
+  };
+  "fanqie.context.preview": {
+    input: {
+      work: string;
+      chapterId: string;
+      position?: string;
+      note?: string;
+      grade?: WorkGrade;
+      targetWords?: number;
+      continueFromExisting?: boolean;
+      previousCandidateId?: string;
+      brief?: Partial<WritingBrief>;
+    };
+    result: ContextPreviewResult;
+    access: "read";
   };
   "fanqie.candidate.list": {
     input: { work: string; chapter?: string };
@@ -91,21 +133,12 @@ export interface WorkbenchCommandMap {
     access: "read";
   };
   "fanqie.work.create": {
-    input: {
-      root: string;
-      title: string;
-      premise: string;
-      grade: "economy" | "standard" | "premium";
-    };
+    input: { root: string; title: string; premise: string; grade: WorkGrade };
     result: { workPath: string };
     access: "write";
   };
   "fanqie.work.previewLegacy": {
-    input: {
-      root: string;
-      sourcePath: string;
-      sourceKind: "single_txt" | "folder";
-    };
+    input: { root: string; sourcePath: string; sourceKind: "single_txt" | "folder" };
     result: Awaited<ReturnType<typeof fanqieCommands.previewLegacyWork>>;
     access: "read";
   };
@@ -115,21 +148,16 @@ export interface WorkbenchCommandMap {
       title: string;
       sourcePath: string;
       sourceKind: "single_txt" | "folder";
-      grade?: "economy" | "standard" | "premium";
+      grade?: WorkGrade;
       chapterStatus?: "drafted" | "final";
     };
-    result: {
-      workPath: string;
-      chapterCount: number;
-      totalWords: number;
-      backupDir: string;
-    };
+    result: { workPath: string; chapterCount: number; totalWords: number; backupDir: string };
     access: "write";
   };
   "fanqie.work.settings": {
     input: {
       work: string;
-      grade?: "economy" | "standard" | "premium";
+      grade?: WorkGrade;
       profile?: string;
       requireEditorPass?: boolean;
       targetWords?: number;
@@ -174,6 +202,16 @@ export interface WorkbenchCommandMap {
     input: { work: string; query: string; includeBody?: boolean; maxBodyHits?: number };
     result: EntityTimelineResult;
     access: "read";
+  };
+  "fanqie.bible.updateEntityLocks": {
+    input: { work: string; entityId: string; locked: string[] };
+    result: Entity;
+    access: "write";
+  };
+  "fanqie.bible.upsertRollup": {
+    input: { work: string; rollup: Omit<MemoryRollup, "provenance"> };
+    result: MemoryRollup;
+    access: "write";
   };
   "fanqie.reference.bind": {
     input: {
@@ -269,28 +307,28 @@ export interface WorkbenchCommandMap {
     access: "write";
   };
   "profiles.list": {
-    input: { mode: "fanqie" | "toutiao" };
+    input: { mode: AppMode };
     result: { mode: string; active: string; profiles: ProfileSummaryView[] };
     access: "read";
   };
   "profiles.detail": {
-    input: { mode: "fanqie" | "toutiao"; profile?: string };
+    input: { mode: AppMode; profile?: string };
     result: { id: string; name: string; files: ProfileFileView[] };
     access: "read";
   };
   "profiles.method": {
-    input: { mode: "fanqie" | "toutiao"; profile?: string; id: string };
+    input: { mode: AppMode; profile?: string; id: string };
     result: { method: ProfileMethodView; base_text?: string };
     access: "read";
   };
   "profiles.use": {
-    input: { mode: "fanqie" | "toutiao"; profile: string };
+    input: { mode: AppMode; profile: string };
     result: { profile: string };
     access: "write";
   };
   "profiles.create": {
     input: {
-      mode: "fanqie" | "toutiao";
+      mode: AppMode;
       name?: string;
       base?: string;
       note?: string;
@@ -300,22 +338,22 @@ export interface WorkbenchCommandMap {
     access: "write";
   };
   "profiles.save": {
-    input: { mode: "fanqie" | "toutiao"; profile: string; id: string; text: string };
+    input: { mode: AppMode; profile: string; id: string; text: string };
     result: { saved: boolean };
     access: "write";
   };
   "profiles.reset": {
-    input: { mode: "fanqie" | "toutiao"; profile: string; id: string };
+    input: { mode: AppMode; profile: string; id: string };
     result: { reset: boolean };
     access: "write";
   };
   "profiles.rename": {
-    input: { mode: "fanqie" | "toutiao"; profile: string; name: string; note?: string };
+    input: { mode: AppMode; profile: string; name: string; note?: string };
     result: { profile: string };
     access: "write";
   };
   "profiles.delete": {
-    input: { mode: "fanqie" | "toutiao"; profile: string; confirm: boolean };
+    input: { mode: AppMode; profile: string; confirm: boolean };
     result: { deleted: boolean };
     access: "write";
   };

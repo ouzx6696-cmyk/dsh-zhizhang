@@ -24,6 +24,7 @@ export interface GatewayLike {
       stage: string;
       budget: ReturnType<typeof createBudgetGuard>;
       signal: AbortSignal;
+      onDelta?: (delta: string) => void;
     },
   ): Promise<{
     text: string;
@@ -102,6 +103,7 @@ export async function executePipeline<
     stepId: string,
     spec: StageSpec<I, O, Req, State>,
     packet: ContextPacket,
+    branchIndex?: number,
   ): Promise<O> {
     const prev = completedMap.get(stepId);
     if (prev && prev.output !== undefined) {
@@ -116,13 +118,13 @@ export async function executePipeline<
     if (spec.method) {
       const profile = await resolveProfile();
       if (profile) {
-        const vars = spec.method.vars ? spec.method.vars(boundCtx) : undefined;
+        const vars = spec.method.vars ? spec.method.vars(boundCtx, branchIndex) : undefined;
         method = methodFor(profile, spec.method.stage, vars);
       }
     }
 
     const systemPrompt = [rendered.system, method?.text].filter(Boolean).join("\n\n");
-    const inputVal = await spec.input(boundCtx);
+    const inputVal = await spec.input(boundCtx, branchIndex);
     const userPrompt = [
       rendered.user,
       typeof inputVal === "string" ? inputVal : JSON.stringify(inputVal),
@@ -139,7 +141,22 @@ export async function executePipeline<
         const answer = await gateway.run(
           spec.role,
           { system: systemPrompt, user: userPrompt, json: spec.format === "json" },
-          { runId: current.id, stage: stepId, budget, signal },
+          {
+            runId: current.id,
+            stage: stepId,
+            budget,
+            signal,
+            onDelta: onEvent
+              ? (delta) =>
+                  emit({
+                    type: "stage.delta",
+                    stageId: stepId,
+                    title: spec.title,
+                    role: spec.role,
+                    delta,
+                  })
+              : undefined,
+          },
         );
         const step: StepRecord = {
           id: stepId,
@@ -208,7 +225,7 @@ export async function executePipeline<
     fanOut: async (spec, packet) => {
       const count = spec.fanOut ? spec.fanOut.count(boundCtx) : 1;
       const tasks = Array.from({ length: count }, (_, idx) =>
-        runSingleStage(`${spec.id}-${idx}`, spec, packet),
+        runSingleStage(`${spec.id}-${idx}`, spec, packet, idx),
       );
       const results = await Promise.allSettled(tasks);
       await persistChain;

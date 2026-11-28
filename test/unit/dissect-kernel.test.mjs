@@ -112,7 +112,7 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
     });
 
     const craft = packet.suffix.find((b) => b.id === "l2-craft");
-    const macro = packet.suffix.find((b) => b.id === "l6-plan-reference");
+    const macro = packet.prefix.find((b) => b.id === "l6-macro-cards");
     assert.ok(craft, "chapter/scene craft card should be promoted to l2-craft");
     assert.equal(craft.layer, 2);
     assert.match(craft.text, /看足筹码再掀桌/);
@@ -120,7 +120,7 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
     assert.match(craft.text, /失效边界：主角没有事先掌握可验证底牌/);
     assert.match(craft.text, /实操步骤：展示对手压迫 → 埋入反常物证 → 以最小动作掀翻局面/);
 
-    assert.ok(macro, "work-level book card should stay in l6-plan-reference");
+    assert.ok(macro, "work-level book card should stay in static prefix l6-macro-cards");
     assert.match(macro.text, /双线悬疑卷结构/);
   });
 });

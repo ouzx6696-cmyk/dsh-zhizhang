@@ -1,7 +1,14 @@
 import { AppError } from "@zhizhang/core/errors";
 import { parseJson } from "@zhizhang/core/schema";
 import type { PreviousTextMode } from "../../context/builder.js";
-import { DraftJsonSchema, type DraftOutput, type GateReport, type ReviewIssue } from "./schemas.js";
+import { countChineseWords } from "../../domain/chapter.js";
+import {
+  DraftJsonSchema,
+  type BeatsOutput,
+  type DraftOutput,
+  type GateReport,
+  type ReviewIssue,
+} from "./schemas.js";
 
 const PLACEHOLDER_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: "TODO", pattern: /\bTODO\b/i },
@@ -15,16 +22,66 @@ const FORBIDDEN_HIT_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> 
   { label: "终止符泄漏", pattern: /<<<END>>>/ },
   { label: "AI自述", pattern: /作为(?:一个)?(?:AI|人工智能|语言模型)/ },
   { label: "元提示泄漏", pattern: /^(?:以下是(?:修改后的)?正文|好的，为您)/m },
-  { label: "未命名章号", pattern: /^第[X\?]+章/m },
+  { label: "未命名章号", pattern: /^第[X?]+章/m },
 ];
 
+export interface ChapterRouteDirective {
+  index: number;
+  label: string;
+  directive: string;
+}
+
+const CHAPTER_ROUTES: ReadonlyArray<ChapterRouteDirective> = [
+  {
+    index: 0,
+    label: "快爽强压",
+    directive:
+      "路线 A（快爽强压）：尽快拉高当下阻力与筹码，让主角用核心手段干脆破局，重点写利害相关者的现场反应与实利落袋。",
+  },
+  {
+    index: 1,
+    label: "悬念暗线",
+    directive:
+      "路线 B（悬念暗线）：放慢关键试探回合，多用潜台词、信息差与微表情拉扯，把底牌或伏笔藏进细节，章末留强悬念接口。",
+  },
+  {
+    index: 2,
+    label: "奇招破局",
+    directive:
+      "路线 C（奇招破局）：避开常规正面硬刚，从规则缝隙、旧物或配角盲区切入，走出意料之外又合乎设定的反转破局。",
+  },
+];
+
+/**
+ * 轻快单轨为主，关键章（golden=true）开启差异化多方案：
+ * - 普通章：全档位默认 1 稿直出
+ * - 关键章：经济/标准档 2 路线，精品档 3 路线
+ */
 export function draftCountForGrade(
   grade: "economy" | "standard" | "premium",
   golden: boolean,
 ): number {
-  if (grade === "economy") return 1;
-  if (grade === "standard") return golden ? 5 : 2;
-  return golden ? 8 : 3;
+  if (!golden) return 1;
+  return grade === "premium" ? 3 : 2;
+}
+
+export function routeForBranch(
+  branchIndex: number | undefined,
+  totalBranches: number,
+): ChapterRouteDirective | undefined {
+  if (totalBranches <= 1) return undefined;
+  const idx = branchIndex ?? 0;
+  return CHAPTER_ROUTES[idx % CHAPTER_ROUTES.length];
+}
+
+export function beatsFromBrief(agreedBeats: readonly string[]): BeatsOutput {
+  return {
+    scenes: agreedBeats.map((beat, idx) => ({
+      title: `节拍 ${idx + 1}`,
+      goal: beat,
+      conflict: "按作者确认节拍推进现场冲突与回应",
+    })),
+  };
 }
 
 /**
@@ -42,9 +99,7 @@ export function resolvePreviousTextMode(
   return grade === "economy" ? { kind: "tail", chars: 1500 } : { kind: "full", maxChars: 4000 };
 }
 
-export function countChineseWords(text: string): number {
-  return text.replace(/\s+/g, "").length;
-}
+export { countChineseWords };
 
 export function parsePlainDraft(raw: string): DraftOutput {
   const trimmed = raw.trim();

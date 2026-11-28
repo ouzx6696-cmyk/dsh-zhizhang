@@ -47,6 +47,7 @@ export function WorkflowRunView({
   const chapter = requestField(detail, "chapterId");
   const chapters = useDesktop((s) => s.chapters);
   const compare = useDesktop((s) => s.compare);
+  const runStream = useDesktop((s) => s.runStream);
   const pendingBible = useDesktop((s) => s.selected?.pendingBible ?? 0);
   const [bibleDismissed, setBibleDismissed] = useState(false);
 
@@ -131,6 +132,15 @@ export function WorkflowRunView({
           <span className="zz-stage-active__bar" aria-hidden="true">
             <i />
           </span>
+          {runStream && runStream.runId === run.id && runStream.text ? (
+            <pre
+              className="zz-stage-stream"
+              data-testid="workflow-live-stream"
+              aria-label={C.workflow.livePreview}
+            >
+              {runStream.text}
+            </pre>
+          ) : null}
         </div>
       ) : null}
 

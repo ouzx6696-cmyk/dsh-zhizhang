@@ -21,8 +21,47 @@ export function extractOpEvidence(op: BibleOp): Evidence | undefined {
   return undefined;
 }
 
+const LOCK_NEGATION_RE = /(?:取消|解除|打破|违背|失去|废除|不再|背叛|消失|清除|放弃|毁坏|损毁)/;
+const LOCK_PROHIBITION_PREFIX_RE = /^(?:从不|绝不|严禁|禁止|不能|不可|不会|永不|不得|切忌)/;
+const VALUE_NEGATION_BEFORE_RE = /(?:未|没|没有|绝不|从不|不再|不会|不可|不能|并未|拒绝)$/;
+
+function stateBreaksLock(entity: Entity | undefined, entry: StateEntry): boolean {
+  if (!entity || entity.locked.length === 0) return false;
+  const field = entry.field.trim();
+  const value = entry.value.trim();
+  return entity.locked.some((rule) => {
+    const trimmed = rule.trim();
+    if (trimmed.length < 2) return false;
+    if (field.length >= 2 && trimmed.includes(field) && !value.includes(trimmed)) {
+      return true;
+    }
+    const prohibMatch = LOCK_PROHIBITION_PREFIX_RE.exec(trimmed);
+    if (prohibMatch) {
+      const forbiddenAction = trimmed.slice(prohibMatch[0].length).trim();
+      const idx = forbiddenAction.length >= 2 ? value.indexOf(forbiddenAction) : -1;
+      if (idx >= 0) {
+        const prefixBefore = value.slice(0, idx);
+        if (!VALUE_NEGATION_BEFORE_RE.test(prefixBefore)) return true;
+      }
+    }
+    if (LOCK_NEGATION_RE.test(value)) {
+      const token = trimmed.split(/[：:，,。；;]/)[0]?.trim() ?? "";
+      const core = token.replace(LOCK_PROHIBITION_PREFIX_RE, "").trim();
+      const matchTarget = core.length >= 2 ? core : token;
+      if (matchTarget.length >= 2 && (value.includes(matchTarget) || field.includes(matchTarget))) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 export function detectOpConflict(bible: Bible, op: BibleOp): string | undefined {
   if (op.type === "state.add") {
+    const targetEntity = bible.entities.find((e) => e.id === op.entry.entity);
+    if (stateBreaksLock(targetEntity, op.entry)) {
+      return `lock:${op.entry.entity}`;
+    }
     const conflict = bible.states.find(
       (s) =>
         s.entity === op.entry.entity &&
@@ -62,13 +101,17 @@ export function detectOpConflict(bible: Bible, op: BibleOp): string | undefined 
     if (existing && existing.locked.length > 0) {
       const nextText = `${op.entity.name}\n${op.entity.summary}`;
       const prevText = `${existing.name}\n${existing.summary}`;
-      const broken = existing.locked.some(
+      const nextLocked = new Set(op.entity.locked.map((s) => s.trim()).filter(Boolean));
+      const droppedLock = existing.locked.some(
+        (lockedTerm) => lockedTerm.trim().length > 0 && !nextLocked.has(lockedTerm.trim()),
+      );
+      const brokenText = existing.locked.some(
         (lockedTerm) =>
           lockedTerm.trim().length > 0 &&
           prevText.includes(lockedTerm) &&
           !nextText.includes(lockedTerm),
       );
-      if (broken) return existing.id;
+      if (droppedLock || brokenText) return `lock:${existing.id}`;
     }
     return undefined;
   }

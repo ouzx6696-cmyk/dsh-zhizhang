@@ -98,15 +98,15 @@ export async function describeTarget(target: Target, roots: WorkspaceRoots): Pro
 }
 
 export async function recentTargets(roots: WorkspaceRoots): Promise<TargetItem[]> {
-  const items: TargetItem[] = [];
-  for (const entry of await loadRecentTargets().catch(() => [])) {
-    if (!isMode(entry.mode)) continue;
-    const item = await describeTarget({ mode: entry.mode, path: entry.path }, roots).catch(
-      () => undefined,
-    );
-    if (item) items.push(item);
-  }
-  return items;
+  const entries = await loadRecentTargets().catch(() => []);
+  const resolved = await Promise.all(
+    entries.map((entry) =>
+      isMode(entry.mode)
+        ? describeTarget({ mode: entry.mode, path: entry.path }, roots).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ),
+  );
+  return resolved.filter((item): item is TargetItem => item !== undefined);
 }
 
 export async function rememberTarget(item: TargetItem, clock: Clock): Promise<void> {

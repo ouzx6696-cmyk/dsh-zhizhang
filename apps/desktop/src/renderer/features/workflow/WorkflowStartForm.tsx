@@ -1,36 +1,28 @@
 import React, { useEffect, useState } from "react";
-import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { Eye } from "lucide-react";
+import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button, Select } from "@zhizhang/ui/primitives";
 import type { RunSummary, Target } from "../../../shared/views";
 import { desktop } from "../../state/desktop";
 import { baseName, desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
+import { ContextPreviewDialog } from "./ContextPreviewDialog";
+import { WorkflowBriefFields, type PrevCandidateOption } from "./WorkflowBriefFields";
 import { kindLabel } from "./workflow-model";
+import {
+  buildBrief,
+  buildWorkflowRequest,
+  cleanChapterTitle,
+  FANQIE_TOOL_KINDS,
+  isFanqieStartKind,
+  isWorkflowReady,
+  REVISE_MODES,
+  type ReviseMode,
+  type StartKind,
+} from "./workflow-request";
 
-type StartKind =
-  | "fanqie.book"
-  | "fanqie.chapter"
-  | "fanqie.review"
-  | "fanqie.revise"
-  | "fanqie.ledger"
-  | "fanqie.health"
-  | "toutiao.article";
-type ReviseMode = "revise" | "deai" | "polish";
-const REVISE_MODES: ReviseMode[] = ["revise", "deai", "polish"];
-
-const FANQIE_KINDS: StartKind[] = [
-  "fanqie.book",
-  "fanqie.chapter",
-  "fanqie.review",
-  "fanqie.revise",
-  "fanqie.ledger",
-  "fanqie.health",
-];
-
-function isFanqieStartKind(value: string): value is StartKind {
-  return FANQIE_KINDS.some((k) => k === value);
-}
+const C = DESKTOP_COPY;
 
 export function WorkflowStartForm({
   target,
@@ -42,10 +34,12 @@ export function WorkflowStartForm({
   const chapters = useDesktop((s) => s.chapters);
   const preset = useDesktop((s) => s.pipelineChapter);
   const presetKind = useDesktop((s) => s.pipelineKind);
+  const pendingBrief = useDesktop((s) => s.pendingBrief);
   const focusChapter = useDesktop((s) => s.focus.chapter ?? "");
   const workTitle = useDesktop((s) => s.selected?.label ?? "");
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
   const root = useDesktop((s) => s.workspace?.roots.toutiao ?? "");
+
   const [kind, setKind] = useState<StartKind>(
     target.mode === "toutiao" ? "toutiao.article" : "fanqie.chapter",
   );
@@ -53,16 +47,24 @@ export function WorkflowStartForm({
   const [note, setNote] = useState("");
   const [reviseMode, setReviseMode] = useState<ReviseMode>("revise");
   const [continueFromExisting, setContinueFromExisting] = useState(false);
+  const [continueAutoHint, setContinueAutoHint] = useState(false);
   const [golden, setGolden] = useState(false);
+  const [multiAngle, setMultiAngle] = useState(false);
+  const [briefGoal, setBriefGoal] = useState("");
+  const [briefBeats, setBriefBeats] = useState("");
+  const [briefKeep, setBriefKeep] = useState("");
+  const [briefAvoid, setBriefAvoid] = useState("");
+  const [briefOpen, setBriefOpen] = useState(false);
   const [previousCandidateId, setPreviousCandidateId] = useState("");
-  const [prevCandidates, setPrevCandidates] = useState<
-    Array<{ id: string; title: string; wordCount: number }>
-  >([]);
+  const [prevCandidates, setPrevCandidates] = useState<PrevCandidateOption[]>([]);
   const [article, setArticle] = useState<{ genre: string; driver: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const chapterIndex = chapters.findIndex((c) => c.id === chapter);
+  const currentChapter = chapterIndex >= 0 ? chapters[chapterIndex] : undefined;
   const prevChapterId = chapterIndex > 0 ? (chapters[chapterIndex - 1]?.id ?? "") : "";
+  const isToolKind = FANQIE_TOOL_KINDS.includes(kind);
   const needsChapter =
     target.mode === "fanqie" && kind !== "fanqie.health" && kind !== "fanqie.book";
 
@@ -84,6 +86,18 @@ export function WorkflowStartForm({
   }, [presetKind, target.mode]);
 
   useEffect(() => {
+    if (!pendingBrief || target.mode !== "fanqie") return;
+    setKind("fanqie.chapter");
+    if (pendingBrief.chapterId) setChapter(pendingBrief.chapterId);
+    setBriefGoal(pendingBrief.goal ?? "");
+    setBriefBeats(pendingBrief.beats ?? "");
+    setBriefKeep(pendingBrief.keep ?? "");
+    setBriefAvoid(pendingBrief.avoid ?? "");
+    setBriefOpen(true);
+    desktopStore.set({ pendingBrief: null });
+  }, [pendingBrief, target.mode]);
+
+  useEffect(() => {
     if (target.mode !== "fanqie") return;
     if (focusChapter && chapters.some((c) => c.id === focusChapter)) {
       setChapter(focusChapter);
@@ -94,6 +108,16 @@ export function WorkflowStartForm({
       return focusChapter || chapters[0]?.id || "";
     });
   }, [target.mode, focusChapter, chapters]);
+
+  useEffect(() => {
+    if (target.mode !== "fanqie" || kind !== "fanqie.chapter") {
+      setContinueAutoHint(false);
+      return;
+    }
+    const hasContent = (currentChapter?.wordCount ?? 0) > 0;
+    setContinueFromExisting(hasContent);
+    setContinueAutoHint(hasContent);
+  }, [target.mode, kind, chapter, currentChapter?.wordCount]);
 
   useEffect(() => {
     setPreviousCandidateId("");
@@ -134,54 +158,41 @@ export function WorkflowStartForm({
     };
   }, [target, root]);
 
-  const request = (): unknown => {
-    const extra = note.trim() ? { note: note.trim() } : {};
-    switch (kind) {
-      case "toutiao.article":
-        return {
-          articleId: baseName(target.path),
-          genre: article?.genre ?? "",
-          driver: article?.driver ?? "",
-          ...extra,
-        };
-      case "fanqie.book":
-        return {
-          title: (workTitle || baseName(target.path)).trim(),
-          premise: note.trim(),
-        };
-      case "fanqie.health":
-        return { upToChapter: Math.max(1, chapters.length) };
-      case "fanqie.ledger":
-        return { chapterId: chapter };
-      case "fanqie.revise":
-        return { chapterId: chapter, mode: reviseMode, ...extra };
-      case "fanqie.chapter":
-        return {
-          chapterId: chapter,
-          ...(continueFromExisting ? { continueFromExisting: true } : {}),
-          ...(golden ? { golden: "true" } : {}),
-          ...(previousCandidateId ? { previousCandidateId } : {}),
-          ...extra,
-        };
-      default:
-        return { chapterId: chapter, ...extra };
-    }
-  };
+  const filledBriefCount = [briefGoal, briefBeats, briefKeep, briefAvoid].filter(
+    (v) => v.trim().length > 0,
+  ).length;
 
-  const ready =
-    !readonly &&
-    (kind === "toutiao.article"
-      ? article !== null
-      : kind === "fanqie.health"
-        ? chapters.length > 0
-        : kind === "fanqie.book"
-          ? note.trim().length > 0
-          : chapter.trim() !== "");
+  const ready = isWorkflowReady({
+    readonly,
+    kind,
+    article,
+    chaptersCount: chapters.length,
+    note,
+    chapter,
+  });
 
   const start = async () => {
     setBusy(true);
     try {
-      const ref = await desktop.startRun(target, { kind, request: request() });
+      const payload = buildWorkflowRequest({
+        kind,
+        targetName: baseName(target.path),
+        workTitle,
+        chapter,
+        chaptersCount: chapters.length,
+        note,
+        reviseMode,
+        continueFromExisting,
+        golden,
+        multiAngle,
+        previousCandidateId,
+        briefGoal,
+        briefBeats,
+        briefKeep,
+        briefAvoid,
+        article,
+      });
+      const ref = await desktop.startRun(target, { kind, request: payload });
       const detail = await desktop.getRun(ref);
       if (detail) {
         onStarted({
@@ -202,14 +213,10 @@ export function WorkflowStartForm({
     }
   };
 
-  const chapterOptions = chapters.map((c, index) => {
-    const raw = c.title && c.title !== c.id ? c.title.trim() : "";
-    const clean = raw.replace(/^第[\d一二三四五六七八九十百千万零两〇]+章[\s：:·\-—]+/, "").trim();
-    return {
-      value: c.id,
-      label: C.workflow.chapterRef(index + 1, clean || raw),
-    };
-  });
+  const chapterOptions = chapters.map((c, index) => ({
+    value: c.id,
+    label: C.workflow.chapterRef(index + 1, cleanChapterTitle(c.title, c.id)),
+  }));
 
   const showNoteField = kind !== "fanqie.health" && kind !== "fanqie.ledger";
 
@@ -223,14 +230,50 @@ export function WorkflowStartForm({
       }}
     >
       {target.mode === "fanqie" ? (
-        <Select<StartKind>
-          label={C.workflow.kindLabel}
-          testId="workflow-kind"
-          value={kind}
-          options={FANQIE_KINDS.map((k) => ({ value: k, label: kindLabel(k) }))}
-          onChange={setKind}
-        />
+        <>
+          <div className="zz-kind-seg" role="group" aria-label={C.workflow.kindLabel}>
+            <button
+              type="button"
+              className="zz-kind-seg__btn"
+              data-testid="workflow-seg-write"
+              aria-pressed={kind === "fanqie.chapter"}
+              onClick={() => setKind("fanqie.chapter")}
+            >
+              {C.workflow.primaryWrite}
+            </button>
+            <button
+              type="button"
+              className="zz-kind-seg__btn"
+              data-testid="workflow-seg-revise"
+              aria-pressed={kind === "fanqie.revise"}
+              onClick={() => setKind("fanqie.revise")}
+            >
+              {C.workflow.primaryRevise}
+            </button>
+            <button
+              type="button"
+              className="zz-kind-seg__btn"
+              data-testid="workflow-seg-tools"
+              aria-pressed={isToolKind}
+              onClick={() => {
+                if (!isToolKind) setKind("fanqie.review");
+              }}
+            >
+              {C.workflow.primaryTools}
+            </button>
+          </div>
+          {isToolKind ? (
+            <Select<StartKind>
+              label={C.workflow.moreToolsLabel}
+              testId="workflow-kind"
+              value={kind}
+              options={FANQIE_TOOL_KINDS.map((k) => ({ value: k, label: kindLabel(k) }))}
+              onChange={setKind}
+            />
+          ) : null}
+        </>
       ) : null}
+
       {needsChapter ? (
         chapterOptions.length ? (
           <Select
@@ -251,6 +294,7 @@ export function WorkflowStartForm({
           />
         )
       ) : null}
+
       {target.mode === "fanqie" && kind === "fanqie.revise" ? (
         <Select<ReviseMode>
           label={C.workflow.reviseModeLabel}
@@ -260,45 +304,49 @@ export function WorkflowStartForm({
           onChange={setReviseMode}
         />
       ) : null}
+
       {target.mode === "fanqie" && kind === "fanqie.chapter" ? (
-        <>
-          <div className="zz-workflow__opts">
-            <label className="zz-workflow__opt">
-              <input
-                type="checkbox"
-                data-testid="workflow-continue-existing"
-                checked={continueFromExisting}
-                onChange={(event) => setContinueFromExisting(event.target.checked)}
-              />
-              <span>{C.workflow.continueFromExisting}</span>
-            </label>
-            <label className="zz-workflow__opt">
-              <input
-                type="checkbox"
-                data-testid="workflow-golden"
-                checked={golden}
-                onChange={(event) => setGolden(event.target.checked)}
-              />
-              <span>{C.workflow.goldenChapter}</span>
-            </label>
-          </div>
-          {prevCandidates.length > 0 ? (
-            <Select
-              label={C.workflow.previousCandidateLabel}
-              testId="workflow-previous-candidate"
-              value={previousCandidateId}
-              options={[
-                { value: "", label: C.workflow.previousCandidateFormal },
-                ...prevCandidates.map((c) => ({
-                  value: c.id,
-                  label: C.workflow.previousCandidateOption(prevChapterId, c.title, c.wordCount),
-                })),
-              ]}
-              onChange={setPreviousCandidateId}
-            />
-          ) : null}
-        </>
+        <WorkflowBriefFields
+          continueFromExisting={continueFromExisting}
+          continueAutoHint={continueAutoHint}
+          golden={golden}
+          briefOpen={briefOpen}
+          briefGoal={briefGoal}
+          briefBeats={briefBeats}
+          briefKeep={briefKeep}
+          briefAvoid={briefAvoid}
+          filledBriefCount={filledBriefCount}
+          prevChapterId={prevChapterId}
+          prevCandidates={prevCandidates}
+          previousCandidateId={previousCandidateId}
+          onContinueChange={(checked) => {
+            setContinueFromExisting(checked);
+            setContinueAutoHint(false);
+          }}
+          onGoldenChange={setGolden}
+          onBriefOpenChange={setBriefOpen}
+          onBriefGoalChange={setBriefGoal}
+          onBriefBeatsChange={setBriefBeats}
+          onBriefKeepChange={setBriefKeep}
+          onBriefAvoidChange={setBriefAvoid}
+          onPreviousCandidateChange={setPreviousCandidateId}
+        />
       ) : null}
+
+      {target.mode === "toutiao" ? (
+        <div className="zz-workflow__opts">
+          <label className="zz-workflow__opt">
+            <input
+              type="checkbox"
+              data-testid="workflow-toutiao-multi"
+              checked={multiAngle}
+              onChange={(event) => setMultiAngle(event.target.checked)}
+            />
+            <span>{C.workflow.toutiaoMultiAngle}</span>
+          </label>
+        </div>
+      ) : null}
+
       {showNoteField ? (
         <TextField
           label={kind === "fanqie.book" ? C.create.premise : C.workflow.note}
@@ -311,15 +359,39 @@ export function WorkflowStartForm({
           }
         />
       ) : null}
-      <Button
-        type="submit"
-        variant="strong"
-        data-testid="workflow-start"
-        loading={busy}
-        disabled={!ready}
-      >
-        {C.workflow.start}
-      </Button>
+      <div className="zz-workflow__actions">
+        <Button
+          type="submit"
+          variant="strong"
+          data-testid="workflow-start"
+          loading={busy}
+          disabled={!ready}
+        >
+          {C.workflow.start}
+        </Button>
+        {target.mode === "fanqie" && needsChapter && chapter.trim() ? (
+          <Button
+            type="button"
+            variant="ghost"
+            data-testid="workflow-context-preview"
+            onClick={() => setPreviewOpen(true)}
+          >
+            <Eye size={14} aria-hidden="true" />
+            {C.contextInspector.trigger}
+          </Button>
+        ) : null}
+      </div>
+      {previewOpen && target.mode === "fanqie" && chapter.trim() ? (
+        <ContextPreviewDialog
+          work={target.path}
+          chapterId={chapter.trim()}
+          note={note}
+          continueFromExisting={continueFromExisting}
+          previousCandidateId={previousCandidateId || undefined}
+          brief={buildBrief({ briefGoal, briefBeats, briefKeep, briefAvoid })}
+          onClose={() => setPreviewOpen(false)}
+        />
+      ) : null}
     </form>
   );
 }

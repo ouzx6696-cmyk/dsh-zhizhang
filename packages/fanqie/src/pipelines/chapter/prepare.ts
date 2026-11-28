@@ -1,15 +1,25 @@
 import path from "node:path";
+import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { readJson, readTextIfExists, resolveResourcePath, sha256 } from "@zhizhang/core/fs";
+import { createLockService, type LockService } from "@zhizhang/core/lock";
 import type { ContextPacket, RunCtx } from "@zhizhang/core/pipeline";
-import { arr, int, obj, opt, str } from "@zhizhang/core/schema";
-import type { createBibleStore } from "../../bible/store.js";
+import { createBibleStore } from "../../bible/store.js";
 import { readCandidate } from "../../commands/candidate.js";
 import { listChapters, readChapter } from "../../commands/chapter.js";
 import { readLibraryCards, readWorkReferenceBindings } from "../../commands/library.js";
-import { buildChapterContext } from "../../context/builder.js";
+import { readWorkPlan } from "../../commands/plan.js";
+import {
+  buildChapterContextWithDiagnostics,
+  formatHandoffNatural,
+  type BookPlanContext,
+  type ContextDiagnostics,
+} from "../../context/builder.js";
 import { parseChapterMarkdown } from "../../domain/chapter.js";
+import { resolveChapterPlan, type ResolvedChapterPlan } from "../../domain/plan.js";
 import { WorkMetaSchema } from "../../storage/work.js";
+import type { BookPace } from "../book/schemas.js";
+import { resolveWorkPace } from "./review-context.js";
 import { resolvePreviousTextMode } from "./rules.js";
 import type { ChapterPipelineState, ChapterReq, DerivedFrom, DraftOutput } from "./schemas.js";
 
@@ -18,14 +28,32 @@ const CONTINUATION_ANCHOR_CHARS = 500;
 
 export interface PreparedChapter {
   packet: ContextPacket;
+  diagnostics: ContextDiagnostics;
+  resolvedPlan: ResolvedChapterPlan;
   targetWords: number;
   position: number;
   outlineText: string;
   grade: "economy" | "standard" | "premium";
+  pace: BookPace;
   appliedCardIds: string[];
   existingPrefix?: string;
   existingTitle?: string;
   derivedFrom?: DerivedFrom;
+}
+
+export interface ContextPreviewResult {
+  chapterId: string;
+  position: number;
+  title: string;
+  targetWords: number;
+  grade: "economy" | "standard" | "premium";
+  pace: BookPace;
+  outlineSource: ResolvedChapterPlan["outlineSource"];
+  volumeTitle?: string;
+  actTitle?: string;
+  actProgress?: string;
+  nextChapterTitle?: string;
+  diagnostics: ContextDiagnostics;
 }
 
 function normalizeLineEndings(text: string): string {
@@ -47,12 +75,8 @@ export function stitchContinuation(
   const trimmedPrefix = normalizeLineEndings(existingPrefix).trim();
   const trimmedBody = normalizeLineEndings(draft.body).trim();
   const title = draft.title.trim() || fallbackTitle;
-  if (!trimmedPrefix) {
-    return { title, body: trimmedBody };
-  }
-  if (trimmedBody.startsWith(trimmedPrefix)) {
-    return { title, body: trimmedBody };
-  }
+  if (!trimmedPrefix) return { title, body: trimmedBody };
+  if (trimmedBody.startsWith(trimmedPrefix)) return { title, body: trimmedBody };
   const tailAnchor =
     trimmedPrefix.length > CONTINUATION_ANCHOR_CHARS
       ? trimmedPrefix.slice(-CONTINUATION_ANCHOR_CHARS).trim()
@@ -67,15 +91,70 @@ export function stitchContinuation(
   };
 }
 
-export async function prepareChapterContext(
-  ctx: RunCtx<ChapterReq, ChapterPipelineState>,
+function buildBookPlanContext(
+  workTitle: string | undefined,
+  plan: Awaited<ReturnType<typeof readWorkPlan>>,
+  resolved: ResolvedChapterPlan,
+  pace: BookPace,
+): BookPlanContext {
+  const { volume: vol, act, nextChapter: next, actProgress } = resolved;
+  const actSummary = act
+    ? [act.goal, act.escalation ? `升级：${act.escalation}` : ""].filter(Boolean).join("；")
+    : "";
+  return {
+    title: workTitle ?? plan.card?.title,
+    genre: plan.card?.genre,
+    pace,
+    readerPromise: plan.card?.readerPromise,
+    coreConflict: plan.foundation?.coreConflict,
+    currentVolume: vol && {
+      volume: vol.volume,
+      title: vol.title,
+      summary: vol.summary ?? "",
+      ...(vol.entryCondition ? { entryCondition: vol.entryCondition } : {}),
+      ...(vol.exitGoal ? { exitGoal: vol.exitGoal } : {}),
+    },
+    currentAct: act && {
+      id: act.id,
+      title: act.title,
+      summary: actSummary,
+      startChapter: act.startChapter,
+      endChapter: act.endChapter,
+      ...(act.climax ? { climax: act.climax } : {}),
+      ...(actProgress ? { progressText: `第 ${actProgress.index}/${actProgress.total} 章` } : {}),
+    },
+    nextChapter: next && {
+      chapter: next.position,
+      title: next.title,
+      goal: next.synopsis,
+      conflict: next.conflict,
+      hook: next.hook,
+    },
+  };
+}
+
+type ChapterPreviewReq = Omit<Partial<ChapterReq>, "brief"> & {
+  chapterId: string;
+  brief?: Partial<NonNullable<ChapterReq["brief"]>>;
+};
+
+async function assembleChapterContext(
+  workPath: string,
+  req: ChapterPreviewReq,
   bibleStore: ReturnType<typeof createBibleStore>,
+  options: { inputBudget?: number; libraryRoot?: string },
 ): Promise<PreparedChapter> {
-  const req = ctx.request;
-  const workMeta = await readJson(path.join(ctx.target.path, "work.json"), WorkMetaSchema);
-  const chapterRaw = await readTextIfExists(
-    resolveResourcePath(ctx.target.path, "chapters", `${req.chapterId}.md`),
-  );
+  const [workMeta, chapterRaw, bible, chapters, plan, allBindings, fallbackPace] =
+    await Promise.all([
+      readJson(path.join(workPath, "work.json"), WorkMetaSchema),
+      readTextIfExists(resolveResourcePath(workPath, "chapters", `${req.chapterId}.md`)),
+      bibleStore.read(workPath),
+      listChapters(workPath),
+      readWorkPlan(workPath),
+      readWorkReferenceBindings(workPath),
+      resolveWorkPace(workPath),
+    ]);
+
   const parsedChapter = chapterRaw ? parseChapterMarkdown(chapterRaw) : undefined;
   const existingPrefix = req.continueFromExisting ? (parsedChapter?.body.trim() ?? "") : undefined;
   if (req.continueFromExisting && (!existingPrefix || existingPrefix.length === 0)) {
@@ -84,31 +163,37 @@ export async function prepareChapterContext(
     });
   }
 
-  const outlineText = parsedChapter?.meta.outline
-    ? Object.entries(parsedChapter.meta.outline)
-        .map(([k, v]) => `${k}：${v}`)
-        .join("\n")
-    : (req.note ?? `章节 ${req.chapterId}`);
-
-  const bible = await bibleStore.read(ctx.target.path);
   const parsedPos = req.position ? Number.parseInt(req.position, 10) : NaN;
+  const listedSelf = chapters.find((c) => c.id === req.chapterId);
   const position =
     Number.isFinite(parsedPos) && parsedPos > 0
       ? parsedPos
-      : Number(/\d+/.exec(req.chapterId)?.[0]) || bible.chapters.length + 1;
+      : listedSelf && listedSelf.position > 0
+        ? listedSelf.position
+        : Number(/\d+/.exec(req.chapterId)?.[0]) || bible.chapters.length + 1;
+
+  const resolvedPlan = resolveChapterPlan({
+    position,
+    volumes: plan.volumes,
+    outlines: plan.outlines,
+    chapterOverride: parsedChapter?.meta.outline,
+    fallbackText: req.note ?? `章节 ${req.chapterId}`,
+  });
+  const outlineText = resolvedPlan.outlineText || (req.note ?? `章节 ${req.chapterId}`);
+  const pace: BookPace = plan.card?.pace ?? fallbackPace;
+
   const view = bibleStore.asOf(bible, position);
   const prevRecord = bible.chapters
     .filter((c) => c.position < position)
     .sort((a, b) => b.position - a.position)[0];
 
-  const chapters = await listChapters(ctx.target.path);
   const previous = chapters.filter((chapter) => chapter.position < position).at(-1);
   let previousBody: string | undefined;
   let derivedFrom: DerivedFrom | undefined;
   let useFormalPrevSummary = true;
   if (previous) {
     if (req.previousCandidateId) {
-      const prevCand = await readCandidate(ctx.target.path, previous.id, req.previousCandidateId);
+      const prevCand = await readCandidate(workPath, previous.id, req.previousCandidateId);
       previousBody = prevCand.body;
       derivedFrom = {
         kind: "candidate",
@@ -118,7 +203,7 @@ export async function prepareChapterContext(
       };
       useFormalPrevSummary = false;
     } else {
-      const prevDoc = await readChapter(ctx.target.path, previous.id);
+      const prevDoc = await readChapter(workPath, previous.id);
       previousBody = prevDoc.body;
       const prevKind: DerivedFrom["kind"] =
         prevDoc.meta.status === "final"
@@ -136,45 +221,35 @@ export async function prepareChapterContext(
 
   const prevSummary = useFormalPrevSummary ? prevRecord?.summary : undefined;
   const prevHandoff =
-    useFormalPrevSummary && prevRecord ? JSON.stringify(prevRecord.handoff) : undefined;
-  const hits = bibleStore.match(view, [
-    outlineText,
-    prevSummary ?? "",
-    previousBody?.slice(-600) ?? "",
-  ]);
+    useFormalPrevSummary && prevRecord
+      ? formatHandoffNatural(prevRecord.handoff, prevRecord.hook, prevRecord.emotion)
+      : undefined;
 
-  const foundation = await readJson(
-    path.join(ctx.target.path, "plan/foundation.json"),
-    obj({ coreConflict: str() }, { strict: false }),
-  );
-  const volumes = await readJson(
-    path.join(ctx.target.path, "plan/structure.json"),
-    arr(
-      obj({
-        volume: int(),
-        title: str(),
-        summary: opt(str()),
-        startChapter: int(),
-        endChapter: int(),
-      }),
-    ),
-  );
-  const volume = volumes?.find(
-    (item) => item.startChapter <= position && item.endChapter >= position,
-  );
-  const allBindings = await readWorkReferenceBindings(ctx.target.path);
+  const scanCorpus = [
+    outlineText,
+    req.note ?? "",
+    req.brief?.goal ?? "",
+    ...(req.brief?.agreedBeats ?? []),
+    ...resolvedPlan.involvedEntities,
+    ...resolvedPlan.payoffThreads,
+    prevSummary ?? "",
+    previousBody?.slice(-800) ?? "",
+    existingPrefix?.slice(-600) ?? "",
+  ].filter(Boolean);
+  const directHits = bibleStore.match(view, scanCorpus);
+  const hits = bibleStore.expandRelated(view, directHits, 4);
+
   const activeBindings = allBindings
     .filter((b) => (b.scope ?? "work") === "work" || b.chapterId === req.chapterId)
     .sort((a, b) =>
       (a.scope ?? "work") === "chapter" ? -1 : (b.scope ?? "work") === "chapter" ? 1 : 0,
     );
-  const libraryRoot = ctx.libraryRoot;
   const loadedCards =
-    libraryRoot && activeBindings.length > 0
+    options.libraryRoot && activeBindings.length > 0
       ? (
           await Promise.all(
             activeBindings.map(async (binding) => {
-              const { cards } = await readLibraryCards(libraryRoot, binding.sourceId);
+              const { cards } = await readLibraryCards(options.libraryRoot ?? "", binding.sourceId);
               const scope = binding.scope ?? "work";
               return cards
                 .filter((card) => binding.cardIds.includes(card.id))
@@ -196,10 +271,11 @@ export async function prepareChapterContext(
       const chapterScope: "work" | "chapter" = "chapter";
       return briefCardSet && briefCardSet.has(card.id) ? { ...card, scope: chapterScope } : card;
     });
+
   const targetWords = req.targetWords ?? workMeta?.settings.targetWords ?? 3000;
   const grade = req.grade ?? workMeta?.grade ?? "standard";
   const prevModeSetting = workMeta?.settings.previousTextMode ?? "auto";
-  const inputBudget = ctx.budget?.inputBudget ?? DEFAULT_INPUT_BUDGET;
+  const inputBudget = options.inputBudget ?? DEFAULT_INPUT_BUDGET;
   const continueText = existingPrefix
     ? [
         "【半章断点续写指令】",
@@ -212,19 +288,16 @@ export async function prepareChapterContext(
   const contextBudget = Math.max(800, inputBudget - continueTokens);
   let appliedCardIds: string[] = [];
 
-  const packet = buildChapterContext({
+  const { packet, diagnostics } = buildChapterContextWithDiagnostics({
     chapterId: req.chapterId,
     position,
     outlineText,
+    outlineSource: resolvedPlan.outlineSource,
     authorNote: req.note,
     brief: req.brief,
     previousSummary: prevSummary,
     previousBody,
-    bookPlan: {
-      title: workMeta?.title,
-      coreConflict: foundation?.coreConflict,
-      currentVolume: volume ? { ...volume, summary: volume.summary ?? "" } : undefined,
-    },
+    bookPlan: buildBookPlanContext(workMeta?.title, plan, resolvedPlan, pace),
     referenceCards,
     previousHandoff: prevHandoff,
     bible,
@@ -234,6 +307,7 @@ export async function prepareChapterContext(
       .filter((c) => c.position < position)
       .slice(-10)
       .map((c) => ({ position: c.position, summary: c.summary })),
+    extraRetrievalTerms: [...resolvedPlan.involvedEntities, ...resolvedPlan.payoffThreads],
     budget: contextBudget,
     previousTextMode: resolvePreviousTextMode(prevModeSetting, grade),
     onIncludedCards: (ids) => {
@@ -256,13 +330,60 @@ export async function prepareChapterContext(
 
   return {
     packet,
+    diagnostics,
+    resolvedPlan,
     targetWords,
     position,
     outlineText,
     grade,
+    pace,
     appliedCardIds,
     existingPrefix,
-    existingTitle: parsedChapter?.meta.title || req.chapterId,
+    existingTitle: parsedChapter?.meta.title || resolvedPlan.outlineItem?.title || req.chapterId,
     derivedFrom,
+  };
+}
+
+export async function prepareChapterContext(
+  ctx: RunCtx<ChapterReq, ChapterPipelineState>,
+  bibleStore: ReturnType<typeof createBibleStore>,
+): Promise<PreparedChapter> {
+  return assembleChapterContext(ctx.target.path, ctx.request, bibleStore, {
+    inputBudget: ctx.budget?.inputBudget,
+    libraryRoot: ctx.libraryRoot,
+  });
+}
+
+export async function previewChapterContext(
+  workPath: string,
+  req: ChapterPreviewReq,
+  options: { inputBudget?: number; libraryRoot?: string; lock?: LockService } = {},
+): Promise<ContextPreviewResult> {
+  const bibleStore = createBibleStore(options.lock ?? createLockService(systemClock));
+  const prepared = await assembleChapterContext(workPath, req, bibleStore, options);
+  const { resolvedPlan: rp } = prepared;
+  return {
+    chapterId: req.chapterId,
+    position: prepared.position,
+    title: prepared.existingTitle ?? req.chapterId,
+    targetWords: prepared.targetWords,
+    grade: prepared.grade,
+    pace: prepared.pace,
+    outlineSource: rp.outlineSource,
+    ...(rp.volume
+      ? {
+          volumeTitle: /^第[\d一二三四五六七八九十百]+卷/.test(rp.volume.title)
+            ? rp.volume.title
+            : `第${rp.volume.volume}卷 ${rp.volume.title}`,
+        }
+      : {}),
+    ...(rp.act ? { actTitle: rp.act.title } : {}),
+    ...(rp.actProgress
+      ? { actProgress: `第 ${rp.actProgress.index}/${rp.actProgress.total} 章` }
+      : {}),
+    ...(rp.nextChapter
+      ? { nextChapterTitle: `第${rp.nextChapter.position}章 ${rp.nextChapter.title}` }
+      : {}),
+    diagnostics: prepared.diagnostics,
   };
 }

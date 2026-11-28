@@ -6,6 +6,7 @@ import { Button, IconButton } from "@zhizhang/ui/primitives";
 import type { Target } from "../../../shared/views";
 import { openPipeline } from "../../state/controller";
 import { desktop } from "../../state/desktop";
+import { desktopStore } from "../../state/store";
 import { notifyError } from "../../format";
 
 const C = DESKTOP_COPY;
@@ -109,16 +110,34 @@ export function BriefDrawer({
           onChange={(e) => setAvoid(e.target.value)}
         />
       </label>
-      <Button
-        size="sm"
-        variant="primary"
-        loading={busy}
-        disabled={disabled || !chapterId}
-        onClick={() => void launch()}
-      >
-        <Play size={12} aria-hidden="true" />
-        {C.cowriter.briefLaunch}
-      </Button>
+      <div className="zz-brief-drawer__actions">
+        <Button
+          size="sm"
+          variant="soft"
+          data-testid="brief-send-to-form"
+          disabled={!chapterId}
+          onClick={() => {
+            desktopStore.set({
+              pendingBrief: { chapterId, goal, beats, keep, avoid },
+            });
+            openPipeline(chapterId, "fanqie.chapter");
+            notify({ tone: "success", text: C.cowriter.sentToForm });
+            onClose();
+          }}
+        >
+          {C.cowriter.sendToForm}
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          loading={busy}
+          disabled={disabled || !chapterId}
+          onClick={() => void launch()}
+        >
+          <Play size={12} aria-hidden="true" />
+          {C.cowriter.briefLaunch}
+        </Button>
+      </div>
     </section>
   );
 }

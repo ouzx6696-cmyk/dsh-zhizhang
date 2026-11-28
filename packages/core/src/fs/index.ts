@@ -1,6 +1,6 @@
 export { atomicWrite, type AtomicWriteOptions } from "./atomic.js";
 export { sha256, shortHash } from "./hash.js";
-export { readJson, readTextIfExists } from "./read.js";
+export { isEnoent, readJson, readTextIfExists } from "./read.js";
 export {
   resolveInside,
   resolveInsideAsync,

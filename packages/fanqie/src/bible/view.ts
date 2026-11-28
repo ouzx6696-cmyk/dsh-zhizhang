@@ -1,0 +1,296 @@
+import type {
+  Bible,
+  BibleOp,
+  BibleView,
+  Entity,
+  EntityHit,
+  KnowledgeRow,
+  MemoryRollup,
+  SettlementKind,
+  StateEntry,
+  Thread,
+} from "./types.js";
+
+export type BibleDataFile =
+  | "entities.json"
+  | "states.json"
+  | "threads.json"
+  | "knowledge.json"
+  | "chapters.json"
+  | "rollups.json";
+
+export function mergeUniqueStrings(base: readonly string[], extra: readonly string[]): string[] {
+  return [...new Set([...base, ...extra].map((item) => item.trim()).filter(Boolean))];
+}
+
+function isThreadOpenAt(thread: Thread, position: number): boolean {
+  if (thread.opened > position) return false;
+  let payChapter: number | undefined;
+  for (const beat of thread.beats) {
+    if (beat.kind === "pay" && (payChapter === undefined || beat.chapter < payChapter)) {
+      payChapter = beat.chapter;
+    }
+  }
+  if (payChapter !== undefined) return position < payChapter;
+  return thread.status === "open";
+}
+
+function normalizeStatesAt(states: readonly StateEntry[], position: number): StateEntry[] {
+  const active = states.filter(
+    (s) => s.since <= position && (s.until === undefined || position < s.until),
+  );
+  const replaceWinners = new Map<string, { entry: StateEntry; index: number }>();
+  const addSeen = new Set<string>();
+  const addItems: Array<{ entry: StateEntry; index: number }> = [];
+
+  for (let i = 0; i < active.length; i++) {
+    const entry = active[i];
+    if (entry.mode === "add") {
+      const addKey = `${entry.entity}\0${entry.field}\0${entry.value}`;
+      if (!addSeen.has(addKey)) {
+        addSeen.add(addKey);
+        addItems.push({ entry, index: i });
+      }
+      continue;
+    }
+    const key = `${entry.entity}\0${entry.field}`;
+    const prev = replaceWinners.get(key);
+    if (!prev) {
+      replaceWinners.set(key, { entry, index: i });
+      continue;
+    }
+    const newerChapter = entry.since > prev.entry.since;
+    const sameChapterBetterStatus =
+      entry.since === prev.entry.since &&
+      (entry.status === "confirmed" && prev.entry.status !== "confirmed"
+        ? true
+        : entry.status === prev.entry.status);
+    if (newerChapter || sameChapterBetterStatus) {
+      replaceWinners.set(key, { entry, index: i });
+    }
+  }
+
+  return [...replaceWinners.values(), ...addItems]
+    .sort((a, b) => a.index - b.index)
+    .map((item) => item.entry);
+}
+
+function normalizeKnowledgeAt(
+  knowledge: readonly KnowledgeRow[],
+  position: number,
+): KnowledgeRow[] {
+  const latest = new Map<string, { row: KnowledgeRow; index: number }>();
+  for (let i = 0; i < knowledge.length; i++) {
+    const row = knowledge[i];
+    if (row.since > position) continue;
+    const key = `${row.holder}\0${row.fact}`;
+    const prev = latest.get(key);
+    if (!prev || row.since >= prev.row.since) {
+      latest.set(key, { row, index: i });
+    }
+  }
+  return [...latest.values()].sort((a, b) => a.index - b.index).map((item) => item.row);
+}
+
+function activeRollupsBefore(rollups: readonly MemoryRollup[], position: number): MemoryRollup[] {
+  return rollups
+    .filter((r) => r.endChapter < position)
+    .sort(
+      (a, b) =>
+        a.startChapter - b.startChapter || a.endChapter - b.endChapter || a.id.localeCompare(b.id),
+    );
+}
+
+export function asOfBible(bible: Bible, position: number): BibleView {
+  return {
+    position,
+    entities: bible.entities.filter(
+      (e) =>
+        e.provenance.source !== "ledger" ||
+        e.provenance.chapter === undefined ||
+        e.provenance.chapter <= position,
+    ),
+    states: normalizeStatesAt(bible.states, position),
+    threads: bible.threads.filter((t) => isThreadOpenAt(t, position)),
+    knowledge: normalizeKnowledgeAt(bible.knowledge, position),
+    rollups: activeRollupsBefore(bible.rollups ?? [], position),
+  };
+}
+
+export function matchBibleEntities(view: BibleView, texts: string[]): EntityHit[] {
+  const corpus = texts.join("\n");
+  const corpusLower = corpus.toLowerCase();
+  const hits: EntityHit[] = [];
+  for (const entity of view.entities) {
+    const terms = [entity.name, ...entity.aliases]
+      .filter((t) => t.trim().length > 0)
+      .sort((a, b) => b.length - a.length);
+    let count = 0;
+    let firstIndex = Number.MAX_SAFE_INTEGER;
+    let matchedTerm = "";
+    const hay = entity.matchCase ? corpus : corpusLower;
+
+    for (const term of terms) {
+      const needle = entity.matchCase ? term : term.toLowerCase();
+      let pos = hay.indexOf(needle);
+      while (pos !== -1) {
+        count += 1;
+        if (pos < firstIndex) {
+          firstIndex = pos;
+          matchedTerm = term;
+        }
+        pos = hay.indexOf(needle, pos + needle.length);
+      }
+    }
+    if (count > 0 || entity.global) {
+      hits.push({
+        entity,
+        count,
+        firstIndex: count > 0 ? firstIndex : Number.MAX_SAFE_INTEGER,
+        matchedTerm: matchedTerm || entity.name,
+      });
+    }
+  }
+  return hits.sort((a, b) => b.count - a.count || a.firstIndex - b.firstIndex);
+}
+
+export function expandRelatedHits(
+  view: BibleView,
+  hits: readonly EntityHit[],
+  maxExtra = 4,
+): EntityHit[] {
+  if (maxExtra <= 0 || hits.length === 0) return [...hits];
+  const present = new Set(hits.map((h) => h.entity.id));
+  const lookup = new Map<string, Entity>();
+  for (const entity of view.entities) {
+    lookup.set(entity.id, entity);
+    if (entity.name.trim()) lookup.set(entity.name.trim().toLowerCase(), entity);
+    for (const alias of entity.aliases) {
+      const key = alias.trim().toLowerCase();
+      if (key && !lookup.has(key)) lookup.set(key, entity);
+    }
+  }
+
+  const extras: EntityHit[] = [];
+  for (const hit of hits) {
+    if (hit.count <= 0) continue;
+    for (const ref of hit.entity.related ?? []) {
+      if (extras.length >= maxExtra) break;
+      const trimmed = ref.trim();
+      if (!trimmed) continue;
+      const target = lookup.get(trimmed) ?? lookup.get(trimmed.toLowerCase());
+      if (!target || present.has(target.id)) continue;
+      present.add(target.id);
+      extras.push({
+        entity: target,
+        count: 0,
+        firstIndex: Number.MAX_SAFE_INTEGER,
+        matchedTerm: target.name,
+        related: true,
+        relationReason: `关联自 ${hit.entity.name}`,
+      });
+    }
+    if (extras.length >= maxExtra) break;
+  }
+
+  return [...hits, ...extras];
+}
+
+export function applyBibleOp(
+  bible: Bible,
+  op: BibleOp,
+  settlement?: SettlementKind,
+): BibleDataFile {
+  if (op.type === "entity.upsert") {
+    const idx = bible.entities.findIndex((e) => e.id === op.entity.id);
+    if (idx === -1) {
+      bible.entities.push(op.entity);
+    } else if (settlement === "update_profile") {
+      const prev = bible.entities[idx];
+      bible.entities[idx] = {
+        ...prev,
+        ...op.entity,
+        aliases: mergeUniqueStrings(prev.aliases, op.entity.aliases),
+        locked: mergeUniqueStrings(prev.locked, op.entity.locked),
+        related: mergeUniqueStrings(prev.related ?? [], op.entity.related ?? []),
+        summary: op.entity.summary || prev.summary,
+      };
+    } else {
+      bible.entities[idx] = op.entity;
+    }
+    return "entities.json";
+  }
+
+  if (op.type === "state.add") {
+    const confirmedStatus: "confirmed" = "confirmed";
+    const nextEntry =
+      settlement === "settle_long_term" ||
+      settlement === "resolve_short_term" ||
+      settlement === "update_profile"
+        ? { ...op.entry, status: confirmedStatus }
+        : op.entry;
+    if (settlement === "resolve_short_term" || settlement === "update_profile") {
+      for (const existing of bible.states) {
+        if (
+          existing.entity === nextEntry.entity &&
+          existing.field === nextEntry.field &&
+          existing.until === undefined &&
+          existing.since <= nextEntry.since
+        ) {
+          existing.until = nextEntry.since;
+        }
+      }
+    }
+    bible.states.push(nextEntry);
+    return "states.json";
+  }
+
+  if (op.type === "thread.upsert") {
+    const idx = bible.threads.findIndex((t) => t.id === op.thread.id);
+    const resolvedStatus =
+      settlement === "resolve_short_term"
+        ? "paid"
+        : settlement === "settle_long_term" && op.thread.status !== "dropped"
+          ? "open"
+          : op.thread.status;
+    const nextThread = { ...op.thread, status: resolvedStatus };
+    if (idx === -1) {
+      bible.threads.push(nextThread);
+    } else {
+      const prev = bible.threads[idx];
+      const existingBeatKeys = new Set(prev.beats.map((b) => `${b.chapter}:${b.kind}:${b.note}`));
+      const extraBeats = nextThread.beats.filter(
+        (b) => !existingBeatKeys.has(`${b.chapter}:${b.kind}:${b.note}`),
+      );
+      bible.threads[idx] = {
+        ...prev,
+        ...nextThread,
+        opened: Math.min(prev.opened, nextThread.opened),
+        beats: [...prev.beats, ...extraBeats],
+      };
+    }
+    return "threads.json";
+  }
+
+  if (op.type === "knowledge.set") {
+    const idx = bible.knowledge.findIndex((k) => k.id === op.row.id);
+    if (idx === -1) bible.knowledge.push(op.row);
+    else bible.knowledge[idx] = op.row;
+    return "knowledge.json";
+  }
+
+  if (op.type === "rollup.upsert") {
+    const list = [...(bible.rollups ?? [])];
+    const idx = list.findIndex((r) => r.id === op.rollup.id);
+    if (idx === -1) list.push(op.rollup);
+    else list[idx] = op.rollup;
+    list.sort((a, b) => a.startChapter - b.startChapter || a.endChapter - b.endChapter);
+    bible.rollups = list;
+    return "rollups.json";
+  }
+
+  const idx = bible.chapters.findIndex((c) => c.chapter === op.record.chapter);
+  if (idx === -1) bible.chapters.push(op.record);
+  else bible.chapters[idx] = op.record;
+  return "chapters.json";
+}

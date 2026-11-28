@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite } from "../fs/atomic.js";
 import { sha256 } from "../fs/hash.js";
+import { isEnoent } from "../fs/read.js";
 import { resolveInsideAsync } from "../fs/sandbox.js";
 import type { LockService, ResourceKey } from "../lock/index.js";
 import { FORMAT_VERSION } from "../paths.js";
@@ -28,10 +29,6 @@ interface ReplayIntentsOptions {
   allowedRoots?: readonly string[];
   lock?: LockService;
   resource?: ResourceKey;
-}
-
-function isEnoent(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
 }
 
 async function isPathInsideRoots(filePath: string, roots: readonly string[]): Promise<boolean> {

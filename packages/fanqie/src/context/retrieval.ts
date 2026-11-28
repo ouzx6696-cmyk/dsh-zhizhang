@@ -116,3 +116,47 @@ export function retrieveEarlyChapters(
     )
     .slice(0, topK);
 }
+
+export function extractMatchExcerpt(text: string, query: string, maxChars = 140): string {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  if (cleaned.length <= maxChars) return cleaned;
+
+  const lower = cleaned.toLowerCase();
+  const rawTerms = query
+    .split(/[\s,，。；;：:、！？!?\n()（）「」【】]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t.length >= 2)
+    .sort((a, b) => b.length - a.length);
+
+  let hitIndex = -1;
+  let hitLen = 0;
+  for (const term of rawTerms) {
+    const idx = lower.indexOf(term);
+    if (idx !== -1) {
+      hitIndex = idx;
+      hitLen = term.length;
+      break;
+    }
+  }
+  if (hitIndex === -1) {
+    for (const gram of tokenize2Grams(query)) {
+      if (gram.length < 2) continue;
+      const idx = lower.indexOf(gram);
+      if (idx !== -1) {
+        hitIndex = idx;
+        hitLen = gram.length;
+        break;
+      }
+    }
+  }
+  if (hitIndex === -1) {
+    return `${cleaned.slice(0, maxChars)}…`;
+  }
+
+  const half = Math.max(20, Math.floor((maxChars - hitLen) / 2));
+  const start = Math.max(0, hitIndex - half);
+  const end = Math.min(cleaned.length, start + maxChars);
+  const slice = cleaned.slice(start, end).trim();
+  return `${start > 0 ? "…" : ""}${slice}${end < cleaned.length ? "…" : ""}`;
+}

@@ -1,17 +1,12 @@
 # 开书立项：卖点、主角、规则、节奏档位与读者承诺
 
-什么时候用：开新书，或把脑洞推成能开写的故事根基。
-产出：作者认可的根基（卖点、关键人物、影响行动的规则、节奏档位、读者承诺）。卷幕结构见 plan-structure，章纲见 plan-outline。
+什么时候用：开新书（`fanqie.book` 的 `concept` 阶段），或把脑洞推成能开写的故事根基。
+产出：作者认可的立项卡与故事根基（卖点、关键人物、影响行动的规则、节奏档位、读者承诺）。卷幕结构见 `plan-structure`，章纲见 `plan-outline`。
 
-## 工具路线
+## 立项原则
 
-1. 建作品：fanqie_project_create（title 必填；genre、premise 有就填，premise 写一句话卖点）。已有作品先 fanqie_status 或 fanqie_foundation_get，有效旧材料直接用。
-2. 推演根基，二选一：
-   - 灵感闭环（默认）：fanqie_inspire_start（goal、genre、pace，可带已采纳拆书卡）→ fanqie_inspire_forge_brief → 按本文推演 → fanqie_inspire_stage（kind=foundation）→ 给作者看 → fanqie_inspire_accept（apply=true）。
-   - 作者已给足材料并明确让你直接写：fanqie_foundation_set，只传要改的字段。
-3. 作者没点头，候选只停在 stage。规划交付不自动开写正文。
-
-只在缺项会改变交付形态时问，最多两件，附建议值让作者一句话确认：签约模式（完本要规划到全书收束）；节奏档位（没说就按题材建议一档，写“按某档默认，可改”）。
+1. 已有有效旧材料或设定时直接承接，不推倒重来；立项提案隔离存放，经作者确认采纳后才正式落入全书规划与设定集，不自动开写正文。
+2. 只在缺项会改变交付形态时集中确认一次，附带默认建议值：签约形态（完本需排到全书收束，连载重在前段完整兑现）；节奏档位（未指定时按题材默认建议一档，作者确认前可改）。
 
 ## 1. 卖点：一句话加替换检验
 
@@ -76,16 +71,14 @@
 
 已发生（定稿正文落地的）、锁定（作者不许改的）、采用（批准开写的方案）、候选（备选，不当事实透支）分开写。
 
-| 内容 | 字段 |
+| 内容 | 归属字段 |
 |---|---|
-| 一句话卖点、题材 | fanqie_project_create 的 premise、genre |
-| 作者锁定的身份、规则、边界、结局 | locks |
-| 关键人物与对手回应 | characters |
-| 主线、终点、阶段计划、读者承诺；标“候选”的想法 | planned |
-| 未结伏笔 | threads |
-| 读者已知 | readerKnowledge |
-| 文风与讲法 | style |
-| 节奏档位 | pace |
-| 定稿后的已发生 | happened（fanqie_foundation_append_happened 逐章追加） |
-
-字段模板见 templates-plan。
+| 一句话卖点、题材 | 立项信息（premise、genre） |
+| 作者锁定的身份、规则、边界、结局 | 锁定事实（locks） |
+| 关键人物与对手回应 | 人物档案（characters） |
+| 主线、终点、阶段计划、读者承诺；标“候选”的想法 | 规划蓝图（planned） |
+| 未结伏笔 | 伏笔台账（threads） |
+| 读者已知与角色知情 | 知识边界（knowledge） |
+| 文风与讲法 | 个人文风（style） |
+| 节奏档位 | 节奏档位（pace） |
+| 定稿后的已发生 | 章节记录与已发生事件（happened） |

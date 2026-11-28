@@ -82,6 +82,59 @@
   font-size: var(--zz-text-meta);
 }
 
+.zz-route-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.zz-route-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-surface-1);
+  color: var(--zz-text-2);
+  font: var(--zz-weight-medium) var(--zz-text-caption) / 1 var(--zz-font-ui);
+  cursor: pointer;
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-route-tab:hover {
+  border-color: var(--zz-border-strong);
+  color: var(--zz-text-1);
+}
+
+.zz-route-tab[aria-selected="true"] {
+  border-color: var(--zz-decide);
+  background: var(--zz-decide-soft);
+  color: var(--zz-text-1);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-route-tab__badge {
+  padding: 1px 5px;
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-paper);
+  color: var(--zz-decide);
+  font-style: normal;
+  font-size: 10px;
+}
+
+.zz-route-summary {
+  margin: 2px 0 0;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  line-height: 1.5;
+}
+
 .zz-decision-card__chips {
   display: flex;
   flex-wrap: wrap;

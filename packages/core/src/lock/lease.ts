@@ -7,7 +7,7 @@ import { AppError } from "../errors/app-error.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { readJson } from "../fs/read.js";
 import { obj, lit, str, int } from "../schema/index.js";
-import { withWriteLock, type ResourceKey } from "./write-lock.js";
+import { isPidAlive, withWriteLock, type ResourceKey } from "./write-lock.js";
 import { FORMAT_VERSION, WORKSPACE_META_DIR } from "../paths.js";
 
 export interface Lease {
@@ -23,15 +23,6 @@ const LeaseSchema = obj({
   host: str(),
   acquiredAt: str(),
 });
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return !(err instanceof Error && "code" in err && err.code === "ESRCH");
-  }
-}
 
 export async function acquireLease(
   root: string,

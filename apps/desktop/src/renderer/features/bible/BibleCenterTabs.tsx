@@ -55,6 +55,7 @@ export function BiblePendingTab({
   onRunAudit,
   onAskAssistantAudit,
   onDecide,
+  onAcceptAllLocated,
 }: {
   pending: Bible["pending"];
   findings: readonly AuditFinding[] | null;
@@ -64,7 +65,10 @@ export function BiblePendingTab({
   onRunAudit: () => void;
   onAskAssistantAudit: () => void;
   onDecide: (id: string, decision: "accept" | "reject") => void;
+  onAcceptAllLocated: () => void;
 }) {
+  const locatedCount = pending.filter((item) => item.located !== false).length;
+
   return (
     <div className="zz-bible-center__body">
       <div className="zz-row">
@@ -78,6 +82,18 @@ export function BiblePendingTab({
           <ShieldAlert size={14} aria-hidden="true" />
           {C.bible.audit}
         </Button>
+        {locatedCount > 0 ? (
+          <Button
+            size="sm"
+            variant="primary"
+            data-testid="bible-accept-all-located"
+            loading={busy === "accept-all"}
+            disabled={readonly || (busy !== "" && busy !== "accept-all")}
+            onClick={onAcceptAllLocated}
+          >
+            {C.bible.acceptAllLocated(locatedCount)}
+          </Button>
+        ) : null}
         {findings && findings.length > 0 ? (
           <Button size="sm" variant="ghost" onClick={onAskAssistantAudit}>
             {C.bibleCenter.askAssistantAudit}

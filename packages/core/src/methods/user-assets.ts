@@ -3,7 +3,7 @@ import path from "node:path";
 import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
 import { atomicWrite } from "../fs/atomic.js";
-import { readTextIfExists } from "../fs/read.js";
+import { isEnoent, readTextIfExists } from "../fs/read.js";
 import { resolveInsideAsync } from "../fs/sandbox.js";
 import { stateSubpath } from "../paths.js";
 import { obj, opt, record, str } from "../schema/parse.js";
@@ -138,8 +138,7 @@ export async function deleteUserAssetFile(
     await fs.rm(target);
     return true;
   } catch (err) {
-    const code = (err as { code?: string }).code;
-    if (code === "ENOENT") return false;
+    if (isEnoent(err)) return false;
     throw classify(err);
   }
 }

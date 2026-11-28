@@ -8,9 +8,11 @@ import {
   readTextIfExists,
   sha256,
 } from "@zhizhang/core/fs";
+import { createLockService } from "@zhizhang/core/lock";
 import type { ContextPacket, DeliveryReceipt, PipelineDefinition } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
 import { arr, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { createBibleStore } from "../../bible/store.js";
 import { parseChapterMarkdown } from "../../domain/chapter.js";
 import { MAX_EDITOR_REJECTIONS } from "../../domain/status.js";
 import { WorkMetaSchema } from "../../storage/work.js";
@@ -23,6 +25,7 @@ import {
   type ReviewIssue,
   type ReviewResult,
 } from "../chapter/index.js";
+import { buildContinuityContextPacket } from "../chapter/review-context.js";
 
 const IssueInputSchema = obj({
   kind: lit("continuity", "reader"),
@@ -81,6 +84,7 @@ export const revisePipeline: PipelineDefinition<
   ReviseReq,
   StandaloneReviseResult,
   Record<string, unknown> & {
+    pace?: "fast" | "steady" | "slow";
     currentDraft?: { title: string; body: string };
     pendingIssues?: ReviewIssue[];
   }
@@ -97,11 +101,18 @@ export const revisePipeline: PipelineDefinition<
       clock,
       lock: env?.lock,
       budget: env?.budget,
+      profileId: env?.profileId,
+      profile: env?.profile,
+      profileRoots: env?.profileRoots,
     };
   },
   async run(runner, ctx) {
     const req = ctx.request;
     const mode: ReviseMode = req.mode ?? "revise";
+    const specialist = mode === "revise" ? undefined : MODE_DIRECTIVES[mode];
+    const clock = ctx.clock ?? systemClock;
+    const lock = ctx.lock ?? createLockService(clock);
+    const bibleStore = createBibleStore(lock, clock);
     const prepared = await runner.local("prepare", async () => {
       const workMeta = await readJson(
         path.join(ctx.target.path, "work.json"),
@@ -115,15 +126,41 @@ export const revisePipeline: PipelineDefinition<
         });
       }
       const doc = parseChapterMarkdown(raw);
+      const title = doc.meta.title || req.chapterId;
+      const extraSuffix: ContextPacket["suffix"] = specialist
+        ? [
+            {
+              id: `revise-mode-${mode}`,
+              layer: 0,
+              text: specialist.text,
+              required: true,
+              tokens: Math.ceil(specialist.text.length / 2),
+              reason: mode === "deai" ? "去 AI 腔专项指令" : "轻润色专项指令",
+              source: { kind: "author", ref: `mode:${mode}` },
+            },
+          ]
+        : [];
+      const continuity = await buildContinuityContextPacket({
+        workPath: ctx.target.path,
+        chapterId: req.chapterId,
+        title,
+        body: doc.body,
+        outline: doc.meta.outline,
+        note: req.note,
+        extraSuffix,
+        budget: ctx.budget?.inputBudget,
+        bibleStore,
+      });
       return {
-        draft: { title: doc.meta.title || req.chapterId, body: doc.body },
+        draft: { title, body: doc.body },
         targetWords: workMeta?.settings.targetWords ?? 3000,
+        pace: continuity.pace,
+        packet: continuity.packet,
       };
     });
 
     let current: DraftOutput = prepared.draft;
     let currentGate = gateDraft(current, { targetWords: prepared.targetWords });
-    const specialist = mode === "revise" ? undefined : MODE_DIRECTIVES[mode];
     let pendingIssues: ReviewIssue[] =
       req.issues && req.issues.length > 0 ? req.issues : specialist ? [specialist.issue] : [];
     let latestReview: ReviewResult = {
@@ -135,47 +172,8 @@ export const revisePipeline: PipelineDefinition<
     let editorRejections = 0;
 
     ctx.state.currentDraft = current;
-
-    const suffix: ContextPacket["suffix"] = [];
-    if (specialist) {
-      suffix.push({
-        id: `revise-mode-${mode}`,
-        layer: 0,
-        text: specialist.text,
-        required: true,
-        tokens: Math.ceil(specialist.text.length / 2),
-        reason: mode === "deai" ? "去 AI 腔专项指令" : "轻润色专项指令",
-        source: { kind: "author", ref: `mode:${mode}` },
-      });
-    }
-    if (req.note) {
-      suffix.push({
-        id: "revise-note",
-        layer: 0,
-        text: `【修改说明】\n${req.note}`,
-        required: true,
-        tokens: Math.ceil(req.note.length / 2),
-        reason: "作者修改说明",
-        source: { kind: "author", ref: "note" },
-      });
-    }
-
-    const packet: ContextPacket = {
-      prefix: [
-        {
-          id: "revise-source",
-          layer: 0,
-          text: `# ${current.title}\n\n${current.body}`,
-          required: true,
-          tokens: Math.ceil(current.body.length / 2),
-          reason: "待修改章节原文",
-          source: { kind: "chapter", ref: req.chapterId },
-        },
-      ],
-      suffix,
-      omitted: [],
-      estimate: Math.ceil(current.body.length / 2),
-    };
+    ctx.state.pace = prepared.pace;
+    const packet = prepared.packet;
 
     const maxRounds = specialist ? 1 : MAX_EDITOR_REJECTIONS;
     for (let round = 1; round <= maxRounds; round++) {

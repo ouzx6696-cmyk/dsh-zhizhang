@@ -1,199 +1,110 @@
-import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock, ContextPacket } from "@zhizhang/core/pipeline";
-import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import {
   fitItemsByBudget,
+  formatEntityLine,
   formatReferenceCard,
   isCraftCard,
   makeBlock,
-  type BookPlanContext,
-  type PreviousTextMode,
-  type ReferenceCardContext,
+  type ContextDiagnostics,
 } from "./format.js";
-import { retrieveEarlyChapters, type EarlyChapterDoc } from "./retrieval.js";
+import {
+  buildL0TaskBlock,
+  buildL1BlockWithQuota,
+  buildL3Block,
+  buildPlanArcBlock,
+  buildStaticCoreText,
+  toLayerDiagnostic,
+  type ChapterContextInput,
+} from "./layers.js";
+import { extractMatchExcerpt, retrieveEarlyChapters, type EarlyChapterDoc } from "./retrieval.js";
 
 export {
+  formatHandoffNatural,
   type BookPlanContext,
+  type ContextDiagnostics,
+  type ContextLayerDiagnostic,
   type PreviousTextMode,
   type ReferenceCardContext,
 } from "./format.js";
+export { type ChapterContextInput } from "./layers.js";
 export {
+  extractMatchExcerpt,
   retrieveEarlyChapters,
   tokenize2Grams,
   type EarlyChapterDoc,
   type RetrievedChapterHit,
 } from "./retrieval.js";
 
-export interface ChapterContextInput {
-  chapterId: string;
-  position: number;
-  outlineText: string;
-  authorNote?: string;
-  brief?: {
-    goal?: string;
-    agreedBeats?: string[];
-    mustKeepQuotes?: string[];
-    avoidPatterns?: string[];
-  };
-  previousBody?: string;
-  previousHandoff?: string;
-  previousSummary?: string;
-  bible: Bible;
-  view: BibleView;
-  hits: EntityHit[];
-  recentSummaries: { position: number; summary: string }[];
-  earlyChapters?: EarlyChapterDoc[];
-  l5TopK?: number;
-  bookPlan?: BookPlanContext;
-  referenceCards?: ReferenceCardContext[];
-  budget: number;
-  previousTextMode: PreviousTextMode;
-  onIncludedCards?: (ids: string[]) => void;
-}
-
 export function buildChapterContext(input: ChapterContextInput): ContextPacket {
-  const prefix: ContextBlock[] = [];
-  const suffix: ContextBlock[] = [];
   const omitted: { id: string; why: string }[] = [];
+  const includedCardIds: string[] = [];
 
-  const rulesBlock = input.bible.style.rules.length
-    ? `\n\n【个人规则】\n${input.bible.style.rules.map((r) => `- ${r.condition} -> ${r.change}`).join("\n")}`
-    : "";
-  const noteBlock = input.authorNote ? `\n\n【作者要求】\n${input.authorNote}` : "";
-  const briefParts: string[] = [];
-  if (input.brief?.goal) briefParts.push(`目标：${input.brief.goal}`);
-  if (input.brief?.agreedBeats?.length) {
-    briefParts.push(
-      `确认节拍：\n${input.brief.agreedBeats.map((b, i) => `${i + 1}. ${b}`).join("\n")}`,
-    );
-  }
-  if (input.brief?.mustKeepQuotes?.length) {
-    briefParts.push(
-      `必须保留原句：\n${input.brief.mustKeepQuotes.map((q) => `「${q}」`).join("\n")}`,
-    );
-  }
-  if (input.brief?.avoidPatterns?.length) {
-    briefParts.push(`本轮规避：${input.brief.avoidPatterns.join("；")}`);
-  }
-  const briefBlock = briefParts.length ? `\n\n【写作任务单】\n${briefParts.join("\n")}` : "";
-  const l0Block = makeBlock(
-    "l0-task",
-    0,
-    `【本章章纲】\n${input.outlineText}${rulesBlock}${noteBlock}${briefBlock}`,
-    true,
-    "本章任务目标",
-    { kind: "outline", ref: input.chapterId },
-  );
-  suffix.push(l0Block);
-
-  const l3Parts: string[] = [];
-  if (input.view.knowledge.length > 0) {
-    l3Parts.push(
-      "【知情边界】\n" +
-        input.view.knowledge.map((k) => `- ${k.holder} 对「${k.fact}」：${k.level}`).join("\n"),
-    );
-  }
-  if (input.view.threads.length > 0) {
-    l3Parts.push(
-      "【有效伏笔/线索】\n" +
-        input.view.threads
-          .map(
-            (t) =>
-              `- ${t.title}（第${t.opened}章埋设${t.plannedPayoff ? `，计划第${t.plannedPayoff}章兑现` : ""}）`,
-          )
-          .join("\n"),
-    );
-  }
-  const l3Block =
-    l3Parts.length > 0
-      ? makeBlock("l3-constraints", 3, l3Parts.join("\n\n"), true, "知情与伏笔硬约束", {
-          kind: "bible",
-          ref: "constraints",
-        })
-      : undefined;
-
+  const l0Block = buildL0TaskBlock(input);
+  const l3Block = buildL3Block(input);
   const baseRequiredTokens = l0Block.tokens + (l3Block?.tokens ?? 0);
-  const maxPrevChars =
-    input.previousTextMode.kind === "full"
-      ? input.previousTextMode.maxChars
-      : input.previousTextMode.chars;
-  let prevText = input.previousBody ? input.previousBody.slice(-maxPrevChars) : "";
-
-  const buildL1Block = (text: string) => {
-    const l1Parts = [
-      input.previousSummary ? `【前章摘要】\n${input.previousSummary}` : "",
-      input.previousHandoff ? `【章末交接】\n${input.previousHandoff}` : "",
-      text ? `【前文】\n${text}` : "",
-    ].filter(Boolean);
-    return l1Parts.length > 0
-      ? makeBlock("l1-continuity", 1, l1Parts.join("\n\n"), true, "前章接续与前文", {
-          kind: "chapter",
-          ref: `pos:${Math.max(1, input.position - 1)}`,
-        })
-      : undefined;
-  };
-
-  let l1Block = buildL1Block(prevText);
-  if (l1Block && baseRequiredTokens + l1Block.tokens > input.budget && prevText.length > 200) {
-    const availableForL1 = Math.max(0, input.budget - baseRequiredTokens);
-    const metaOnlyTokens = buildL1Block("")?.tokens ?? 0;
-    const prevTokenBudget = Math.max(0, availableForL1 - metaOnlyTokens);
-    const targetChars = Math.min(prevText.length, Math.max(0, Math.floor(prevTokenBudget * 1.4)));
-    prevText = targetChars > 0 ? prevText.slice(-targetChars) : "";
-    l1Block = buildL1Block(prevText);
-    omitted.push({ id: "l1-continuity:tail", why: "按预算收窄前文截取长度" });
-  }
-  if (l1Block) prefix.push(l1Block);
+  const l1Block = buildL1BlockWithQuota(input, baseRequiredTokens, omitted);
 
   const usedCore = (l1Block?.tokens ?? 0) + baseRequiredTokens;
   let remaining = Math.max(0, input.budget - usedCore);
 
-  if (input.hits.length > 0) {
-    const entityLines: string[] = [];
-    let droppedEntities = 0;
-    for (const h of input.hits) {
-      const states = input.view.states
-        .filter((s) => s.entity === h.entity.id)
-        .map((s) => `${s.field}=${s.value}`)
-        .join("；");
-      const line = `- ${h.entity.name}（${h.entity.kind}）：${h.entity.summary}${states ? `；状态：${states}` : ""}`;
-      const candidateText = `【在场与全局实体】\n${[...entityLines, line].join("\n")}`;
-      if (estimateTokensRaw(candidateText) <= remaining) {
-        entityLines.push(line);
-      } else {
-        droppedEntities += 1;
-      }
+  // 1. Static prefix: l6-static-core (book core + global iron rules + style contract/voice)
+  let l6StaticCore: ContextBlock | undefined;
+  const staticCoreText = buildStaticCoreText(input);
+  if (staticCoreText) {
+    const candidate = makeBlock(
+      "l6-static-core",
+      6,
+      staticCoreText,
+      false,
+      "全书静态核心定位、全局铁律与叙事文风（可跨章缓存）",
+      { kind: "plan", ref: "static-core" },
+    );
+    if (candidate.tokens <= remaining) {
+      l6StaticCore = candidate;
+      remaining = Math.max(0, remaining - candidate.tokens);
+    } else {
+      omitted.push({ id: "l6-static-core", why: "超出剩余预算，跳过全书静态核心块" });
     }
-    if (entityLines.length > 0) {
-      const l2Block = makeBlock(
+  }
+
+  // 2. Dynamic L2 entities (direct + 1-hop related, with locked iron rules + normalized states)
+  let l2EntitiesBlock: ContextBlock | undefined;
+  if (input.hits.length > 0) {
+    const header = "【在场、关联与全局实体】";
+    const fitted = fitItemsByBudget(
+      header,
+      input.hits,
+      (hit) => formatEntityLine(hit, input.view.states),
+      remaining,
+    );
+    if (fitted.lines.length > 0) {
+      l2EntitiesBlock = makeBlock(
         "l2-entities",
         2,
-        `【在场与全局实体】\n${entityLines.join("\n")}`,
+        `${header}\n${fitted.lines.join("\n")}`,
         false,
-        "按章纲与前文命中纳入",
+        "按章纲/前文命中与1跳关联纳入（含锁定铁律与状态）",
         { kind: "bible", ref: "entities" },
       );
-      prefix.push(l2Block);
-      remaining = Math.max(0, remaining - l2Block.tokens);
+      remaining = Math.max(0, remaining - l2EntitiesBlock.tokens);
     }
-    if (droppedEntities > 0) {
+    if (fitted.dropped > 0) {
       omitted.push({
         id: "l2-entities",
-        why: `超出剩余预算，裁剪 ${droppedEntities} 条低权重实体`,
+        why: `超出剩余预算，裁剪 ${fitted.dropped} 条低权重实体`,
       });
     }
   }
 
-  if (l3Block) prefix.push(l3Block);
-
+  // 3. Dynamic L2 craft cards
   const craftCards = (input.referenceCards ?? []).filter(isCraftCard);
   const macroCards = (input.referenceCards ?? []).filter((c) => !isCraftCard(c));
-  const includedCardIds: string[] = [];
+  let l2CraftBlock: ContextBlock | undefined;
   if (craftCards.length > 0) {
     const header = "【本章实操技法卡（只迁机制，严禁洗稿）】";
     const fitted = fitItemsByBudget(header, craftCards, formatReferenceCard, remaining);
     if (fitted.lines.length > 0) {
-      const craftBlock = makeBlock(
+      l2CraftBlock = makeBlock(
         "l2-craft",
         2,
         `${header}\n${fitted.lines.join("\n")}`,
@@ -201,8 +112,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
         "本章绑定实操技法卡与防抄袭红线",
         { kind: "reference", ref: "craft-cards" },
       );
-      suffix.push(craftBlock);
-      remaining = Math.max(0, remaining - craftBlock.tokens);
+      remaining = Math.max(0, remaining - l2CraftBlock.tokens);
       includedCardIds.push(...fitted.kept.map((c) => c.id));
     }
     if (fitted.dropped > 0) {
@@ -210,6 +120,20 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
+  // 4. Static prefix: l6-plan-arc (current volume/act + completed rollups)
+  const planArc = buildPlanArcBlock(input, remaining);
+  if (planArc.block) {
+    remaining = Math.max(0, remaining - planArc.block.tokens);
+  }
+  if (planArc.droppedRollups > 0) {
+    omitted.push({
+      id: "l6-plan-arc",
+      why: `超出剩余预算，裁剪 ${planArc.droppedRollups} 条阶段记忆摘要`,
+    });
+  }
+
+  // 5. Dynamic L4 recent summaries
+  let l4RecentBlock: ContextBlock | undefined;
   if (input.recentSummaries.length > 0) {
     const header = "【近期回顾】";
     const newestFirst = [...input.recentSummaries].sort((a, b) => b.position - a.position);
@@ -223,118 +147,196 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
       const chronological = [...fitted.kept]
         .sort((a, b) => a.position - b.position)
         .map((s) => `第${s.position}章：${s.summary}`);
-      const l4Block = makeBlock(
+      l4RecentBlock = makeBlock(
         "l4-recent",
         4,
         `${header}\n${chronological.join("\n")}`,
         false,
         "近10章摘要",
-        {
-          kind: "bible",
-          ref: "chapters",
-        },
+        { kind: "bible", ref: "chapters" },
       );
-      suffix.push(l4Block);
-      remaining = Math.max(0, remaining - l4Block.tokens);
+      remaining = Math.max(0, remaining - l4RecentBlock.tokens);
     }
     if (fitted.dropped > 0) {
       omitted.push({ id: "l4-recent", why: `超出剩余预算，裁剪 ${fitted.dropped} 章较早回顾` });
     }
   }
 
+  // 6. Dynamic L5 early chapter retrieval (enriched query + keyword-window excerpts)
+  let l5RetrievalBlock: ContextBlock | undefined;
   const earlyCandidates: EarlyChapterDoc[] =
     input.earlyChapters ??
     input.bible.chapters
       .filter((c) => c.position < Math.max(1, input.position - 10))
-      .map((c) => ({
-        chapter: c.chapter,
-        position: c.position,
-        summary: c.summary,
-      }));
-  const retrievalQuery = [input.outlineText, input.authorNote ?? "", input.previousSummary ?? ""]
+      .map((c) => ({ chapter: c.chapter, position: c.position, summary: c.summary }));
+  const retrievalQuery = [
+    input.outlineText,
+    input.authorNote ?? "",
+    input.previousSummary ?? "",
+    ...(input.extraRetrievalTerms ?? []),
+    ...input.view.threads.slice(0, 6).map((t) => t.title),
+  ]
     .filter(Boolean)
     .join("\n");
   const earlyHits = retrieveEarlyChapters(retrievalQuery, earlyCandidates, input.l5TopK ?? 3);
   if (earlyHits.length > 0) {
-    const header = "【早期章节检索】";
+    const header = "【远期章节定向检索】";
     const fitted = fitItemsByBudget(
       header,
       earlyHits,
       (hit) => {
-        const excerpt = hit.doc.body ? `；片段：${hit.doc.body.slice(0, 120)}` : "";
+        const excerpt = hit.doc.body
+          ? `；命中片段：${extractMatchExcerpt(hit.doc.body, retrievalQuery, 140)}`
+          : "";
         return `第${hit.doc.position}章（${hit.doc.chapter}）：${hit.doc.summary}${excerpt}`;
       },
       remaining,
     );
     if (fitted.lines.length > 0) {
-      const l5Block = makeBlock(
+      l5RetrievalBlock = makeBlock(
         "l5-retrieval",
         5,
         `${header}\n${fitted.lines.join("\n")}`,
         false,
-        "早期章节 BM25 + 字符 2-gram 检索",
+        "早期章节 BM25 + 伏笔实体关键词窗口检索",
         { kind: "retrieval", ref: "chapters" },
       );
-      suffix.push(l5Block);
-      remaining = Math.max(0, remaining - l5Block.tokens);
+      remaining = Math.max(0, remaining - l5RetrievalBlock.tokens);
     }
     if (fitted.dropped > 0) {
       omitted.push({ id: "l5-retrieval", why: `超出剩余预算，裁剪 ${fitted.dropped} 条早期检索` });
     }
   }
 
-  const l6Parts: string[] = [];
-  if (input.bookPlan) {
-    const planLines: string[] = [];
-    if (input.bookPlan.title) planLines.push(`书名：${input.bookPlan.title}`);
-    if (input.bookPlan.coreConflict) planLines.push(`主线冲突：${input.bookPlan.coreConflict}`);
-    if (input.bookPlan.currentVolume) {
-      const vol = input.bookPlan.currentVolume;
-      planLines.push(`第${vol.volume}卷「${vol.title}」：${vol.summary}`);
-    }
-    if (planLines.length > 0) {
-      const planText = `【卷/全书规划】\n${planLines.join("\n")}`;
-      if (estimateTokensRaw(planText) <= remaining) {
-        l6Parts.push(planText);
-      } else {
-        omitted.push({ id: "l6-plan", why: "超出剩余预算" });
-      }
+  // 7. Dynamic L0 next-chapter lookahead guard
+  let l0LookaheadBlock: ContextBlock | undefined;
+  if (input.bookPlan?.nextChapter) {
+    const next = input.bookPlan.nextChapter;
+    const lookText = [
+      "【下章衔接预览（仅供本章末尾铺垫与边界把控，严禁提前剧透或抢写下章剧情）】",
+      `- 下章（第${next.chapter}章《${next.title}》）目标：${next.goal}`,
+      next.conflict ? `- 即将引爆冲突：${next.conflict}` : "",
+      next.hook ? `- 下章收束钩子：${next.hook}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const candidate = makeBlock("l0-lookahead", 0, lookText, false, "下章章纲防抢戏/自然衔接预览", {
+      kind: "outline",
+      ref: `next:${next.chapter}`,
+    });
+    if (candidate.tokens <= remaining) {
+      l0LookaheadBlock = candidate;
+      remaining = Math.max(0, remaining - candidate.tokens);
+    } else {
+      omitted.push({ id: "l0-lookahead", why: "超出剩余预算，省略下章衔接预览" });
     }
   }
+
+  // 8. Static prefix: l6-macro-cards (work-level reference cards)
+  let l6MacroCardsBlock: ContextBlock | undefined;
   if (macroCards.length > 0) {
-    const planTokens = l6Parts.length > 0 ? estimateTokensRaw(l6Parts[0]) + 2 : 0;
     const header = "【全书参考技法卡（参考机制，不复制）】";
-    const fitted = fitItemsByBudget(
-      header,
-      macroCards,
-      formatReferenceCard,
-      Math.max(0, remaining - planTokens),
-    );
+    const fitted = fitItemsByBudget(header, macroCards, formatReferenceCard, remaining);
     if (fitted.lines.length > 0) {
-      l6Parts.push(`${header}\n${fitted.lines.join("\n")}`);
+      l6MacroCardsBlock = makeBlock(
+        "l6-macro-cards",
+        6,
+        `${header}\n${fitted.lines.join("\n")}`,
+        false,
+        "全书参考技法卡（参考机制，不复制）",
+        { kind: "reference", ref: "macro-cards" },
+      );
+      remaining = Math.max(0, remaining - l6MacroCardsBlock.tokens);
       includedCardIds.push(...fitted.kept.map((c) => c.id));
     }
     if (fitted.dropped > 0) {
       omitted.push({
-        id: "l6-plan-reference",
+        id: "l6-macro-cards",
         why: `超出剩余预算，裁剪 ${fitted.dropped} 张全书参考卡`,
       });
     }
   }
-  if (l6Parts.length > 0) {
-    const l6Block = makeBlock(
-      "l6-plan-reference",
-      6,
-      l6Parts.join("\n\n"),
-      false,
-      "卷/全书规划与全书参考卡（参考机制，不复制）",
-      { kind: macroCards.length > 0 ? "reference" : "plan", ref: "plan-and-cards" },
-    );
-    suffix.push(l6Block);
-    remaining = Math.max(0, remaining - l6Block.tokens);
-  }
+
+  const prefix: ContextBlock[] = [l6StaticCore, planArc.block, l6MacroCardsBlock].filter(
+    (b): b is ContextBlock => b !== undefined,
+  );
+  const suffix: ContextBlock[] = [
+    l5RetrievalBlock,
+    l4RecentBlock,
+    l2EntitiesBlock,
+    l2CraftBlock,
+    l3Block,
+    l1Block,
+    l0LookaheadBlock,
+    l0Block,
+  ].filter((b): b is ContextBlock => b !== undefined);
+
+  const prefixTokens = prefix.reduce((sum, b) => sum + b.tokens, 0);
+  const suffixTokens = suffix.reduce((sum, b) => sum + b.tokens, 0);
+  const estimate = prefixTokens + suffixTokens;
 
   input.onIncludedCards?.(includedCardIds);
-  const estimate = [...prefix, ...suffix].reduce((sum, b) => sum + b.tokens, 0);
+  if (input.onDiagnostics) {
+    input.onDiagnostics({
+      budget: input.budget,
+      estimate,
+      prefixTokens,
+      suffixTokens,
+      utilization: input.budget > 0 ? Math.min(1, Number((estimate / input.budget).toFixed(3))) : 0,
+      layers: [
+        ...prefix.map((b) => toLayerDiagnostic(b, "prefix")),
+        ...suffix.map((b) => toLayerDiagnostic(b, "suffix")),
+      ],
+      omitted,
+      matchedEntities: input.hits.map((h) => ({
+        id: h.entity.id,
+        name: h.entity.name,
+        kind: h.entity.kind,
+        count: h.count,
+        related: Boolean(h.related),
+        ...(h.relationReason ? { relationReason: h.relationReason } : {}),
+        lockedCount: h.entity.locked.length,
+      })),
+      activeThreadCount: input.view.threads.length,
+      knowledgeCount: input.view.knowledge.length,
+      rollupCount: planArc.rollupCount,
+      appliedCardIds: includedCardIds,
+      ...(input.outlineSource ? { outlineSource: input.outlineSource } : {}),
+      hasLookahead: Boolean(l0LookaheadBlock),
+    });
+  }
+
   return { prefix, suffix, omitted, estimate };
+}
+
+export function buildChapterContextWithDiagnostics(input: ChapterContextInput): {
+  packet: ContextPacket;
+  diagnostics: ContextDiagnostics;
+} {
+  let captured: ContextDiagnostics | undefined;
+  const packet = buildChapterContext({
+    ...input,
+    onDiagnostics: (diag) => {
+      captured = diag;
+      input.onDiagnostics?.(diag);
+    },
+  });
+  return {
+    packet,
+    diagnostics: captured ?? {
+      budget: input.budget,
+      estimate: packet.estimate,
+      prefixTokens: packet.prefix.reduce((s, b) => s + b.tokens, 0),
+      suffixTokens: packet.suffix.reduce((s, b) => s + b.tokens, 0),
+      utilization: 0,
+      layers: [],
+      omitted: packet.omitted,
+      matchedEntities: [],
+      activeThreadCount: input.view.threads.length,
+      knowledgeCount: input.view.knowledge.length,
+      rollupCount: 0,
+      appliedCardIds: [],
+      hasLookahead: false,
+    },
+  };
 }

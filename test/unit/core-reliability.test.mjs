@@ -8,10 +8,13 @@ import { createFakeClock } from "../support/clock.mjs";
 import { importTs } from "../support/ts-loader.mjs";
 
 const { AppError } = await importTs("packages/core/src/errors/index.ts");
+const { isEnoent, sha256 } = await importTs("packages/core/src/fs/index.ts");
+const { makeIntentWrite } = await importTs("packages/core/src/journal/index.ts");
 const { clearStaleLock, createLockService, inspectStaleLocks } = await importTs(
   "packages/core/src/lock/index.ts",
 );
 const { emptyUsage, executePipeline } = await importTs("packages/core/src/pipeline/index.ts");
+const { isRecord } = await importTs("packages/core/src/schema/index.ts");
 const desk = await importBundle("test/support/desktop-entry.ts");
 
 function makeRunRecord(id, kind, now) {
@@ -208,4 +211,31 @@ test("executePipeline 优先响应作者 stop(cancelled) 且 fanOut 支持 allow
   );
   assert.equal(partialOut.state, "awaiting-author");
   assert.deepEqual(deliveredDrafts, ["候选稿-1", "候选稿-3"]);
+});
+
+test("core 公共基元 isRecord / isEnoent / makeIntentWrite 行为一致", async () => {
+  assert.equal(isRecord({ a: 1 }), true);
+  assert.equal(isRecord(null), false);
+  assert.equal(isRecord([1, 2]), false);
+  assert.equal(isRecord("str"), false);
+
+  assert.equal(isEnoent(Object.assign(new Error("missing"), { code: "ENOENT" })), true);
+  assert.equal(isEnoent(Object.assign(new Error("denied"), { code: "EACCES" })), false);
+  assert.equal(isEnoent(null), false);
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-intent-helper-"));
+  try {
+    const file = path.join(dir, "sample.json");
+    const created = await makeIntentWrite(file, '{"v":1}');
+    assert.equal(created.path, file);
+    assert.equal(created.beforeHash, null);
+    assert.equal(created.after, '{"v":1}');
+
+    await fs.writeFile(file, '{"v":1}', "utf8");
+    const updated = await makeIntentWrite(file, '{"v":2}');
+    assert.equal(updated.beforeHash, sha256('{"v":1}'));
+    assert.equal(updated.after, '{"v":2}');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

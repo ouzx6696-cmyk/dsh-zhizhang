@@ -44,7 +44,7 @@ const LockOwnerSchema = obj(
   { strict: false },
 );
 
-function isPidAlive(pid: number): boolean {
+export function isPidAlive(pid: number): boolean {
   if (pid <= 0) return false;
   try {
     process.kill(pid, 0);

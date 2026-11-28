@@ -9,6 +9,7 @@ import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import type { RunRecord } from "@zhizhang/core/pipeline";
+import { isRecord } from "@zhizhang/core/schema";
 import type { RunDetail, RunSummary, Target } from "../../shared/views.js";
 import { isMode } from "../modes.js";
 
@@ -28,10 +29,6 @@ const RUN_STATES = new Set([
   "discarded",
   "cancelled",
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isRunDetail(data: unknown): data is RunDetail {
   return (
@@ -106,24 +103,29 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
     path.join(root, `${target.mode}-${shortHash(path.resolve(target.path))}`);
 
   async function readDir(dir: string): Promise<RunDetail[]> {
-    const names = await fs.readdir(dir).catch(() => []);
-    const out: RunDetail[] = [];
-    for (const name of names) {
-      if (!name.endsWith(".json")) continue;
-      const file = path.join(dir, name);
-      const raw = await readTextIfExists(file);
-      if (raw === undefined) continue;
-      try {
-        out.push(parseRun(raw, file));
-      } catch (err) {
-        options.onCorrupt?.(file, classify(err));
-      }
-    }
-    return out.sort((a, b) => b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
+    const names = (await fs.readdir(dir).catch(() => [])).filter((name) => name.endsWith(".json"));
+    const items = await Promise.all(
+      names.map(async (name): Promise<RunDetail | undefined> => {
+        const file = path.join(dir, name);
+        const raw = await readTextIfExists(file);
+        if (raw === undefined) return undefined;
+        try {
+          return parseRun(raw, file);
+        } catch (err) {
+          options.onCorrupt?.(file, classify(err));
+          return undefined;
+        }
+      }),
+    );
+    return items
+      .filter((item): item is RunDetail => item !== undefined)
+      .sort((a, b) => b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
   }
 
   async function pruneTerminal(dir: string): Promise<void> {
     if (maxTerminalRuns <= 0) return;
+    const names = (await fs.readdir(dir).catch(() => [])).filter((name) => name.endsWith(".json"));
+    if (names.length <= maxTerminalRuns) return;
     const all = await readDir(dir);
     const terminal = all.filter((run) => TERMINAL_STATES.has(run.state));
     if (terminal.length <= maxTerminalRuns) return;
@@ -153,12 +155,11 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
     },
     list: (target) => readDir(dirOf(target)),
     async listAll() {
-      const dirs = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
-      const all: RunDetail[] = [];
-      for (const dir of dirs) {
-        if (dir.isDirectory()) all.push(...(await readDir(path.join(root, dir.name))));
-      }
-      return all;
+      const dirs = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) =>
+        d.isDirectory(),
+      );
+      const nested = await Promise.all(dirs.map((dir) => readDir(path.join(root, dir.name))));
+      return nested.flat();
     },
   };
 }

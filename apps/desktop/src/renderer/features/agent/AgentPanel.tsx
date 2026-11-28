@@ -49,22 +49,32 @@ function quickActions(mode: Target["mode"]): QuickAction[] {
           text: C.cowriter.quickDiagnoseText,
           intent: "diagnose",
         },
-        { id: "plan", label: C.agent.quick.plan, text: C.agent.quick.planText, intent: "plan" },
+        {
+          id: "polish",
+          label: C.cowriter.quickPolish,
+          text: C.cowriter.quickPolishText,
+          intent: "polish",
+        },
       ]
     : [
-        {
-          id: "review",
-          label: C.agent.quick.review,
-          text: C.agent.quick.reviewText,
-          intent: "review",
-        },
         {
           id: "diagnose",
           label: C.cowriter.quickDiagnose,
           text: C.cowriter.quickDiagnoseText,
           intent: "diagnose",
         },
-        { id: "check", label: C.agent.quick.check, text: C.agent.quick.checkText, intent: "check" },
+        {
+          id: "polish",
+          label: C.cowriter.quickPolish,
+          text: C.cowriter.quickPolishText,
+          intent: "polish",
+        },
+        {
+          id: "review",
+          label: C.agent.quick.review,
+          text: C.agent.quick.reviewText,
+          intent: "review",
+        },
       ];
 }
 
@@ -103,10 +113,13 @@ export function AgentPanel({ target }: { target: Target }) {
   const list = useRef<HTMLDivElement>(null);
   const ready = modelReady(settings);
 
+  const chatting = messages.length > 0 || Boolean(stream) || Boolean(thinkingStream);
+
   useEffect(() => {
     const box = list.current;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [messages, stream, thinkingStream]);
+    if (!box) return;
+    box.scrollTop = chatting ? box.scrollHeight : 0;
+  }, [chatting, messages, stream, thinkingStream]);
 
   const send = async (text: string, intent?: SessionIntent) => {
     try {
@@ -121,7 +134,6 @@ export function AgentPanel({ target }: { target: Target }) {
     .filter(Boolean)
     .join(" / ");
   const quick = quickActions(target.mode);
-  const chatting = messages.length > 0 || Boolean(stream) || Boolean(thinkingStream);
   const submit = () => {
     if (!busy && ready && draft.trim()) void send(draft);
   };

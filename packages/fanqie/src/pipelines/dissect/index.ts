@@ -26,12 +26,13 @@ import {
 import {
   DissectAnalyzeSchema,
   DissectCardsSchema,
-  DissectPlanSchema,
+  DissectQuickSchema,
   DissectReq,
   type DissectAnalyzeOutput,
   type DissectCardsOutput,
   type DissectInput,
   type DissectPlanOutput,
+  type DissectQuickOutput,
   type DissectResult,
 } from "./schemas.js";
 
@@ -43,11 +44,15 @@ export {
   type DissectCardsOutput,
   type DissectInput,
   type DissectPlanOutput,
+  type DissectQuickOutput,
   type DissectResult,
   type TechniqueCard,
   type TechniqueDimension,
   type TechniqueLayer,
 } from "./schemas.js";
+
+const DEFAULT_DIMENSIONS = ["开篇与期待", "能力与代价", "节奏与钩子", "人物与场景"];
+const QUICK_DISSECT_MAX_CHARS = 4500;
 
 interface DissectPipelineState extends Record<string, unknown> {
   sampling?: SamplingReport;
@@ -59,32 +64,28 @@ interface DissectPipelineState extends Record<string, unknown> {
 
 type DissectStage<I, O> = StageSpec<I, O, DissectInput, DissectPipelineState>;
 
-export const dissectPlanStage: DissectStage<
-  { sourceId: string; title: string; sample: string; readScope: string; hookSummary: string },
-  DissectPlanOutput
+export const dissectQuickStage: DissectStage<
+  { sourceId: string; title: string; sample: string; dimensions: string[] },
+  DissectQuickOutput
 > = {
-  id: "plan",
-  title: "拆书方案",
+  id: "quick-dissect",
+  title: "一步拆书与技法提炼",
   role: "planner",
   method: { stage: "library.dissect" },
-  input: (ctx) => {
-    const req = ctx.request;
-    const report = ctx.state.sampling;
-    return {
-      sourceId: req.sourceId,
-      title: req.title,
-      sample: report?.sample ?? "",
-      readScope: report?.readScope === "full" ? "全文已读" : "分层抽样（结论不得外推全书）",
-      hookSummary: report?.hookSummary ?? "",
-    };
-  },
-  shape: 'JSON 格式：{"dimensions":["拆解维度"],"focusQuestions":["关键问题"]}',
+  input: (ctx) => ({
+    sourceId: ctx.request.sourceId,
+    title: ctx.request.title,
+    sample: ctx.state.sample ?? "",
+    dimensions: DEFAULT_DIMENSIONS,
+  }),
+  shape:
+    'JSON 格式：{"dimensions":["拆解维度"],"pacingNotes":"节奏总评","observations":[{"dimension":"维度","finding":"发现","evidence":"原文逐字例证"}],"cards":[{"id":"card-1","title":"具体叙事动作名","category":"类别","layer":"book|arc|unit|chapter|scene|line","dimension":"structure|character|rhythm|hook|prose|commercial","pattern":"去专名机制公式","steps":["步骤1","步骤2"],"transfer":"迁到新作需重造的条件","mustNotCopy":["不可照搬的专名或桥段"],"failWhen":"失效边界","example":"原文逐字例证","usage":"适用场景"}],"summary":"拆书总结"}',
   format: "json",
-  parse: (raw) => parseJson(raw, DissectPlanSchema, "dissect.plan"),
+  parse: (raw) => parseJson(raw, DissectQuickSchema, "dissect.quick"),
 };
 
 export const dissectAnalyzeStage: DissectStage<
-  { sourceId: string; title: string; plan?: DissectPlanOutput; chunks: string[] },
+  { sourceId: string; title: string; dimensions: string[]; chunks: string[] },
   DissectAnalyzeOutput
 > = {
   id: "analyze",
@@ -94,7 +95,7 @@ export const dissectAnalyzeStage: DissectStage<
   input: (ctx) => ({
     sourceId: ctx.request.sourceId,
     title: ctx.request.title,
-    plan: ctx.state.plan,
+    dimensions: ctx.state.plan?.dimensions ?? DEFAULT_DIMENSIONS,
     chunks: ctx.state.chunks ?? [],
   }),
   shape:
@@ -206,18 +207,34 @@ export const dissectPipeline: PipelineDefinition<
       estimate: Math.ceil(imported.sampling.sample.length / 2),
     };
 
-    // 2. plan
-    const plan = await runner.stage(dissectPlanStage, packet);
-    ctx.state.plan = plan;
+    const isShortFull =
+      imported.sampling.readScope === "full" &&
+      imported.sampling.totalChars <= QUICK_DISSECT_MAX_CHARS;
 
-    // 3. analyze
-    const analysis = await runner.stage(dissectAnalyzeStage, packet);
-    ctx.state.analysis = analysis;
+    let plan: DissectPlanOutput;
+    let analysis: DissectAnalyzeOutput;
+    let cardOutput: DissectCardsOutput;
 
-    // 4. cards
-    const cardOutput = await runner.stage(dissectCardsStage, packet);
+    if (isShortFull) {
+      // 短样本 1 步直出：拆解与提炼技法卡合并为 1 次调用
+      const quick = await runner.stage(dissectQuickStage, packet);
+      const dims = quick.dimensions?.length ? quick.dimensions : DEFAULT_DIMENSIONS;
+      plan = { dimensions: dims, focusQuestions: [] };
+      analysis = {
+        observations: quick.observations ?? [],
+        pacingNotes: quick.pacingNotes,
+      };
+      cardOutput = { cards: quick.cards, summary: quick.summary };
+    } else {
+      // 长书抽样 2 步完成：跳过冗余 plan，直接 analyze → cards
+      plan = { dimensions: DEFAULT_DIMENSIONS, focusQuestions: [] };
+      ctx.state.plan = plan;
+      analysis = await runner.stage(dissectAnalyzeStage, packet);
+      ctx.state.analysis = analysis;
+      cardOutput = await runner.stage(dissectCardsStage, packet);
+    }
 
-    // 5. quote-audit (逐字引文核对，防幻觉例证)
+    // 逐字引文核对，防幻觉例证
     const audited = await runner.local("quote-audit", async () =>
       auditTechniqueCards(imported.text, cardOutput.cards),
     );

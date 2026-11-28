@@ -1,4 +1,4 @@
-import { arr, bool, int, lit, num, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 
 export const WritingBriefSchema = obj({
   goal: opt(str({ max: 600 })),
@@ -68,16 +68,10 @@ export interface ReviewResult {
   summary: string;
 }
 
-export interface ScoreResult {
-  score: number;
-  strengths: string[];
-  weaknesses: string[];
-  summary: string;
-}
-
-export interface CompareResult {
-  winner: "A" | "B" | "tie";
-  reason: string;
+export interface RouteSelectResult {
+  bestIndex: number;
+  summaries: string[];
+  reason?: string;
 }
 
 export interface GateReport {
@@ -85,6 +79,16 @@ export interface GateReport {
   wordCount: number;
   reasons: string[];
   hits: string[];
+}
+
+export interface RouteCandidateRecord {
+  title: string;
+  body: string;
+  gate: GateReport;
+  routeIndex: number;
+  routeLabel: string;
+  routeSummary?: string;
+  isPrimary: boolean;
 }
 
 export interface ChapterRunResult {
@@ -96,14 +100,23 @@ export interface ChapterRunResult {
   editorPass: boolean;
   editorRejections: number;
   derivedFrom?: DerivedFrom;
+  routeGroup?: string;
+  routeIndex?: number;
+  routeLabel?: string;
+  routeSummary?: string;
+  alternatives?: RouteCandidateRecord[];
 }
 
 export interface ChapterPipelineState extends Record<string, unknown> {
   outlineText?: string;
   grade?: "economy" | "standard" | "premium";
+  pace?: "fast" | "steady" | "slow";
   beats?: BeatsOutput;
-  passingDrafts?: DraftOutput[];
-  topTwo?: [DraftOutput, DraftOutput];
+  passingDrafts?: Array<{
+    draft: DraftOutput;
+    routeIndex: number;
+    routeLabel: string;
+  }>;
   currentDraft?: DraftOutput;
   pendingIssues?: ReviewIssue[];
   appliedCardIds?: string[];
@@ -135,21 +148,14 @@ export const ReviewResultSchema = obj({
   summary: str({ min: 1 }),
 });
 
-export const ContinuityResultSchema = obj({
-  issues: arr(ReviewIssueSchema, { max: 50 }),
-});
-
-export const ScoreResultSchema = obj({
-  score: num({ min: 0, max: 100 }),
-  strengths: arr(str(), { max: 10 }),
-  weaknesses: arr(str(), { max: 10 }),
-  summary: str({ min: 1 }),
-});
-
-export const CompareResultSchema = obj({
-  winner: lit("A", "B", "tie"),
-  reason: str({ min: 1 }),
-});
+export const RouteSelectResultSchema = obj(
+  {
+    bestIndex: int({ min: 0, max: 10 }),
+    summaries: arr(str(), { max: 10 }),
+    reason: opt(str()),
+  },
+  { strict: false },
+);
 
 export const DraftJsonSchema = obj({
   title: str({ min: 1 }),

@@ -6,8 +6,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite } from "@zhizhang/core/fs";
+import { atomicWrite, isEnoent } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
+import { isRecord } from "@zhizhang/core/schema";
 import {
   GENRE_MODE,
   LEDGER_FIELDS,
@@ -21,20 +22,12 @@ import { escapeCsvFormula, formatCsvCell, parseCsvRows, unescapeCsvFormula } fro
 
 const ledgerLock = createLockService(systemClock);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function isErrnoCode(err: unknown, code: string): boolean {
-  return Boolean(err && typeof err === "object" && "code" in err && err.code === code);
-}
-
 export async function readLedgerFile(filePath: string): Promise<Array<Record<string, string>>> {
   let bytes: Buffer;
   try {
     bytes = await fs.readFile(filePath);
   } catch (err) {
-    if (isErrnoCode(err, "ENOENT")) return [];
+    if (isEnoent(err)) return [];
     throw err;
   }
   let text: string;

@@ -1,6 +1,8 @@
 import type { ModeModule, PipelineDefinition } from "@zhizhang/core/pipeline";
 import { bookPipeline } from "./pipelines/book/index.js";
 import { chapterPipeline } from "./pipelines/chapter/index.js";
+import { previewChapterContext, type ContextPreviewResult } from "./pipelines/chapter/prepare.js";
+import type { WritingBrief } from "./pipelines/chapter/schemas.js";
 import {
   auditTechniqueCards,
   dissectPipeline,
@@ -10,6 +12,7 @@ import {
 } from "./pipelines/dissect/index.js";
 import { healthPipeline } from "./pipelines/health/index.js";
 import { ledgerPipeline } from "./pipelines/ledger/index.js";
+import { mergeChapterOutlines, outlinePipeline } from "./pipelines/outline/index.js";
 import { reviewPipeline } from "./pipelines/review/index.js";
 import { revisePipeline } from "./pipelines/revise/index.js";
 import { fanqieAssistantTools } from "./tools/assistant.js";
@@ -29,23 +32,35 @@ export {
   dissectPipeline,
   healthPipeline,
   ledgerPipeline,
+  mergeChapterOutlines,
+  outlinePipeline,
+  previewChapterContext,
   reviewPipeline,
   revisePipeline,
   scanSourceChapters,
   stratifiedSampleSource,
   verifyQuoteAgainstSource,
+  type ContextPreviewResult,
+  type WritingBrief,
 };
+
+function widen<Req, Res, S extends Record<string, unknown>>(
+  pipeline: PipelineDefinition<Req, Res, S>,
+): PipelineDefinition<unknown, unknown> {
+  return pipeline as PipelineDefinition<unknown, unknown>;
+}
 
 export const fanqieModule: ModeModule<"fanqie"> = {
   mode: "fanqie",
   pipelines: {
-    "fanqie.book": bookPipeline as PipelineDefinition<unknown, unknown>,
-    "fanqie.chapter": chapterPipeline as PipelineDefinition<unknown, unknown>,
-    "fanqie.review": reviewPipeline as PipelineDefinition<unknown, unknown>,
-    "fanqie.revise": revisePipeline as PipelineDefinition<unknown, unknown>,
-    "fanqie.ledger": ledgerPipeline as PipelineDefinition<unknown, unknown>,
-    "fanqie.health": healthPipeline as PipelineDefinition<unknown, unknown>,
-    "library.dissect": dissectPipeline as PipelineDefinition<unknown, unknown>,
+    "fanqie.book": widen(bookPipeline),
+    "fanqie.outline": widen(outlinePipeline),
+    "fanqie.chapter": widen(chapterPipeline),
+    "fanqie.review": widen(reviewPipeline),
+    "fanqie.revise": widen(revisePipeline),
+    "fanqie.ledger": widen(ledgerPipeline),
+    "fanqie.health": widen(healthPipeline),
+    "library.dissect": widen(dissectPipeline),
   },
   tools: (role, target) => fanqieAssistantTools(role, target),
   profiles: {

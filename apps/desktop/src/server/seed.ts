@@ -67,6 +67,85 @@ export async function seedWebPreviewWorkspace(opts: {
       opts.locks,
     );
 
+    await fanqie.saveWorkPlan(
+      workPath,
+      {
+        volumes: [
+          {
+            volume: 1,
+            title: "雾起青崖",
+            summary: "沈砚凭半截山纹玉牌追查三年前州府沉案，揭开古井映旧事的真相。",
+            startChapter: 1,
+            endChapter: 20,
+            entryCondition: "雨夜神秘来客持玉牌登门借古井",
+            exitGoal: "查出幕后主使并带走古井真钥",
+            acts: [
+              {
+                id: "v1-a1",
+                title: "第一幕 铜铃初鸣",
+                startChapter: 1,
+                endChapter: 8,
+                goal: "辨认玉牌来历并应对镇外巡夜试探",
+                escalation: "古井星图倒影曝光，证人连夜失踪",
+                climax: "子时后院伏击反杀",
+                status: "writing",
+              },
+              {
+                id: "v1-a2",
+                title: "第二幕 州府暗账",
+                startChapter: 9,
+                endChapter: 20,
+                goal: "潜入州府查验三年前旧档",
+                escalation: "幕后判官设局嫁祸",
+                climax: "钟楼公堂当众翻案",
+                status: "planned",
+              },
+            ],
+          },
+        ],
+        outlines: [
+          {
+            position: 1,
+            volume: 1,
+            actId: "v1-a1",
+            title: "雾起青崖",
+            synopsis: "秋雨夜神秘马车停在药铺门前，来客递出山纹玉牌欲借后院古井。",
+            conflict: "沈砚蛰伏三年不愿再涉旧案，但玉牌牵连恩师性命",
+            hook: "铜铃轻响，旧账顺雨上门",
+            emotionBeat: "克制试探转暗流涌动",
+            involvedEntities: ["沈砚", "古井铁律"],
+            payoffThreads: ["半截山纹玉牌的来历"],
+          },
+          {
+            position: 2,
+            volume: 1,
+            actId: "v1-a1",
+            title: "纸灯照影",
+            synopsis: "沈砚试探来客确认玉牌出自林伯之手，古井水面映出异常星图。",
+            conflict: "镇外巡夜锣声逼近，必须赶在封街前问出暗号",
+            hook: "来客留下州府暗号匆匆隐入雨幕",
+            emotionBeat: "悬疑收紧",
+            involvedEntities: ["沈砚", "古井铁律"],
+            payoffThreads: ["半截山纹玉牌的来历"],
+          },
+          {
+            position: 3,
+            volume: 1,
+            actId: "v1-a1",
+            title: "封条旧痕",
+            synopsis: "次日沈砚循暗号查访城北茶肆，发现三年前的官府封条被重新启封。",
+            conflict: "衙役暗哨提前布控，账房掌柜闭口不言",
+            hook: "茶碗底刻着另一半山纹印记",
+            emotionBeat: "步步紧逼转意外收获",
+            involvedEntities: ["沈砚"],
+            payoffThreads: ["半截山纹玉牌的来历"],
+          },
+        ],
+      },
+      opts.locks,
+      opts.clock,
+    );
+
     const pending = await fanqie.proposeBibleOps(
       workPath,
       [
@@ -78,7 +157,21 @@ export async function seedWebPreviewWorkspace(opts: {
             name: "沈砚",
             aliases: ["沈掌柜"],
             summary: "青崖镇药铺掌柜，擅长辨脉与古器修补，守着后院古井三年。",
-            locked: ["name"],
+            locked: ["从不无故伤及无辜", "随身佩戴青铜辨脉铃"],
+            related: ["ent-well-rule"],
+            provenance: { source: "author", at: nowIso },
+          },
+        },
+        {
+          type: "entity.upsert",
+          entity: {
+            id: "ent-well-rule",
+            kind: "rule",
+            name: "古井铁律",
+            aliases: ["后院古井", "映影古井"],
+            summary: "后院古井只在雨夜子时映照旧事片段，且每次启井必须以旧物为引。",
+            locked: ["古井每次映影必消耗旧物灵气", "白昼绝不显影"],
+            global: true,
             provenance: { source: "author", at: nowIso },
           },
         },
@@ -101,6 +194,23 @@ export async function seedWebPreviewWorkspace(opts: {
     for (const item of pending) {
       await fanqie.decideBiblePending(workPath, item.id, "accept", opts.locks);
     }
+
+    await fanqie.upsertMemoryRollup(
+      workPath,
+      {
+        id: "rollup-ch1-intro",
+        scope: "act",
+        volume: 1,
+        actId: "v1-a1",
+        title: "前情：青崖镇初接山纹玉牌",
+        startChapter: 1,
+        endChapter: 1,
+        summary: "秋雨夜神秘来客持半截山纹玉牌登门药铺，欲借后院古井映旧事，牵动三年前州府沉案。",
+        keyTurns: ["山纹玉牌重现青崖镇", "来客约定子时启井"],
+        openThreads: ["半截山纹玉牌的来历"],
+      },
+      opts.locks,
+    );
 
     await recordRecentTarget(
       { mode: "fanqie", path: workPath, title: SAMPLE_WORK_DIR },

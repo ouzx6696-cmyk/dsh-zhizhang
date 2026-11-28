@@ -43,7 +43,7 @@
       "kind": "profile",
       "version": null,
       "files": 31,
-      "bytes": 122916,
+      "bytes": 96954,
       "loadable": 29,
       "byKind": {
         "corpus": 16,
@@ -58,7 +58,7 @@
       "kind": "profile",
       "version": null,
       "files": 20,
-      "bytes": 140044,
+      "bytes": 110345,
       "loadable": 18,
       "byKind": {
         "method": 14,
@@ -1562,8 +1562,8 @@
       "kind": "corpus",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/corpus-common.md",
-      "bytes": 6303,
-      "sha256": "7c69892246862b53f458a5fe0db180514b9c7362dea4413394539643fa2447a5"
+      "bytes": 6291,
+      "sha256": "bfb95ebb0fb54c23de6426de4a8b180f2f507f2e7e4a91d35cfbe37abd379549"
     },
     {
       "source": "toutiao-default-profile",
@@ -1572,8 +1572,8 @@
       "kind": "corpus",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/corpus-story-motifs.md",
-      "bytes": 7672,
-      "sha256": "8c1330adb34dedd765197e8c712249019eecd01607feccfab31265bf3f69f3b0"
+      "bytes": 7613,
+      "sha256": "2148ea24fcaf6a525c9cdd6074644a2621a1fcfae1e15ed4928226318b7ca882"
     },
     {
       "source": "toutiao-default-profile",
@@ -1582,8 +1582,8 @@
       "kind": "corpus",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/corpus-story-texture.md",
-      "bytes": 3078,
-      "sha256": "cab74a0d0c66ace08019da22405620c646bb1161b2f4f78cb53e7e3ecfeb8ab3"
+      "bytes": 3080,
+      "sha256": "c1e523dac27ed2da26e38c7f08fa9a3ccaf5156162bd500102cbba5af33c34dd"
     },
     {
       "source": "toutiao-default-profile",
@@ -1712,16 +1712,16 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/overview.md",
-      "bytes": 2838,
-      "sha256": "bb7df596531fc5b63b5fa015f20b1f8f76edfb86c60f8a788998c514f7d07f49"
+      "bytes": 3071,
+      "sha256": "772a883ef3c871fdc3c7ab448ee5b939b3616131709f94ecd04f88da38b48e76"
     },
     {
       "source": "toutiao-default-profile",
       "kind": "meta",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/profile.json",
-      "bytes": 2988,
-      "sha256": "22b8464441a3c6ad69eddf90376f8176bd98eb8e158100465e5dd3fd59ceb9ae"
+      "bytes": 2993,
+      "sha256": "2cbf644d89b2b3b4d54f769dde0e6603b938a657b236f7d423e2762840542127"
     },
     {
       "source": "toutiao-default-profile",
@@ -1730,8 +1730,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s1-evergreen.md",
-      "bytes": 2519,
-      "sha256": "869e23ff9b995cde9fda717474ea65b2421c9c7359f4b0590bddb3345d5c792e"
+      "bytes": 2509,
+      "sha256": "fa0864fe119cb9689c42ccd0ef3ae3e984648d59cd20e19cadd605ba41f53b97"
     },
     {
       "source": "toutiao-default-profile",
@@ -1740,8 +1740,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s1-hot.md",
-      "bytes": 2144,
-      "sha256": "fa10fc814ab2525e1e615cc36116c5e92f8de3a793f4d3921a6a4e1fa17cd45d"
+      "bytes": 1912,
+      "sha256": "95c2e6b8b217a1c4c2ebd9810fffe616269af32434a7b89810d9991e201d39b1"
     },
     {
       "source": "toutiao-default-profile",
@@ -1750,8 +1750,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s2-selection.md",
-      "bytes": 6285,
-      "sha256": "6afce79e970880c174bf623fcf79055f268858d3b2a1724c226232d3f621d3c8"
+      "bytes": 2528,
+      "sha256": "31506bff2610e0256886b34cbbdb50886d5c202c8f9b334226de3fc64e262f04"
     },
     {
       "source": "toutiao-default-profile",
@@ -1760,8 +1760,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s3-headline.md",
-      "bytes": 3601,
-      "sha256": "8677727f6ff59da43e7ee27b4de442a91936c4162836738e8f479c1d491b6a83"
+      "bytes": 2199,
+      "sha256": "46f951a4aa97950e3623b198601fcacd31f80a66972fad4fa05804356055c5c3"
     },
     {
       "source": "toutiao-default-profile",
@@ -1770,8 +1770,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s4-common.md",
-      "bytes": 6108,
-      "sha256": "a64e6a006e70b628d183f91a18fbdb58e64ffe4a2f1fd75a8c4dcb0ca4c5cf68"
+      "bytes": 2771,
+      "sha256": "6f57be3539475a69170830550e28366a0855a00f207a46c4db27dce0aeff78f7"
     },
     {
       "source": "toutiao-default-profile",
@@ -1780,8 +1780,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s4-micro.md",
-      "bytes": 2759,
-      "sha256": "5c6580152b81ed87b2b587da5874cf9a9f68b4ec1f7fed092c3ba9fdecf16619"
+      "bytes": 778,
+      "sha256": "2dee144ec24eaee95b9bad974da75d07f7a60db3066b14d10bb824c1021507bc"
     },
     {
       "source": "toutiao-default-profile",
@@ -1790,8 +1790,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s4-news.md",
-      "bytes": 5662,
-      "sha256": "8ee45279e24302d6307e801482914fea5d233fe88c6da43f540c8bf342a7e182"
+      "bytes": 1914,
+      "sha256": "82248804bb1b2dba2cd1c321f3c334e08b9a485898a30a824525decc6eedc50d"
     },
     {
       "source": "toutiao-default-profile",
@@ -1800,8 +1800,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s4-story.md",
-      "bytes": 4331,
-      "sha256": "ca522d9cf6db61ea29d4010267d070f3b4c61032d96ea32f83b5e4b2604feb38"
+      "bytes": 1498,
+      "sha256": "3d7137d59986f90a174bc27ad6e2638b92cbbb25f21716291e8e35aeff1aff96"
     },
     {
       "source": "toutiao-default-profile",
@@ -1810,8 +1810,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s5-editing.md",
-      "bytes": 7761,
-      "sha256": "2efe348e0022992bdf5f5f8b91c5fe0d244f3e8186a233219b962f4bbca7c55c"
+      "bytes": 2307,
+      "sha256": "54221aff7b5f6bca53061ea7cf822c8ca43ca3b6a75c519417d1bfcb7519a2a7"
     },
     {
       "source": "toutiao-default-profile",
@@ -1820,8 +1820,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s6-qa.md",
-      "bytes": 5502,
-      "sha256": "1e7c1c15d166c795ef3eb33d31bef5b4e48eae8527182b7e2f40b7e8cacaa214"
+      "bytes": 1411,
+      "sha256": "05dd8ff69e125d5c10f8ce09078c3674b83ffc181f149eb5cab462ff6e261047"
     },
     {
       "source": "toutiao-default-profile",
@@ -1830,16 +1830,16 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/s7-delivery.md",
-      "bytes": 4199,
-      "sha256": "3e4ed8e0f065e4f7e0a3c941cd680ab693b7376218543af473b5ba8778319a74"
+      "bytes": 3699,
+      "sha256": "68db6115cabeb278f8b15c7e11c4976b242e831855b1b3932a2888d27eb18b70"
     },
     {
       "source": "toutiao-default-profile",
       "kind": "meta",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/stage-map.json",
-      "bytes": 1060,
-      "sha256": "5f4ff7dc376af8f3f5a81f19c7f08313dc1cbeffe430d4bc7a1c6894254c8db8"
+      "bytes": 2274,
+      "sha256": "2f77f5a0d26e125875d0b7da2aa7e70505db46588f2f0dd31c899656ced0c46f"
     },
     {
       "source": "toutiao-default-profile",
@@ -1858,8 +1858,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/continuity.md",
-      "bytes": 4658,
-      "sha256": "c128dc9d9c5e45804b43b1fd75a9c9d7ff5a8e8b5e8868fa2d748c5bab6ff1e5"
+      "bytes": 1846,
+      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
     },
     {
       "source": "fanqie-default-profile",
@@ -1868,8 +1868,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/edit.md",
-      "bytes": 7414,
-      "sha256": "9b357b8d88d4f9832318c47c2174041249dbac1fe41d32a0155eff2d4a375de8"
+      "bytes": 3365,
+      "sha256": "05654167b7af87012ecf187be090d145824f4c1d081b351707456e55de0c729c"
     },
     {
       "source": "fanqie-default-profile",
@@ -1908,8 +1908,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/library.md",
-      "bytes": 10911,
-      "sha256": "b98177a2f2431b66449895be1a6458b88a05ca52d14b93411d914a4da4956452"
+      "bytes": 1877,
+      "sha256": "6523624e9e295c3e9dd36e9df17e5f81118e2ca016ef7dacb67b8bcad089c57f"
     },
     {
       "source": "fanqie-default-profile",
@@ -1918,8 +1918,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/overview.md",
-      "bytes": 5932,
-      "sha256": "2d679b3e0fbcdd5cd693508af53c2b0f1761aedd7021fcfb95d2737a00c14b8a"
+      "bytes": 4892,
+      "sha256": "22f7ade401b7c00cbb3514cac61f9ead5bbfb57d42f9b0f6ce508ed9f23dc132"
     },
     {
       "source": "fanqie-default-profile",
@@ -1928,8 +1928,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/plan-foundation.md",
-      "bytes": 7919,
-      "sha256": "9107f62c8d437e1b5aeaa7afcc40d941d70aa25f25376ffe3eb14a4806656fb9"
+      "bytes": 7587,
+      "sha256": "98e97837047b5e3ab9345e325e4e8bd53b9e6a9fb2b97f5dd981b1237b654932"
     },
     {
       "source": "fanqie-default-profile",
@@ -1938,8 +1938,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/plan-outline.md",
-      "bytes": 7369,
-      "sha256": "68f9c8b461dc43a484dd35489d31551287da423efb542ce22521ccb26b5eed2d"
+      "bytes": 6984,
+      "sha256": "72491c7a9341b10919468106cccc592fe57de0d4976b1b85d3f579886f739e96"
     },
     {
       "source": "fanqie-default-profile",
@@ -1948,8 +1948,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/plan-structure.md",
-      "bytes": 10162,
-      "sha256": "5d85470f349bb46fce9d30bf27077976bf511616a08fcdff0bea6578edc4593e"
+      "bytes": 9745,
+      "sha256": "b53eb848cd166dbb944a275841e6331f80682b33999b177beedce3bcf6ff4923"
     },
     {
       "source": "fanqie-default-profile",
@@ -1958,8 +1958,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/platform.md",
-      "bytes": 5552,
-      "sha256": "603b29ddcc15355128389090f3afd8b3806f6495cd3c5b18c063925eb2c0bee2"
+      "bytes": 5533,
+      "sha256": "e7fae38b28d7f220ad80ec2dedbbcb0f44104c299a1378e970de4d1089dd721d"
     },
     {
       "source": "fanqie-default-profile",
@@ -1976,8 +1976,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/prose.md",
-      "bytes": 10009,
-      "sha256": "afbd0514c5a5dd59d0c878d5fcdf9e901028cf75a5407c7d3469af13e44dd960"
+      "bytes": 3976,
+      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
     },
     {
       "source": "fanqie-default-profile",
@@ -1986,8 +1986,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/revise.md",
-      "bytes": 4350,
-      "sha256": "175cb4a79d07bc0b24a83f12a30db8468d6f38c64bb2df728b494b409934e4dd"
+      "bytes": 1357,
+      "sha256": "ef02a16fa43c7a6565fd8da3cd5a840fae4c86310e8121e30075d75a303fbc52"
     },
     {
       "source": "fanqie-default-profile",
@@ -1996,8 +1996,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/rhythm.md",
-      "bytes": 4959,
-      "sha256": "39342b517730940216651c59cc604899543fc9458a969169976206edbbfb48e0"
+      "bytes": 4893,
+      "sha256": "11f649483ead581a64bd6b520830d15557ab519d0439f1821ca9290870bb9520"
     },
     {
       "source": "fanqie-default-profile",
@@ -2014,8 +2014,8 @@
       "kind": "meta",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/stage-map.json",
-      "bytes": 2112,
-      "sha256": "9ee88f66016999a3fd07891e8adb0cfa1ce87c0563d3748d4a80d19e914599e3"
+      "bytes": 2866,
+      "sha256": "2f4d595a96b542abc820e89e5bfba4dbb8339587cb60af29bd6e3fbd4061c849"
     },
     {
       "source": "fanqie-default-profile",
@@ -2044,8 +2044,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/write-chapter.md",
-      "bytes": 5430,
-      "sha256": "2d1629a038a6c9f5c6126de83cdebd5cfcd4ebc906576410de5135cc2b2be703"
+      "bytes": 2157,
+      "sha256": "5c63db23991c9879e63b8cabd180143bbdaab3c36dbb63e5858d15c711c7bdcb"
     },
     {
       "source": "zhizhang-fanqie-rules",

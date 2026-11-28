@@ -32,10 +32,6 @@ export function trackEditor(snapshot: EditorGuardSnapshot | null): void {
   editor = snapshot;
 }
 
-export function editorDirty(): boolean {
-  return Boolean(editor && (editor.dirty || editor.saving));
-}
-
 export async function canLeave(): Promise<boolean> {
   const ok = await canLeaveEdit(
     editor,

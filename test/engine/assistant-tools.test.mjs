@@ -94,12 +94,13 @@ const READ_ARGS = {
   fanqie_list_library_cards: {},
   fanqie_read_learning: {},
   fanqie_diff_candidate: { chapterId: "ch-001", candidateId: "c1" },
+  fanqie_preview_context: { chapterId: "ch-001" },
 };
 
-test("助手工具只读或发起：番茄 10–18 个工具，没有任何写正文/写候选/写设定集的工具", async () => {
+test("助手工具只读或发起：番茄 10–24 个工具，没有任何写正文/写候选/写设定集的工具", async () => {
   const { workPath } = await fanqieWork();
   const tools = desk.fanqieModule.tools("assistant", { mode: "fanqie", path: workPath });
-  assert.ok(tools.length >= 10 && tools.length <= 18, `tool count ${tools.length}`);
+  assert.ok(tools.length >= 10 && tools.length <= 24, `tool count ${tools.length}`);
   const startOrOpen = tools.filter((t) => /_(start|open)_/.test(t.name));
   for (const tool of tools) {
     assert.deepEqual(tool.roles, ["assistant"]);
@@ -160,13 +161,67 @@ test("助手工具只读或发起：番茄 10–18 个工具，没有任何写�
   assert.deepEqual(calls.navigated[0], { chapter: "ch-001", candidate: "c1", source: "split" });
   assert.equal(await treeHash(workPath), before, "工具执行后作品目录逐字节不变");
 
+  const shortMethod = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_read_method"),
+    { stage: "draft", pace: "slow" },
+    ctx,
+  );
+  assert.equal(shortMethod.ok, true);
+  assert.equal(shortMethod.stage, "fanqie.chapter.draft");
+  assert.equal(shortMethod.pace, "slow");
+  assert.ok(shortMethod.text.includes("安静章保留心理"));
+
+  const goldenStart = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_start_chapter"),
+    { chapterId: "ch-002", golden: "true", note: "关键反转章" },
+    ctx,
+  );
+  assert.equal(goldenStart.ok, true);
+  assert.deepEqual(calls.started[1], {
+    kind: "fanqie.chapter",
+    request: { chapterId: "ch-002", golden: "true", note: "关键反转章" },
+  });
+
+  const bookStart = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_start_book"),
+    { title: "夜航", premise: "雨夜出海寻踪", outlineCount: 5 },
+    ctx,
+  );
+  assert.equal(bookStart.ok, true);
+  assert.deepEqual(calls.started[2], {
+    kind: "fanqie.book",
+    request: { title: "夜航", premise: "雨夜出海寻踪", outlineCount: 5 },
+  });
+
+  const ledgerStart = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_start_ledger"),
+    { chapterId: "ch-001" },
+    ctx,
+  );
+  assert.equal(ledgerStart.ok, true);
+  assert.deepEqual(calls.started[3], {
+    kind: "fanqie.ledger",
+    request: { chapterId: "ch-001" },
+  });
+
+  const outlineStart = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_start_outline"),
+    { volume: 1, actId: "v1-a1", startChapter: 1, count: 5 },
+    ctx,
+  );
+  assert.equal(outlineStart.ok, true);
+  assert.deepEqual(calls.started[4], {
+    kind: "fanqie.outline",
+    request: { volume: 1, actId: "v1-a1", startChapter: 1, count: 5 },
+  });
+
   const readonly = await desk.executeTool(
     tools.find((t) => t.name === "fanqie_start_chapter"),
     { chapterId: "ch-002" },
     { ...ctx, readonly: true },
   );
   assert.deepEqual([readonly.ok, readonly.code], [false, "storage.locked"]);
-  assert.equal(calls.started.length, 1);
+  assert.equal(calls.started.length, 5);
 });
 
 test("头条助手工具：读状态/草稿/来源，发起文章流水线时带上文章体裁与主驱动，不改任何文件", async () => {
@@ -307,6 +362,7 @@ test("助手会话：模型请求不存在的写正文工具时只得到错误�
     preferences: () => "对白少用“说道”",
     readonly: () => false,
     title: async () => "夜航",
+    profile: async () => "- 题材与节奏：悬疑（慢燃档）\n- 主线冲突：迷雾归航",
     emit: (event) => events.push(event),
   });
 
@@ -323,6 +379,8 @@ test("助手会话：模型请求不存在的写正文工具时只得到错误�
   ]);
   assert.ok(requests[0].tools.every((t) => !/save|write/.test(t.name)));
   assert.match(requests[0].system, /对白少用“说道”/);
+  assert.match(requests[0].system, /【当前作品创作画像】/);
+  assert.match(requests[0].system, /悬疑（慢燃档）/);
   assert.match(requests[0].messages[0].text, /【意图：修改】/);
   const toolEnds = events.filter(
     (e) => e.kind === "session" && e.event.type === "tool" && e.event.phase === "end",

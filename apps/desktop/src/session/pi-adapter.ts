@@ -23,13 +23,13 @@ import {
 } from "@earendil-works/pi-ai";
 import { AppError, classify } from "@zhizhang/core/errors";
 import type { ModelAnswer, ModelPort, ModelRequest, StreamEvent } from "@zhizhang/core/model";
+import { isRecord } from "@zhizhang/core/schema";
 import type { ModelCatalogView, ModelTestResult } from "../shared/views.js";
 import {
   configureSystemProxy,
   extractStatusCode,
   extractTextParts,
   extractThinkingParts,
-  isPlainRecord,
   providerIdFor,
   reasoningOf,
   toJsonObject,
@@ -156,7 +156,7 @@ function toolCallsOf(message: AssistantMessage, tools: readonly Tool[]): AgentTo
       if (def) {
         try {
           const coerced: unknown = validateToolArguments(def, part);
-          if (isPlainRecord(coerced)) return { id: part.id, name: part.name, args: coerced };
+          if (isRecord(coerced)) return { id: part.id, name: part.name, args: coerced };
         } catch {
           // 留给 executeTool 返回结构化参数错误，不中断当前轮次
         }

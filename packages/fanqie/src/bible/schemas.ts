@@ -5,6 +5,7 @@ import type {
   Entity,
   Evidence,
   KnowledgeRow,
+  MemoryRollup,
   PendingItem,
   Provenance,
   StateEntry,
@@ -138,16 +139,41 @@ export const StyleContractSchema: Parser<StyleContract> = obj(
   { strict: false },
 );
 
+export const MemoryRollupSchema: Parser<MemoryRollup> = obj(
+  {
+    id: str({ min: 1 }),
+    scope: lit("act", "volume"),
+    volume: int({ min: 1 }),
+    actId: opt(str()),
+    title: str({ min: 1 }),
+    startChapter: int({ min: 1 }),
+    endChapter: int({ min: 1 }),
+    summary: str(),
+    keyTurns: arr(str()),
+    openThreads: arr(str()),
+    provenance: ProvenanceSchema,
+  },
+  { strict: false },
+);
+
 export const EntitiesFileSchema = arr(EntitySchema);
 export const StatesFileSchema = arr(StateEntrySchema);
 export const ThreadsFileSchema = arr(ThreadSchema);
 export const KnowledgeFileSchema = arr(KnowledgeRowSchema);
 export const ChaptersFileSchema = arr(ChapterRecordSchema);
+export const RollupsFileSchema = arr(MemoryRollupSchema);
 
 const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
   const head = obj(
     {
-      type: lit("entity.upsert", "state.add", "thread.upsert", "knowledge.set", "chapter.record"),
+      type: lit(
+        "entity.upsert",
+        "state.add",
+        "thread.upsert",
+        "knowledge.set",
+        "chapter.record",
+        "rollup.upsert",
+      ),
     },
     { strict: false },
   )(value, at);
@@ -162,6 +188,12 @@ const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
   }
   if (head.type === "knowledge.set") {
     return obj({ type: lit("knowledge.set"), row: KnowledgeRowSchema }, { strict: false })(
+      value,
+      at,
+    );
+  }
+  if (head.type === "rollup.upsert") {
+    return obj({ type: lit("rollup.upsert"), rollup: MemoryRollupSchema }, { strict: false })(
       value,
       at,
     );

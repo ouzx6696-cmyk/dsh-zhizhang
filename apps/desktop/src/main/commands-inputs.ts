@@ -15,6 +15,7 @@ const BIBLE_OP_TYPES = [
   "thread.upsert",
   "knowledge.set",
   "chapter.record",
+  "rollup.upsert",
 ] as const;
 const BIBLE_OP_KEYS: Record<(typeof BIBLE_OP_TYPES)[number], string> = {
   "entity.upsert": "entity",
@@ -22,6 +23,7 @@ const BIBLE_OP_KEYS: Record<(typeof BIBLE_OP_TYPES)[number], string> = {
   "thread.upsert": "thread",
   "knowledge.set": "row",
   "chapter.record": "record",
+  "rollup.upsert": "rollup",
 };
 
 /** 设定集增量只做结构校验（类型 + 载荷对象），字段语义由设定集存储在写入时裁定。 */
@@ -80,6 +82,89 @@ export const COMMAND_INPUTS: { [K in WorkbenchCommand]: Parser<CommandInput<K>> 
     title: opt(str({ max: 100, trim: true })),
   }),
   "fanqie.chapter.finalize": obj({ work: id, chapter: id, base: opt(str()) }),
+  "fanqie.chapter.createFromOutline": obj({
+    work: id,
+    position: int({ min: 1 }),
+    chapterId: opt(id),
+  }),
+  "fanqie.plan.get": obj({ work: id }),
+  "fanqie.plan.save": obj({
+    work: id,
+    volumes: opt(
+      arr(
+        obj(
+          {
+            volume: int({ min: 1 }),
+            title: str({ min: 1, max: 200 }),
+            summary: str({ max: 4000 }),
+            startChapter: int({ min: 1 }),
+            endChapter: int({ min: 1 }),
+            entryCondition: opt(str({ max: 1000 })),
+            exitGoal: opt(str({ max: 1000 })),
+            acts: opt(
+              arr(
+                obj(
+                  {
+                    id: opt(str({ min: 1, max: 80 })),
+                    title: str({ min: 1, max: 200 }),
+                    startChapter: opt(int({ min: 1 })),
+                    endChapter: opt(int({ min: 1 })),
+                    goal: str({ max: 2000 }),
+                    escalation: opt(str({ max: 2000 })),
+                    climax: opt(str({ max: 2000 })),
+                    status: opt(lit("planned", "writing", "completed")),
+                  },
+                  { strict: false },
+                ),
+                { max: 40 },
+              ),
+            ),
+          },
+          { strict: false },
+        ),
+        { max: 50 },
+      ),
+    ),
+    outlines: opt(
+      arr(
+        obj(
+          {
+            position: int({ min: 1 }),
+            volume: opt(int({ min: 1 })),
+            actId: opt(str({ min: 1, max: 80 })),
+            title: str({ min: 1, max: 200 }),
+            synopsis: str({ max: 4000 }),
+            conflict: str({ max: 2000 }),
+            hook: str({ max: 2000 }),
+            emotionBeat: opt(str({ max: 500 })),
+            involvedEntities: opt(arr(str({ max: 120 }), { max: 30 })),
+            payoffThreads: opt(arr(str({ max: 200 }), { max: 30 })),
+          },
+          { strict: false },
+        ),
+        { max: 2000 },
+      ),
+    ),
+  }),
+  "fanqie.context.preview": obj({
+    work: id,
+    chapterId: id,
+    position: opt(str({ max: 20 })),
+    note: opt(str({ max: 4000 })),
+    grade: opt(grade),
+    targetWords: opt(int({ min: 500, max: 20000 })),
+    continueFromExisting: opt(bool),
+    previousCandidateId: opt(id),
+    brief: opt(
+      obj({
+        goal: opt(str({ max: 1000 })),
+        agreedBeats: opt(arr(str({ max: 400 }), { max: 20 })),
+        mustKeepQuotes: opt(arr(str({ max: 500 }), { max: 20 })),
+        avoidPatterns: opt(arr(str({ max: 400 }), { max: 20 })),
+        boundCardIds: opt(arr(str({ min: 1, max: 120 }), { max: 20 })),
+      }),
+    ),
+  }),
   "fanqie.candidate.list": obj({ work: id, chapter: opt(id) }),
   "fanqie.candidate.get": obj({ work: id, chapter: id, candidateId: id }),
   "fanqie.candidate.accept": obj({ work: id, chapter: id, candidateId: id, base: str() }),
@@ -131,6 +216,26 @@ export const COMMAND_INPUTS: { [K in WorkbenchCommand]: Parser<CommandInput<K>> 
     query: str({ min: 1, max: 120 }),
     includeBody: opt(bool),
     maxBodyHits: opt(int({ min: 1, max: 100 })),
+  }),
+  "fanqie.bible.updateEntityLocks": obj({
+    work: id,
+    entityId: id,
+    locked: arr(str({ max: 400 }), { max: 50 }),
+  }),
+  "fanqie.bible.upsertRollup": obj({
+    work: id,
+    rollup: obj({
+      id: id,
+      scope: lit("act", "volume"),
+      volume: int({ min: 1 }),
+      actId: opt(str({ max: 80 })),
+      title: str({ min: 1, max: 200 }),
+      startChapter: int({ min: 1 }),
+      endChapter: int({ min: 1 }),
+      summary: str({ max: 4000 }),
+      keyTurns: arr(str({ max: 400 }), { max: 20 }),
+      openThreads: arr(str({ max: 400 }), { max: 20 }),
+    }),
   }),
   "fanqie.reference.bind": obj({
     work: id,

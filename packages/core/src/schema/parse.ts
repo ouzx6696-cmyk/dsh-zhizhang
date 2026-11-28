@@ -22,6 +22,10 @@ function fail(path: string, msg: string): never {
   throw new AppError("input.invalid", `${path}: ${msg}`, { path });
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function toJsonSchema(parser: Parser<unknown>): JsonSchema {
   return parser[SCHEMA_META]?.schema ?? {};
 }

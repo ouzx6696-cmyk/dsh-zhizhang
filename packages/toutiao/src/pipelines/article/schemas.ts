@@ -67,6 +67,15 @@ export const BlueprintOutputSchema = obj(
   { strict: false },
 );
 
+export const ArticlePlanOutputSchema = obj(
+  {
+    card: CardOutputSchema,
+    title: TitleMatrixOutputSchema,
+    blueprint: BlueprintOutputSchema,
+  },
+  { strict: false },
+);
+
 export const FactCheckOutputSchema = obj(
   {
     claims: arr(
@@ -84,33 +93,18 @@ export const FactCheckOutputSchema = obj(
   { strict: false },
 );
 
-export const ReviewIssueSchema = obj(
-  {
-    kind: lit("skeleton", "ai-taste", "fact", "pacing"),
-    quote: str(),
-    issue: str(),
-    fix: str(),
-  },
-  { strict: false },
-);
-
-export const ReviewOutputSchema = obj(
-  {
-    issues: arr(ReviewIssueSchema),
-    summary: str(),
-  },
-  { strict: false },
-);
-
 export type TitleCandidate = Infer<typeof TitleCandidateSchema>;
 export interface TitleMatrixOutput {
   main: TitleCandidate;
   alternatives: TitleCandidate[];
 }
 export type BlueprintOutput = Infer<typeof BlueprintOutputSchema>;
+export interface ArticlePlanOutput {
+  card: Record<string, unknown>;
+  title: TitleMatrixOutput;
+  blueprint: BlueprintOutput;
+}
 export type FactCheckOutput = Infer<typeof FactCheckOutputSchema>;
-export type ReviewIssue = Infer<typeof ReviewIssueSchema>;
-export type ReviewOutput = Infer<typeof ReviewOutputSchema>;
 
 export interface AntiGamingCounts {
   oralMarkers: number;
@@ -129,6 +123,7 @@ export interface ArticlePipelineResult {
   articleId: string;
   title: string;
   draft: string;
+  alternateDrafts?: Array<{ label: string; draft: string }>;
   qa: QaCheckResult;
   claims: ClaimCandidate[];
   antigaming: AntiGamingReport;
@@ -137,6 +132,7 @@ export interface ArticlePipelineResult {
 
 export interface ArticlePipelineState extends Record<string, unknown> {
   draftTrack?: "news" | "story" | "micro";
+  vertical?: string;
   finalStatus?: ArticleStatus;
   selectedDraftIndex?: number;
 }

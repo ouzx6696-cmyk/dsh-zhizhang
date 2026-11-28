@@ -49,7 +49,17 @@ export async function loadCompare(
  * 1. 顶部决策卡（左 3px 赭橙竖条、衬线标题、改动/增删/提醒 chip、文本丢弃 < 次部分采纳 < 主采纳候选稿）
  * 2. 两张并排浮起稿纸（当前稿 / 候选稿）：行内红删绿增、左边距 18px 圆形编号、聚焦反色与「✓ 采纳此处 / 保留原文」
  */
+interface RouteOption {
+  id: string;
+  routeIndex: number;
+  routeLabel: string;
+  routeSummary: string;
+  isPrimary: boolean;
+}
+
 export function CompareView({ request, kind }: { request: CompareRequest; kind: string }) {
+  const [activeCandidateId, setActiveCandidateId] = useState(request.runId);
+  const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [sides, setSides] = useState<CompareSides | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,18 +70,54 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
   const close = () => desktopStore.set({ compare: null });
 
   useEffect(() => {
+    setActiveCandidateId(request.runId);
+  }, [request.runId, request.chapter, request.target.path]);
+
+  useEffect(() => {
+    let alive = true;
+    desktop
+      .workbench("fanqie.candidate.list", { work: request.target.path, chapter: request.chapter })
+      .then(({ candidates }) => {
+        if (!alive) return;
+        const primary = candidates.find((c) => c.id === request.runId);
+        const group = primary?.routeGroup;
+        if (!group) {
+          setRoutes([]);
+          return;
+        }
+        const siblings = candidates
+          .filter((c) => c.routeGroup === group && !c.rejected)
+          .sort((a, b) => (a.routeIndex ?? 0) - (b.routeIndex ?? 0))
+          .map((c, idx) => ({
+            id: c.id,
+            routeIndex: c.routeIndex ?? idx,
+            routeLabel: c.routeLabel ?? "",
+            routeSummary: c.routeSummary ?? "",
+            isPrimary: Boolean(c.isPrimary || c.id === request.runId),
+          }));
+        setRoutes(siblings.length > 1 ? siblings : []);
+      })
+      .catch(() => {
+        if (alive) setRoutes([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [request]);
+
+  useEffect(() => {
     let alive = true;
     setSides(null);
     setError("");
     setChoices({});
     setCursor(0);
-    loadCompare(request.target.path, request.chapter, request.runId)
+    loadCompare(request.target.path, request.chapter, activeCandidateId)
       .then((value) => alive && setSides(value))
       .catch((err: unknown) => alive && setError(errorText(err)));
     return () => {
       alive = false;
     };
-  }, [request]);
+  }, [request, activeCandidateId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -128,6 +174,7 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
         request.chapter,
         decision,
         sides,
+        activeCandidateId,
       );
       close();
     } catch (err) {
@@ -168,6 +215,7 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
   };
 
   const delta = sides ? sides.candidate.wordCount - sides.official.wordCount : 0;
+  const activeRoute = routes.find((r) => r.id === activeCandidateId);
 
   return (
     <section
@@ -207,6 +255,29 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
             {sides ? ` · ${C.workflow.wordsDelta(delta)}` : ""}
             {changeCount ? ` · ${C.compare.selectedSummary(selectedCandCount, changeCount)}` : ""}
           </p>
+          {routes.length > 1 ? (
+            <div className="zz-route-tabs" role="tablist" aria-label={C.compare.routesLabel}>
+              {routes.map((route, idx) => (
+                <button
+                  key={route.id}
+                  type="button"
+                  role="tab"
+                  className="zz-route-tab"
+                  data-testid={`compare-route-${idx}`}
+                  aria-selected={route.id === activeCandidateId}
+                  onClick={() => setActiveCandidateId(route.id)}
+                >
+                  <span>{C.compare.routeTab(idx, route.routeLabel)}</span>
+                  {route.isPrimary ? (
+                    <em className="zz-route-tab__badge">{C.compare.primaryRoute}</em>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {activeRoute?.routeSummary ? (
+            <p className="zz-route-summary">{activeRoute.routeSummary}</p>
+          ) : null}
           {stats ? (
             <div className="zz-decision-card__chips" data-testid="compare-changes">
               <span className="zz-dchip zz-dchip--neutral">

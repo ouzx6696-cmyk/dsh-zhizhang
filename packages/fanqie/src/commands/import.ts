@@ -2,12 +2,15 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists, resolveInsideAsync, sha256 } from "@zhizhang/core/fs";
-import { commitIntent, type IntentWrite } from "@zhizhang/core/journal";
+import { atomicWrite, resolveInsideAsync, sha256 } from "@zhizhang/core/fs";
+import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
-import { serializeChapterMarkdown, type ChapterDocument } from "../domain/chapter.js";
-import { countChineseWords } from "../pipelines/chapter/rules.js";
+import {
+  countChineseWords,
+  serializeChapterMarkdown,
+  type ChapterDocument,
+} from "../domain/chapter.js";
 import type { WorkMeta } from "../storage/work.js";
 import {
   decodeTextBuffer,
@@ -78,15 +81,6 @@ export interface ImportLegacyWorkResult {
   totalWords: number;
   backupDir: string;
   chapterIds: string[];
-}
-
-async function makeIntentWrite(filePath: string, after: string): Promise<IntentWrite> {
-  const prev = await readTextIfExists(filePath);
-  return {
-    path: filePath,
-    beforeHash: prev === undefined ? null : sha256(prev),
-    after,
-  };
 }
 
 async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{

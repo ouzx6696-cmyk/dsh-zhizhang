@@ -95,9 +95,14 @@ export function createSessionManager(deps: SessionDeps) {
   }
 
   async function buildSystem(state: TargetState): Promise<string> {
+    const [title, profile] = await Promise.all([
+      deps.title(state.target),
+      deps.profile ? deps.profile(state.target) : Promise.resolve(undefined),
+    ]);
     return systemPrompt({
       target: state.target,
-      title: await deps.title(state.target),
+      title,
+      profile,
       preferences: deps.preferences(),
       readonly: deps.readonly(),
     });

@@ -16,12 +16,15 @@ const STAGE_PREFIXES: readonly (keyof typeof C.workflow.stage)[] = [
   "draft",
   "gate",
   "score",
+  "selectRoutes",
   "compare",
   "continuity",
   "review",
   "revise",
+  "polish",
   "source",
   "rules",
+  "concept",
   "card",
   "foundation",
   "structure",
@@ -37,22 +40,28 @@ const STAGE_PREFIXES: readonly (keyof typeof C.workflow.stage)[] = [
   "propose",
   "bible",
   "plan",
+  "quickDissect",
   "analyze",
   "cards",
   "deliver",
 ];
 
-/** 不按“前缀-序号”命名的阶段 id → 所属前缀（并行择优、带后缀的审读 / 修订等）。 */
+/** 不按“前缀-序号”命名的阶段 id → 所属前缀（并行择优、带后缀的审读 / 修订 / 精修等）。 */
 const STAGE_ALIASES: readonly [RegExp, keyof typeof C.workflow.stage][] = [
   [/^load-references$/, "references"],
+  [/^beats-from-brief$/, "beats"],
+  [/^select-routes$/, "selectRoutes"],
   [/^select-score(?:-|$)/, "score"],
   [/^select-compare(?:-|$)/, "compare"],
   [/^continuity(?:-|$)/, "continuity"],
   [/^(?:editor-)?review(?:-|$)/, "review"],
+  [/^polish-hardgate(?:-|$)/, "polish"],
   [/^qa-revise(?:-|$)/, "revise"],
   [/^gate-revise(?:-|$)/, "gate"],
   [/^revise(?:-|$)/, "revise"],
+  [/^quick-dissect$/, "quickDissect"],
   [/^bible-audit$/, "bible"],
+  [/^roll-outline$/, "outline"],
 ];
 
 function stagePrefix(id: string): keyof typeof C.workflow.stage | undefined {
@@ -125,16 +134,24 @@ export function stageGroup(kind: string, id: string): number {
 /** 各流水线的粗分组（进度轨）：覆盖番茄全生命周期、拆书与头条全部流水线。 */
 const KIND_GROUPS: Record<string, { label: string; prefixes: string[] }[]> = {
   "fanqie.book": [
-    { label: C.workflow.group.card, prefixes: ["references", "card"] },
+    { label: C.workflow.group.card, prefixes: ["references", "concept", "card"] },
     { label: C.workflow.group.foundation, prefixes: ["foundation"] },
     { label: C.workflow.group.structure, prefixes: ["structure"] },
+    { label: C.workflow.group.outline, prefixes: ["outline"] },
+    { label: C.workflow.group.deliver, prefixes: ["deliver"] },
+  ],
+  "fanqie.outline": [
+    { label: C.workflow.group.prepare, prefixes: ["prepare"] },
     { label: C.workflow.group.outline, prefixes: ["outline"] },
     { label: C.workflow.group.deliver, prefixes: ["deliver"] },
   ],
   "fanqie.chapter": [
     { label: C.workflow.group.prepare, prefixes: ["prepare"] },
     { label: C.workflow.group.beats, prefixes: ["beats"] },
-    { label: C.workflow.group.draft, prefixes: ["draft", "gate", "score", "compare"] },
+    {
+      label: C.workflow.group.draft,
+      prefixes: ["draft", "gate", "selectRoutes", "score", "compare"],
+    },
     { label: C.workflow.group.review, prefixes: ["continuity", "review", "revise"] },
     { label: C.workflow.group.deliver, prefixes: ["deliver"] },
   ],
@@ -161,17 +178,19 @@ const KIND_GROUPS: Record<string, { label: string; prefixes: string[] }[]> = {
     { label: C.workflow.group.deliver, prefixes: ["deliver"] },
   ],
   "library.dissect": [
-    { label: C.workflow.group.plan, prefixes: ["plan"] },
+    { label: C.workflow.group.plan, prefixes: ["plan", "quickDissect"] },
     { label: C.workflow.group.analyze, prefixes: ["analyze"] },
     { label: C.workflow.group.cards, prefixes: ["cards"] },
     { label: C.workflow.group.deliver, prefixes: ["deliver"] },
   ],
   "toutiao.article": [
     { label: C.workflow.group.source, prefixes: ["source", "rules"] },
-    { label: C.workflow.group.card, prefixes: ["card", "title"] },
-    { label: C.workflow.group.blueprint, prefixes: ["blueprint"] },
+    { label: C.workflow.group.plan, prefixes: ["plan", "card", "title", "blueprint"] },
     { label: C.workflow.group.draft, prefixes: ["claims", "draft"] },
-    { label: C.workflow.group.review, prefixes: ["review", "revise", "qa", "antigaming"] },
+    {
+      label: C.workflow.group.review,
+      prefixes: ["qa", "polish", "review", "revise", "antigaming"],
+    },
     { label: C.workflow.group.deliver, prefixes: ["deliver"] },
   ],
 };

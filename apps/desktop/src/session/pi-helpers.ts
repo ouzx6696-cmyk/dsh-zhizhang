@@ -105,10 +105,6 @@ export function extractStatusCode(message: object, text: string): number | undef
   return matched ? Number(matched) : undefined;
 }
 
-export function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 type PiJsonValue =
   string | number | boolean | null | PiJsonValue[] | { [key: string]: PiJsonValue };
 

@@ -1,9 +1,8 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Columns2, Plus } from "lucide-react";
-import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Button, Dialog, Empty, IconButton, StatusChip } from "@zhizhang/ui/primitives";
-import { statusChipTone, statusLabel } from "@zhizhang/ui/status";
+import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
+import { Button, Dialog, Empty, IconButton } from "@zhizhang/ui/primitives";
 import { ChapterList, Dialogs, Reader, useFanqie } from "@zhizhang/workbench/client";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
@@ -13,9 +12,12 @@ import { desktopStore, sameTarget, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
 import { ChapterActions } from "./ChapterActions";
+import { OutlineBoard } from "./OutlineBoard";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { FanqieSplitReference } from "./SplitReferencePane";
 import { TextField } from "./TextField";
+
+const C = DESKTOP_COPY;
 
 const set = desktopStore.set;
 
@@ -100,77 +102,6 @@ function NewChapterDialog({
         autoFocus
       />
     </Dialog>
-  );
-}
-
-function Board({
-  chapters,
-  onOpen,
-}: {
-  chapters: readonly ChapterRowView[];
-  onOpen: (id: string) => void;
-}) {
-  const words = chapters.reduce((sum, c) => sum + c.wordCount, 0);
-  const finals = chapters.filter((c) => c.status === "final").length;
-  return (
-    <section className="zz-board" data-testid="board" aria-label={C.topbar.viewBoard}>
-      <header className="zz-board__stats">
-        <div className="zz-board__stat" data-testid="board-chapters">
-          <span>{C.fanqie.statChapters}</span>
-          <strong>{chapters.length}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-final">
-          <span>{C.fanqie.statFinal}</span>
-          <strong>{finals}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-words">
-          <span>{C.fanqie.statWords}</span>
-          <strong>{words.toLocaleString("zh-CN")}</strong>
-        </div>
-      </header>
-      {chapters.length ? (
-        <div className="zz-board__sheet">
-          <table className="zz-table">
-            <thead>
-              <tr>
-                <th className="zz-table__num">{C.fanqie.index}</th>
-                <th>{C.fanqie.chapterTitle}</th>
-                <th className="zz-table__num">{C.fanqie.words}</th>
-                <th>{C.fanqie.status}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {chapters.map((c, index) => (
-                <tr
-                  key={c.id}
-                  data-testid="board-row"
-                  data-chapter-id={c.id}
-                  data-status={c.status}
-                >
-                  <td className="zz-table__num zz-table__muted">
-                    {String(index + 1).padStart(2, "0")}
-                  </td>
-                  <td>
-                    <button type="button" className="zz-link" onClick={() => onOpen(c.id)}>
-                      {c.title || c.id}
-                    </button>
-                  </td>
-                  <td className="zz-table__num">{c.wordCount.toLocaleString("zh-CN")}</td>
-                  <td>
-                    <StatusChip
-                      tone={statusChipTone("fanqie", c.status)}
-                      label={statusLabel("fanqie", c.status)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <Empty title={C.fanqie.emptyBoard} />
-      )}
-    </section>
   );
 }
 
@@ -322,7 +253,13 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
           </Suspense>
         ) : mainView === "board" ? (
           <div className="zz-center-scroll">
-            <Board chapters={view.chapters} onOpen={selectChapter} />
+            <OutlineBoard
+              target={target}
+              chapters={view.chapters}
+              readonly={readonly}
+              onOpen={selectChapter}
+              onRefreshChapters={() => void refresh()}
+            />
           </div>
         ) : state.error && !view.chapters.length ? (
           <Empty title={C.fanqie.loadFailed} description={state.error} />

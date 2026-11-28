@@ -38,6 +38,7 @@ export interface SessionDeps {
   preferences(): string;
   readonly(): boolean;
   title(target: Target): Promise<string | undefined>;
+  profile?(target: Target): Promise<string | undefined>;
   emit(event: DesktopEvent): void;
   /** 助手忙碌状态变化（用于合并“运行中”列表）。 */
   onBusyChange?(): void;

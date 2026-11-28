@@ -182,14 +182,32 @@ async function check() {
       } else {
         const stageMap = JSON.parse(await readFile(stageMapPath, "utf8"));
         const stages = stageMap.stages ?? stageMap;
-        for (const [stage, refs] of Object.entries(stages)) {
-          if (!Array.isArray(refs)) continue;
+        for (const [stage, spec] of Object.entries(stages)) {
+          const refs = Array.isArray(spec) ? spec : Array.isArray(spec?.take) ? spec.take : [];
           for (const entry of refs) {
             const rel = typeof entry === "string" ? entry : entry?.file;
             if (typeof rel !== "string") continue;
             const fileName = rel.endsWith(".md") ? rel : `${rel}.md`;
-            if (!existsSync(path.join(dest, fileName))) {
+            const targetPath = path.join(dest, fileName);
+            if (!existsSync(targetPath)) {
               problems.push(`${src.id} stage-map.json 阶段 ${stage} 引用的 ${fileName} 不存在`);
+              continue;
+            }
+            if (Array.isArray(entry?.sections) && entry.sections.length > 0) {
+              const md = await readFile(targetPath, "utf8");
+              const headings = new Set(
+                md
+                  .split(/\r?\n/)
+                  .map((line) => /^##\s+(.+?)\s*$/.exec(line)?.[1]?.trim())
+                  .filter(Boolean),
+              );
+              for (const sec of entry.sections) {
+                if (!headings.has(sec)) {
+                  problems.push(
+                    `${src.id} stage-map.json 阶段 ${stage} 引用的 ${fileName}#${sec} 标题不存在`,
+                  );
+                }
+              }
             }
           }
         }

@@ -56,7 +56,7 @@ test("stage-map.json exists and references valid markdown files for both modes",
   }
 });
 
-test("fanqie default profile injects prose anti-AI, fast-pacing review, blind select, and genre tables", async () => {
+test("fanqie default profile injects pace-aware methods with zero missing sections and zero truncations", async () => {
   const profile = await loadProfile("fanqie", "default", { builtinDir: BUILTIN_FANQIE_PROFILES });
   assert.equal(profile.id, "default");
 
@@ -64,21 +64,62 @@ test("fanqie default profile injects prose anti-AI, fast-pacing review, blind se
   assert.ok(reviseMethod.text.includes("二阶 AI 腔"), "revise 阶段应包含二阶 AI 腔诊断规范");
   assert.ok(reviseMethod.text.includes("一阶 AI 腔"), "revise 阶段应包含一阶 AI 腔诊断规范");
 
-  const reviewMethod = methodFor(profile, "fanqie.chapter.review");
+  const fastReview = methodFor(profile, "fanqie.chapter.review", { pace: "fast" });
   assert.ok(
-    reviewMethod.text.includes("番茄快爽与打脸文五项专属审改"),
-    "review 阶段应包含番茄快爽五项专属审改",
+    fastReview.text.includes("番茄快爽与打脸文五项专属审改"),
+    "快爽档 review 阶段应包含番茄快爽五项专属审改",
   );
+  const steadyReview = methodFor(profile, "fanqie.chapter.review", { pace: "steady" });
+  assert.ok(
+    !steadyReview.text.includes("番茄快爽与打脸文五项专属审改"),
+    "稳推档 review 阶段不应混入快爽打脸专属条款",
+  );
+
   const selectMethod = methodFor(profile, "fanqie.chapter.select");
   assert.ok(selectMethod.text.includes("盲评"), "select 阶段应包含双稿盲评口径");
 
-  const cardMethod = methodFor(profile, "fanqie.book.card");
-  assert.ok(cardMethod.text.includes("脑洞"), "book.card 阶段应挂载 genres.md 题材表");
-  assert.ok(cardMethod.text.includes("战神"), "book.card 阶段应覆盖六大题材节奏基准");
+  const conceptMethod = methodFor(profile, "fanqie.book.concept");
+  assert.ok(conceptMethod.text.includes("脑洞"), "book.concept 阶段应挂载 genres.md 题材表");
+  assert.ok(conceptMethod.text.includes("战神"), "book.concept 阶段应覆盖六大题材节奏基准");
+  assert.ok(conceptMethod.text.includes("女频"), "book.concept 阶段不得截断 genres.md 后半段");
 
-  const draftMethod = methodFor(profile, "fanqie.chapter.draft");
+  const structureMethod = methodFor(profile, "fanqie.book.structure");
   assert.ok(
-    draftMethod.text.includes("手机屏实操示范") || draftMethod.text.includes("移动端"),
-    "draft 阶段应包含移动端示范示例",
+    structureMethod.text.includes("开篇与前段要交出什么"),
+    "structure 阶段应挂载 platform.md 开篇基准",
   );
+
+  const fastDraft = methodFor(profile, "fanqie.chapter.draft", { pace: "fast" });
+  assert.ok(fastDraft.text.includes("移动端"), "快爽档 draft 阶段应注入快爽手艺与移动端自检");
+  assert.ok(!fastDraft.text.includes("安静章保留心理"), "快爽档 draft 不应混入慢燃安静章示范");
+
+  const slowDraft = methodFor(profile, "fanqie.chapter.draft", { pace: "slow" });
+  assert.ok(
+    slowDraft.text.includes("安静章保留心理"),
+    "慢燃档 draft 阶段应注入证据边界与安静章示范",
+  );
+  assert.ok(!slowDraft.text.includes("快爽核心手艺八维走读"), "慢燃档 draft 不应混入快爽打脸表");
+
+  for (const stage of Object.keys(profile.stageMap)) {
+    for (const pace of ["fast", "steady", "slow"]) {
+      const res = methodFor(profile, stage, { pace });
+      assert.deepEqual(
+        res.omitted,
+        [],
+        `fanqie:${stage}(${pace}) 不应存在缺失或静默截断：${res.omitted.join(", ")}`,
+      );
+    }
+  }
+
+  const toutiaoProfile = await loadProfile("toutiao", "default", {
+    builtinDir: path.join(ROOT, "packages/toutiao/profiles"),
+  });
+  for (const stage of Object.keys(toutiaoProfile.stageMap)) {
+    const res = methodFor(toutiaoProfile, stage, { draftTrack: "story", vertical: "民生社保" });
+    assert.deepEqual(
+      res.omitted,
+      [],
+      `toutiao:${stage} 不应存在缺失或静默截断：${res.omitted.join(", ")}`,
+    );
+  }
 });

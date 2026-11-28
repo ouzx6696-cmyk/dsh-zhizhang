@@ -9,12 +9,9 @@ import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { isRecord } from "@zhizhang/core/schema";
 import type { ConversationItem, Target } from "../shared/views.js";
 import type { AgentMessage, AgentToolCall, ConversationFile, JsonArgs } from "./types.js";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";

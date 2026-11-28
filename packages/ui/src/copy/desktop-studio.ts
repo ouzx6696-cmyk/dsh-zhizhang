@@ -70,6 +70,12 @@ export const DESKTOP_STUDIO_COPY = {
     mergeSave: "保存局部采纳",
     mergeSaved: "已按逐段选择合并并保存为正式稿",
     selectedSummary: (candCount: number, total: number) => `已选候选段 ${candCount}/${total}`,
+    routesLabel: "候选方案",
+    primaryRoute: "首选",
+    routeTab: (index: number, label: string) =>
+      label
+        ? `方案 ${String.fromCharCode(65 + index)} · ${label}`
+        : `方案 ${String.fromCharCode(65 + index)}`,
   },
   bibleCenter: {
     title: "设定集中心",
@@ -84,10 +90,12 @@ export const DESKTOP_STUDIO_COPY = {
     entityKindLabel: (kind: string): string =>
       ({
         character: "人物",
+        place: "地点",
         location: "地点",
         faction: "势力",
         item: "器物",
         rule: "规则",
+        term: "专词",
         concept: "概念",
         event: "事件",
         other: "其他",
@@ -201,6 +209,7 @@ export const DESKTOP_STUDIO_COPY = {
     fieldMustNotCopy: "严禁照搬",
     fieldFailWhen: "失效边界",
     fieldUsage: "适用时机",
+    moreFields: "展开情绪弧、迁移路径与防抄袭红线",
     tabEditor: "技法编辑器",
     editCard: "编辑技法",
     newCard: "新建技法卡",
@@ -326,6 +335,8 @@ export const DESKTOP_STUDIO_COPY = {
     briefAvoid: "本轮规避套路（每行一条）",
     briefLaunch: "按任务单启动流水线",
     briefLaunched: "已按结构化任务单发起流水线",
+    sendToForm: "填入流水线表单",
+    sentToForm: "已将任务单同步到流水线面板",
     toolEvidence: (count: number) => `工具证据（${count} 次调用）`,
     livePipeline: "进行中流水线",
     openPipelineDetail: "展开详情",
@@ -333,5 +344,7 @@ export const DESKTOP_STUDIO_COPY = {
     quickBeatsText: "基于前文交接与设定集，先给出 2–3 套本章分场节拍方案供我拍板。",
     quickDiagnose: "深度诊断",
     quickDiagnoseText: "结合当前稿件与审读/质检状态，按优先级列出最需要修改的问题与改法。",
+    quickPolish: "润色示范",
+    quickPolishText: "针对当前章节或选中片段，指出节奏与措辞问题并给出 2 种不同风格的局部示范。",
   },
 } as const;

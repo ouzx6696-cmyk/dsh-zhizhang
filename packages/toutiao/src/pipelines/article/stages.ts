@@ -6,32 +6,35 @@ import type { ClaimCandidate } from "../../domain/claims.js";
 import type { MotifSpec } from "../../domain/motifs.js";
 import type { QaCheckResult, RulesLimits } from "../../rules/bridge.js";
 import {
+  articleRouteForBranch,
   mergeFactResults,
   resolveDraftTrack,
   validateTitleMatrix,
   type RegisteredSourceRef,
 } from "./rules.js";
 import {
-  BlueprintOutputSchema,
-  CardOutputSchema,
+  ArticlePlanOutputSchema,
   FactCheckOutputSchema,
-  ReviewOutputSchema,
-  TitleMatrixOutputSchema,
   type ArticlePipelineState,
+  type ArticlePlanOutput,
   type ArticleReq,
   type BlueprintOutput,
   type FactCheckOutput,
-  type ReviewOutput,
   type TitleCandidate,
-  type TitleMatrixOutput,
 } from "./schemas.js";
 
 type ArticleStage<I, O> = StageSpec<I, O, ArticleReq, ArticlePipelineState>;
 
-export function buildCardStage(deps: {
+export function buildPlanStage(deps: {
   req: ArticleReq;
   sourceText: string;
   cardPath: string;
+  limits: RulesLimits;
+  motifs: MotifSpec[];
+  recommendedOpening: string;
+  recommendedEnding: string;
+  recentOpenings: string[];
+  recentEndings: string[];
   checkCard: (cardPath: string) => Promise<{ ok: boolean; errors: string[] }>;
 }): ArticleStage<
   {
@@ -41,14 +44,20 @@ export function buildCardStage(deps: {
     line?: string;
     note?: string;
     source: string;
+    titleMax: number;
+    motifs: MotifSpec[];
+    recommendedOpening: string;
+    recommendedEnding: string;
+    recentOpenings: string[];
+    recentEndings: string[];
   },
-  Record<string, unknown>
+  ArticlePlanOutput
 > {
   return {
-    id: "card",
-    title: "立项卡生成与预检",
+    id: "plan",
+    title: "立项卡、标题与结构蓝图",
     role: "planner",
-    method: { stage: "toutiao.article.card" },
+    method: { stage: "toutiao.article.plan" },
     input: () => ({
       articleId: deps.req.articleId,
       genre: deps.req.genre,
@@ -56,107 +65,59 @@ export function buildCardStage(deps: {
       line: deps.req.line,
       note: deps.req.note,
       source: deps.sourceText,
+      titleMax: deps.limits.title_max,
+      motifs: deps.motifs,
+      recommendedOpening: deps.recommendedOpening,
+      recommendedEnding: deps.recommendedEnding,
+      recentOpenings: deps.recentOpenings,
+      recentEndings: deps.recentEndings,
     }),
-    shape:
-      "输出合法 JSON 立项卡对象，须包含 主问题、核心事实、读者、体裁、内容线、主驱动；若体裁为长图文须包含 延伸（含 起始小标题、接的问题、接法）。",
+    shape: `输出合法 JSON：{ "card": { "主问题": "...", "核心事实": "...", "读者": "...", "体裁": "...", "内容线": "...", "主驱动": "...", "垂类": "...", "锚点人物": { "名字": "...", "真实案例": false, "人称": "他" }, "延伸": { "起始小标题": "...", "接的问题": "...", "接法": "..." } }, "title": { "main": { "text": "...", "motif": "..." }, "alternatives": [{ "text": "...", "motif": "..." }] }, "blueprint": { "openingStyle": "...", "endingStyle": "...", "sections": [{ "heading": "...", "question": "...", "action": "..." }], "extensionStart": "..." } }。要求：至少 5 个标题且覆盖 ≥3 个母体，单标题 ≤${deps.limits.title_max} 字；避开最近用过的开头/结尾式。`,
     format: "json",
-    parse: (raw) => parseJson(raw, CardOutputSchema),
-    async accept(card) {
-      const enriched = {
+    parse: (raw) => {
+      const parsed = parseJson(raw, ArticlePlanOutputSchema, "article.plan");
+      return {
+        card: parsed.card,
+        title: { main: parsed.title.main, alternatives: parsed.title.alternatives ?? [] },
+        blueprint: parsed.blueprint,
+      };
+    },
+    async accept(out) {
+      const enrichedCard = {
         体裁: deps.req.genre,
         主驱动: deps.req.driver,
         ...(deps.req.line ? { 内容线: deps.req.line } : {}),
-        ...card,
+        ...out.card,
       };
-      await atomicWrite(deps.cardPath, JSON.stringify(enriched, null, 2));
+      await atomicWrite(deps.cardPath, JSON.stringify(enrichedCard, null, 2));
       const check = await deps.checkCard(deps.cardPath);
       if (!check.ok) {
         throw new AppError("model.output_invalid", `立项卡预检未通过：${check.errors.join("；")}`, {
           errors: check.errors,
         });
       }
-      return enriched;
-    },
-    retries: 1,
-  };
-}
 
-export function buildTitleStage(deps: {
-  card: Record<string, unknown>;
-  limits: RulesLimits;
-  motifs: MotifSpec[];
-}): ArticleStage<
-  { card: Record<string, unknown>; titleMax: number; motifs: MotifSpec[] },
-  TitleMatrixOutput
-> {
-  return {
-    id: "title",
-    title: "标题矩阵与母体校验",
-    role: "writer",
-    method: { stage: "toutiao.article.title" },
-    input: () => ({
-      card: deps.card,
-      titleMax: deps.limits.title_max,
-      motifs: deps.motifs,
-    }),
-    shape: `输出 JSON：{ "main": { "text": "...", "motif": "..." }, "alternatives": [{ "text": "...", "motif": "..." }] }，至少 5 个标题且覆盖 ≥3 个母体，单标题 ≤${deps.limits.title_max} 字。`,
-    format: "json",
-    parse: (raw) => {
-      const parsed = parseJson(raw, TitleMatrixOutputSchema);
-      return { main: parsed.main, alternatives: parsed.alternatives ?? [] };
-    },
-    accept(out) {
-      const all = [out.main, ...out.alternatives];
-      const validated = validateTitleMatrix(all, deps.limits.title_max);
+      const allTitles = [out.title.main, ...out.title.alternatives];
+      const validated = validateTitleMatrix(allTitles, deps.limits.title_max);
+      const notes = [...validated.dropped];
       if (deps.motifs.length > 0) {
         const validMotifNames = new Set(deps.motifs.map((m) => m.name));
         const unknown = validated.valid.filter((item) => !validMotifNames.has(item.motif));
         if (unknown.length > 0) {
-          return {
-            value: { main: validated.valid[0], alternatives: validated.valid.slice(1) },
-            notes: [
-              `存在未在 s3-headline 列表中的母体名：${unknown.map((u) => u.motif).join("、")}`,
-            ],
-          };
+          notes.push(
+            `存在未在 s3-headline 列表中的母体名：${unknown.map((u) => u.motif).join("、")}`,
+          );
         }
       }
       return {
-        value: { main: validated.valid[0], alternatives: validated.valid.slice(1) },
-        notes: validated.dropped,
+        value: {
+          card: enrichedCard,
+          title: { main: validated.valid[0], alternatives: validated.valid.slice(1) },
+          blueprint: out.blueprint,
+        },
+        notes,
       };
     },
-    retries: 1,
-  };
-}
-
-export function buildBlueprintStage(deps: {
-  card: Record<string, unknown>;
-  title: TitleCandidate;
-  recommendedOpening: string;
-  recommendedEnding: string;
-  recentOpenings: string[];
-  recentEndings: string[];
-}): ArticleStage<
-  {
-    card: Record<string, unknown>;
-    title: TitleCandidate;
-    recommendedOpening: string;
-    recommendedEnding: string;
-    recentOpenings: string[];
-    recentEndings: string[];
-  },
-  BlueprintOutput
-> {
-  return {
-    id: "blueprint",
-    title: "结构蓝图（开头/结尾轮换）",
-    role: "planner",
-    method: { stage: "toutiao.article.blueprint" },
-    input: () => deps,
-    shape:
-      '输出 JSON：{ "openingStyle": "...", "endingStyle": "...", "sections": [{ "heading": "...", "question": "...", "action": "..." }], "extensionStart": "..." }。须避开最近用过的开头/结尾式实现轮换。',
-    format: "json",
-    parse: (raw) => parseJson(raw, BlueprintOutputSchema),
     retries: 1,
   };
 }
@@ -172,24 +133,37 @@ export function buildDraftStage(deps: {
     title: TitleCandidate;
     blueprint: BlueprintOutput;
     source: string;
+    route?: { label: string; directive: string };
   },
   string
 > {
+  const vertical = typeof deps.card["垂类"] === "string" ? deps.card["垂类"] : undefined;
   return {
     id: "draft",
-    title: "多路起稿",
+    title: "成稿",
     role: "writer",
     method: {
       stage: "toutiao.article.draft",
-      vars: (ctx) => ({ draftTrack: resolveDraftTrack(ctx.request) }),
+      vars: (ctx) => ({
+        draftTrack: resolveDraftTrack(ctx.request),
+        ...(vertical ? { vertical } : {}),
+      }),
     },
-    input: () => ({
-      card: deps.card,
-      title: deps.title,
-      blueprint: deps.blueprint,
-      source: deps.sourceText,
-    }),
-    shape: `输出完整 Markdown 正文，首行以 "# ${deps.title.text}" 开头，小标题使用 "## "。`,
+    input: (ctx, branchIndex) => {
+      const total = ctx.request.draftCount ?? 1;
+      const route = articleRouteForBranch(branchIndex, total);
+      return {
+        card: deps.card,
+        title: deps.title,
+        blueprint: deps.blueprint,
+        source: deps.sourceText,
+        ...(route ? { route: { label: route.label, directive: route.directive } } : {}),
+      };
+    },
+    shape:
+      deps.card["体裁"] === "微头条"
+        ? "输出完整微头条纯文本正文，不写 # 标题行与 ## 小标题，首句即标题。"
+        : `输出完整 Markdown 正文，首行以 "# ${deps.title.text}" 开头，小标题使用 "## "。`,
     format: "text",
     parse: (raw) => {
       const text = raw.trim();
@@ -197,7 +171,7 @@ export function buildDraftStage(deps: {
       return text;
     },
     fanOut: {
-      count: (ctx) => ctx.request.draftCount ?? 2,
+      count: (ctx) => ctx.request.draftCount ?? 1,
       allowPartial: true,
     },
   };
@@ -224,72 +198,35 @@ export function buildFactsStage(
   };
 }
 
-export function buildReviewStage(deps: {
+export function buildPolishStage(deps: {
   draft: string;
   card: Record<string, unknown>;
-  claims: ClaimCandidate[];
+  qa: QaCheckResult;
+  unsupportedClaims: ClaimCandidate[];
+  round: number;
 }): ArticleStage<
-  { draft: string; card: Record<string, unknown>; facts: ClaimCandidate[] },
-  ReviewOutput
-> {
-  return {
-    id: "review",
-    title: "编辑审读",
-    role: "editor",
-    method: { stage: "toutiao.article.review" },
-    input: () => ({ draft: deps.draft, card: deps.card, facts: deps.claims }),
-    shape:
-      '输出 JSON：{ "issues": [{ "kind": "skeleton"|"ai-taste"|"fact"|"pacing", "quote": "...", "issue": "...", "fix": "..." }], "summary": "..." }。',
-    format: "json",
-    parse: (raw) => parseJson(raw, ReviewOutputSchema),
-  };
-}
-
-export function buildReviseStage(deps: {
-  draft: string;
-  review: ReviewOutput;
-  claims: ClaimCandidate[];
-}): ArticleStage<
-  { draft: string; review: ReviewOutput; claims: ClaimCandidate[]; guide: string },
+  {
+    draft: string;
+    card: Record<string, unknown>;
+    qa: QaCheckResult;
+    unsupportedClaims: ClaimCandidate[];
+    round: number;
+  },
   string
 > {
   return {
-    id: "revise",
-    title: "按 s5-editing 红笔修订",
+    id: deps.round === 1 ? "polish" : `polish-hardgate-${deps.round}`,
+    title: deps.round === 1 ? "合并红笔与质检精修" : "硬闸定向修复",
     role: "editor",
-    method: { stage: "toutiao.article.revise" },
-    input: () => ({
-      ...deps,
-      guide: "严格按 s5-editing.md 骨架、病型库与人味标准修订",
-    }),
-    shape: "输出修订后的完整 Markdown 正文。",
-    format: "text",
-    parse: (raw) => {
-      const text = raw.trim();
-      if (!text) throw new AppError("model.output_invalid", "s5-editing 修订输出为空");
-      return text;
-    },
-  };
-}
-
-export function buildQaReviseStage(deps: {
-  draft: string;
-  qa: QaCheckResult;
-  round: number;
-}): ArticleStage<{ draft: string; qa: QaCheckResult; round: number }, string> {
-  return {
-    id: `qa-revise-${deps.round}`,
-    title: `质检回改第 ${deps.round} 轮`,
-    role: "editor",
-    method: { stage: "toutiao.article.qa" },
+    method: { stage: "toutiao.article.polish" },
     input: () => deps,
     shape:
-      "仅针对 fails 与 hard_gates 指出的位置修改，不靠堆砌口语词或拆小标题凑分，输出完整 Markdown 正文。",
+      "针对质检问题、硬闸与未证实事实做一次精准红笔修订，消除 AI 腔并守住原骨架，不靠堆砌口语词或拆小标题凑分，输出修订后的完整 Markdown 正文。",
     format: "text",
     parse: (raw) => {
       const text = raw.trim();
       if (!text) {
-        throw new AppError("model.output_invalid", `qa-revise 第 ${deps.round} 轮输出为空`);
+        throw new AppError("model.output_invalid", `红笔精修第 ${deps.round} 轮输出为空`);
       }
       return text;
     },

@@ -12,31 +12,29 @@ import {
   type PipelineDefinition,
 } from "@zhizhang/core/pipeline";
 import { createBibleStore } from "../../bible/store.js";
-import { MAX_EDITOR_REJECTIONS } from "../../domain/status.js";
 import { prepareChapterContext, stitchContinuation, verifyLockedPrefix } from "./prepare.js";
-import { gateDraft } from "./rules.js";
+import { beatsFromBrief, draftCountForGrade, gateDraft, routeForBranch } from "./rules.js";
 import {
   ChapterPipelineReq,
   type ChapterPipelineState,
   type ChapterReq,
   type ChapterRunResult,
-  type DraftOutput,
-  type GateReport,
   type ReviewResult,
+  type RouteCandidateRecord,
 } from "./schemas.js";
 import {
   beatsStage,
-  continuityStage,
   draftStage,
-  makeCompareStage,
   makeReviewStage,
   makeReviseStage,
-  makeScoreStage,
+  selectRoutesStage,
 } from "./stages.js";
 
 export * from "./schemas.js";
 export * from "./rules.js";
 export * from "./stages.js";
+
+const MAX_AUTO_REVISE_ROUNDS = 1;
 
 export const chapterPipeline: PipelineDefinition<
   ChapterReq,
@@ -72,15 +70,24 @@ export const chapterPipeline: PipelineDefinition<
 
     ctx.state.outlineText = prepared.outlineText;
     ctx.state.grade = prepared.grade;
+    ctx.state.pace = prepared.pace;
     ctx.state.appliedCardIds = prepared.appliedCardIds;
     ctx.state.derivedFrom = prepared.derivedFrom;
     const packet: ContextPacket = prepared.packet;
 
-    // 1. beats
-    const beats = await runner.stage(beatsStage, packet);
+    // 1. beats：若作者已在任务单确认节拍则直接跳过 LLM 调用
+    const agreedBeats = ctx.request.brief?.agreedBeats?.filter((b) => b.trim().length > 0);
+    const beats =
+      agreedBeats && agreedBeats.length > 0
+        ? await runner.local("beats-from-brief", async () => beatsFromBrief(agreedBeats))
+        : await runner.stage(beatsStage, packet);
     ctx.state.beats = beats;
 
-    // 2. draft × N (stitch prefix when continuing from existing half-chapter)
+    // 2. draft（默认单轨直出；关键章 golden=true 差异化 2–3 路线扇出）
+    const totalBranches = draftCountForGrade(
+      ctx.request.grade ?? prepared.grade,
+      ctx.request.golden === "true",
+    );
     const rawDrafts = await runner.fanOut(draftStage, packet);
     const drafts = prepared.existingPrefix
       ? rawDrafts.map((draft) =>
@@ -92,13 +99,17 @@ export const chapterPipeline: PipelineDefinition<
         )
       : rawDrafts;
 
-    // 3. gate (篇幅 / 占位符 / 命中项)
+    // 3. gate（篇幅 / 占位符 / 禁区项）
     const gateResults = await runner.local("gate", async () => {
-      const reports = drafts.map((draft, idx) => ({
-        idx,
-        draft,
-        report: gateDraft(draft, { targetWords: prepared.targetWords }),
-      }));
+      const reports = drafts.map((draft, idx) => {
+        const route = routeForBranch(idx, totalBranches);
+        return {
+          idx,
+          draft,
+          routeLabel: route?.label ?? "标准直出",
+          report: gateDraft(draft, { targetWords: prepared.targetWords }),
+        };
+      });
       const passing = reports.filter((r) => r.report.passed);
       if (passing.length === 0) {
         const reasons = reports.flatMap((r) => r.report.reasons).slice(0, 6);
@@ -111,115 +122,101 @@ export const chapterPipeline: PipelineDefinition<
       return passing;
     });
 
-    const passingDrafts = gateResults.map((g) => g.draft);
-    ctx.state.passingDrafts = passingDrafts;
+    ctx.state.passingDrafts = gateResults.map((g) => ({
+      draft: g.draft,
+      routeIndex: g.idx,
+      routeLabel: g.routeLabel,
+    }));
 
-    // 4. select (逐稿独立打分 + 前二换位比较)
-    let chosen = passingDrafts[0];
-    let chosenGate = gateResults[0].report;
-
-    if (passingDrafts.length > 1) {
-      const scored: Array<{ idx: number; draft: DraftOutput; gate: GateReport; score: number }> =
-        await Promise.all(
-          passingDrafts.map(async (draft, i) => {
-            const res = await runner.stage(makeScoreStage(i), packet);
-            return {
-              idx: i,
-              draft,
-              gate: gateResults[i].report,
-              score: res.score,
-            };
-          }),
-        );
-      scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-
-      ctx.state.topTwo = [scored[0].draft, scored[1].draft];
-      const [ab, ba] = await Promise.all([
-        runner.stage(makeCompareStage("ab", true), packet),
-        runner.stage(makeCompareStage("ba", false), packet),
-      ]);
-
-      if (ab.winner === "B" && ba.winner === "A") {
-        chosen = scored[1].draft;
-        chosenGate = scored[1].gate;
-      } else {
-        chosen = scored[0].draft;
-        chosenGate = scored[0].gate;
-      }
+    // 4. 多路线一次性轻量对比并保留所有过门禁方案交作者选择
+    let primaryIdx = 0;
+    let routeSummaries: string[] = [];
+    if (gateResults.length > 1) {
+      const selected = await runner.stage(selectRoutesStage, packet);
+      primaryIdx = Math.min(Math.max(0, selected.bestIndex), gateResults.length - 1);
+      routeSummaries = selected.summaries;
     }
+
+    let chosen = gateResults[primaryIdx].draft;
+    let chosenGate = gateResults[primaryIdx].report;
+    const primaryRouteIndex = gateResults[primaryIdx].idx;
+    const primaryRouteLabel = gateResults[primaryIdx].routeLabel;
+    const primaryRouteSummary = routeSummaries[primaryIdx];
+
+    const alternatives: RouteCandidateRecord[] =
+      gateResults.length > 1
+        ? gateResults
+            .filter((_, i) => i !== primaryIdx)
+            .map((entry, _altPos) => {
+              const origPos = gateResults.indexOf(entry);
+              return {
+                title: entry.draft.title,
+                body: entry.draft.body,
+                gate: entry.report,
+                routeIndex: entry.idx,
+                routeLabel: entry.routeLabel,
+                routeSummary: routeSummaries[origPos],
+                isPrimary: false,
+              };
+            })
+        : [];
 
     ctx.state.currentDraft = chosen;
 
-    // 5. continuity-check
-    const continuity = await runner.stage(continuityStage, packet);
-
-    // 6. review & revise loop (<= MAX_EDITOR_REJECTIONS = 2)
+    // 5. 一次合并审读（连续性 + 读者体验）+ 最多 1 轮精准修稿与复审
     let editorPass = false;
     let editorRejections = 0;
-    let latestReview: ReviewResult = {
-      verdict: "pass",
-      issues: [],
-      summary: "尚未审读",
-    };
+    let latestReview: ReviewResult = await runner.stage(makeReviewStage(1), packet);
 
-    for (let round = 1; round <= MAX_EDITOR_REJECTIONS + 1; round++) {
-      latestReview = await runner.stage(makeReviewStage(round), packet);
-      const combinedIssues =
-        round === 1 ? [...continuity.issues, ...latestReview.issues] : latestReview.issues;
+    if (latestReview.verdict === "pass" && latestReview.issues.length === 0) {
+      editorPass = true;
+    } else if (MAX_AUTO_REVISE_ROUNDS >= 1) {
+      editorRejections = 1;
+      ctx.state.pendingIssues = latestReview.issues;
+      const revised = await runner.stage(makeReviseStage(1), packet);
 
-      if (latestReview.verdict === "pass" && combinedIssues.length === 0) {
-        editorPass = true;
-        break;
-      }
-
-      if (round > MAX_EDITOR_REJECTIONS) {
-        editorRejections = MAX_EDITOR_REJECTIONS;
-        break;
-      }
-
-      editorRejections = round;
-      ctx.state.pendingIssues = combinedIssues;
-      const revised = await runner.stage(makeReviseStage(round), packet);
       if (prepared.existingPrefix && !verifyLockedPrefix(prepared.existingPrefix, revised.body)) {
         latestReview = {
           verdict: "reject",
           issues: [
-            ...combinedIssues,
+            ...latestReview.issues,
             {
               kind: "continuity",
               quote: "",
-              issue: `第 ${round} 轮修稿改动了已锁定的半章前缀`,
-              fix: "已回退保留上一版通过门禁的候选稿，请作者审阅并决定是否手工调整",
+              issue: "自动修稿改动了已锁定的半章前缀",
+              fix: "已回退保留上一版通过门禁的候选稿，请作者审阅决定",
             },
           ],
-          summary: `${latestReview.summary}（第 ${round} 轮修稿改动了已锁定前缀，已回退保留上一版候选稿）`,
+          summary: `${latestReview.summary}（修稿改动了已锁定前缀，已回退保留上一版候选稿）`,
         };
-        editorPass = false;
-        break;
+      } else {
+        const revisedGate = await runner.local("gate-revise-1", async () =>
+          gateDraft(revised, { targetWords: prepared.targetWords }),
+        );
+        if (!revisedGate.passed) {
+          latestReview = {
+            verdict: "reject",
+            issues: [
+              ...latestReview.issues,
+              {
+                kind: "reader",
+                quote: "",
+                issue: `自动修稿未通过门禁：${revisedGate.reasons.join("；")}`,
+                fix: "已保留上一版通过门禁的候选稿，请作者审阅决定",
+              },
+            ],
+            summary: `${latestReview.summary}（修稿未通过门禁，已回退保留上一版候选稿）`,
+          };
+        } else {
+          chosen = revised;
+          chosenGate = revisedGate;
+          ctx.state.currentDraft = chosen;
+          latestReview = await runner.stage(makeReviewStage(2), packet);
+          if (latestReview.verdict === "pass" && latestReview.issues.length === 0) {
+            editorPass = true;
+          }
+        }
       }
-      const revisedGate = await runner.local(`gate-revise-${round}`, async () =>
-        gateDraft(revised, { targetWords: prepared.targetWords }),
-      );
-      if (!revisedGate.passed) {
-        latestReview = {
-          verdict: "reject",
-          issues: [
-            ...combinedIssues,
-            {
-              kind: "reader",
-              quote: "",
-              issue: `第 ${round} 轮修稿未通过门禁：${revisedGate.reasons.join("；")}`,
-              fix: "已保留上一版通过门禁的候选稿，请作者审阅并决定是否手工调整",
-            },
-          ],
-          summary: `${latestReview.summary}（第 ${round} 轮修稿未通过门禁，已回退保留上一版候选稿）`,
-        };
-        editorPass = false;
-        break;
-      }
-      chosen = revised;
-      chosenGate = revisedGate;
-      ctx.state.currentDraft = chosen;
     }
 
     return {
@@ -231,6 +228,15 @@ export const chapterPipeline: PipelineDefinition<
       editorPass,
       editorRejections,
       ...(prepared.derivedFrom ? { derivedFrom: prepared.derivedFrom } : {}),
+      ...(alternatives.length > 0
+        ? {
+            routeGroup: ctx.runId,
+            routeIndex: primaryRouteIndex,
+            routeLabel: primaryRouteLabel,
+            routeSummary: primaryRouteSummary,
+            alternatives,
+          }
+        : {}),
     };
   },
   async deliver(res, ctx): Promise<DeliveryReceipt> {
@@ -245,6 +251,8 @@ export const chapterPipeline: PipelineDefinition<
         summary: "已幂等交付",
       };
     }
+
+    const deliveredPaths: string[] = [];
     const candFile = path.join(candDir, `${ctx.runId}.md`);
     const metaFile = path.join(candDir, `${ctx.runId}.meta.json`);
     await atomicWrite(candFile, `# ${res.title}\n\n${res.body}`);
@@ -261,6 +269,10 @@ export const chapterPipeline: PipelineDefinition<
           bodyHash: sha256(res.body),
           review: res.review,
           beats: res.beats,
+          ...(res.routeGroup ? { routeGroup: res.routeGroup, isPrimary: true } : {}),
+          ...(res.routeIndex !== undefined ? { routeIndex: res.routeIndex } : {}),
+          ...(res.routeLabel ? { routeLabel: res.routeLabel } : {}),
+          ...(res.routeSummary ? { routeSummary: res.routeSummary } : {}),
           ...(req.brief ? { brief: req.brief } : {}),
           ...(Array.isArray(ctx.state.appliedCardIds)
             ? { appliedCardIds: ctx.state.appliedCardIds }
@@ -272,12 +284,55 @@ export const chapterPipeline: PipelineDefinition<
         2,
       ),
     );
+    deliveredPaths.push(candFile, metaFile);
+
+    if (res.alternatives && res.alternatives.length > 0 && res.routeGroup) {
+      for (const alt of res.alternatives) {
+        const altId = `${ctx.runId}-r${alt.routeIndex + 1}`;
+        const altMd = path.join(candDir, `${altId}.md`);
+        const altMeta = path.join(candDir, `${altId}.meta.json`);
+        await atomicWrite(altMd, `# ${alt.title}\n\n${alt.body}`);
+        await atomicWrite(
+          altMeta,
+          JSON.stringify(
+            {
+              runId: ctx.runId,
+              chapterId: req.chapterId,
+              title: alt.title,
+              wordCount: alt.gate.wordCount,
+              editorPass: false,
+              editorRejections: 0,
+              reviewPerformed: false,
+              bodyHash: sha256(alt.body),
+              review: {
+                verdict: "revise",
+                issues: [],
+                summary: alt.routeSummary ?? `备选路线：${alt.routeLabel}`,
+              },
+              routeGroup: res.routeGroup,
+              routeIndex: alt.routeIndex,
+              routeLabel: alt.routeLabel,
+              ...(alt.routeSummary ? { routeSummary: alt.routeSummary } : {}),
+              isPrimary: false,
+              ...(res.derivedFrom ? { derivedFrom: res.derivedFrom } : {}),
+              ...(ctx.profileId ? { profileId: ctx.profileId } : {}),
+            },
+            null,
+            2,
+          ),
+        );
+        deliveredPaths.push(altMd, altMeta);
+      }
+    }
+
     await atomicWrite(marker, buildDeliveryMarker(ctx.runId, res.body));
+    const totalRoutes = 1 + (res.alternatives?.length ?? 0);
+    const routeNote = totalRoutes > 1 ? `，含 ${totalRoutes} 套差异化方案` : "";
     return {
       runId: ctx.runId,
-      deliveredPaths: [candFile, metaFile],
+      deliveredPaths,
       contentHash: sha256(res.body),
-      summary: `已交付候选稿「${res.title}」（${res.gate.wordCount} 字，${res.editorPass ? "编辑通过" : `待作者裁决，打回 ${res.editorRejections} 轮`}）`,
+      summary: `已交付候选稿「${res.title}」（${res.gate.wordCount} 字${routeNote}，${res.editorPass ? "编辑通过" : "待作者裁决"}）`,
     };
   },
   async recover(record, ctx) {

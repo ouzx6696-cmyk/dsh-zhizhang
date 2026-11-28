@@ -4,6 +4,7 @@ import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   atomicWrite,
+  isEnoent,
   resolveResourcePath,
   readJson,
   readTextIfExists,
@@ -13,15 +14,26 @@ import { commitIntent } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
-import { serializeChapterMarkdown, type ChapterDocument } from "../domain/chapter.js";
+import {
+  countChineseWords,
+  serializeChapterMarkdown,
+  type ChapterDocument,
+} from "../domain/chapter.js";
 import type { ChapterStatus } from "../domain/status.js";
-import { countChineseWords, parsePlainDraft } from "../pipelines/chapter/rules.js";
+import { parsePlainDraft } from "../pipelines/chapter/rules.js";
 import {
   DerivedFromSchema,
   ReviewResultSchema,
   type DerivedFrom,
 } from "../pipelines/chapter/schemas.js";
+import {
+  DerivedFromMetaSchema,
+  reconcileDownstreamCandidates,
+  type StaleDownstreamCandidate,
+} from "./candidate-lineage.js";
 import { readChapter } from "./chapter.js";
+
+export type { StaleDownstreamCandidate };
 
 export interface CandidateView {
   id: string;
@@ -31,13 +43,11 @@ export interface CandidateView {
   accepted: boolean;
   rejected: boolean;
   derivedFrom?: DerivedFrom;
-}
-
-export interface StaleDownstreamCandidate {
-  chapterId: string;
-  candidateId: string;
-  derivedFromChapterId: string;
-  derivedFromCandidateId: string;
+  routeGroup?: string;
+  routeIndex?: number;
+  routeLabel?: string;
+  routeSummary?: string;
+  isPrimary?: boolean;
 }
 
 export type AcceptCandidateResult = ChapterDocument & {
@@ -57,97 +67,6 @@ const CandidateReview = obj(
   { strict: false },
 );
 
-const DerivedFromMetaSchema = obj({ derivedFrom: opt(DerivedFromSchema) }, { strict: false });
-
-function isEnoent(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
-}
-
-function toDerivedKind(status: ChapterStatus): "final" | "reviewed" | "drafted" {
-  return status === "final" ? "final" : status === "reviewed" ? "reviewed" : "drafted";
-}
-
-async function reconcileDownstreamCandidates(
-  workPath: string,
-  acceptedChapterId: string,
-  acceptedCandidateId: string,
-  acceptedStatus: ChapterStatus,
-  acceptedBodyHash: string,
-): Promise<StaleDownstreamCandidate[]> {
-  const root = path.join(workPath, "candidates");
-  let entries: Array<{ name: string; isDirectory(): boolean }>;
-  try {
-    entries = await fs.readdir(root, { withFileTypes: true });
-  } catch (err) {
-    if (isEnoent(err)) return [];
-    throw new AppError("storage.io", `无法读取候选目录：${root}`, { root });
-  }
-
-  const emptyFiles: string[] = [];
-  const stale: StaleDownstreamCandidate[] = [];
-  const promotedKind = toDerivedKind(acceptedStatus);
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name === acceptedChapterId) continue;
-    const cid = entry.name;
-    const dir = resolveResourcePath(workPath, "candidates", cid);
-    const files = await fs.readdir(dir).catch(() => emptyFiles);
-    for (const file of files) {
-      if (!file.endsWith(".meta.json")) continue;
-      const candidateId = file.slice(0, -".meta.json".length);
-      const metaPath = resolveResourcePath(workPath, "candidates", cid, file);
-      const raw = await readTextIfExists(metaPath);
-      if (!raw) continue;
-      let parsedUnknown: unknown;
-      try {
-        parsedUnknown = JSON.parse(raw);
-      } catch {
-        continue;
-      }
-      if (
-        typeof parsedUnknown !== "object" ||
-        parsedUnknown === null ||
-        Array.isArray(parsedUnknown)
-      )
-        continue;
-      let parsedMeta: { derivedFrom?: DerivedFrom };
-      try {
-        parsedMeta = DerivedFromMetaSchema(parsedUnknown, metaPath);
-      } catch {
-        continue;
-      }
-      const derived = parsedMeta.derivedFrom;
-      if (!derived || derived.chapterId !== acceptedChapterId) continue;
-      if (derived.kind === "candidate") {
-        if (derived.candidateId === acceptedCandidateId) {
-          const nextMeta = Object.assign({}, parsedUnknown, {
-            derivedFrom: {
-              kind: promotedKind,
-              chapterId: acceptedChapterId,
-              sourceHash: acceptedBodyHash,
-            },
-          });
-          await atomicWrite(metaPath, JSON.stringify(nextMeta, null, 2));
-        } else if (derived.candidateId) {
-          stale.push({
-            chapterId: cid,
-            candidateId,
-            derivedFromChapterId: acceptedChapterId,
-            derivedFromCandidateId: derived.candidateId,
-          });
-        }
-      } else if (derived.sourceHash && derived.sourceHash !== acceptedBodyHash) {
-        stale.push({
-          chapterId: cid,
-          candidateId,
-          derivedFromChapterId: acceptedChapterId,
-          derivedFromCandidateId: derived.kind,
-        });
-      }
-    }
-  }
-  return stale;
-}
-
 export async function listCandidates(
   workPath: string,
   chapterId?: string,
@@ -163,7 +82,7 @@ export async function listCandidates(
         if (e.isDirectory()) chapterDirs.push(e.name);
       }
     } catch (err) {
-      if ((err as { code?: string }).code === "ENOENT") return [];
+      if (isEnoent(err)) return [];
       throw new AppError("storage.io", `无法读取候选目录：${root}`, { root });
     }
   }
@@ -175,7 +94,7 @@ export async function listCandidates(
     try {
       files = await fs.readdir(dir);
     } catch (err) {
-      if ((err as { code?: string }).code === "ENOENT") continue;
+      if (isEnoent(err)) continue;
       throw new AppError("storage.io", `无法读取章节候选目录：${dir}`, { dir });
     }
     for (const file of files) {
@@ -212,6 +131,11 @@ export async function listCandidates(
         accepted,
         rejected,
         ...(normalizedDerived ? { derivedFrom: normalizedDerived } : {}),
+        ...(meta?.routeGroup ? { routeGroup: meta.routeGroup } : {}),
+        ...(meta?.routeIndex !== undefined ? { routeIndex: meta.routeIndex } : {}),
+        ...(meta?.routeLabel ? { routeLabel: meta.routeLabel } : {}),
+        ...(meta?.routeSummary ? { routeSummary: meta.routeSummary } : {}),
+        ...(meta?.isPrimary !== undefined ? { isPrimary: meta.isPrimary } : {}),
       });
     }
   }

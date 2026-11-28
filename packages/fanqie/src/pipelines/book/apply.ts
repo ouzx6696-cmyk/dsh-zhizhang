@@ -2,11 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { atomicWrite, readJson, readTextIfExists, sha256 } from "@zhizhang/core/fs";
-import { commitIntent, type IntentWrite } from "@zhizhang/core/journal";
+import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import type { RunCtx } from "@zhizhang/core/pipeline";
-import { arr } from "@zhizhang/core/schema";
+import { arr, isRecord } from "@zhizhang/core/schema";
 import { createBibleStore } from "../../bible/store.js";
 import type { Entity, StateEntry } from "../../bible/types.js";
 import {
@@ -18,10 +18,6 @@ import {
   type BookPlanResult,
   type BookReq,
 } from "./schemas.js";
-
-export function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === "object" && val !== null;
-}
 
 function isBookPlanResult(val: unknown): val is BookPlanResult {
   if (!isRecord(val)) return false;
@@ -56,6 +52,8 @@ async function readBookProposal(
       hook: card.hook,
       sellingPoints: card.sellingPoints,
       targetAudience: card.targetAudience,
+      ...(card.pace ? { pace: card.pace } : {}),
+      ...(card.readerPromise ? { readerPromise: card.readerPromise } : {}),
     },
     foundation,
     structure: { volumes },
@@ -90,15 +88,6 @@ function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
   const next = [...list];
   next[idx] = item;
   return next;
-}
-
-async function intentWrite(file: string, after: string): Promise<IntentWrite> {
-  const prev = await readTextIfExists(file);
-  return {
-    path: file,
-    beforeHash: prev === undefined ? null : sha256(prev),
-    after,
-  };
 }
 
 export async function applyBookPlan(
@@ -150,7 +139,7 @@ export async function applyBookPlan(
       name: "世界观与主线冲突",
       aliases: [],
       summary: `${plan.foundation.worldview}；主线冲突：${plan.foundation.coreConflict}`,
-      locked: [],
+      locked: plan.foundation.locks ?? [],
       global: true,
       provenance,
     };
@@ -168,6 +157,19 @@ export async function applyBookPlan(
     let nextEntities = upsertById(bible.entities, protagonistEntity);
     nextEntities = upsertById(nextEntities, worldviewEntity);
     nextEntities = upsertById(nextEntities, powerEntity);
+    if (plan.foundation.antagonist) {
+      const antagonist = plan.foundation.antagonist;
+      const antagonistEntity: Entity = {
+        id: "ent-antagonist",
+        kind: "character",
+        name: antagonist.name,
+        aliases: [],
+        summary: `核心对手；诉求：${antagonist.motivation}${antagonist.response ? `；反制：${antagonist.response}` : ""}`,
+        locked: [],
+        provenance,
+      };
+      nextEntities = upsertById(nextEntities, antagonistEntity);
+    }
 
     const plannedStates: StateEntry[] = [
       {
@@ -202,6 +204,19 @@ export async function applyBookPlan(
       },
     ];
 
+    if (plan.foundation.antagonist) {
+      plannedStates.push({
+        id: "st-plan-antagonist-motivation",
+        entity: "ent-antagonist",
+        field: "核心诉求",
+        value: plan.foundation.antagonist.motivation,
+        since: 1,
+        mode: "replace",
+        status: "planned",
+        provenance,
+      });
+    }
+
     let nextStates = bible.states;
     for (const entry of plannedStates) {
       nextStates = upsertById(nextStates, entry);
@@ -214,18 +229,19 @@ export async function applyBookPlan(
       threads: sha256(JSON.stringify(bible.threads)),
       knowledge: sha256(JSON.stringify(bible.knowledge)),
       chapters: sha256(JSON.stringify(bible.chapters)),
+      rollups: sha256(JSON.stringify(bible.rollups ?? [])),
       style: sha256(JSON.stringify(bible.style)),
       pending: sha256(JSON.stringify(bible.pending)),
     };
 
     const writes = await Promise.all([
-      intentWrite(cardFile, JSON.stringify({ format: FORMAT_VERSION, ...plan.card }, null, 2)),
-      intentWrite(foundationFile, JSON.stringify(plan.foundation, null, 2)),
-      intentWrite(structureFile, JSON.stringify(plan.structure.volumes, null, 2)),
-      intentWrite(outlineFile, JSON.stringify(plan.outline.chapters, null, 2)),
-      intentWrite(path.join(bibleDir, "entities.json"), JSON.stringify(nextEntities, null, 2)),
-      intentWrite(path.join(bibleDir, "states.json"), JSON.stringify(nextStates, null, 2)),
-      intentWrite(
+      makeIntentWrite(cardFile, JSON.stringify({ format: FORMAT_VERSION, ...plan.card }, null, 2)),
+      makeIntentWrite(foundationFile, JSON.stringify(plan.foundation, null, 2)),
+      makeIntentWrite(structureFile, JSON.stringify(plan.structure.volumes, null, 2)),
+      makeIntentWrite(outlineFile, JSON.stringify(plan.outline.chapters, null, 2)),
+      makeIntentWrite(path.join(bibleDir, "entities.json"), JSON.stringify(nextEntities, null, 2)),
+      makeIntentWrite(path.join(bibleDir, "states.json"), JSON.stringify(nextStates, null, 2)),
+      makeIntentWrite(
         path.join(bibleDir, "index.json"),
         JSON.stringify({ format: FORMAT_VERSION, hashes }, null, 2),
       ),

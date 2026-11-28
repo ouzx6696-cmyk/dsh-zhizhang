@@ -64,6 +64,16 @@ function extractSections(markdown: string, wanted?: string[]): { text: string; m
   return { text: out.join("\n\n"), missing };
 }
 
+function truncateAtBoundary(content: string, maxChars: number): string {
+  const slice = content.slice(0, maxChars);
+  const floor = Math.floor(maxChars * 0.6);
+  const para = slice.lastIndexOf("\n\n");
+  if (para >= floor) return slice.slice(0, para).trimEnd();
+  const line = slice.lastIndexOf("\n");
+  if (line >= floor) return slice.slice(0, line).trimEnd();
+  return slice.trimEnd();
+}
+
 export function methodFor(
   profile: Profile,
   stage: string,
@@ -87,7 +97,7 @@ export function methodFor(
     for (const m of extracted.missing) omitted.push(`${take.file}#${m}`);
     let content = extracted.text;
     if (take.maxChars !== undefined && content.length > take.maxChars) {
-      content = content.slice(0, take.maxChars);
+      content = truncateAtBoundary(content, take.maxChars);
       omitted.push(`${take.file}(truncated)`);
     }
     if (content) parts.push(content);

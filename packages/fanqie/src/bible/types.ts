@@ -84,12 +84,27 @@ export interface StyleContract {
   voiceSamples: string[];
 }
 
+export interface MemoryRollup {
+  id: string;
+  scope: "act" | "volume";
+  volume: number;
+  actId?: string;
+  title: string;
+  startChapter: number;
+  endChapter: number;
+  summary: string;
+  keyTurns: string[];
+  openThreads: string[];
+  provenance: Provenance;
+}
+
 export type BibleOp =
   | { type: "entity.upsert"; entity: Entity }
   | { type: "state.add"; entry: StateEntry }
   | { type: "thread.upsert"; thread: Thread }
   | { type: "knowledge.set"; row: KnowledgeRow }
-  | { type: "chapter.record"; record: ChapterRecord };
+  | { type: "chapter.record"; record: ChapterRecord }
+  | { type: "rollup.upsert"; rollup: MemoryRollup };
 
 export type SettlementKind = "resolve_short_term" | "settle_long_term" | "update_profile";
 
@@ -109,6 +124,7 @@ export interface Bible {
   threads: Thread[];
   knowledge: KnowledgeRow[];
   chapters: ChapterRecord[];
+  rollups?: MemoryRollup[];
   style: StyleContract;
   pending: PendingItem[];
 }
@@ -119,6 +135,7 @@ export interface BibleView {
   states: StateEntry[];
   threads: Thread[];
   knowledge: KnowledgeRow[];
+  rollups?: MemoryRollup[];
 }
 
 export interface EntityHit {
@@ -126,6 +143,8 @@ export interface EntityHit {
   count: number;
   firstIndex: number;
   matchedTerm: string;
+  related?: boolean;
+  relationReason?: string;
 }
 
 export interface AuditFinding {

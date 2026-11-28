@@ -31,6 +31,14 @@ export type NoticeCode = ErrorCode | "settings.reset" | "workspace.taken_over" |
 
 export type DesktopEvent =
   | { kind: "run"; target: Target; run: RunSummary }
+  | {
+      kind: "run.delta";
+      target: Target;
+      runId: string;
+      stageId: string;
+      delta: string;
+      reset?: boolean;
+    }
   | { kind: "running"; rows: RunningRow[] }
   | { kind: "session"; target: Target; conversationId: string; event: SessionEvent }
   | { kind: "workspace.changed"; target: Target; revision: string; scope: ChangeScope }

@@ -149,9 +149,32 @@ export function subscribeDesktopEvents(): () => void {
           const stale = state.runs.find((r) => r.id === event.run.id);
           if (stale && stale.updated > event.run.updated) return {};
           const closeCompare = !open && state.compare?.runId === event.run.id;
+          const clearStream =
+            event.run.state !== "running" && state.runStream?.runId === event.run.id;
           return {
             runs: open ? [event.run, ...rest] : rest,
             ...(closeCompare ? { compare: null } : {}),
+            ...(clearStream ? { runStream: null } : {}),
+          };
+        });
+        return;
+      }
+      case "run.delta": {
+        set((state) => {
+          const prev =
+            !event.reset &&
+            state.runStream &&
+            state.runStream.runId === event.runId &&
+            state.runStream.stageId === event.stageId
+              ? state.runStream.text
+              : "";
+          const combined = prev + event.delta;
+          return {
+            runStream: {
+              runId: event.runId,
+              stageId: event.stageId,
+              text: combined.length > 1800 ? combined.slice(-1800) : combined,
+            },
           };
         });
         return;

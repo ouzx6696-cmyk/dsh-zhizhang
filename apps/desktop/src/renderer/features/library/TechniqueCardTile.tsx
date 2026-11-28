@@ -41,12 +41,6 @@ export function TechniqueCardTile({
       </header>
       <h4 className="zz-tech-card__title">{card.title}</h4>
       <p className="zz-tech-card__pattern">{card.pattern}</p>
-      {card.emotionArc ? (
-        <p className="zz-tech-card__row">
-          <span className="zz-tech-card__label">{W.fieldEmotionArc}</span>
-          <span>{card.emotionArc}</span>
-        </p>
-      ) : null}
       {card.steps && card.steps.length > 0 ? (
         <div className="zz-tech-card__block">
           <span className="zz-tech-card__label">{W.fieldSteps}</span>
@@ -60,29 +54,45 @@ export function TechniqueCardTile({
       {card.example ? (
         <blockquote className="zz-tech-card__quote">{card.example}</blockquote>
       ) : null}
-      {card.transfer ? (
-        <p className="zz-tech-card__row">
-          <span className="zz-tech-card__label">{W.fieldTransfer}</span>
-          <span>{card.transfer}</span>
-        </p>
-      ) : null}
-      {card.mustNotCopy && card.mustNotCopy.length > 0 ? (
-        <p className="zz-tech-card__row zz-tech-card__guard">
-          <span className="zz-tech-card__label">{W.fieldMustNotCopy}</span>
-          <span>{card.mustNotCopy.join("；")}</span>
-        </p>
-      ) : null}
-      {card.failWhen ? (
-        <p className="zz-tech-card__row">
-          <span className="zz-tech-card__label">{W.fieldFailWhen}</span>
-          <span>{card.failWhen}</span>
-        </p>
-      ) : null}
       {card.usage ? (
         <p className="zz-tech-card__row">
           <span className="zz-tech-card__label">{W.fieldUsage}</span>
           <span>{card.usage}</span>
         </p>
+      ) : null}
+      {card.emotionArc ||
+      card.transfer ||
+      (card.mustNotCopy && card.mustNotCopy.length > 0) ||
+      card.failWhen ? (
+        <details className="zz-tech-card__more" data-testid="tech-card-more">
+          <summary>{W.moreFields}</summary>
+          <div className="zz-tech-card__more-body">
+            {card.emotionArc ? (
+              <p className="zz-tech-card__row">
+                <span className="zz-tech-card__label">{W.fieldEmotionArc}</span>
+                <span>{card.emotionArc}</span>
+              </p>
+            ) : null}
+            {card.transfer ? (
+              <p className="zz-tech-card__row">
+                <span className="zz-tech-card__label">{W.fieldTransfer}</span>
+                <span>{card.transfer}</span>
+              </p>
+            ) : null}
+            {card.mustNotCopy && card.mustNotCopy.length > 0 ? (
+              <p className="zz-tech-card__row zz-tech-card__guard">
+                <span className="zz-tech-card__label">{W.fieldMustNotCopy}</span>
+                <span>{card.mustNotCopy.join("；")}</span>
+              </p>
+            ) : null}
+            {card.failWhen ? (
+              <p className="zz-tech-card__row">
+                <span className="zz-tech-card__label">{W.fieldFailWhen}</span>
+                <span>{card.failWhen}</span>
+              </p>
+            ) : null}
+          </div>
+        </details>
       ) : null}
       <footer className="zz-tech-card__foot">
         {onEdit ? (

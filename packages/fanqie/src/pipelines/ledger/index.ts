@@ -4,17 +4,25 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, resolveResourcePath, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
 import type {
+  ContextBlock,
   ContextPacket,
   DeliveryReceipt,
   PipelineDefinition,
   StageSpec,
 } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
-import { arr, int, lit, obj, opt, parseJson, str, type Infer } from "@zhizhang/core/schema";
-import { createBibleStore, type ProposeOpMeta } from "../../bible/store.js";
-import type { BibleOp, PendingItem, SettlementKind } from "../../bible/types.js";
+import { int, obj, opt, parseJson, str, type Infer } from "@zhizhang/core/schema";
+import { createBibleStore } from "../../bible/store.js";
+import type { PendingItem } from "../../bible/types.js";
 import { listChapters } from "../../commands/chapter.js";
 import { parseChapterMarkdown } from "../../domain/chapter.js";
+import {
+  deltaToBibleOp,
+  ExtractedDeltaSchema,
+  formatBibleDirectory,
+  LEDGER_EXTRACT_SHAPE,
+  type ExtractedDeltaResult,
+} from "./extract.js";
 
 export const LedgerReq = obj({
   chapterId: str({ min: 1 }),
@@ -22,35 +30,6 @@ export const LedgerReq = obj({
 });
 
 export type LedgerInput = Infer<typeof LedgerReq>;
-
-interface ExtractedDelta {
-  quote: string;
-  kind: "entity" | "state" | "thread" | "knowledge";
-  targetId: string;
-  name: string;
-  detail: string;
-  field?: string;
-  value?: string;
-  level?: "不知" | "怀疑" | "误认" | "知情" | "公开";
-  settlement?: SettlementKind;
-}
-
-const ExtractedDeltaSchema = obj({
-  deltas: arr(
-    obj({
-      quote: str({ min: 1 }),
-      kind: lit("entity", "state", "thread", "knowledge"),
-      targetId: str({ min: 1 }),
-      name: str({ min: 1 }),
-      detail: str({ min: 1 }),
-      field: opt(str()),
-      value: opt(str()),
-      level: opt(lit("不知", "怀疑", "误认", "知情", "公开")),
-      settlement: opt(lit("resolve_short_term", "settle_long_term", "update_profile")),
-    }),
-    { max: 40 },
-  ),
-});
 
 export interface LedgerResult {
   chapterId: string;
@@ -61,14 +40,15 @@ export interface LedgerResult {
   droppedCount: number;
   opsCount: number;
   pending: PendingItem[];
+  chapterSummary?: string;
 }
 
 export const ledgerExtractStage: StageSpec<
   { chapterId: string; position: number; body: string },
-  Infer<typeof ExtractedDeltaSchema>
+  ExtractedDeltaResult
 > = {
   id: "extract",
-  title: "抽取账本增量",
+  title: "抽取账本增量与章末交接",
   role: "extractor",
   method: { stage: "fanqie.ledger.extract" },
   input: (ctx) => ({
@@ -76,107 +56,10 @@ export const ledgerExtractStage: StageSpec<
     position: Number(ctx.state.position ?? 1),
     body: String(ctx.state.chapterBody ?? ""),
   }),
-  shape:
-    'JSON 格式：{"deltas":[{"quote":"原文精确引文","kind":"entity|state|thread|knowledge","targetId":"实体ID","name":"名称或事实","detail":"说明","field":"状态字段","value":"状态值","level":"知情","settlement":"resolve_short_term|settle_long_term|update_profile"}]}',
+  shape: LEDGER_EXTRACT_SHAPE,
   format: "json",
   parse: (raw) => parseJson(raw, ExtractedDeltaSchema, "ledger.extract"),
 };
-
-const UNLOCATED_TAG = "【待核对：原文未定位到引文】";
-
-function deltaToBibleOp(
-  delta: ExtractedDelta,
-  position: number,
-  runId: string,
-  nowIso: string,
-  isLocated: boolean,
-): { op: BibleOp; meta: ProposeOpMeta } {
-  const provenance = { source: "ledger" as const, run: runId, chapter: position, at: nowIso };
-  const evidence = { chapter: position, quote: delta.quote, located: isLocated };
-  const annotatedDetail = isLocated ? delta.detail : `${delta.detail} ${UNLOCATED_TAG}`;
-  const meta: ProposeOpMeta = {
-    evidence,
-    located: isLocated,
-    ...(delta.settlement ? { settlement: delta.settlement } : {}),
-  };
-
-  if (delta.kind === "entity") {
-    return {
-      op: {
-        type: "entity.upsert",
-        entity: {
-          id: delta.targetId,
-          kind: "character",
-          name: delta.name,
-          aliases: [],
-          summary: annotatedDetail,
-          locked: [],
-          provenance,
-        },
-      },
-      meta,
-    };
-  }
-  if (delta.kind === "state") {
-    return {
-      op: {
-        type: "state.add",
-        entry: {
-          id: `st-${delta.targetId}-${position}`,
-          entity: delta.targetId,
-          field: delta.field ?? "状态",
-          value: isLocated
-            ? (delta.value ?? delta.detail)
-            : `${delta.value ?? delta.detail} ${UNLOCATED_TAG}`,
-          since: position,
-          mode: "replace",
-          status: "planned",
-          evidence,
-          provenance,
-        },
-      },
-      meta,
-    };
-  }
-  if (delta.kind === "thread") {
-    const resolved = delta.settlement === "resolve_short_term";
-    return {
-      op: {
-        type: "thread.upsert",
-        thread: {
-          id: delta.targetId,
-          title: delta.name,
-          kind: "foreshadow",
-          opened: position,
-          beats: [
-            {
-              chapter: position,
-              kind: resolved ? "pay" : "plant",
-              note: annotatedDetail,
-              evidence,
-            },
-          ],
-          status: resolved ? "paid" : "open",
-        },
-      },
-      meta,
-    };
-  }
-  return {
-    op: {
-      type: "knowledge.set",
-      row: {
-        id: `kn-${delta.targetId}-${position}`,
-        fact: annotatedDetail,
-        holder: delta.name,
-        level: delta.level ?? "知情",
-        since: position,
-        evidence,
-      },
-    },
-    meta,
-  };
-}
 
 export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
   kind: "fanqie.ledger",
@@ -191,6 +74,9 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       clock,
       lock: env?.lock,
       budget: env?.budget,
+      profileId: env?.profileId,
+      profile: env?.profile,
+      profileRoots: env?.profileRoots,
     };
   },
   async run(runner, ctx) {
@@ -221,34 +107,53 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
         (Number.isFinite(parsedFromId) && parsedFromId > 0
           ? parsedFromId
           : bible.chapters.length + 1);
-      return { body: doc.body, title: doc.meta.title || req.chapterId, position };
+      return {
+        body: doc.body,
+        title: doc.meta.title || req.chapterId,
+        revision: doc.meta.revision,
+        position,
+        bible,
+        directoryText: formatBibleDirectory(bible),
+      };
     });
 
     ctx.state.chapterId = req.chapterId;
     ctx.state.position = prepared.position;
     ctx.state.chapterBody = prepared.body;
 
-    const packet: ContextPacket = {
-      prefix: [
-        {
-          id: "ledger-chapter",
-          layer: 0,
-          text: `# ${prepared.title}\n\n${prepared.body}`,
-          required: true,
-          tokens: Math.ceil(prepared.body.length / 2),
-          reason: "记账目标章节正文",
-          source: { kind: "chapter", ref: req.chapterId },
-        },
-      ],
-      suffix: [],
-      omitted: [],
-      estimate: Math.ceil(prepared.body.length / 2),
+    const prefixBlocks: ContextBlock[] = [];
+    if (prepared.directoryText) {
+      prefixBlocks.push({
+        id: "ledger-directory",
+        layer: 2,
+        text: prepared.directoryText,
+        required: false,
+        tokens: Math.ceil(prepared.directoryText.length / 2),
+        reason: "已有实体与未结伏笔目录（精准复用ID）",
+        source: { kind: "bible", ref: "directory" },
+      });
+    }
+    const chapterBlock: ContextBlock = {
+      id: "ledger-chapter",
+      layer: 0,
+      text: `# ${prepared.title}\n\n${prepared.body}`,
+      required: true,
+      tokens: Math.ceil(prepared.body.length / 2),
+      reason: "记账目标章节正文",
+      source: { kind: "chapter", ref: req.chapterId },
     };
 
-    // 1. extract
+    const packet: ContextPacket = {
+      prefix: prefixBlocks,
+      suffix: [chapterBlock],
+      omitted: [],
+      estimate: prefixBlocks.reduce((sum, b) => sum + b.tokens, chapterBlock.tokens),
+    };
+
+    // 1. extract (结合既有实体/伏笔目录抽取账本增量 + 本章摘要与章末交接卡)
     const extracted = await runner.stage(ledgerExtractStage, packet);
 
-    // 2. locate (verify every quote; keep unlocated items with located=false and annotation)
+    // 2. locate (核验每条引文；未定位项标注保留)
     const located = await runner.local("locate", async () => {
       const items = extracted.deltas.map((delta) => ({
         delta,
@@ -262,12 +167,39 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       };
     });
 
-    // 3. bible.propose
+    // 3. bible.propose（含可选 chapter.record 交接卡，驱动 L1/L4/L5 上下文自更新）
     const pending = await runner.local("propose", async () => {
       const nowIso = clock.iso();
       const built = located.items.map(({ delta, isLocated }) =>
-        deltaToBibleOp(delta, prepared.position, ctx.runId, nowIso, isLocated),
+        deltaToBibleOp(delta, prepared.position, ctx.runId, nowIso, isLocated, prepared.bible),
       );
+      const summaryText = extracted.chapterSummary?.trim();
+      if (summaryText) {
+        const handoff = extracted.handoff;
+        built.push({
+          op: {
+            type: "chapter.record",
+            record: {
+              chapter: req.chapterId,
+              position: prepared.position,
+              revision: prepared.revision,
+              summary: summaryText,
+              handoff: {
+                ending: handoff?.ending ?? summaryText,
+                openQuestions: handoff?.openQuestions ?? [],
+                positions: handoff?.positions ?? {},
+                carried: handoff?.carried ?? [],
+              },
+              hook: handoff?.hook ?? "",
+              emotion: handoff?.emotion ?? "",
+            },
+          },
+          meta: {
+            located: true,
+            settlement: "settle_long_term",
+          },
+        });
+      }
       if (built.length === 0) return [] as PendingItem[];
       return bibleStore.propose(
         ctx.target.path,
@@ -291,6 +223,9 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       droppedCount: 0,
       opsCount: pending.length,
       pending,
+      ...(extracted.chapterSummary?.trim()
+        ? { chapterSummary: extracted.chapterSummary.trim() }
+        : {}),
     };
   },
   async deliver(res, ctx): Promise<DeliveryReceipt> {

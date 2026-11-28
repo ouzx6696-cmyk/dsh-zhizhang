@@ -2,8 +2,23 @@
 
 ## 2.3.1
 
-- 修复 Windows 打包客户端启动时无法读取自动更新模块的问题。
-- 在主分支 CI 中验证 Windows 安装包、免安装包和打包客户端启动。
+### 写作工作流精简与方法论统一
+- **轻快单轨 + 关键节点差异化多方案**：番茄普通章默认 1 稿直出，关键章按档位开启 2–3 条差异化路线（快爽强压 / 悬念暗线 / 奇招破局）并行起稿并由评审输出差异摘要；头条文章精简为 `plan → draft → facts/qa → polish → deliver` 四阶段，默认单轨并支持可选「双切角对比」。
+- **番茄全书规划与拆书提速**：全书规划合并立项卡与故事根基为 `concept → structure → outline` 三阶段；拆书支持轻拆单步直出与深度拆解双路径；作者确认 `agreedBeats` 后写本章自动跳过冗余分场步骤。
+- **方法论资产净化与切片校验修复**：全面清理内置方法论中已失效的外部 CLI 工具指令与废弃阶段键；修复 `scripts/assets.mjs` 此前跳过对象形式 `stage-map.json` 校验的缺陷，并补齐番茄审读/盲评缺失的 4 处章节切片引用。
+- **工作台交互提效**：右栏升级为「写本章 / 精修本章 / 更多工具」三段式入口；已有正文自动探测续写、任务单默认折叠并支持与只读助手 `BriefDrawer` 一键同步；设定集中心新增「一键采纳全部已定位项」，技法仓库支持折叠清爽视图。
+
+### 后端效能、模块治理与基线文档重建
+- **后端并行 I/O 与签名缓存**：`loadProfile` 改为并行读取并加入有界 `mtime/size` LRU 缓存；`RunStore` 列表加载与 `recentTargets` 路径校验改为并行执行，终态裁剪增加文件数短路快路径。
+- **全仓零超长文件治理**：拆分 `candidate.ts`、`qa-card.ts`、`qa-score.ts` 与 `WorkflowStartForm.tsx`，实现全仓 `0` 个 `[G-size]` 超限警告与 `0` 死导出。
+- **文档基线重建**：全面重构 6 份核心文档，清除全部过时 Python 脚本与旧流水线描述，建立完整的顶层创作哲学、工程基线与实测状态矩阵。
+- **方法论零截断、节奏路由与 Schema 对齐**：`methodFor` 升级为段落/换行边界安全截断，全量校准番茄与头条 `stage-map.json` 预算至零静默截断，修复 `prose.md` / `edit.md` 编号跳号与幽灵工具引用，补挂 `platform.md` 开篇基准并引入番茄 `pace`（快/稳/慢）动态方法路由；扩展 `fanqie.book` 结构化落盘（`pace` / `locks` / `antagonist` / `acts`），并让独立 `fanqie.review` / `fanqie.revise` 完整接入 L0–L3 设定集与文风连续性上下文。
+- **Agent 内核深化与实时流式生成**：助手会话自动注入紧凑作品创作画像（`book-profile.ts`），补全 `fanqie_start_book` / `fanqie_start_ledger`、`fanqie_start_chapter` 关键章参数与 `fanqie_read_method` 短别名/节奏路由；流水线打通 `stage.delta → run.delta` 节流广播并在右栏实时预览生成内容。
+- **卷-幕-章三级纲要与按幕滚动生成**：打通 `plan/structure.json` + `plan/outline.json` 统一解析（`resolveChapterPlan`），新增 `fanqie.outline` 按幕滚动生成章纲流水线与原子合并，大纲视图升级为可折叠「卷 → 幕 → 章」三级树，支持直编、按幕生成与一键从章纲创建正式章节。
+- **双层长期/动态记忆库与精准记账**：强化静态长期设定层（实体 `locked` 铁律强锁与 `lock:<entityId>` 冲突拦截、`style.voiceSamples` 文风样段注入）与动态流转记忆层（`asOf` 状态/认知自动去重、1 跳 `Entity.related` 关联扩展、`rollups.json` 卷幕阶段记忆沉淀）；`fanqie.ledger` 记账前注入已有实体与未回收伏笔目录，覆盖全量实体/线索类型与节拍。
+- **动静分层上下文包与发稿前透视器**：写章上下文重构为静态可缓存前缀（`prefix` → `system`）与远到近排序的动态章节包（`suffix` → `user`，`l0-task` 锚定最末），引入 L1 42% 配额防饿死、自然语言前章交接、下一章衔接预告与关键词命中窗口摘录，并在写作右栏与只读助手提供零模型调用的「透视上下文」诊断器。
+- **全仓代码架构统一与深度清理**：清除失效的旧版 Python 语料脚本（`scripts/fanqie-corpus.{mjs,py}`）与 7 个历史 v1 死文案模块，将 `@zhizhang/ui/copy` 收口为统一导出门面；把 `isRecord`、`isEnoent`、`makeIntentWrite`、`isPidAlive` 与 `countChineseWords` 提升为全仓唯一公共基元并消除 15+ 处跨包重复实现；移除渲染层未使用的 `editorDirty` 导出并将守卫类型断言基线 `as` 从 `115` 收紧至 `97`，同步重构 6 份核心基线文档。
+- **Windows 打包修复**：修复 Windows 打包客户端启动时无法读取自动更新模块的问题，并在主分支 CI 中验证安装包与客户端启动。
 
 本次发行包含下方 2.3.0 的全部变更。
 

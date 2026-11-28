@@ -119,10 +119,10 @@ test("番茄章节流水线经 ModelGateway + 假端口跑通：交付候选稿�
   const detail = first.value;
   assert.equal(detail.state, "awaiting-author", JSON.stringify(detail.error ?? {}));
   const stepIds = detail.steps.map((s) => s.id);
-  assert.deepEqual(stepIds, ["prepare", "beats", "draft-0", "gate", "continuity-check", "review"]);
+  assert.deepEqual(stepIds, ["prepare", "beats", "draft-0", "gate", "review"]);
   assert.ok(detail.steps.find((s) => s.id === "draft-0").methodHash, "起稿阶段带方法指纹");
   assert.ok(port.calls.every((req) => req.connection === "fake" && req.model === "fake-model"));
-  assert.ok(port.calls.some((req) => req.system.includes(previousBody)));
+  assert.ok(port.calls.some((req) => req.user.includes(previousBody)));
   assert.ok(
     port.calls.some((req) => req.system.length > 0),
     "方法方案进入系统提示",
@@ -268,7 +268,7 @@ test("中断与失败：重启时遗留的 running 记录转为可恢复的 paus
   assert.ok(all.some((r) => r.id === "run-stuck"));
 });
 
-test("头条文章流水线经 ModelGateway + 假端口跑通：立项卡→标题→蓝图→成稿→审读→修订→TypeScript 规则质检，草稿交付并转待验收", async () => {
+test("头条文章流水线经 ModelGateway + 假端口跑通：一步规划→单轨/双切角起稿→本地质检→条件精修，草稿交付并转待验收", async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "zz-pipe-tt-"));
   const clock = createFakeClock();
   const ctx = commandCtx(base, clock);
@@ -297,34 +297,46 @@ test("头条文章流水线经 ModelGateway + 假端口跑通：立项卡→标�
     "今年养老金调整看这三点",
     "临近退休的人先看这笔账",
   ].map((text, i) => ({ text, motif: motifs[i % 3] }));
-  const article = `# ${titles[0].text}\n\n## 先算账\n\n今年基本养老金上调 2%，按月领 3000 元算，每月多 60 元。\n\n## 再看细则\n\n各地方案陆续公布，到账时间以当地通知为准。`;
+  const article = [
+    `# ${titles[0].text}`,
+    "",
+    "## 先算账",
+    "",
+    "今年基本养老金上调 2%，按月领 3000 元算，每月多 60 元。邻居老周前两天去银行打流水，拿着存折一行行对了一遍，发现高龄倾斜那一块也一起补进去了。",
+    "",
+    "不少临近退休的职工关心工龄挂钩怎么算，按各地往年挂钩办法，缴费满三十年与满十五年拉开的差距，往往比定额调整更明显。",
+    "",
+    "## 再看细则",
+    "",
+    "各地方案陆续公布，补发通常从今年一月起算，六七月前后一次打进社保卡。具体到账日期仍以当地人社通知为准，建议先核对银行卡金融功能是否激活。",
+    "",
+    "你家今年这笔调整算下来多了多少，欢迎在评论区聊聊。",
+  ].join("\n");
   const answer = (req) => {
     const tail = req.user.slice(-400);
-    if (tail.includes("立项卡对象")) {
+    if (req.user.includes('"blueprint"') && req.user.includes('"title"')) {
       return {
         text: JSON.stringify({
-          主问题: "上调后到手多少",
-          核心事实: ["基本养老金上调2%"],
-          读者: "临近退休职工",
-          内容线: "资讯线",
-          垂类: "民生社保",
-        }),
-      };
-    }
-    if (tail.includes('"alternatives"'))
-      return { text: JSON.stringify({ main: titles[0], alternatives: titles.slice(1) }) };
-    if (tail.includes('"openingStyle"')) {
-      return {
-        text: JSON.stringify({
-          openingStyle: "算账开头",
-          endingStyle: "提醒结尾",
-          sections: [{ heading: "先算账", question: "多多少", action: "举例" }],
+          card: {
+            主问题: "上调后到手多少",
+            核心事实: ["基本养老金上调2%"],
+            读者: "临近退休职工",
+            内容线: "资讯线",
+            垂类: "民生社保",
+          },
+          title: { main: titles[0], alternatives: titles.slice(1) },
+          blueprint: {
+            openingStyle: "算账开头",
+            endingStyle: "提醒结尾",
+            sections: [
+              { heading: "先算账", question: "多多少", action: "举例" },
+              { heading: "再看细则", question: "何时到账", action: "提醒核对" },
+            ],
+          },
         }),
       };
     }
     if (tail.includes('"claims"')) return { text: JSON.stringify({ claims: [] }) };
-    if (tail.includes('"skeleton"'))
-      return { text: JSON.stringify({ issues: [], summary: "结构清楚" }) };
     if (tail.includes("Markdown 正文")) return { text: article };
     return {
       error: Object.assign(new Error(`unexpected stage prompt: ${req.user.slice(-80)}`), {
@@ -348,28 +360,23 @@ test("头条文章流水线经 ModelGateway + 假端口跑通：立项卡→标�
       articleId: meta.id,
       genre: "短图文",
       driver: "账本型",
-      draftCount: 1,
+      draftCount: 2,
     },
   );
   assert.equal(detail.state, "awaiting-author", JSON.stringify(detail.error ?? {}));
   const stepIds = detail.steps.map((s) => s.id);
-  for (const id of [
-    "source",
-    "rules-limits",
-    "card",
-    "title",
-    "blueprint",
-    "draft-0",
-    "review",
-    "revise",
-    "qa",
-  ]) {
+  for (const id of ["source", "rules-limits", "plan", "draft-0", "draft-1", "qa"]) {
     assert.ok(stepIds.includes(id), `missing step ${id}: ${stepIds.join(",")}`);
   }
   const qa = detail.steps.find((s) => s.id === "qa").output;
   assert.equal(typeof qa.overall, "number");
   const draft = await fs.readFile(path.join(articleDir, "drafts", `rev-${detail.id}.md`), "utf8");
   assert.match(draft, /^# 养老金上调后每月到手多少/);
+  const altDraft = await fs.readFile(
+    path.join(articleDir, "drafts", `rev-${detail.id}-alt-1.md`),
+    "utf8",
+  );
+  assert.match(altDraft, /^# 养老金上调后每月到手多少/);
   const after = JSON.parse(await fs.readFile(path.join(articleDir, "meta.json"), "utf8"));
   assert.equal(after.status, "待验收");
 });

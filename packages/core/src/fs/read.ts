@@ -4,12 +4,15 @@ import { classify } from "../errors/classify.js";
 import { parseJson } from "../schema/json.js";
 import type { Parser } from "../schema/parse.js";
 
+export function isEnoent(err: unknown): boolean {
+  return typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
+}
+
 export async function readTextIfExists(file: string): Promise<string | undefined> {
   try {
     return await fs.readFile(file, "utf8");
   } catch (err) {
-    const code = (err as { code?: string }).code;
-    if (code === "ENOENT") return undefined;
+    if (isEnoent(err)) return undefined;
     throw classify(err);
   }
 }
