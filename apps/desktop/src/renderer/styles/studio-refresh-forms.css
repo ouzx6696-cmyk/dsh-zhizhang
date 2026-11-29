@@ -59,6 +59,14 @@
   color: var(--zz-text-1);
 }
 
+.zz-btn:focus-visible,
+.zz-icon-btn:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--zz-bg),
+    0 0 0 4px color-mix(in srgb, var(--zz-focus) 35%, transparent);
+}
+
 /* —— 输入 —— */
 .zz-input,
 .zz-textarea,

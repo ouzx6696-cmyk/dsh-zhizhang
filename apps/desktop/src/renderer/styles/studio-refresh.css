@@ -243,8 +243,16 @@
 }
 
 .zz-dock__split {
-  grid-template-rows: fit-content(64%) minmax(0, 1fr);
   gap: 0;
+}
+
+/* 流水线卡内容较长时，发起按钮吸底，不会被滚动藏起来 */
+.zz-dock__card-body .zz-workflow__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--zz-z-base);
+  padding: var(--zz-space-3) 0;
+  background: var(--zz-bg);
 }
 
 .zz-dock__card {
