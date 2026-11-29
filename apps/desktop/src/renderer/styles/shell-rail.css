@@ -35,7 +35,7 @@
 
 .zz-rail__wordmark {
   color: var(--zz-title);
-  font: 700 16px / 1 var(--zz-font-paper);
+  font: 700 16px / 1 var(--zz-font-display);
   letter-spacing: 0.06em;
 }
 
@@ -211,7 +211,7 @@
 .zz-rail__work-title {
   overflow: hidden;
   color: var(--zz-title);
-  font: 600 14.5px / 1.3 var(--zz-font-paper);
+  font: 600 14.5px / 1.3 var(--zz-font-display);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

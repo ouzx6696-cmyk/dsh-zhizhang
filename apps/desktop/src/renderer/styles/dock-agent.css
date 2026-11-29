@@ -122,7 +122,7 @@
 .zz-agent__welcome h3 {
   margin: 0;
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.4 var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.4 var(--zz-font-display);
 }
 
 .zz-agent__welcome > p {

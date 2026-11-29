@@ -43,7 +43,7 @@
 .zz-stat strong {
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-paper);
+    var(--zz-font-display);
   font-variant-numeric: tabular-nums;
 }
 
@@ -116,7 +116,7 @@
   border-radius: var(--zz-radius-sm);
   background: var(--zz-text-1);
   color: var(--zz-bg);
-  font: 700 13px / 1 var(--zz-font-paper);
+  font: 700 13px / 1 var(--zz-font-display);
   letter-spacing: 0;
 }
 
@@ -180,7 +180,7 @@
 .zz-empty__title {
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-strong) / var(--zz-leading-strong)
-    var(--zz-font-paper);
+    var(--zz-font-display);
   text-wrap: balance;
 }
 

@@ -182,7 +182,7 @@
 .zz-board__stat strong {
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-paper);
+    var(--zz-font-display);
   font-variant-numeric: tabular-nums;
 }
 

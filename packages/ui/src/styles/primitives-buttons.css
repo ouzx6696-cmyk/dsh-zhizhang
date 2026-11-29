@@ -77,8 +77,9 @@
 
 .zz-btn--soft,
 .zz-btn--secondary {
-  border-color: var(--zz-border);
-  background: var(--zz-surface-2);
+  border-color: var(--zz-border-strong);
+  background: var(--zz-surface);
+  box-shadow: 0 1px 2px var(--zz-hover);
   color: var(--zz-text-1);
 }
 
@@ -113,26 +114,29 @@
   transform: translateY(0.5px);
 }
 
-/* 深墨实底：普通主按钮（新建、保存等非拍板动作，绝不用橙色） */
+/* 品牌主按钮：靛紫渐变（新建、保存、发起等非拍板动作，绝不用橙色） */
 .zz-btn--primary,
 .zz-btn--strong {
   border-color: transparent;
-  background: var(--zz-text-1);
-  color: var(--zz-paper);
+  background: var(--zz-accent-grad);
+  color: var(--zz-on-accent);
   font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-shadow-1);
+  box-shadow: var(--zz-accent-glow);
 }
 
 .zz-btn--primary:hover:not(:disabled),
 .zz-btn--strong:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--zz-text-1) 88%, var(--zz-paper));
-  box-shadow: var(--zz-shadow-2);
-  transform: translateY(-0.5px);
+  background: var(--zz-accent-grad);
+  filter: brightness(1.06);
+  box-shadow:
+    var(--zz-accent-glow),
+    0 10px 24px -10px color-mix(in srgb, var(--zz-accent) 70%, transparent);
+  transform: translateY(-1px);
 }
 
 .zz-btn--primary:active:not(:disabled),
 .zz-btn--strong:active:not(:disabled) {
-  background: var(--zz-text-1);
+  filter: brightness(0.96);
   box-shadow: none;
   transform: translateY(0.5px);
 }

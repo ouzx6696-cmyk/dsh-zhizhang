@@ -39,7 +39,7 @@
   margin: 0;
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-strong) / var(--zz-leading-strong)
-    var(--zz-font-paper);
+    var(--zz-font-display);
 }
 
 .zz-tech-card__pattern {

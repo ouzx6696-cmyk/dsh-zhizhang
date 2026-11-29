@@ -112,7 +112,7 @@
   margin: 0;
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-strong) / var(--zz-leading-strong)
-    var(--zz-font-paper);
+    var(--zz-font-display);
 }
 
 .zz-tech-editor__row-2 {
@@ -176,7 +176,7 @@
 .zz-md-preview h1 {
   margin: 0 0 var(--zz-space-4);
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-title) / 1.35 var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-title) / 1.35 var(--zz-font-display);
 }
 
 .zz-md-preview h2 {
@@ -184,7 +184,7 @@
   padding-bottom: var(--zz-space-1);
   border-bottom: 1px solid var(--zz-border);
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.4 var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.4 var(--zz-font-display);
 }
 
 .zz-md-preview h3 {

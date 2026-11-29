@@ -275,7 +275,7 @@
 .zz-slider input[type="range"] {
   width: 100%;
   margin: 0;
-  accent-color: var(--zz-ink);
+  accent-color: var(--zz-accent);
 }
 
 .zz-appearance__preview {

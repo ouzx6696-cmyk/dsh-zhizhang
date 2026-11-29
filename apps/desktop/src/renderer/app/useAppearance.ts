@@ -19,9 +19,21 @@ export function useAppearance(appearance: AppearanceSettings | undefined): void 
     if (!appearance) return;
     const root = document.documentElement;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const setTheme = (next: "night" | "day") => {
+      const prev = root.dataset.theme;
+      if (!prev || prev === next || motion.matches || !document.startViewTransition) {
+        root.dataset.theme = next;
+        return;
+      }
+      // 切换日夜主题时整屏柔和淡入淡出，避免各面板逐个闪变
+      document.startViewTransition(() => {
+        root.dataset.theme = next;
+      });
+    };
     const apply = () => {
       const dark = appearance.theme === "system" ? media.matches : appearance.theme === "dark";
-      root.dataset.theme = dark ? "night" : "day";
+      setTheme(dark ? "night" : "day");
       root.dataset.font = appearance.font;
       root.dataset.paragraph = appearance.paragraphStyle;
       root.dataset.layout = appearance.layout;

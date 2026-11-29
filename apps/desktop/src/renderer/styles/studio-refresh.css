@@ -1,0 +1,389 @@
+/*
+ * 织章 Studio 视觉层（3.1）：冷调中性画布 + 靛紫品牌色 + 浮起式主工作区。
+ * 统一在此收口外壳级的现代化样式与微交互，最后导入以覆盖各模块的旧纸面风格。只用 --zz-* 令牌。
+ */
+
+/* —— 外壳：左栏贴底，主工作区与右栏作为浮起面板 —— */
+.zz-desktop,
+.zz-desktop__stage,
+.zz-studio,
+.zz-studio__dock,
+.zz-dock,
+.zz-rail {
+  background: var(--zz-bg);
+}
+
+.zz-desktop__stage {
+  padding: var(--zz-space-2) var(--zz-space-2) var(--zz-space-2) 0;
+}
+
+.zz-desktop[data-zen="on"] .zz-desktop__stage {
+  padding-left: var(--zz-space-2);
+}
+
+/* 非写作台页面（项目、技法仓等）整体作为一块浮起面板 */
+.zz-desktop__stage > :not(.zz-studio) {
+  flex: 1;
+  min-height: 0;
+  border-radius: var(--zz-radius-lg);
+  background: var(--zz-surface);
+  box-shadow: var(--zz-shadow-1);
+  overflow: auto;
+}
+
+.zz-studio {
+  gap: var(--zz-space-2);
+  background: transparent;
+}
+
+.zz-studio__main {
+  border-radius: var(--zz-radius-lg);
+  background: var(--zz-surface);
+  box-shadow: var(--zz-shadow-1);
+}
+
+.zz-dock {
+  padding: 0;
+}
+
+/* 页面标题与统计数字 */
+.zz-hub__header h1,
+.zz-page-head h1 {
+  letter-spacing: -0.01em;
+}
+
+.zz-hub-stat strong,
+.zz-board__stat strong,
+.zz-stat strong {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* 中栏顶条：半透明玻璃 */
+.zz-centerbar {
+  height: 52px;
+  padding: 0 var(--zz-space-5);
+  border-bottom: 1px solid var(--zz-border);
+  background: var(--zz-glass);
+  backdrop-filter: saturate(1.6) blur(14px);
+}
+
+[data-transparency="reduced"] .zz-centerbar {
+  background: var(--zz-surface);
+  backdrop-filter: none;
+}
+
+.zz-centerbar__leaf {
+  color: var(--zz-title);
+  font-weight: var(--zz-weight-strong);
+}
+
+/* —— 左栏 —— */
+.zz-rail {
+  gap: 10px;
+  padding: 18px 12px 12px 14px;
+}
+
+.zz-brand {
+  border-radius: 9px;
+  background: var(--zz-accent-grad);
+  color: var(--zz-on-accent);
+  box-shadow: var(--zz-accent-glow);
+  font-family: var(--zz-font-ui);
+}
+
+.zz-rail__wordmark {
+  font: 650 16px / 1 var(--zz-font-ui);
+  letter-spacing: 0.02em;
+}
+
+.zz-rail__mode {
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--zz-surface-3);
+}
+
+.zz-rail__mode-btn {
+  height: 30px;
+}
+
+.zz-rail__mode-btn[aria-selected="true"] {
+  background: var(--zz-surface);
+  color: var(--zz-accent);
+  box-shadow: var(--zz-shadow-1);
+}
+
+.zz-rail__search {
+  border-color: var(--zz-border);
+  background: var(--zz-surface);
+  box-shadow: 0 1px 2px var(--zz-hover);
+}
+
+.zz-rail__search:hover {
+  border-color: var(--zz-accent-line);
+  background: var(--zz-surface);
+}
+
+.zz-rail__work-trigger {
+  border: 1px solid transparent;
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-rail__work-trigger:hover:not(:disabled) {
+  border-color: var(--zz-border);
+  background: var(--zz-surface);
+}
+
+.zz-rail__progress > span {
+  background: var(--zz-accent-grad);
+}
+
+.zz-rail__nav-link {
+  position: relative;
+  border-radius: 10px;
+  color: var(--zz-text-2);
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease),
+    transform var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-rail__nav-link:hover {
+  color: var(--zz-text-1);
+}
+
+.zz-rail__nav-link:active {
+  transform: scale(0.985);
+}
+
+.zz-rail__nav-link[aria-current="page"] {
+  background: var(--zz-accent-soft);
+  color: var(--zz-accent);
+  box-shadow: none;
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-rail__nav-link[aria-current="page"] svg {
+  color: var(--zz-accent);
+}
+
+.zz-rail__nav-link[aria-current="page"]::before {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -8px;
+  width: 3px;
+  border-radius: var(--zz-radius-pill);
+  background: var(--zz-accent);
+  content: "";
+}
+
+/* 章节 / 文章列表项 */
+.wb-list-item {
+  border-radius: 10px;
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease);
+}
+
+.wb-list-item-on,
+.wb-list-item-on:hover {
+  border-color: transparent;
+  background: var(--zz-surface);
+  box-shadow: var(--zz-shadow-1);
+}
+
+.wb-list-item-on .wb-list-index {
+  color: var(--zz-accent);
+}
+
+/* —— 右栏：标签条与浮卡 —— */
+.zz-dock__tabs {
+  min-height: 40px;
+  padding: 0 var(--zz-space-2);
+}
+
+.zz-dock__card {
+  border: 0;
+  border-radius: var(--zz-radius-lg);
+  box-shadow: var(--zz-shadow-1);
+}
+
+.zz-dock__card-body {
+  padding: var(--zz-space-4) 18px;
+}
+
+/* 通用标签：靛紫下划线 */
+.zz-tab[aria-selected="true"] {
+  color: var(--zz-title);
+}
+
+.zz-tab[aria-selected="true"]::after {
+  background: var(--zz-accent);
+}
+
+/* 分段控件 */
+.zz-seg {
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--zz-surface-2);
+}
+
+.zz-seg__btn {
+  border-radius: 7px;
+}
+
+.zz-seg__btn[aria-selected="true"],
+.zz-seg__btn[aria-pressed="true"] {
+  background: var(--zz-surface);
+  color: var(--zz-accent);
+  box-shadow: var(--zz-shadow-1);
+}
+
+/* —— 顶部仪表盘：轻量信息条 —— */
+.zz-studio-dash {
+  margin: var(--zz-space-3) var(--zz-space-5) 0;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-surface-1);
+  box-shadow: inset 0 0 0 1px var(--zz-border);
+}
+
+.zz-studio-dash__heading {
+  letter-spacing: 0.02em;
+}
+
+/* —— 表单控件：统一圆角与靛紫焦点环 —— */
+.zz-input,
+.zz-textarea,
+.zz-select__control {
+  border-color: var(--zz-border-strong);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-field-bg);
+  transition:
+    border-color var(--zz-dur-1) var(--zz-ease),
+    box-shadow var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-input:focus-visible,
+.zz-textarea:focus-visible,
+.zz-select__control:focus-visible,
+.zz-input:focus,
+.zz-textarea:focus {
+  border-color: var(--zz-accent);
+  outline: none;
+  box-shadow: var(--zz-ring);
+}
+
+.zz-link {
+  color: var(--zz-accent);
+  text-decoration-color: var(--zz-accent-line);
+}
+
+::selection {
+  background: var(--zz-accent-soft);
+}
+
+/* —— 页面卡片：悬停轻抬 —— */
+.zz-card,
+.zz-hub-card,
+.zz-bible-card,
+.zz-entity-card {
+  transition:
+    transform var(--zz-dur-2) var(--zz-ease),
+    box-shadow var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-card:hover,
+.zz-hub-card:hover,
+.zz-bible-card:hover,
+.zz-entity-card:hover {
+  box-shadow: var(--zz-shadow-2);
+  transform: translateY(-2px);
+}
+
+/* —— 视图切换与浮层的进入动效 —— */
+@keyframes zz-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes zz-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.zz-studio__body > *,
+.zz-dock__panel,
+.zz-dock__split {
+  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease) both;
+}
+
+.zz-menu,
+.zz-dialog,
+.zz-palette {
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease) both;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 260ms;
+  animation-timing-function: var(--zz-ease);
+}
+
+/* —— 浮层：命令面板与对话框 —— */
+.zz-palette-backdrop,
+.zz-dialog::backdrop {
+  backdrop-filter: saturate(1.2) blur(10px);
+}
+
+.zz-palette,
+.zz-dialog {
+  border: 0;
+  box-shadow: var(--zz-shadow-3);
+}
+
+.zz-palette__item {
+  border-radius: 8px;
+  transition: background-color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-palette__item[data-active="true"] {
+  background: var(--zz-accent-soft);
+  color: var(--zz-accent);
+}
+
+.zz-tabs--vertical .zz-tab {
+  border-radius: 8px;
+}
+
+.zz-tabs--vertical .zz-tab[aria-selected="true"] {
+  background: var(--zz-accent-soft);
+  color: var(--zz-accent);
+}
+
+.zz-tabs--vertical .zz-tab[aria-selected="true"]::after {
+  background: var(--zz-accent);
+}
+
+/* 复选框与单选框 */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--zz-accent);
+}

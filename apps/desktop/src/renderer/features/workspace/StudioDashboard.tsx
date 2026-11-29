@@ -12,6 +12,24 @@ import { renderKernelProgressSvg, renderPipelineGraphSvg } from "./dashboard-d3"
 import { buildStudioDashboardModel } from "./dashboard-model";
 
 const C = DESKTOP_COPY;
+const COLLAPSED_KEY = "zz.dashboard.collapsed";
+
+/** 仪表盘折叠偏好跨视图、跨重启记住；存储不可用时退回展开。 */
+function readCollapsed(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsed(value: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(COLLAPSED_KEY, value ? "1" : "0");
+  } catch {
+    // 忽略：隐私模式或存储被禁用时只在本次会话内生效
+  }
+}
 
 interface LibraryStats {
   totalSources: number;
@@ -35,7 +53,7 @@ export function StudioDashboard({ item }: { item: TargetItem }) {
   const libRev = useDesktop((s) => s.revisions.library);
   const rowsRev = useDesktop((s) => s.revisions.rows);
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const [libraryStats, setLibraryStats] = useState<LibraryStats>(EMPTY_LIBRARY);
   const [boundCardCount, setBoundCardCount] = useState(0);
   const [buffer, setBuffer] = useState<SerialBufferMetrics | null>(null);
@@ -217,7 +235,12 @@ export function StudioDashboard({ item }: { item: TargetItem }) {
           className="zz-studio-dash__toggle"
           data-testid="dashboard-toggle"
           aria-expanded={!collapsed}
-          onClick={() => setCollapsed((v) => !v)}
+          onClick={() =>
+            setCollapsed((v) => {
+              writeCollapsed(!v);
+              return !v;
+            })
+          }
         >
           <span>{collapsed ? C.dashboard.expand : C.dashboard.collapse}</span>
           {collapsed ? (

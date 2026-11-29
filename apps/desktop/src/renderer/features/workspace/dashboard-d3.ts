@@ -14,7 +14,7 @@ function metricFillVar(tone: KernelStageMetric["tone"]): string {
     case "run":
       return "var(--zz-run)";
     case "active":
-      return "var(--zz-text-2)";
+      return "var(--zz-accent)";
     default:
       return "var(--zz-border-strong)";
   }

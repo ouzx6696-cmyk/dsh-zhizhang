@@ -1,6 +1,6 @@
 /*
- * 语义令牌：「柔和纸面 C2」(Calm Paper) 浅色 / 深色 + 字阶、间距、圆角、阴影、动效。
- * 一种颜色一种意思：decide 赭橙（只给作者裁决）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
+ * 语义令牌：「织章 Studio」浅色 / 深色 + 字阶、间距、圆角、阴影、动效。
+ * 一种颜色一种意思：accent 靛紫（品牌、主操作、选中）；decide 橙（只给作者裁决）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
  */
 :root,
 [data-theme="night"] {
@@ -34,17 +34,24 @@
   --zz-ok: var(--zz-raw-ok-night);
   --zz-warn: var(--zz-raw-warn-night);
   --zz-bad: var(--zz-raw-bad-night);
-  --zz-focus: var(--zz-text-1);
+  --zz-accent: var(--zz-raw-accent-night);
+  --zz-accent-hover: var(--zz-raw-accent-night-hover);
+  --zz-accent-2: var(--zz-raw-accent-night-2);
+  --zz-on-accent: var(--zz-raw-accent-ink-night);
+  --zz-glass: var(--zz-raw-glass-night);
+  --zz-focus: var(--zz-accent);
   --zz-soft-mix: 14%;
 
-  --zz-shadow-1: 0 1px 2px var(--zz-raw-night-shadow-1);
-  --zz-shadow-2: 0 8px 24px -6px var(--zz-raw-night-shadow-2);
-  --zz-shadow-3: 0 24px 64px -12px var(--zz-raw-night-shadow-3);
+  --zz-shadow-1: 0 1px 2px var(--zz-raw-night-shadow-1), 0 0 0 1px var(--zz-raw-night-border);
+  --zz-shadow-2:
+    0 0 0 1px var(--zz-raw-night-border), 0 12px 28px -8px var(--zz-raw-night-shadow-2);
+  --zz-shadow-3:
+    0 0 0 1px var(--zz-raw-night-border-strong), 0 32px 72px -16px var(--zz-raw-night-shadow-3);
   --zz-paper-shadow:
     0 1px 2px var(--zz-raw-night-paper-shadow-a),
     0 16px 40px -10px var(--zz-raw-night-paper-shadow-b);
   --zz-card-shadow:
-    0 1px 2px var(--zz-raw-night-shadow-1), 0 8px 24px -8px var(--zz-raw-night-shadow-2);
+    0 0 0 1px var(--zz-raw-night-border), 0 8px 24px -12px var(--zz-raw-night-shadow-2);
   --zz-decide-inset: var(--zz-raw-decide-inset-night);
 }
 
@@ -79,16 +86,27 @@
   --zz-ok: var(--zz-raw-ok-day);
   --zz-warn: var(--zz-raw-warn-day);
   --zz-bad: var(--zz-raw-bad-day);
-  --zz-focus: var(--zz-text-1);
+  --zz-accent: var(--zz-raw-accent-day);
+  --zz-accent-hover: var(--zz-raw-accent-day-hover);
+  --zz-accent-2: var(--zz-raw-accent-day-2);
+  --zz-on-accent: var(--zz-raw-accent-ink);
+  --zz-glass: var(--zz-raw-glass-day);
+  --zz-focus: var(--zz-accent);
   --zz-soft-mix: 11%;
 
-  --zz-shadow-1: 0 1px 2px var(--zz-raw-day-shadow-1);
-  --zz-shadow-2: 0 8px 24px -6px var(--zz-raw-day-shadow-2);
-  --zz-shadow-3: 0 24px 64px -12px var(--zz-raw-day-shadow-3);
+  --zz-shadow-1: 0 1px 2px var(--zz-raw-day-shadow-1), 0 0 0 1px var(--zz-raw-day-border);
+  --zz-shadow-2:
+    0 0 0 1px var(--zz-raw-day-border), 0 2px 4px var(--zz-raw-day-shadow-1),
+    0 12px 28px -8px var(--zz-raw-day-shadow-2);
+  --zz-shadow-3:
+    0 0 0 1px var(--zz-raw-day-border), 0 4px 10px var(--zz-raw-day-shadow-1),
+    0 32px 72px -16px var(--zz-raw-day-shadow-3);
   --zz-paper-shadow:
-    0 1px 2px var(--zz-raw-day-paper-shadow-a), 0 12px 32px -8px var(--zz-raw-day-paper-shadow-b);
+    0 0 0 1px var(--zz-raw-day-sheet-edge), 0 1px 2px var(--zz-raw-day-paper-shadow-a),
+    0 20px 48px -20px var(--zz-raw-day-paper-shadow-b);
   --zz-card-shadow:
-    0 1px 2px var(--zz-raw-day-shadow-1), 0 6px 20px -6px var(--zz-raw-day-shadow-2);
+    0 0 0 1px var(--zz-raw-day-border), 0 1px 2px var(--zz-raw-day-shadow-1),
+    0 8px 24px -12px var(--zz-raw-day-shadow-2);
   --zz-decide-inset: var(--zz-raw-decide-inset-day);
 }
 
@@ -99,6 +117,12 @@
   --zz-ok-soft: color-mix(in srgb, var(--zz-ok) 15%, transparent);
   --zz-warn-soft: color-mix(in srgb, var(--zz-warn) 14%, transparent);
   --zz-bad-soft: color-mix(in srgb, var(--zz-bad) 10%, transparent);
+  --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 12%, transparent);
+  --zz-accent-line: color-mix(in srgb, var(--zz-accent) 32%, transparent);
+  --zz-accent-grad: linear-gradient(135deg, var(--zz-accent), var(--zz-accent-2));
+  --zz-accent-glow:
+    0 1px 0 var(--zz-decide-inset) inset,
+    0 6px 16px -6px color-mix(in srgb, var(--zz-accent) 60%, transparent);
   --zz-decide-glow:
     0 1px 0 var(--zz-decide-inset) inset,
     0 6px 14px -4px color-mix(in srgb, var(--zz-decide) 45%, transparent);
@@ -111,19 +135,22 @@
 
   /* 字体：界面 CJK 柔和无衬线；正文 Noto Serif SC；数字/耗时 JetBrains Mono */
   --zz-font-ui:
-    "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+    "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, "PingFang SC",
+    "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
   --zz-font-paper: "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   --zz-font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --zz-font-body: var(--zz-font-paper);
+  /* 界面标题与统计数字：与界面同族的无衬线，稿纸正文仍用衬线 */
+  --zz-font-display: var(--zz-font-ui);
 
   /* 字阶（界面 13.5px / 行高 1.55；数字 11.5px） */
   --zz-text-mono: 11.5px;
-  --zz-text-caption: 11.5px;
+  --zz-text-caption: 12px;
   --zz-text-meta: 12.5px;
-  --zz-text-body: 13.5px;
+  --zz-text-body: 14px;
   --zz-text-strong: 15px;
-  --zz-text-title: 18px;
-  --zz-text-display: 28px;
+  --zz-text-title: 19px;
+  --zz-text-display: 30px;
   --zz-leading-caption: 1.45;
   --zz-leading-meta: 1.5;
   --zz-leading-body: 1.55;
@@ -164,9 +191,9 @@
 
   /* 圆角：8 / 12 / 18，按钮 10 */
   --zz-radius-xs: 6px;
-  --zz-radius-sm: 8px;
-  --zz-radius-md: 12px;
-  --zz-radius-lg: 18px;
+  --zz-radius-sm: 9px;
+  --zz-radius-md: 14px;
+  --zz-radius-lg: 20px;
   --zz-radius-pill: 999px;
 
   /* 层级 */
@@ -179,7 +206,7 @@
 
   /* 动效：克制丝滑减速曲线 */
   --zz-dur-1: 140ms;
-  --zz-dur-2: 180ms;
+  --zz-dur-2: 200ms;
   --zz-dur-3: 240ms;
   --zz-dur-flow: 1800ms;
   --zz-ease: cubic-bezier(0.16, 1, 0.3, 1);

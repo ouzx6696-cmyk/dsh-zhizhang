@@ -40,7 +40,7 @@
   margin-top: var(--zz-space-2);
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-paper);
+    var(--zz-font-display);
   letter-spacing: 0.12em;
 }
 

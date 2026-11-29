@@ -84,7 +84,7 @@
   margin: 0;
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-paper);
+    var(--zz-font-display);
 }
 
 .zz-hub__header p,
@@ -126,7 +126,7 @@
 .zz-hub-stat strong {
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-paper);
+    var(--zz-font-display);
   font-variant-numeric: tabular-nums;
 }
 
@@ -219,7 +219,7 @@
 
 .zz-entity-card__head strong {
   color: var(--zz-title);
-  font: var(--zz-weight-strong) 16px / 1.4 var(--zz-font-paper);
+  font: var(--zz-weight-strong) 16px / 1.4 var(--zz-font-display);
 }
 
 button.zz-hub-card {
@@ -261,7 +261,8 @@ button.zz-hub-card[data-active="true"] {
 
 .zz-hub-card__title {
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title) var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title)
+    var(--zz-font-display);
 }
 
 .zz-hub-card__foot {

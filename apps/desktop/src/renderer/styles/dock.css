@@ -183,7 +183,8 @@
 .zz-bible h3 {
   margin: var(--zz-space-2) 0 0;
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title) var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title)
+    var(--zz-font-display);
 }
 
 .zz-bible h3 + .zz-muted {
