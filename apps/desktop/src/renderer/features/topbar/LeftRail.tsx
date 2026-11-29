@@ -12,11 +12,10 @@ import {
   Table2,
 } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Brand, Button, IconButton, Menu } from "@zhizhang/ui/primitives";
+import { Brand, IconButton, Menu } from "@zhizhang/ui/primitives";
 import type { RunSummary } from "../../../shared/views";
 import {
   modelReady,
-  openPipeline,
   openSettings,
   saveSettings,
   select,
@@ -344,20 +343,8 @@ export function LeftRail() {
         </button>
       </nav>
 
-      {/* 7. 底部：新章节流水线（次按钮）+ 静默本地保存状态 */}
+      {/* 7. 底部：静默本地保存状态（发起流水线入口统一在章节栏、右栏与命令面板） */}
       <footer className="zz-rail__foot">
-        {selected ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="zz-rail__pipeline-btn"
-            data-testid="rail-start-pipeline"
-            disabled={Boolean(workspace?.readonly)}
-            onClick={() => openPipeline(desktopStore.get().focus.chapter ?? "")}
-          >
-            {selected.target.mode === "fanqie" ? C.rail.newPipeline : C.rail.newArticlePipeline}
-          </Button>
-        ) : null}
         <QuietFooter />
       </footer>
     </aside>

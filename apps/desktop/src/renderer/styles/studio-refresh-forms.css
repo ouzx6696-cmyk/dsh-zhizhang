@@ -1,0 +1,137 @@
+/* 织章 Studio 视觉层（3.1）：右栏流水线表单开关化、折叠区箭头与仪表盘收起态。只用 --zz-* 令牌。 */
+
+/* —— 右栏流水线表单：选项分组 + 开关 —— */
+.zz-kind-seg {
+  border: 0;
+  border-radius: 10px;
+  background: var(--zz-surface-2);
+}
+
+.zz-kind-seg__btn {
+  border-radius: 7px;
+}
+
+.zz-kind-seg__btn[aria-pressed="true"] {
+  background: var(--zz-surface);
+  color: var(--zz-accent);
+}
+
+.zz-workflow__opts {
+  gap: 0;
+  padding: 2px 12px;
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-surface-1);
+  box-shadow: inset 0 0 0 1px var(--zz-border);
+}
+
+.zz-workflow__opt {
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-3);
+  min-height: 40px;
+  padding: 6px 0;
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-meta);
+}
+
+.zz-workflow__opt + .zz-workflow__opt,
+.zz-workflow__auto-hint + .zz-workflow__opt {
+  border-top: 1px solid var(--zz-border);
+}
+
+.zz-workflow__auto-hint {
+  margin-top: -6px;
+  padding: 0 0 8px;
+}
+
+/* 复选框呈现为开关 */
+.zz-workflow__opt input[type="checkbox"] {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--zz-radius-pill);
+  background: var(--zz-surface-3);
+  box-shadow: inset 0 0 0 1px var(--zz-border);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-workflow__opt input[type="checkbox"]::before {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--zz-surface);
+  box-shadow: 0 1px 3px var(--zz-active);
+  content: "";
+  transition: transform var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-workflow__opt input[type="checkbox"]:checked {
+  background: var(--zz-accent);
+  box-shadow: none;
+}
+
+.zz-workflow__opt input[type="checkbox"]:checked::before {
+  transform: translateX(14px);
+}
+
+.zz-workflow__opt input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: var(--zz-ring);
+}
+
+/* 折叠区：自定义箭头 */
+.zz-workflow__fold {
+  padding: 0;
+  border: 0;
+  border-radius: var(--zz-radius-md);
+  box-shadow: inset 0 0 0 1px var(--zz-border);
+}
+
+.zz-workflow__fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--zz-space-2);
+  min-height: 40px;
+  padding: 0 12px;
+  list-style: none;
+}
+
+.zz-workflow__fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.zz-workflow__fold > summary::before {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  transform: rotate(-45deg);
+  transition: transform var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-workflow__fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.zz-workflow__fold-body {
+  margin: 0;
+  padding: 0 12px 12px;
+}
+
+/* 仪表盘收起时：一行轻量状态条 */
+.zz-studio-dash[data-collapsed="true"] {
+  margin-top: var(--zz-space-3);
+  padding: 8px 14px;
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-surface-1);
+  box-shadow: inset 0 0 0 1px var(--zz-border);
+}

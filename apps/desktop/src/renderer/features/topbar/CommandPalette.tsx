@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { openSettings, select, startCreate } from "../../state/controller";
+import { openPipeline, openSettings, select, startCreate } from "../../state/controller";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
 
@@ -89,6 +89,14 @@ export function CommandPalette() {
         label: t.label,
         detail: t.kind === "work" ? C.topbar.works : C.topbar.articles,
         action: () => run(() => select(t.target)),
+      });
+    }
+    if (selected) {
+      out.push({
+        id: "act-pipeline",
+        group: C.palette.groupActions,
+        label: selected.target.mode === "fanqie" ? C.rail.newPipeline : C.rail.newArticlePipeline,
+        action: () => openPipeline(desktopStore.get().focus.chapter ?? ""),
       });
     }
     out.push(

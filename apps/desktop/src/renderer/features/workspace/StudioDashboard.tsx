@@ -14,12 +14,12 @@ import { buildStudioDashboardModel } from "./dashboard-model";
 const C = DESKTOP_COPY;
 const COLLAPSED_KEY = "zz.dashboard.collapsed";
 
-/** 仪表盘折叠偏好跨视图、跨重启记住；存储不可用时退回展开。 */
+/** 仪表盘折叠偏好跨视图、跨重启记住；没有记录时默认收起，把空间留给稿纸。 */
 function readCollapsed(): boolean {
   try {
-    return globalThis.localStorage?.getItem(COLLAPSED_KEY) === "1";
+    return globalThis.localStorage?.getItem(COLLAPSED_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
