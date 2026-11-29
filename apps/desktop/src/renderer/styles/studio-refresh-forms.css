@@ -1,27 +1,132 @@
-/* 织章 Studio 视觉层（3.1）：右栏流水线表单开关化、折叠区箭头与仪表盘收起态。只用 --zz-* 令牌。 */
+/* 织章 · 纸感极简（3.1）：按钮、输入、开关、分段、折叠区与浮层。只用 --zz-* 令牌。 */
 
-/* —— 右栏流水线表单：选项分组 + 开关 —— */
+/* —— 按钮：主操作墨色胶囊，次操作描边胶囊，裁决橙色胶囊 —— */
+.zz-btn--primary,
+.zz-btn--strong,
+.zz-btn--decide,
+.zz-btn--soft,
+.zz-btn--secondary {
+  border-radius: var(--zz-radius-pill);
+}
+
+.zz-btn--primary,
+.zz-btn--strong {
+  background: var(--zz-accent);
+  color: var(--zz-on-accent);
+  font-weight: var(--zz-weight-medium);
+  box-shadow: none;
+}
+
+.zz-btn--primary:hover:not(:disabled),
+.zz-btn--strong:hover:not(:disabled) {
+  background: var(--zz-accent-hover);
+  filter: none;
+  box-shadow: 0 6px 16px -10px var(--zz-accent);
+  transform: none;
+}
+
+.zz-btn--primary:active:not(:disabled),
+.zz-btn--strong:active:not(:disabled) {
+  background: var(--zz-accent);
+  box-shadow: none;
+  transform: scale(0.98);
+}
+
+.zz-btn--decide {
+  font-weight: var(--zz-weight-medium);
+  box-shadow: none;
+}
+
+.zz-btn--soft,
+.zz-btn--secondary {
+  border-color: var(--zz-border-strong);
+  background: transparent;
+  box-shadow: none;
+}
+
+.zz-btn--soft:hover:not(:disabled),
+.zz-btn--secondary:hover:not(:disabled) {
+  border-color: var(--zz-text-3);
+  background: var(--zz-hover);
+}
+
+.zz-btn--ghost {
+  color: var(--zz-text-2);
+}
+
+.zz-btn--ghost:hover:not(:disabled) {
+  background: var(--zz-hover);
+  color: var(--zz-text-1);
+}
+
+/* —— 输入 —— */
+.zz-input,
+.zz-textarea,
+.zz-select__control {
+  border-color: var(--zz-border-strong);
+  border-radius: 9px;
+  background: var(--zz-surface);
+  transition:
+    border-color var(--zz-dur-1) var(--zz-ease),
+    box-shadow var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-input:hover,
+.zz-textarea:hover,
+.zz-select__control:hover {
+  border-color: var(--zz-text-3);
+}
+
+.zz-input:focus-visible,
+.zz-textarea:focus-visible,
+.zz-select__control:focus-visible,
+.zz-input:focus,
+.zz-textarea:focus {
+  border-color: var(--zz-accent);
+  outline: none;
+  box-shadow: var(--zz-ring);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--zz-accent);
+}
+
+.zz-link {
+  color: var(--zz-text-1);
+  text-decoration-color: var(--zz-border-strong);
+}
+
+/* —— 分段控件：纸灰底 + 白色选中块 —— */
+.zz-seg,
 .zz-kind-seg {
+  padding: 3px;
   border: 0;
   border-radius: 10px;
   background: var(--zz-surface-2);
 }
 
+.zz-seg__btn,
 .zz-kind-seg__btn {
   border-radius: 7px;
 }
 
+.zz-seg__btn[aria-selected="true"],
+.zz-seg__btn[aria-pressed="true"],
 .zz-kind-seg__btn[aria-pressed="true"] {
   background: var(--zz-surface);
-  color: var(--zz-accent);
+  color: var(--zz-title);
+  box-shadow:
+    0 0 0 1px var(--zz-border),
+    0 1px 2px var(--zz-hover);
 }
 
+/* —— 右栏流水线表单：选项以细线分行、复选框呈现为墨色开关 —— */
 .zz-workflow__opts {
   gap: 0;
-  padding: 2px 12px;
-  border-radius: var(--zz-radius-md);
-  background: var(--zz-surface-1);
-  box-shadow: inset 0 0 0 1px var(--zz-border);
+  padding: 0;
+  border-top: 1px solid var(--zz-border);
+  border-bottom: 1px solid var(--zz-border);
 }
 
 .zz-workflow__opt {
@@ -29,10 +134,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--zz-space-3);
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 0;
   color: var(--zz-text-1);
-  font-size: var(--zz-text-meta);
+  font-size: var(--zz-text-body);
 }
 
 .zz-workflow__opt + .zz-workflow__opt,
@@ -41,20 +146,18 @@
 }
 
 .zz-workflow__auto-hint {
-  margin-top: -6px;
-  padding: 0 0 8px;
+  margin-top: -8px;
+  padding: 0 0 10px;
 }
 
-/* 复选框呈现为开关 */
 .zz-workflow__opt input[type="checkbox"] {
   position: relative;
   flex: none;
-  width: 34px;
-  height: 20px;
+  width: 32px;
+  height: 19px;
   margin: 0;
   border-radius: var(--zz-radius-pill);
-  background: var(--zz-surface-3);
-  box-shadow: inset 0 0 0 1px var(--zz-border);
+  background: var(--zz-border-strong);
   appearance: none;
   cursor: pointer;
   transition: background-color var(--zz-dur-2) var(--zz-ease);
@@ -64,22 +167,21 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   background: var(--zz-surface);
-  box-shadow: 0 1px 3px var(--zz-active);
+  box-shadow: 0 1px 2px var(--zz-active);
   content: "";
   transition: transform var(--zz-dur-2) var(--zz-ease);
 }
 
 .zz-workflow__opt input[type="checkbox"]:checked {
   background: var(--zz-accent);
-  box-shadow: none;
 }
 
 .zz-workflow__opt input[type="checkbox"]:checked::before {
-  transform: translateX(14px);
+  transform: translateX(13px);
 }
 
 .zz-workflow__opt input[type="checkbox"]:focus-visible {
@@ -87,20 +189,22 @@
   box-shadow: var(--zz-ring);
 }
 
-/* 折叠区：自定义箭头 */
+/* 写作任务单：一行入口 + 自定义箭头 */
 .zz-workflow__fold {
   padding: 0;
   border: 0;
-  border-radius: var(--zz-radius-md);
-  box-shadow: inset 0 0 0 1px var(--zz-border);
+  border-bottom: 1px solid var(--zz-border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .zz-workflow__fold > summary {
   display: flex;
   align-items: center;
-  gap: var(--zz-space-2);
-  min-height: 40px;
-  padding: 0 12px;
+  justify-content: space-between;
+  min-height: 44px;
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-body);
   list-style: none;
 }
 
@@ -108,30 +212,108 @@
   display: none;
 }
 
-.zz-workflow__fold > summary::before {
+.zz-workflow__fold > summary::after {
   width: 6px;
   height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
+  margin-right: 4px;
+  border-right: 1.5px solid var(--zz-text-3);
+  border-bottom: 1.5px solid var(--zz-text-3);
   content: "";
   transform: rotate(-45deg);
   transition: transform var(--zz-dur-2) var(--zz-ease);
 }
 
-.zz-workflow__fold[open] > summary::before {
+.zz-workflow__fold[open] > summary::after {
   transform: rotate(45deg);
 }
 
 .zz-workflow__fold-body {
   margin: 0;
-  padding: 0 12px 12px;
+  padding: 0 0 var(--zz-space-4);
 }
 
-/* 仪表盘收起时：一行轻量状态条 */
-.zz-studio-dash[data-collapsed="true"] {
-  margin-top: var(--zz-space-3);
-  padding: 8px 14px;
-  border-radius: var(--zz-radius-md);
-  background: var(--zz-surface-1);
-  box-shadow: inset 0 0 0 1px var(--zz-border);
+/* —— 浮层：命令面板、对话框、菜单 —— */
+@keyframes zz-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.zz-menu,
+.zz-dialog,
+.zz-palette {
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease) both;
+}
+
+.zz-palette,
+.zz-dialog {
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-lg);
+  box-shadow: var(--zz-shadow-3);
+}
+
+.zz-palette-backdrop,
+.zz-dialog::backdrop {
+  backdrop-filter: blur(6px);
+}
+
+.zz-palette__item {
+  border-radius: 8px;
+  transition: background-color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-palette__item[data-active="true"] {
+  background: var(--zz-hover);
+  color: var(--zz-title);
+}
+
+.zz-tabs--vertical .zz-tab {
+  border-radius: 8px;
+}
+
+.zz-tabs--vertical .zz-tab[aria-selected="true"] {
+  background: var(--zz-hover);
+}
+
+.zz-tabs--vertical .zz-tab[aria-selected="true"]::after {
+  background: var(--zz-highlight);
+}
+
+/* —— 助手：快捷建议改为一行胶囊 —— */
+.zz-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zz-space-2);
+}
+
+.zz-suggest__item {
+  width: auto;
+  min-height: 32px;
+  color: var(--zz-text-2);
+  padding: 0 14px;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-pill);
+  background: transparent;
+  box-shadow: none;
+}
+
+.zz-suggest__item:hover:not(:disabled) {
+  border-color: var(--zz-text-3);
+  background: var(--zz-hover);
+  box-shadow: none;
+  transform: none;
+}
+
+.zz-suggest__item svg,
+.zz-suggest__text > span {
+  display: none;
+}
+
+.zz-suggest__text strong {
+  font-weight: var(--zz-weight-regular);
 }

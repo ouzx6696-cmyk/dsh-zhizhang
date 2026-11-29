@@ -1,6 +1,6 @@
 /*
- * 语义令牌：「织章 Studio」浅色 / 深色 + 字阶、间距、圆角、阴影、动效。
- * 一种颜色一种意思：accent 靛紫（品牌、主操作、选中）；decide 橙（只给作者裁决）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
+ * 语义令牌：「织章 · 纸感极简」浅色 / 深色 + 字阶、间距、圆角、阴影、动效。
+ * 一种颜色一种意思：accent 墨（主操作、选中）；decide 橙（作者裁决，兼作极少量点睛）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
  */
 :root,
 [data-theme="night"] {
@@ -119,10 +119,10 @@
   --zz-bad-soft: color-mix(in srgb, var(--zz-bad) 10%, transparent);
   --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 12%, transparent);
   --zz-accent-line: color-mix(in srgb, var(--zz-accent) 32%, transparent);
-  --zz-accent-grad: linear-gradient(135deg, var(--zz-accent), var(--zz-accent-2));
-  --zz-accent-glow:
-    0 1px 0 var(--zz-decide-inset) inset,
-    0 6px 16px -6px color-mix(in srgb, var(--zz-accent) 60%, transparent);
+  --zz-accent-grad: linear-gradient(var(--zz-accent), var(--zz-accent-2));
+  --zz-accent-glow: 0 1px 2px var(--zz-hover);
+  /* 点睛色：当前章序号、当前导航图标等极少量强调 */
+  --zz-highlight: var(--zz-decide);
   --zz-decide-glow:
     0 1px 0 var(--zz-decide-inset) inset,
     0 6px 14px -4px color-mix(in srgb, var(--zz-decide) 45%, transparent);

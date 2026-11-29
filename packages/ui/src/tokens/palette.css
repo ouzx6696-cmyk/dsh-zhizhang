@@ -1,97 +1,97 @@
 /*
  * 原始色板：全仓唯一允许写颜色字面量的地方。
- * 风格体系：「织章 Studio」— 冷调中性浅色 (Day) / 石墨深色 (Night)，靛紫品牌色；稿纸保持纯白/夜读。
+ * 风格体系：「织章 · 纸感极简」— 暖白纸面 (Day) / 暖炭夜读 (Night)；墨色为主操作，橙色只作点睛与裁决。
  * 语义层（semantic.css）只引用这里的值；组件与页面只引用 --zz-* 语义令牌。
  */
 :root {
   /* 柔和浅色（Day）：温润石纸底 + 丝质浮卡 + 精装暖白稿纸 */
-  --zz-raw-day-bg: #f4f5f8;
-  --zz-raw-day-desk: #eef0f4;
+  --zz-raw-day-bg: #fbfaf7;
+  --zz-raw-day-desk: #f4f2ee;
   --zz-raw-day-surface: #ffffff;
-  --zz-raw-day-s1: #f8f9fb;
-  --zz-raw-day-s2: #f0f2f6;
-  --zz-raw-day-s3: #e6e9ef;
+  --zz-raw-day-s1: #f7f5f1;
+  --zz-raw-day-s2: #efece6;
+  --zz-raw-day-s3: #e5e1d9;
   --zz-raw-day-paper: #ffffff;
-  --zz-raw-day-text1: #161a23;
-  --zz-raw-day-text2: #4b5363;
-  --zz-raw-day-text3: #8a92a3;
-  --zz-raw-day-title: #0d1018;
-  --zz-raw-day-ink: #1b1f2a;
-  --zz-raw-day-border: rgba(17, 24, 39, 0.08);
-  --zz-raw-day-border-strong: rgba(17, 24, 39, 0.14);
-  --zz-raw-day-hover: rgba(17, 24, 39, 0.04);
-  --zz-raw-day-active: rgba(17, 24, 39, 0.075);
-  --zz-raw-day-mask: rgba(15, 18, 28, 0.38);
-  --zz-raw-day-shadow-1: rgba(16, 24, 40, 0.05);
-  --zz-raw-day-shadow-2: rgba(16, 24, 40, 0.08);
-  --zz-raw-day-shadow-3: rgba(16, 24, 40, 0.16);
-  --zz-raw-day-paper-shadow-a: rgba(16, 24, 40, 0.04);
-  --zz-raw-day-paper-shadow-b: rgba(16, 24, 40, 0.08);
-  --zz-raw-day-sheet-edge: rgba(17, 24, 39, 0.06);
+  --zz-raw-day-text1: #1c1b19;
+  --zz-raw-day-text2: #5f5b55;
+  --zz-raw-day-text3: #9a958d;
+  --zz-raw-day-title: #141311;
+  --zz-raw-day-ink: #262421;
+  --zz-raw-day-border: rgba(28, 27, 25, 0.08);
+  --zz-raw-day-border-strong: rgba(28, 27, 25, 0.15);
+  --zz-raw-day-hover: rgba(28, 27, 25, 0.04);
+  --zz-raw-day-active: rgba(28, 27, 25, 0.075);
+  --zz-raw-day-mask: rgba(20, 19, 17, 0.32);
+  --zz-raw-day-shadow-1: rgba(28, 27, 25, 0.05);
+  --zz-raw-day-shadow-2: rgba(28, 27, 25, 0.08);
+  --zz-raw-day-shadow-3: rgba(28, 27, 25, 0.16);
+  --zz-raw-day-paper-shadow-a: rgba(28, 27, 25, 0.04);
+  --zz-raw-day-paper-shadow-b: rgba(28, 27, 25, 0.08);
+  --zz-raw-day-sheet-edge: rgba(28, 27, 25, 0.07);
 
   /* 暖夜深色（Night）：深暖咖底 + 抬升暖炭浮卡 + 温润夜读稿纸 */
-  --zz-raw-night-bg: #0d0e12;
-  --zz-raw-night-desk: #0a0b0e;
-  --zz-raw-night-surface: #15161c;
-  --zz-raw-night-s1: #181a20;
-  --zz-raw-night-s2: #1f2129;
-  --zz-raw-night-s3: #2a2d37;
-  --zz-raw-night-paper: #1c1d24;
-  --zz-raw-night-text1: #eceef4;
-  --zz-raw-night-text2: #b3b8c6;
-  --zz-raw-night-text3: #7d8495;
-  --zz-raw-night-title: #f6f7fb;
-  --zz-raw-night-ink: #e4e7ef;
-  --zz-raw-night-border: rgba(255, 255, 255, 0.07);
-  --zz-raw-night-border-strong: rgba(255, 255, 255, 0.13);
-  --zz-raw-night-hover: rgba(255, 255, 255, 0.05);
-  --zz-raw-night-active: rgba(255, 255, 255, 0.09);
-  --zz-raw-night-mask: rgba(4, 5, 8, 0.66);
+  --zz-raw-night-bg: #171614;
+  --zz-raw-night-desk: #1d1c19;
+  --zz-raw-night-surface: #211f1c;
+  --zz-raw-night-s1: #1f1d1a;
+  --zz-raw-night-s2: #2a2825;
+  --zz-raw-night-s3: #353330;
+  --zz-raw-night-paper: #211f1c;
+  --zz-raw-night-text1: #ece8e1;
+  --zz-raw-night-text2: #aaa49a;
+  --zz-raw-night-text3: #78736b;
+  --zz-raw-night-title: #f5f2ec;
+  --zz-raw-night-ink: #e4dfd6;
+  --zz-raw-night-border: rgba(255, 250, 240, 0.08);
+  --zz-raw-night-border-strong: rgba(255, 250, 240, 0.15);
+  --zz-raw-night-hover: rgba(255, 250, 240, 0.05);
+  --zz-raw-night-active: rgba(255, 250, 240, 0.09);
+  --zz-raw-night-mask: rgba(6, 5, 4, 0.6);
   --zz-raw-night-shadow-1: rgba(0, 0, 0, 0.3);
   --zz-raw-night-shadow-2: rgba(0, 0, 0, 0.45);
   --zz-raw-night-shadow-3: rgba(0, 0, 0, 0.66);
   --zz-raw-night-paper-shadow-a: rgba(0, 0, 0, 0.32);
   --zz-raw-night-paper-shadow-b: rgba(0, 0, 0, 0.52);
-  --zz-raw-night-sheet-edge: rgba(255, 255, 255, 0.06);
+  --zz-raw-night-sheet-edge: rgba(255, 250, 240, 0.07);
 
   /* 语义状态色：一种颜色一种意思（赭橙=裁决，蓝=运行，绿=完成/新增，红=错误/删除，琥珀=留意） */
-  --zz-raw-decide-day: #e8590c;
-  --zz-raw-decide-day-hover: #d9480f;
+  --zz-raw-decide-day: #c2410c;
+  --zz-raw-decide-day-hover: #a8380a;
   --zz-raw-decide-day-ink: #ffffff;
-  --zz-raw-decide-night: #ff8a4c;
-  --zz-raw-decide-night-hover: #ffa06b;
-  --zz-raw-decide-night-ink: #1a0e06;
+  --zz-raw-decide-night: #f0874a;
+  --zz-raw-decide-night-hover: #f59c66;
+  --zz-raw-decide-night-ink: #171614;
 
-  --zz-raw-run-day: #0b84d6;
-  --zz-raw-run-night: #5cb8f5;
+  --zz-raw-run-day: #3b6fb6;
+  --zz-raw-run-night: #7fa8e0;
 
-  --zz-raw-ok-day: #16a34a;
-  --zz-raw-ok-night: #4ade80;
+  --zz-raw-ok-day: #3f7d4e;
+  --zz-raw-ok-night: #7cc08b;
 
-  --zz-raw-bad-day: #e5484d;
-  --zz-raw-bad-night: #ff7b80;
+  --zz-raw-bad-day: #c0392b;
+  --zz-raw-bad-night: #ec8b7e;
 
-  --zz-raw-warn-day: #d97706;
-  --zz-raw-warn-night: #fbbf24;
+  --zz-raw-warn-day: #b7791f;
+  --zz-raw-warn-night: #e3b65f;
 
   /* 作品封面书脊与按钮微光（原始值仅集中于此） */
-  --zz-raw-cover-a: #7c7ff5;
-  --zz-raw-cover-b: #4f46e5;
-  --zz-raw-cover-ink: #ffffff;
-  --zz-raw-cover-spine: rgba(0, 0, 0, 0.16);
-  --zz-raw-cover-drop: rgba(79, 70, 229, 0.32);
+  --zz-raw-cover-a: #33413b;
+  --zz-raw-cover-b: #1d2522;
+  --zz-raw-cover-ink: #efe9dd;
+  --zz-raw-cover-spine: rgba(0, 0, 0, 0.25);
+  --zz-raw-cover-drop: rgba(0, 0, 0, 0.3);
   --zz-raw-decide-inset-day: rgba(255, 255, 255, 0.26);
 
-  /* 品牌强调色（靛紫）：主按钮、选中态、焦点环、链接 */
-  --zz-raw-accent-day: #5b5bd6;
-  --zz-raw-accent-day-hover: #4c4cc4;
-  --zz-raw-accent-day-2: #7c6df2;
-  --zz-raw-accent-night: #8b8dfb;
-  --zz-raw-accent-night-hover: #a3a4ff;
-  --zz-raw-accent-night-2: #a78bfa;
-  --zz-raw-accent-ink: #ffffff;
-  --zz-raw-accent-ink-night: #0d0e12;
-  --zz-raw-glass-day: rgba(255, 255, 255, 0.72);
-  --zz-raw-glass-night: rgba(21, 22, 28, 0.72);
+  /* 主操作色（墨）：主按钮、选中态、焦点环；在深色下反白 */
+  --zz-raw-accent-day: #1c1b19;
+  --zz-raw-accent-day-hover: #000000;
+  --zz-raw-accent-day-2: #1c1b19;
+  --zz-raw-accent-night: #ece8e1;
+  --zz-raw-accent-night-hover: #ffffff;
+  --zz-raw-accent-night-2: #ece8e1;
+  --zz-raw-accent-ink: #fbfaf7;
+  --zz-raw-accent-ink-night: #171614;
+  --zz-raw-glass-day: rgba(251, 250, 247, 0.86);
+  --zz-raw-glass-night: rgba(23, 22, 20, 0.86);
   --zz-raw-decide-inset-night: rgba(255, 255, 255, 0.22);
 }
