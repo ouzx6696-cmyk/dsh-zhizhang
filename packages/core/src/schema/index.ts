@@ -5,6 +5,7 @@ export {
   int,
   isRecord,
   lit,
+  map,
   nullable,
   num,
   obj,

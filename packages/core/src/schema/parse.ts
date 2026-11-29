@@ -110,6 +110,11 @@ export function lit<const L extends readonly string[]>(...values: L): Parser<L[n
   );
 }
 
+/** 先按 parser 校验，再把结果映射为新值；JSON Schema 沿用原 parser。 */
+export function map<T, U>(parser: Parser<T>, fn: (value: T) => U): Parser<U> {
+  return attach((v, path = "$") => fn(parser(v, path)), { schema: toJsonSchema(parser) });
+}
+
 export function arr<T>(item: Parser<T>, opts?: { max?: number }): Parser<T[]> {
   const schema: JsonSchema = {
     type: "array",

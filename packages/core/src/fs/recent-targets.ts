@@ -1,6 +1,6 @@
 import path from "node:path";
-import { arr, lit, obj, opt, str, type Infer } from "../schema/parse.js";
-import { FORMAT_VERSION, stateSubpath } from "../paths.js";
+import { arr, obj, opt, str, type Infer } from "../schema/parse.js";
+import { FORMAT_VERSION, formatTag, stateSubpath } from "../paths.js";
 import { atomicWrite } from "./atomic.js";
 import { readJson } from "./read.js";
 
@@ -12,7 +12,7 @@ const RecentEntrySchema = obj({
 });
 
 const RecentFileSchema = obj({
-  format: lit(FORMAT_VERSION),
+  format: formatTag,
   items: arr(RecentEntrySchema, { max: 50 }),
 });
 

@@ -128,6 +128,8 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
 
   await tid("view-board").click();
   await expect(tid("board")).toBeVisible();
+  // 看板默认是卷-幕-章“树”视图；章节行在“表格”视图里。
+  await tid("board-mode-table").click();
   await expect(tid("board-row")).toHaveCount(1);
   await tid("view-writing").click();
 });

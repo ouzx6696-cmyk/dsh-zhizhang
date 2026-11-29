@@ -5,13 +5,13 @@ import { sha256 } from "../fs/hash.js";
 import { isEnoent } from "../fs/read.js";
 import { resolveInsideAsync } from "../fs/sandbox.js";
 import type { LockService, ResourceKey } from "../lock/index.js";
-import { FORMAT_VERSION } from "../paths.js";
-import { arr, lit, nullable, obj, record, str, type Parser } from "../schema/parse.js";
+import { formatTag } from "../paths.js";
+import { arr, nullable, obj, record, str, type Parser } from "../schema/parse.js";
 import type { Intent } from "./intent.js";
 
 const IntentSchema: Parser<Intent> = obj(
   {
-    format: lit(FORMAT_VERSION),
+    format: formatTag,
     id: str({ min: 1 }),
     writes: arr(
       obj({

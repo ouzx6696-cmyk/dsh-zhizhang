@@ -1,6 +1,6 @@
 /**
  * 助手对话落盘：<状态目录>/sessions/<目标哈希>/<对话 id>.json + current.json 指针。
- * 只读写 zhizhang/3.0（FORMAT_VERSION）格式；不认识的文件报 storage.format_unsupported。
+ * 写入 zhizhang/3.0（FORMAT_VERSION）格式，兼容读取 zhizhang/2.0；不认识的文件报 storage.format_unsupported。
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
 import type { ConversationItem, Target } from "../shared/views.js";
 import type { AgentMessage, AgentToolCall, ConversationFile, JsonArgs } from "./types.js";
@@ -76,7 +76,7 @@ function parseConversation(raw: string, file: string): ConversationFile {
   }
   if (
     !isRecord(data) ||
-    data.format !== FORMAT_VERSION ||
+    !isReadableFormat(data.format) ||
     typeof data.id !== "string" ||
     !isRecord(data.target) ||
     !Array.isArray(data.messages)

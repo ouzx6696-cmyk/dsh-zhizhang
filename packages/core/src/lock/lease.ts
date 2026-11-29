@@ -6,9 +6,9 @@ import type { Clock } from "../clock.js";
 import { AppError } from "../errors/app-error.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { readJson } from "../fs/read.js";
-import { obj, lit, str, int } from "../schema/index.js";
+import { obj, str, int } from "../schema/index.js";
 import { isPidAlive, withWriteLock, type ResourceKey } from "./write-lock.js";
-import { FORMAT_VERSION, WORKSPACE_META_DIR } from "../paths.js";
+import { FORMAT_VERSION, formatTag, WORKSPACE_META_DIR } from "../paths.js";
 
 export interface Lease {
   readonly root: string;
@@ -17,7 +17,7 @@ export interface Lease {
 }
 
 const LeaseSchema = obj({
-  format: lit(FORMAT_VERSION),
+  format: formatTag,
   owner: str(),
   pid: int(),
   host: str(),

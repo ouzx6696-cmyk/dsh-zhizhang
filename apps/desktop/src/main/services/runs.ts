@@ -7,7 +7,7 @@ import path from "node:path";
 import { AppError, classify, type ErrorCode } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
 import type { RunRecord } from "@zhizhang/core/pipeline";
 import { isRecord } from "@zhizhang/core/schema";
 import type { RunDetail, RunSummary, Target } from "../../shared/views.js";
@@ -33,7 +33,7 @@ const RUN_STATES = new Set([
 function isRunDetail(data: unknown): data is RunDetail {
   return (
     isRecord(data) &&
-    data.format === FORMAT_VERSION &&
+    isReadableFormat(data.format) &&
     typeof data.id === "string" &&
     typeof data.kind === "string" &&
     typeof data.state === "string" &&

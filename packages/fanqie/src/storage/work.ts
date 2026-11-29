@@ -3,11 +3,11 @@ import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, int, lit, num, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 
 export const WorkMetaSchema = obj({
-  format: lit(FORMAT_VERSION),
+  format: formatTag,
   id: str({ min: 1 }),
   title: str({ min: 1, max: 100 }),
   created: str({ min: 1 }),

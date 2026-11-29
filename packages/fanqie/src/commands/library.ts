@@ -10,7 +10,7 @@ import {
   readTextIfExists,
 } from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import {
   auditTechniqueCards,
@@ -27,7 +27,7 @@ const ReferenceBindingItemSchema = obj({
 });
 
 const ReferenceBindingsSchema = obj({
-  format: lit(FORMAT_VERSION),
+  format: formatTag,
   bindings: arr(ReferenceBindingItemSchema),
 });
 

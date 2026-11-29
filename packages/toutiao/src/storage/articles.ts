@@ -10,18 +10,21 @@ import {
 } from "@zhizhang/core/fs";
 import { commitIntent } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
-import { arr, bool, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
+import { arr, bool, type Infer, lit, map, obj, opt, str } from "@zhizhang/core/schema";
 import {
   assertArticleTransition,
   FIXED_DELIVERY_ENDING,
   type ArticleStatus,
 } from "../domain/status.js";
 
+/** 2.x 的体裁旧名，读取时统一为“短图文”，下次写 meta 即落盘为新名。 */
+const LEGACY_GENRES: Readonly<Record<string, string>> = { 快图文: "短图文", 深图文: "短图文" };
+
 export const ArticleMetaSchema = obj({
-  format: lit(FORMAT_VERSION),
+  format: formatTag,
   id: str({ min: 1 }),
-  genre: str({ min: 1 }),
+  genre: map(str({ min: 1 }), (genre) => LEGACY_GENRES[genre] ?? genre),
   driver: str({ min: 1 }),
   line: opt(str({ max: 120 })),
   tags: opt(arr(str({ min: 1, max: 40 }), { max: 20 })),

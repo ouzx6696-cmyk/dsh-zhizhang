@@ -13,10 +13,12 @@
   - 新增 `@zhizhang/core/fs` 乐观锁基元 `contentRevision` / `assertRevisionMatch`，统一章节定稿、候选编辑与头条草稿保存的版本冲突检查；
   - 新增 `@zhizhang/core/methods` 助手工具工厂 `createReadMethodTool()`，统一番茄与头条只读方法查阅工具。
 - **`zhizhang/3.0` 洁净格式升级**：全仓版本号升级至 `3.0.0`，磁盘格式升级至 `FORMAT_VERSION = "zhizhang/3.0"`，清除头条 `快图文` / `深图文` 等旧版兼容别名。
+- **2.x 写作文件夹平滑升级**：所有磁盘文件的 `format` 字段改由 `formatTag` 解析，`zhizhang/2.0` 仍可读取并在下次写入时落盘为 `zhizhang/3.0`（作品、头条文章、设定集、意图日志、占用锁、最近打开、对话记录、运行记录、密钥文件），写作文件夹标记 `root.json` 打开时自动升级；头条旧体裁名 `快图文` / `深图文` 读取时统一为 `短图文`。新增 `test/unit/format-legacy.test.mjs`。
+- **发版前修复**：桌面 e2e 看板用例适配默认“树”视图；`[G-assets]` 只检查 git 跟踪文件，旧版本残留的 `__pycache__` 不再让本地 `check` 失败；清除 `core/methods/tool.ts` 两条 lint 警告。
 
 ### 模块化收口、CSS 整洁与类型加固
 - **长文件拆分与样式模块整理**：拆分 `pi-adapter.ts` → `pi-messages.ts`、`WorkflowStartForm.tsx` → `useWorkflowStartState.ts`、`studio-pages.css` → `command-palette.css` 与 `studio-library.css` → `technique-card.css`，消除全部接近 400 行边界的拥挤模块，保持全仓 `0` 个 `[G-size]` 提示。
-- **类型断言再收紧**：消除 `status.ts`、`health/index.ts`、`ledger/index.ts`、`prefs.ts`、`http-io.ts`、`web-server.ts` 等 12 处可避免的 `as` 断言，将 `scripts/any-baseline.json` 中 `as` 门禁基线从 `97` 进一步收紧至 `84`，并新增 `test/unit/core-primitives.test.mjs` 单元测试（全仓测试增至 `135` 项）。
+- **类型断言再收紧**：消除 `status.ts`、`health/index.ts`、`ledger/index.ts`、`prefs.ts`、`http-io.ts`、`web-server.ts` 等 12 处可避免的 `as` 断言，将 `scripts/any-baseline.json` 中 `as` 门禁基线从 `97` 进一步收紧至 `84`，并新增 `test/unit/core-primitives.test.mjs` 单元测试（全仓测试增至 `137` 项）。
 
 ## 2.3.1
 

@@ -1,6 +1,6 @@
 import { readTextIfExists } from "../fs/read.js";
 import { sha256 } from "../fs/hash.js";
-import { FORMAT_VERSION } from "../paths.js";
+import { FORMAT_VERSION, isReadableFormat } from "../paths.js";
 import { obj, opt, str } from "../schema/parse.js";
 
 const DeliveryMarkerSchema = obj(
@@ -16,7 +16,7 @@ export async function isAlreadyDelivered(markerFile: string, runId: string): Pro
   if (!existing) return false;
   try {
     const parsed = DeliveryMarkerSchema(JSON.parse(existing), markerFile);
-    return parsed.format === FORMAT_VERSION && parsed.runId === runId;
+    return isReadableFormat(parsed.format) && parsed.runId === runId;
   } catch {
     return false;
   }

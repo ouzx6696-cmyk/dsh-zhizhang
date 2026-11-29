@@ -25,15 +25,6 @@ export interface ReadMethodToolConfig {
   maxChars?: number;
 }
 
-const BaseMethodArgs = obj({
-  stage: desc(str({ min: 1 }), "阶段 id 或简称"),
-});
-
-const PacedMethodArgs = obj({
-  stage: desc(str({ min: 1 }), "阶段 id 或简称"),
-  pace: desc(opt(lit("fast", "steady", "slow")), "可选节奏档位"),
-});
-
 /** 构建标准只读方法查阅工具（统一解析方案目录、阶段别名、节奏变体与截断）。 */
 export function createReadMethodTool(config: ReadMethodToolConfig): ToolDefinition {
   const maxChars = config.maxChars ?? 8000;
@@ -75,7 +66,7 @@ export function createReadMethodTool(config: ReadMethodToolConfig): ToolDefiniti
       params,
       roles: ["assistant"],
       readonly: true,
-      async run(args: Infer<typeof PacedMethodArgs>, ctx: ToolCtx) {
+      async run(args: Infer<typeof params>, ctx: ToolCtx) {
         return resolveAndRead(args.stage, args.pace, ctx);
       },
     });
@@ -90,7 +81,7 @@ export function createReadMethodTool(config: ReadMethodToolConfig): ToolDefiniti
     params,
     roles: ["assistant"],
     readonly: true,
-    async run(args: Infer<typeof BaseMethodArgs>, ctx: ToolCtx) {
+    async run(args: Infer<typeof params>, ctx: ToolCtx) {
       return resolveAndRead(args.stage, undefined, ctx);
     },
   });

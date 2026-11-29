@@ -1,4 +1,4 @@
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { formatTag } from "@zhizhang/core/paths";
 import { arr, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 
 export const BookPipelineReq = obj({
@@ -111,7 +111,7 @@ export const BookCardSchema = obj({
 
 export const BookCardFileSchema = obj(
   {
-    format: lit(FORMAT_VERSION),
+    format: formatTag,
     title: str({ min: 1 }),
     genre: str({ min: 1 }),
     hook: str({ min: 1 }),

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -296,19 +297,39 @@ if (!/PASS_SCORE\s*=\s*84/.test(rulesTs) || !/TITLE_MAX\s*=\s*34/.test(rulesTs))
   );
 }
 
-// 7b. G-assets: forbid legacy packages/*/skill directories and .py files under packages/ or desktop resources
-for (const mode of ["fanqie", "toutiao"]) {
-  const legacySkillDir = path.join(ROOT, "packages", mode, "skill");
-  if (fs.existsSync(legacySkillDir)) {
-    errors.push(`[G-assets] Forbidden legacy directory packages/${mode}/skill`);
+// 7b. G-assets: forbid legacy packages/*/skill directories and .py files under packages/ or desktop resources.
+// 只检查 git 跟踪的文件：旧版本拉取后残留的、已被忽略的 __pycache__ 等不应让本地 check 失败。
+function trackedFiles(dirs) {
+  try {
+    return execFileSync("git", ["ls-files", "-z", "--", ...dirs], {
+      cwd: ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .split("\0")
+      .filter(Boolean);
+  } catch {
+    return undefined;
   }
 }
-const strayPyFiles = [
-  ...walk(path.join(ROOT, "packages"), [".py"]),
-  ...walk(path.join(ROOT, "apps/desktop/resources"), [".py"]),
-];
-for (const pyFile of strayPyFiles) {
-  errors.push(`[G-assets] Forbidden Python asset file: ${toPosix(path.relative(ROOT, pyFile))}`);
+const assetScanDirs = ["packages", "apps/desktop/resources"];
+const trackedAssets = trackedFiles(assetScanDirs);
+if (trackedAssets) {
+  for (const rel of trackedAssets) {
+    const legacy = /^packages\/(fanqie|toutiao)\/skill\//.exec(rel);
+    if (legacy)
+      errors.push(`[G-assets] Forbidden legacy file under packages/${legacy[1]}/skill: ${rel}`);
+    else if (rel.endsWith(".py")) errors.push(`[G-assets] Forbidden Python asset file: ${rel}`);
+  }
+} else {
+  for (const mode of ["fanqie", "toutiao"]) {
+    if (fs.existsSync(path.join(ROOT, "packages", mode, "skill"))) {
+      errors.push(`[G-assets] Forbidden legacy directory packages/${mode}/skill`);
+    }
+  }
+  for (const pyFile of assetScanDirs.flatMap((dir) => walk(path.join(ROOT, dir), [".py"]))) {
+    errors.push(`[G-assets] Forbidden Python asset file: ${toPosix(path.relative(ROOT, pyFile))}`);
+  }
 }
 
 // 8. G-css: forbid --ui-/--wb- and hex colors in non-token CSS files
