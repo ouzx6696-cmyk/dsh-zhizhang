@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/workbench",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "sideEffects": [
@@ -11,7 +11,6 @@
     "./contract": "./src/contract/index.ts",
     "./client": "./src/client/index.ts",
     "./editor": "./src/editor/index.ts",
-    "./manuscript": "./src/manuscript/index.ts",
     "./styles.css": "./src/client/styles.css"
   },
   "dependencies": {
