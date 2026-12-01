@@ -70,6 +70,20 @@ test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies
 
   assert.equal(COMMAND_POLICY["fanqie.book.export"].access, "write");
   assert.equal(COMMAND_POLICY["toutiao.article.export"].access, "write");
+
+  // 契约层会被渲染器打包引入：禁止运行期导入仅限 Node 的子路径
+  const nodeOnlyImportRe =
+    /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["'](?:node:|@zhizhang\/(?:fanqie\/(?:storage|bible|context)|toutiao\/(?:rules|storage)|core\/(?:fs|lock|journal|methods|model|pipeline|paths)))/m;
+  const contractDir = path.join(ROOT, "packages/workbench/src/contract");
+  for (const entry of fs.readdirSync(contractDir)) {
+    if (!entry.endsWith(".ts")) continue;
+    const src = fs.readFileSync(path.join(contractDir, entry), "utf8");
+    assert.equal(
+      nodeOnlyImportRe.test(src),
+      false,
+      `${entry} must not have runtime imports from Node-only subpaths`,
+    );
+  }
 });
 
 test("stage-map.json exists and fanqie/toutiao default profiles have zero missing or truncated methods", async () => {

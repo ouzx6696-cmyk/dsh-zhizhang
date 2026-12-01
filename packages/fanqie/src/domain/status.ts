@@ -3,6 +3,9 @@ import { AppError } from "@zhizhang/core/errors";
 export const CHAPTER_STATUSES = ["planned", "drafting", "drafted", "reviewed", "final"] as const;
 export type ChapterStatus = (typeof CHAPTER_STATUSES)[number];
 
+export const WORK_SCALES = ["short", "medium", "long"] as const;
+export type WorkScale = (typeof WORK_SCALES)[number];
+
 export const CHAPTER_STATUS_LABELS: Record<ChapterStatus, string> = {
   planned: "待规划",
   drafting: "草稿",

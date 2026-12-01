@@ -8,10 +8,22 @@ import { transformSync } from "esbuild";
 const ROOT = process.cwd();
 const CACHE = process.env.ZHIZHANG_TEST_CACHE || path.join(os.tmpdir(), "zhizhang-test-ts-shared");
 const compiled = new Map();
+const pkgExports = new Map();
+
+function readPkgExports(name) {
+  if (!pkgExports.has(name)) {
+    const pkgPath = path.join(ROOT, "packages", name, "package.json");
+    const parsed = fs.existsSync(pkgPath) ? JSON.parse(fs.readFileSync(pkgPath, "utf8")) : {};
+    pkgExports.set(name, parsed.exports ?? {});
+  }
+  return pkgExports.get(name);
+}
 
 function resolveSource(specifier, from) {
   if (specifier.startsWith("@zhizhang/")) {
     const [name, ...parts] = specifier.slice("@zhizhang/".length).split("/");
+    const target = readPkgExports(name)[parts.length ? `./${parts.join("/")}` : "."];
+    if (typeof target === "string") return path.resolve(ROOT, "packages", name, target);
     const entry = path.join(ROOT, "packages", name, "src", ...parts);
     if (fs.existsSync(`${entry}.ts`)) return `${entry}.ts`;
     return path.join(entry, "index.ts");
