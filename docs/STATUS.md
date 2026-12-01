@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 类型检查 + 代码规范 + 格式 + 架构守卫 | `npm run check` | 通过（`tsc -b` 零错误、`eslint --max-warnings=0` 零警告、`prettier` 全合规、`guard.mjs` 零提示） |
 | 资产清单与引用完整性 | `npm run assets -- check` | 通过（`schemaVersion: 3`，唯一真源 `profiles/default/` 51 份资产哈希与 `stage-map.json` 切片全有效，零旧版 `skill/` 与 `.py` 文件） |
-| 自动化测试（Node） | `npm test` | 通过（`13` 份聚合套件：单元测试 `7` 份 + 引擎集成测试 `6` 份，共 `95` 项测试，`0` 失败） |
+| 自动化测试（Node） | `npm test` | 通过（`13` 份聚合套件：单元测试 `7` 份 + 引擎集成测试 `6` 份，共 `96` 项测试，`0` 失败） |
 | Web 预览与全仓构建 | `npm run build` | 通过（全仓 TS 包 + `apps/desktop/out/web` + `apps/desktop/out/server`） |
 | Electron 桌面端构建与暂存 | `npm run desktop:build` | 通过（主进程 + 预加载 + 渲染层 + 离线字体与写作资源暂存） |
 

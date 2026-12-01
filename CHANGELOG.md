@@ -17,7 +17,7 @@
 
 ### 静态守卫升级、测试整合与文档体系重构
 - **AST 守卫与零超长文件**：`scripts/guard.mjs` 引入 TypeScript AST 真实非 `const` `as` 断言统计并将全仓基线从 `84` 收紧至 `17`，清理未用导出与死 CSS，维持全仓 0 个 `[G-size]` 超限警告与 `as=17` / `any=0` / `!=0` / `!=:0` / `main=0` / `unused=0`。
-- **测试体系精简重构**：将 36 个碎片化测试文件合并重构为 13 个高内聚测试套件（`test/unit/` 7 份 + `test/engine/` 6 份，共 95 项测试），并在 Electron E2E（`test/desktop/ui.spec.mjs`）接入 `@axe-core/playwright` 可访问性审计。
+- **测试体系精简重构**：将 36 个碎片化测试文件合并重构为 13 个高内聚测试套件（`test/unit/` 7 份 + `test/engine/` 6 份，共 96 项测试），并在 Electron E2E（`test/desktop/ui.spec.mjs`）接入 `@axe-core/playwright` 可访问性审计。
 - **全仓文档体系重构**：重建并对齐 6 份核心文档职责边界（[README](README.md)、[使用指南](docs/USER-GUIDE.md)、[写作方法论](docs/WRITING.md)、[系统架构](docs/ARCHITECTURE.md)、[项目状态](docs/STATUS.md)、[更新日志](CHANGELOG.md)），同步「纸感极简」交互、安全边界与 `3.2.0` 实测基线。
 
 ## 3.1.0
