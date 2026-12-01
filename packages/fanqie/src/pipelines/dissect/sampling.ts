@@ -4,6 +4,7 @@
  */
 
 import { locateQuote, type QuoteLocateResult, type QuoteLocateStatus } from "@zhizhang/core/text";
+import { countChineseWords } from "../../domain/chapter.js";
 
 const CHAPTER_PAT =
   /^\s*(?:#{1,4}\s*)?(序章|楔子|引子|尾声|番外.*|C\d{3,4}[\s·:：].*|第[零一二三四五六七八九十百千万0-9]{1,6}[章节回幕折]\s*.*)$/;
@@ -70,7 +71,7 @@ export function scanSourceChapters(text: string): ScannedChapter[] {
       title: h.title,
       startLine,
       endLine,
-      charCount: body.replace(/\s+/g, "").length,
+      charCount: countChineseWords(body),
       hookType: classifyHook(tail),
       body,
     };
@@ -86,7 +87,7 @@ export function stratifiedSampleSource(
   maxChunks = 10,
   chunkSize = 4000,
 ): SamplingReport {
-  const totalChars = text.replace(/\s+/g, "").length;
+  const totalChars = countChineseWords(text);
   const chapters = scanSourceChapters(text);
 
   if (chapters.length > 0) {
@@ -128,12 +129,19 @@ export function stratifiedSampleSource(
       ordered.length === chapters.length && ordered.every((c) => c.body.length <= chunkSize)
         ? "full"
         : "sampled";
+    const sample =
+      readScope === "full"
+        ? chunks.join("\n\n")
+        : (() => {
+            const perChunk = Math.max(800, Math.floor(18000 / Math.max(1, chunks.length)));
+            return chunks.map((c) => c.slice(0, perChunk)).join("\n\n---\n\n");
+          })();
     return {
       totalChars,
       chapterCount: chapters.length,
       sampledCount: ordered.length,
       readScope,
-      sample: chunks[0]?.slice(0, 2200) ?? text.slice(0, 2000),
+      sample: sample || text,
       chunks,
       hookSummary,
     };
@@ -144,12 +152,19 @@ export function stratifiedSampleSource(
     chunks.push(text.slice(i, i + chunkSize));
   }
   const readScope = chunks.length * chunkSize >= text.length ? "full" : "sampled";
+  const sample =
+    readScope === "full"
+      ? text
+      : (() => {
+          const perChunk = Math.max(800, Math.floor(18000 / Math.max(1, chunks.length)));
+          return chunks.map((c) => c.slice(0, perChunk)).join("\n\n---\n\n");
+        })();
   return {
     totalChars,
     chapterCount: 0,
     sampledCount: chunks.length,
     readScope,
-    sample: text.slice(0, 2000),
+    sample,
     chunks,
     hookSummary: "片段样章（未检测到卷章标题）",
   };

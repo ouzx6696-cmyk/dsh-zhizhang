@@ -7,12 +7,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { resolveInsideAsync } from "@zhizhang/core/fs";
+import { WEB_CONTENT_SECURITY_POLICY } from "../main/csp.js";
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": WEB_CONTENT_SECURITY_POLICY,
 };
 
 const MIME_TYPES: Record<string, string> = {
@@ -38,6 +41,7 @@ export function runNodeBackup(script: string, args: string[], signal: AbortSigna
     let stderr = "";
     const stop = () => child.kill();
     signal.addEventListener("abort", stop, { once: true });
+    child.stdout.resume();
     child.stderr.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString("utf8")).slice(-32768);
     });
@@ -67,22 +71,27 @@ export function isSameOriginRequest(req: IncomingMessage): boolean {
   } catch {
     return false;
   }
-  const forwarded = req.headers["x-forwarded-host"];
   const allowedHosts = new Set<string>();
   const rawHost = req.headers.host;
   if (typeof rawHost === "string" && rawHost.trim()) {
     allowedHosts.add(rawHost.trim().toLowerCase());
   }
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    for (const part of forwarded.split(",")) {
-      const h = part.trim().toLowerCase();
-      if (h) allowedHosts.add(h);
+  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
+    const forwarded = req.headers["x-forwarded-host"];
+    if (typeof forwarded === "string" && forwarded.trim()) {
+      for (const part of forwarded.split(",")) {
+        const h = part.trim().toLowerCase();
+        if (h) allowedHosts.add(h);
+      }
     }
   }
   return allowedHosts.has(originHost);
 }
 
-export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+export async function readJsonBody(
+  req: IncomingMessage,
+  maxBytes: number = MAX_BODY_BYTES,
+): Promise<unknown> {
   const contentType = req.headers["content-type"] ?? "";
   if (contentType && !contentType.toLowerCase().includes("application/json")) {
     throw new AppError("ipc.invalid_args", "RPC 请求须使用 application/json");
@@ -92,8 +101,8 @@ export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     total += buf.length;
-    if (total > MAX_BODY_BYTES) {
-      throw new AppError("input.invalid", "请求体过大", { maxBytes: MAX_BODY_BYTES });
+    if (total > maxBytes) {
+      throw new AppError("input.invalid", "请求体过大", { maxBytes });
     }
     chunks.push(buf);
   }
@@ -106,12 +115,18 @@ export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-export function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+export function sendJson(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  extraHeaders?: Record<string, string | string[]>,
+): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -121,7 +136,7 @@ export async function serveStatic(
   pathname: string,
   res: ServerResponse,
 ): Promise<void> {
-  let decoded = pathname;
+  let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {

@@ -45,6 +45,7 @@ export function createUpdaterAdapter(
   version: string,
   driver: UpdateDriver,
   emit: (event: DesktopEvent) => void,
+  onInstallStart?: () => void,
 ): UpdaterAdapter {
   driver.autoDownload = false;
   driver.autoInstallOnAppQuit = true;
@@ -143,6 +144,7 @@ export function createUpdaterAdapter(
       }
       if (action === "install") {
         if (current.state === "ready") {
+          onInstallStart?.();
           setImmediate(() => driver.quitAndInstall(false, true));
         }
         return current;
@@ -155,9 +157,10 @@ export function createUpdaterAdapter(
 export async function createElectronUpdater(
   version: string,
   emit: (event: DesktopEvent) => void,
+  onInstallStart?: () => void,
 ): Promise<UpdaterAdapter> {
   // The CommonJS entry exposes autoUpdater through a lazy getter on module.exports.
   const { default: updater } = await import("electron-updater");
   const driver: UpdateDriver = updater.autoUpdater;
-  return createUpdaterAdapter(version, driver, emit);
+  return createUpdaterAdapter(version, driver, emit, onInstallStart);
 }

@@ -67,9 +67,15 @@ export const BUZZ_WORDS = [
 export const IDENTITY_LEAK = [
   "作为AI",
   "作为一个AI",
+  "作为一名AI",
+  "作为人工智能",
+  "作为大语言模型",
+  "作为语言模型",
+  "作为一个语言模型",
   "我是AI",
   "由AI生成",
   "AI生成",
+  "AI模型",
   "语言模型",
   "AI助手",
   "人工智能助手",
@@ -112,7 +118,7 @@ export const HUMAN_MARKERS = [
   "……",
 ] as const;
 
-export const PARTICLE_RE = /[吧呢啊呗嘛哦呀哈嘿嗯](?=[，。！？…””’\s,.!?]|$)/g;
+export const PARTICLE_RE = /[吧呢啊呗嘛哦呀哈嘿嗯](?=[，。！？…”’\s,.!?]|$)/g;
 
 export const T1_PATTERNS: ReadonlyArray<readonly [string, string]> = [
   ["不是[^。！？\\n]{0,14}而是", "不是A而是B"],
@@ -178,6 +184,6 @@ export const PUNCT_RULES: ReadonlyArray<readonly [RegExp, string, string]> = [
   [/[~～]/g, "波浪号", "范围写“到”或“至”，如“1100到1400字”"],
   [/(?<!…)…(?!…)|\.{3,}|。{2,}/g, "省略号不规范", "省略号是两个“…”连写：……"],
   [/(?<!—)—(?!—)|--+/g, "破折号不规范", "破折号是两个“—”连写：——"],
-  [/[·•●○■□▲△★☆◆◇→←↑↓√×※✓✔❌⭐️✨]/g, "装饰符号", "正文不用符号做列表或点缀，换成文字"],
+  [/[·•●○■□▲△★☆◆◇→←↑↓√×※✓✔❌⭐✨]/gu, "装饰符号", "正文不用符号做列表或点缀，换成文字"],
   [/\*|(?<!#)#(?!#)/g, "Markdown 残留", "去掉 * 和单个 #，加粗与标题交给编辑器"],
 ];

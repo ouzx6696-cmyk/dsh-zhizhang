@@ -1,4 +1,6 @@
 import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import type { ChapterInspectMetrics } from "../../domain/inspect.js";
+import type { BookPace } from "../../domain/pace.js";
 
 export const WritingBriefSchema = obj({
   goal: opt(str({ max: 600 })),
@@ -79,6 +81,8 @@ export interface GateReport {
   wordCount: number;
   reasons: string[];
   hits: string[];
+  metrics?: ChapterInspectMetrics;
+  hints?: string[];
 }
 
 export interface RouteCandidateRecord {
@@ -110,7 +114,8 @@ export interface ChapterRunResult {
 export interface ChapterPipelineState extends Record<string, unknown> {
   outlineText?: string;
   grade?: "economy" | "standard" | "premium";
-  pace?: "fast" | "steady" | "slow";
+  pace?: BookPace;
+  mechanicalHints?: string;
   beats?: BeatsOutput;
   passingDrafts?: Array<{
     draft: DraftOutput;

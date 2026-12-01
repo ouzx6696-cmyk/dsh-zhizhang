@@ -3,6 +3,7 @@ import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, resolveResourcePath, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
+import { estimateTokensRaw } from "@zhizhang/core/model";
 import type {
   ContextBlock,
   ContextPacket,
@@ -12,10 +13,11 @@ import type {
 } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
 import { int, obj, opt, parseJson, str, type Infer } from "@zhizhang/core/schema";
-import { createBibleStore } from "../../bible/store.js";
-import type { PendingItem } from "../../bible/types.js";
+import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
+import { createBibleStore, type ProposeOpMeta } from "../../bible/store.js";
+import type { BibleOp, PendingItem, Provenance } from "../../bible/types.js";
 import { listChapters } from "../../commands/chapter.js";
-import { parseChapterMarkdown } from "../../domain/chapter.js";
+import { chapterPositionFromId, parseChapterMarkdown } from "../../domain/chapter.js";
 import {
   deltaToBibleOp,
   ExtractedDeltaSchema,
@@ -31,6 +33,12 @@ export const LedgerReq = obj({
 
 export type LedgerInput = Infer<typeof LedgerReq>;
 
+export interface PlannedBibleProposal {
+  ops: BibleOp[];
+  metaList: ProposeOpMeta[];
+  from: Provenance;
+}
+
 export interface LedgerResult {
   chapterId: string;
   position: number;
@@ -40,6 +48,7 @@ export interface LedgerResult {
   droppedCount: number;
   opsCount: number;
   pending: PendingItem[];
+  proposal?: PlannedBibleProposal;
   chapterSummary?: string;
 }
 
@@ -73,7 +82,7 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       state: {},
       clock,
       lock: env?.lock,
-      budget: env?.budget,
+      contextTokens: env?.contextTokens,
       profileId: env?.profileId,
       profile: env?.profile,
       profileRoots: env?.profileRoots,
@@ -99,14 +108,12 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       const listed = existing
         ? undefined
         : (await listChapters(ctx.target.path)).find((c) => c.id === req.chapterId);
-      const parsedFromId = Number(/\d+/.exec(req.chapterId)?.[0]);
+      const parsedFromId = chapterPositionFromId(req.chapterId);
       const position =
         req.position ??
         existing?.position ??
         (listed && listed.position > 0 ? listed.position : undefined) ??
-        (Number.isFinite(parsedFromId) && parsedFromId > 0
-          ? parsedFromId
-          : bible.chapters.length + 1);
+        (parsedFromId > 0 ? parsedFromId : bible.chapters.length + 1);
       return {
         body: doc.body,
         title: doc.meta.title || req.chapterId,
@@ -128,17 +135,18 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
         layer: 2,
         text: prepared.directoryText,
         required: false,
-        tokens: Math.ceil(prepared.directoryText.length / 2),
+        tokens: estimateTokensRaw(prepared.directoryText),
         reason: "已有实体与未结伏笔目录（精准复用ID）",
         source: { kind: "bible", ref: "directory" },
       });
     }
+    const chapterText = `# ${prepared.title}\n\n${prepared.body}`;
     const chapterBlock: ContextBlock = {
       id: "ledger-chapter",
       layer: 0,
-      text: `# ${prepared.title}\n\n${prepared.body}`,
+      text: chapterText,
       required: true,
-      tokens: Math.ceil(prepared.body.length / 2),
+      tokens: estimateTokensRaw(chapterText),
       reason: "记账目标章节正文",
       source: { kind: "chapter", ref: req.chapterId },
     };
@@ -150,14 +158,16 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       estimate: prefixBlocks.reduce((sum, b) => sum + b.tokens, chapterBlock.tokens),
     };
 
-    // 1. extract (结合既有实体/伏笔目录抽取账本增量 + 本章摘要与章末交接卡)
     const extracted = await runner.stage(ledgerExtractStage, packet);
 
-    // 2. locate (核验每条引文；未定位项标注保留)
     const located = await runner.local("locate", async () => {
+      const normBody = normalizeQuoteWhitespace(prepared.body);
       const items = extracted.deltas.map((delta) => ({
         delta,
-        isLocated: Boolean(delta.quote && prepared.body.includes(delta.quote)),
+        isLocated: Boolean(
+          delta.quote &&
+          (prepared.body.includes(delta.quote) || hasNormalizedQuote(normBody, delta.quote)),
+        ),
       }));
       const locatedCount = items.filter((item) => item.isLocated).length;
       return {
@@ -167,55 +177,52 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       };
     });
 
-    // 3. bible.propose（含可选 chapter.record 交接卡，驱动 L1/L4/L5 上下文自更新）
-    const pending = await runner.local("propose", async () => {
-      const nowIso = clock.iso();
-      const built = located.items.map(({ delta, isLocated }) =>
-        deltaToBibleOp(delta, prepared.position, ctx.runId, nowIso, isLocated, prepared.bible),
-      );
-      const summaryText = extracted.chapterSummary?.trim();
-      if (summaryText) {
-        const handoff = extracted.handoff;
-        built.push({
-          op: {
-            type: "chapter.record",
-            record: {
-              chapter: req.chapterId,
-              position: prepared.position,
-              revision: prepared.revision,
-              summary: summaryText,
-              handoff: {
-                ending: handoff?.ending ?? summaryText,
-                openQuestions: handoff?.openQuestions ?? [],
-                positions: handoff?.positions ?? {},
-                carried: handoff?.carried ?? [],
+    const proposal = await runner.local(
+      "build-proposal",
+      async (): Promise<PlannedBibleProposal> => {
+        const nowIso = clock.iso();
+        const built = located.items.map(({ delta, isLocated }) =>
+          deltaToBibleOp(delta, prepared.position, ctx.runId, nowIso, isLocated, prepared.bible),
+        );
+        const summaryText = extracted.chapterSummary?.trim();
+        if (summaryText) {
+          const handoff = extracted.handoff;
+          built.push({
+            op: {
+              type: "chapter.record",
+              record: {
+                chapter: req.chapterId,
+                position: prepared.position,
+                revision: prepared.revision,
+                summary: summaryText,
+                handoff: {
+                  ending: handoff?.ending ?? summaryText,
+                  openQuestions: handoff?.openQuestions ?? [],
+                  positions: handoff?.positions ?? {},
+                  carried: handoff?.carried ?? [],
+                },
+                hook: handoff?.hook ?? "",
+                emotion: handoff?.emotion ?? "",
               },
-              hook: handoff?.hook ?? "",
-              emotion: handoff?.emotion ?? "",
             },
+            meta: {
+              located: true,
+              settlement: "settle_long_term",
+            },
+          });
+        }
+        return {
+          ops: built.map((b) => b.op),
+          metaList: built.map((b) => b.meta),
+          from: {
+            source: "ledger",
+            run: ctx.runId,
+            chapter: prepared.position,
+            at: nowIso,
           },
-          meta: {
-            located: true,
-            settlement: "settle_long_term",
-          },
-        });
-      }
-      if (built.length === 0) {
-        const empty: PendingItem[] = [];
-        return empty;
-      }
-      return bibleStore.propose(
-        ctx.target.path,
-        built.map((b) => b.op),
-        {
-          source: "ledger",
-          run: ctx.runId,
-          chapter: prepared.position,
-          at: nowIso,
-        },
-        built.map((b) => b.meta),
-      );
-    });
+        };
+      },
+    );
 
     return {
       chapterId: req.chapterId,
@@ -224,14 +231,17 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
       locatedCount: located.locatedCount,
       unlocatedCount: located.unlocatedCount,
       droppedCount: 0,
-      opsCount: pending.length,
-      pending,
+      opsCount: proposal.ops.length,
+      pending: [],
+      proposal,
       ...(extracted.chapterSummary?.trim()
         ? { chapterSummary: extracted.chapterSummary.trim() }
         : {}),
     };
   },
   async deliver(res, ctx): Promise<DeliveryReceipt> {
+    const clock = ctx.clock ?? systemClock;
+    const lock = ctx.lock ?? createLockService(clock);
     const bibleDir = path.join(ctx.target.path, "bible");
     const pendingFile = path.join(bibleDir, "pending.json");
     const marker = path.join(bibleDir, `${ctx.runId}.marker.json`);
@@ -244,6 +254,17 @@ export const ledgerPipeline: PipelineDefinition<LedgerInput, LedgerResult> = {
         contentHash: sha256(summaryPayload),
         summary: "已幂等交付记账结果",
       };
+    }
+
+    if (res.proposal && res.proposal.ops.length > 0) {
+      const bibleStore = createBibleStore(lock, clock);
+      res.pending = await bibleStore.propose(
+        ctx.target.path,
+        res.proposal.ops,
+        res.proposal.from,
+        res.proposal.metaList,
+      );
+      res.opsCount = res.pending.length;
     }
 
     await atomicWrite(marker, buildDeliveryMarker(ctx.runId, summaryPayload));

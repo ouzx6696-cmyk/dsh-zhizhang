@@ -7,6 +7,7 @@
 
 - 以下直接判不合格：任一文本字段为空；出现 TODO、TBD、待填写、待补、待正文发挥，或模板提示语留在【】里；目标篇幅未设或不是正整数。
 - 8 个字段对应：剧情梗概（`synopsis`）、核心冲突与看点（`conflict`）、情节推进节点（`beats`）、章末落点（`ending`）、视角（`pov`）、目标篇幅（`targetWords`）、锁定事实（`locks`）、人物知识边界（`knowledge`）。
+- 滚动细纲（`fanqie.outline` 产出 `plan/outline.json`）使用结构化条目：`position`、`volume`、`actId`、`title`、`synopsis`、`conflict`、`hook`、`emotionBeat`、`involvedEntities`、`payoffThreads`；单章写作前可在章节 frontmatter 用以上 8 字段按需覆盖补充。
 - 格式齐全不等于能写，动机、因果与可写性须连读检验。
 
 ## 给足与留白

@@ -130,24 +130,6 @@ export function segmentedClasses(options: Pick<SegmentedProps, "size" | "classNa
   return cx("zz-segmented", `zz-segmented--${size}`, className);
 }
 
-export interface CheckboxProps {
-  /** 端到端测试用的稳定选择器（渲染为 data-testid）。 */
-  testId?: string;
-  label: ReactNode;
-  checked: boolean;
-  indeterminate?: boolean;
-  disabled?: boolean;
-  description?: ReactNode;
-  className?: string;
-  onChange: (checked: boolean) => void;
-}
-
-export function checkboxClasses(
-  options: Pick<CheckboxProps, "disabled" | "className"> = {},
-): string {
-  return cx("zz-checkbox", options.disabled && "zz-is-disabled", options.className);
-}
-
 export interface ToggleProps {
   /** 端到端测试用的稳定选择器（渲染为 data-testid）。 */
   testId?: string;
@@ -295,30 +277,10 @@ export interface ProgressStep {
   description?: string;
 }
 
-export interface ProgressRailProps {
-  steps: ProgressStep[] | string[];
-  current: number;
-  label?: string;
-  className?: string;
-}
-
 export function progressStepState(index: number, current: number): ProgressStepState {
   if (index < current) return "done";
   if (index === current) return "current";
   return "todo";
-}
-
-export function progressRailClasses(options: Pick<ProgressRailProps, "className"> = {}): string {
-  return cx("zz-progress-rail", options.className);
-}
-
-export interface KbdProps {
-  keys: string | string[];
-  className?: string;
-}
-
-export function kbdClasses(options: Pick<KbdProps, "className"> = {}): string {
-  return cx("zz-kbd", options.className);
 }
 
 export interface MenuItem {
@@ -349,21 +311,6 @@ export interface BrandProps {
   label?: string;
   className?: string;
   children?: ReactNode;
-}
-
-export interface CardProps {
-  title?: ReactNode;
-  description?: ReactNode;
-  footer?: ReactNode;
-  className?: string;
-  children?: ReactNode;
-}
-
-export interface StatProps {
-  label: ReactNode;
-  value: ReactNode;
-  detail?: ReactNode;
-  className?: string;
 }
 
 export interface StepsProps {

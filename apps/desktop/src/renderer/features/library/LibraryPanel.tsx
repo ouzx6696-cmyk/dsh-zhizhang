@@ -17,6 +17,7 @@ interface SourceRow {
   importedAt: string;
   hasReport: boolean;
   cardCount: number;
+  builtin?: boolean;
 }
 
 export function LibraryPanel({
@@ -34,8 +35,10 @@ export function LibraryPanel({
   const [sources, setSources] = useState<SourceRow[] | null>(null);
   const [activeId, setActiveId] = useState("");
   const [cards, setCards] = useState<TechniqueCardView[]>([]);
+  const [symptomIndex, setSymptomIndex] = useState<Record<string, readonly string[]>>({});
   const [report, setReport] = useState("");
   const [category, setCategory] = useState("");
+  const [query, setQuery] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState("");
@@ -67,12 +70,14 @@ export function LibraryPanel({
   const loadCards = useCallback(async () => {
     if (!libraryRoot || !activeId) {
       setCards([]);
+      setSymptomIndex({});
       setReport("");
       return;
     }
     try {
       const res = await desktop.workbench("library.cards", { libraryRoot, sourceId: activeId });
       setCards(res.cards);
+      setSymptomIndex(res.symptomIndex ?? {});
       setReport(res.report ?? "");
     } catch (err) {
       notifyError(err);
@@ -151,10 +156,30 @@ export function LibraryPanel({
     () => Array.from(new Set(cards.map((c) => c.category).filter(Boolean))),
     [cards],
   );
-  const visibleCards = useMemo(
-    () => (category ? cards.filter((c) => c.category === category) : cards),
-    [cards, category],
-  );
+  const visibleCards = useMemo(() => {
+    const base = category ? cards.filter((c) => c.category === category) : cards;
+    const terms = query
+      .trim()
+      .toLowerCase()
+      .split(/[\s,，、；;]+/)
+      .filter(Boolean);
+    if (terms.length === 0) return base;
+    const matchedIds = new Set<string>();
+    for (const [symptom, cardIds] of Object.entries(symptomIndex)) {
+      const hay = symptom.toLowerCase();
+      if (terms.some((t) => hay.includes(t))) {
+        for (const id of cardIds) matchedIds.add(id);
+      }
+    }
+    return base.filter((c) => {
+      if (matchedIds.has(c.id)) return true;
+      const hay =
+        `${c.title} ${c.category} ${c.pattern} ${c.usage} ${c.transfer ?? ""} ${c.failWhen ?? ""}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [cards, category, query, symptomIndex]);
+  const isFiltered = Boolean(query.trim() || category);
+  const filteredCardIds = isFiltered ? visibleCards.map((c) => c.id) : undefined;
   const activeSource = sources?.find((s) => s.id === activeId) ?? null;
 
   return (
@@ -205,10 +230,16 @@ export function LibraryPanel({
                     onClick={() => {
                       setActiveId(src.id);
                       setCategory("");
+                      setQuery("");
                     }}
                   >
                     <strong>{src.title}</strong>
-                    <span className="zz-tabular">{src.cardCount}</span>
+                    <span className="zz-row">
+                      {src.builtin ? (
+                        <span className="zz-meta-tag">{C.warehouse.builtinBadge}</span>
+                      ) : null}
+                      <span className="zz-tabular">{src.cardCount}</span>
+                    </span>
                   </button>
                 </li>
               ))}
@@ -225,19 +256,23 @@ export function LibraryPanel({
             <header className="zz-warehouse-bar">
               <div>
                 <h2>{activeSource.title}</h2>
-                <span className="zz-muted">{C.warehouse.cardsTitle}</span>
+                <span className="zz-muted">
+                  {activeSource.builtin ? C.warehouse.builtinSourceHint : C.warehouse.cardsTitle}
+                </span>
               </div>
               <div className="zz-row">
-                <Button
-                  size="sm"
-                  loading={busy === `dissect:${activeSource.id}` || Boolean(activeDissectRun)}
-                  disabled={readonly || busy !== "" || Boolean(activeDissectRun)}
-                  onClick={() => void dissect(activeSource)}
-                >
-                  <Sparkles size={13} aria-hidden="true" />
-                  {activeDissectRun ? C.warehouse.dissectRunning : C.warehouse.dissectAction}
-                </Button>
-                {onOpenEditor ? (
+                {!activeSource.builtin ? (
+                  <Button
+                    size="sm"
+                    loading={busy === `dissect:${activeSource.id}` || Boolean(activeDissectRun)}
+                    disabled={readonly || busy !== "" || Boolean(activeDissectRun)}
+                    onClick={() => void dissect(activeSource)}
+                  >
+                    <Sparkles size={13} aria-hidden="true" />
+                    {activeDissectRun ? C.warehouse.dissectRunning : C.warehouse.dissectAction}
+                  </Button>
+                ) : null}
+                {!activeSource.builtin && onOpenEditor ? (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -253,8 +288,8 @@ export function LibraryPanel({
                     <Button
                       size="sm"
                       variant="primary"
-                      disabled={readonly || busy !== ""}
-                      onClick={() => void bindCards("work")}
+                      disabled={readonly || busy !== "" || visibleCards.length === 0}
+                      onClick={() => void bindCards("work", filteredCardIds)}
                     >
                       <Link2 size={13} aria-hidden="true" />
                       {C.warehouse.bindToWork}
@@ -263,8 +298,8 @@ export function LibraryPanel({
                       <Button
                         size="sm"
                         variant="ghost"
-                        disabled={readonly || busy !== ""}
-                        onClick={() => void bindCards("chapter")}
+                        disabled={readonly || busy !== "" || visibleCards.length === 0}
+                        onClick={() => void bindCards("chapter", filteredCardIds)}
                       >
                         <BookMarked size={13} aria-hidden="true" />
                         {C.warehouse.bindToChapter}
@@ -275,27 +310,38 @@ export function LibraryPanel({
               </div>
             </header>
 
-            {categories.length > 1 ? (
+            {cards.length > 0 ? (
               <div className="zz-filter-bar">
-                <button
-                  type="button"
-                  className="zz-filter-btn"
-                  aria-pressed={category === ""}
-                  onClick={() => setCategory("")}
-                >
-                  {C.warehouse.filterCategoryAll}
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    className="zz-filter-btn"
-                    aria-pressed={category === cat}
-                    onClick={() => setCategory(cat)}
-                  >
-                    {cat}
-                  </button>
-                ))}
+                <input
+                  type="search"
+                  className="zz-input"
+                  value={query}
+                  placeholder={C.warehouse.searchCardsPlaceholder}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {categories.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="zz-filter-btn"
+                      aria-pressed={category === ""}
+                      onClick={() => setCategory("")}
+                    >
+                      {C.warehouse.filterCategoryAll}
+                    </button>
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className="zz-filter-btn"
+                        aria-pressed={category === cat}
+                        onClick={() => setCategory(cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </>
+                ) : null}
               </div>
             ) : null}
 
@@ -309,13 +355,15 @@ export function LibraryPanel({
                     readonly={readonly}
                     busy={busy !== ""}
                     hasChapter={Boolean(focusChapter)}
-                    onEdit={onOpenEditor}
+                    onEdit={activeSource.builtin ? undefined : onOpenEditor}
                     onBind={(scope, ids) => void bindCards(scope, ids)}
                   />
                 ))}
               </div>
             ) : (
-              <Empty title={C.warehouse.emptyCards} />
+              <Empty
+                title={cards.length > 0 ? C.warehouse.emptyFilteredCards : C.warehouse.emptyCards}
+              />
             )}
 
             {report ? (

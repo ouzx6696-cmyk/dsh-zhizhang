@@ -86,6 +86,7 @@ export interface BuildQaReportInput {
   hints: string[];
   extInfo: { start: string; main_chars: number; ext_chars: number; overlap: number } | null;
   extGate: boolean;
+  complianceGate?: boolean;
   budget: Record<string, unknown> | null;
 }
 
@@ -177,6 +178,7 @@ export function buildQaReport(d: BuildQaReportInput): QaReport {
   if (d.titleTooLong) hardGates.push(`标题超${TITLE_MAX}字`);
   if (d.leak) hardGates.push("AI身份泄漏");
   if (d.extGate) hardGates.push("延伸节重复主稿");
+  if (d.complianceGate) hardGates.push("违规禁用/绝对化表述");
 
   const passed =
     overall >= PASS_SCORE && !items.some((i) => i.status === "fail") && hardGates.length === 0;

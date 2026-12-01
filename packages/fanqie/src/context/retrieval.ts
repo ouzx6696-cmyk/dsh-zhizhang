@@ -5,6 +5,7 @@ export interface EarlyChapterDoc {
   position: number;
   summary: string;
   body?: string;
+  revision?: string;
 }
 
 export interface RetrievedChapterHit {
@@ -43,9 +44,13 @@ const tokenCache = new Map<string, TokenizedDoc>();
 
 function getTokenizedDoc(doc: EarlyChapterDoc): TokenizedDoc {
   const body = doc.body ?? "";
-  const key = `${doc.chapter}:${doc.position}:${sha256(`${doc.summary}\0${body}`)}`;
+  const key = `${doc.chapter}:${doc.position}:${doc.revision ?? sha256(`${doc.summary}\0${body}`)}`;
   const cached = tokenCache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    tokenCache.delete(key);
+    tokenCache.set(key, cached);
+    return cached;
+  }
   const terms = tokenize2Grams(`${doc.summary}\n${body}`);
   const tf = new Map<string, number>();
   for (const term of terms) {
@@ -117,17 +122,51 @@ export function retrieveEarlyChapters(
     .slice(0, topK);
 }
 
-export function extractMatchExcerpt(text: string, query: string, maxChars = 140): string {
+export function computeQueryTermIdf(query: string, docs: EarlyChapterDoc[]): Map<string, number> {
+  const idfMap = new Map<string, number>();
+  if (docs.length === 0) return idfMap;
+  const uniqueQueryTerms = Array.from(new Set(tokenize2Grams(query)));
+  if (uniqueQueryTerms.length === 0) return idfMap;
+  const tokenizedDocs = docs.map((doc) => getTokenizedDoc(doc));
+  const N = tokenizedDocs.length;
+  for (const term of uniqueQueryTerms) {
+    let docFreq = 0;
+    for (const d of tokenizedDocs) {
+      if ((d.tf.get(term) ?? 0) > 0) docFreq += 1;
+    }
+    idfMap.set(term, Math.log((N - docFreq + 0.5) / (docFreq + 0.5) + 1));
+  }
+  return idfMap;
+}
+
+export function extractMatchExcerpt(
+  text: string,
+  query: string,
+  maxChars = 140,
+  idfMap?: ReadonlyMap<string, number>,
+): string {
   const cleaned = text.replace(/\s+/g, " ").trim();
   if (!cleaned) return "";
   if (cleaned.length <= maxChars) return cleaned;
 
   const lower = cleaned.toLowerCase();
+  const termScore = (term: string): number => {
+    if (!idfMap || idfMap.size === 0) return term.length;
+    const grams = tokenize2Grams(term);
+    if (grams.length === 0) return 0;
+    let maxIdf = 0;
+    for (const gram of grams) {
+      const val = idfMap.get(gram) ?? 0;
+      if (val > maxIdf) maxIdf = val;
+    }
+    return maxIdf;
+  };
+
   const rawTerms = query
     .split(/[\s,，。；;：:、！？!?\n()（）「」【】]+/)
     .map((t) => t.trim().toLowerCase())
     .filter((t) => t.length >= 2)
-    .sort((a, b) => b.length - a.length);
+    .sort((a, b) => termScore(b) - termScore(a) || b.length - a.length);
 
   let hitIndex = -1;
   let hitLen = 0;
@@ -140,8 +179,10 @@ export function extractMatchExcerpt(text: string, query: string, maxChars = 140)
     }
   }
   if (hitIndex === -1) {
-    for (const gram of tokenize2Grams(query)) {
-      if (gram.length < 2) continue;
+    const grams = tokenize2Grams(query)
+      .filter((g) => g.length >= 2)
+      .sort((a, b) => (idfMap?.get(b) ?? 0) - (idfMap?.get(a) ?? 0));
+    for (const gram of grams) {
       const idx = lower.indexOf(gram);
       if (idx !== -1) {
         hitIndex = idx;

@@ -32,8 +32,24 @@ export function resolveConnection(
   draft?: ConnectionInput,
 ): ResolvedConnection {
   if (draft) {
-    const stored = config.settings().models.connections.some((c) => c.id === draft.id);
-    const apiKey = draft.apiKey ?? (stored ? config.apiKey(draft.id) : "");
+    const storedConn = config.settings().models.connections.find((c) => c.id === draft.id);
+    if (draft.apiKey !== undefined) {
+      return { ...draft, apiKey: draft.apiKey };
+    }
+    if (storedConn) {
+      let sameOrigin: boolean;
+      try {
+        sameOrigin = new URL(draft.baseUrl).origin === new URL(storedConn.baseUrl).origin;
+      } catch {
+        sameOrigin = false;
+      }
+      if (!sameOrigin || draft.provider !== storedConn.provider) {
+        throw new AppError("model.auth", "修改连接服务商或接口域名后，请重新填写 API Key", {
+          connection: draft.id,
+        });
+      }
+    }
+    const apiKey = storedConn ? config.apiKey(draft.id) : "";
     return { ...draft, apiKey };
   }
   const conn = config.connection(id);

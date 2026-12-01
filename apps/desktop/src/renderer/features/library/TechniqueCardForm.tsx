@@ -187,7 +187,7 @@ export function TechniqueCardForm({
                 type="button"
                 className="zz-icon-btn zz-icon-btn--sm zz-btn--ghost"
                 disabled={readonly || idx === 0}
-                aria-label={E.labelSteps}
+                aria-label={E.moveStepUp}
                 onClick={() => moveStep(idx, -1)}
               >
                 <ArrowUp size={13} aria-hidden="true" />
@@ -196,7 +196,7 @@ export function TechniqueCardForm({
                 type="button"
                 className="zz-icon-btn zz-icon-btn--sm zz-btn--ghost"
                 disabled={readonly || idx === (draft.steps?.length ?? 1) - 1}
-                aria-label={E.labelSteps}
+                aria-label={E.moveStepDown}
                 onClick={() => moveStep(idx, 1)}
               >
                 <ArrowDown size={13} aria-hidden="true" />

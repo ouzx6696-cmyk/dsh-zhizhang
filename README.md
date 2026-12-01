@@ -1,20 +1,27 @@
 # 织章（Zhizhang）
 
-织章是面向中文长篇小说与资讯图文作者的**本地优先写作工作台**，坚持**「AI 起草，作者裁决」**与**「轻快单轨为主，关键节点开启差异化多方案」**。拆书提炼、三级纲要规划、单轨/多路线起稿、红笔审改、双层记忆守护与纯 TypeScript 规则质检交给可暂停、可恢复、预算可控的流水线；**正文采纳、逐处合并、定稿、设定铁律落盘与交稿确认始终由作者拍板**。
+> 本地优先的中文长篇小说与资讯图文写作工作台 · 当前版本：`3.2.0` · 磁盘格式：`zhizhang/3.0`
+
+织章坚持**「AI 起草，作者裁决」**与**「轻快单轨为主，关键节点开启差异化多方案」**。拆书提炼、三级纲要规划、单轨/多路线起稿、红笔审改、双层记忆守护与纯 TypeScript 规则质检交给可暂停、可恢复、可追溯用量的流水线；**正文采纳、逐处合并、章节定稿、设定铁律落盘、全书规划晋升与头条交稿确认始终由作者显式拍板**。
+
+---
 
 ## 核心能力
 
-| 创作模式 | 对应包 | 核心工作流 |
+| 模块 | 工作区包 | 核心能力摘要 |
 | --- | --- | --- |
-| **番茄长篇** | `@zhizhang/fanqie` | 轻拆/深拆技法仓与防抄袭红线卡 → 三阶段全书规划（提案隔离）与「卷 → 幕 → 章」三级树及按幕滚动生成章纲 → 动静分层上下文引擎（可缓存静态前缀 + 远到近动态章节包）与零调用发稿前上下文透视 → 写作任务单直推、轻快单轨起稿与关键章 2–3 路差异化盲评 → 自动探测半章续写与专项去 AI 腔/轻润色 → 双层记忆库（实体铁律强锁 + `asOf(N)` 动态切片 + `rollups.json` 卷幕阶段记忆 + 精准上下文感知记账 + 跨书时间线回查）→ 存稿缓冲 KPI 与旧书零模型接管 |
-| **今日头条图文** | `@zhizhang/toutiao` | 本地来源登记与正文提取 → 立项卡/标题矩阵（≤ 34 字）/轮换蓝图单步合并 → 资讯/故事/微头条动态路由起稿（默认单轨，可选双切角对比）→ 原文逐字证据核验与来源哈希失效 → 纯 TypeScript 规则质检（≥ 84 分且零硬闸）与反刷分红笔精修 → 验收修订锁、固定末句交稿单与发稿台账 |
-| **柔和纸面工作台** | `@zhizhang/ui` + `@zhizhang/workbench` + `@zhizhang/desktop` | 无顶栏三栏布局（平铺左栏 + 浮起离线衬线稿纸 + 三段式快捷流水线与只读助手双卡右栏）、日夜双主题（`day` / `night`）、一色一意（赭橙严格仅表作者裁决）、D3 创作内核仪表盘、发稿前上下文透视器、三级大纲树、多路线对照逐处采纳与只读助手任务单联动 |
+| **番茄长篇** | `@zhizhang/fanqie` | 内置 **9 类 70 张只读技法库** + 轻/深拆书与防抄袭红线；按体量（`short`/`medium`/`long`）与四档节奏（`fast`/`steady`/`slow`/`layered`）驱动全书三阶段规划与「卷 → 幕 → 章」滚动章纲；正文机械质检（`inspectChapterText`）+ 单轨/多路线起稿、自动半章续写与 `deai`/`polish` 精修；动静分层上下文引擎 + 零调用透视；双层记忆（`locked` 铁律、`asOf` 时间片、`rollups`、实体时间线回查）、连载存稿 KPI、跨章接缝体检、安全合章（`fanqie.chapter.merge`）与旧书零模型接管 |
+| **今日头条图文** | `@zhizhang/toutiao` | 本地来源登记与网页正文抽取；`plan` 单步合并立项卡、≤ 34 字标题矩阵与轮换结构蓝图；按资讯（`news`）/故事（`story`）/微头条（`micro`）动态路由起稿（默认单轨，可选双切角对比）；原文逐字证据核验与来源哈希失效；纯 TypeScript 规则引擎纯内存质检（`≥ 84` 分且零硬闸，无 `.tmp/` 临时文件）与反刷分定向精修；验收修订锁、`交稿单.md` 固定末句与 `ledger.csv` 发稿台账 |
+| **纸感极简工作台** | `@zhizhang/ui`<br>`@zhizhang/workbench`<br>`apps/desktop` (`@zhizhang/desktop`) | 平铺三栏无顶栏布局（纸灰左栏 240px + 居中暖白/暖炭稿纸 + 右侧流水线与只读助手双浮卡）；晨纸/暗纸双主题与墨色主操作，赭橙严格表「当前选中/需要作者裁决」；可折叠 D3 内核仪表盘与存稿缓冲条、发稿前上下文透视器、三级大纲树、多路线切换与逐段局部采纳；Electron 原生桌面端（离线思源宋体、`safeStorage`）与同源 Web 本地预览共享 57 条单源命令内核 |
+
+---
 
 ## 快速开始
 
 ### 环境要求
 
-- Node.js `≥ 22.0.0`（远端 CI 使用 Node `24`；全仓纯 TypeScript 规则引擎，无需 Python 运行时）
+- **Node.js**：`≥ 22.0.0`（远端 CI 使用 Node `24`）
+- **零外部运行时依赖**：全文检校、规则评分与桌面打包均使用纯 TypeScript，无需 Python 运行时
 
 ### 常用命令
 
@@ -22,44 +29,51 @@
 # 安装依赖
 npm install
 
-# 启动 Web 本地预览（http://0.0.0.0:3000，自动初始化示例作品与头条）
+# 启动 Web 本地预览（默认绑定 http://127.0.0.1:3000，自动初始化示例作品）
 npm run dev
 
 # 启动 Electron 桌面开发环境
 npm run desktop:dev
 
-# 全量静态检查（tsc -b + ESLint + Prettier + 架构守卫 guard.mjs）
+# 全量静态门禁（tsc -b + eslint --max-warnings=0 + prettier + guard.mjs）
 npm run check
 
-# 内置资产清单、上游版本与 stage-map.json 标题切片完整性校验
+# 校验内置方法论清单与 stage-map.json 切片完整性
 npm run assets -- check
 
-# 全量自动化测试（Node 单元测试与引擎集成测试）
+# 运行全部自动化测试（7 份单元测试 + 6 份引擎集成测试）
 npm test
 
-# 构建全仓 workspace 与 Web 预览前端产物
+# 构建全部 workspace 与 Web 预览产物
 npm run build
 
-# 构建并暂存 Electron 桌面端产物（主进程 + 预加载 + 渲染层 + 离线字体许可）
+# 构建 Electron 桌面端并暂存离线字体与写作资源
 npm run desktop:build
 ```
 
+---
+
 ## 数据目录与隐私边界
 
-- **应用状态目录**：`~/.zhizhang/`（可用 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（`0600` 权限）、运行记录、会话历史、自定义方法论覆盖（`profiles/`）与去敏日志；不随写作文件夹同步或备份。
-- **本地写作文件夹**：统一采用 `zhizhang/3.0` 磁盘格式：
+- **应用状态目录**：`~/.zhizhang/`（可用环境变量 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（`0600` 权限）、运行记录（含 `RunRecord.delivery` 与被动用量）、只读助手会话、自定义方法论覆盖（`profiles/`）与去敏日志；不随写作文件夹备份或同步。
+- **本地写作文件夹**：统一采用 `zhizhang/3.0` 磁盘格式（可平滑读取 `zhizhang/2.0` 并在下次写入时升级）：
   - `.zhizhang/`：跨进程租约（`lease.json`）、写锁目录（`.zhizhang-lock/`）、原子意图日志（`intents/`）、未保存草稿暂存（`drafts/`）与回收站（`trash/`）。
-  - `长篇/`：番茄长篇作品目录（`work.json`、`plan/` 三级纲要与提案隔离、`bible/` 实体铁律与阶段记忆、`chapters/`、`candidates/`、`sources/legacy-import/`）。
-  - `头条/`：头条文章目录（`meta.json`、`sources/`、`drafts/`、`qa/`、`delivery.md`）与发稿台账 `ledger.csv`。
-  - `拆书库/`：拆书原文来源与结构化技法参考卡。
-- **内置方法论资产**：唯一真源位于 `packages/{fanqie,toutiao}/profiles/default/`，由 `assets/sources.json`（`schemaVersion: 3`）与 `assets/manifest.json` 校验完整性，零旧版 `skill/` 与 Python 资产残留。
+  - `长篇/`：番茄作品目录（`work.json`、`plan/`、`bible/`、`chapters/`、`candidates/`、`history/`、`sources/legacy-import/`）。
+  - `头条/`：头条文章目录（`meta.json`、`sources/`、`drafts/`、`qa-report.json`、`交稿单.md`）与发稿台账 `ledger.csv`。
+  - `拆书库/`：自定义拆书来源与技法参考卡（内置 70 张精选技法卡随引擎只读提供，不混入用户目录）。
+- **内置方法论唯一真源**：位于 `packages/fanqie/profiles/default/` 与 `packages/toutiao/profiles/default/`，由 `assets/sources.json`（`schemaVersion: 3`）与 `assets/manifest.json` 校验哈希完整性。
 
-## 文档导航
+---
 
-仓库维护 6 份核心文档（受 `scripts/guard.mjs` `[G-docs]` 门禁约束）：
+## 文档体系
 
-- [写作方法论与创作内核](docs/WRITING.md)：顶层创作哲学、确定性方法体系、番茄长篇与今日头条完整写作逻辑、单一真源规则表与资产维护
-- [系统架构与工程基线](docs/ARCHITECTURE.md)：分层依赖边界、核心公共基元、双宿主运行架构、存储与并发安全、性能缓存基线、柔和纸面令牌体系与静态守卫
-- [使用指南](docs/USER-GUIDE.md)：柔和纸面三栏工作台、三级大纲树、上下文透视器、设定集铁律与阶段记忆、任务单联动、旧书接管、只读助手与故障排查
-- [项目状态](docs/STATUS.md)：最新实测验证矩阵、架构守卫指标、模块清单与远端 CI 覆盖
-- [更新日志](CHANGELOG.md)：版本发布、工作流精简与架构清理记录
+全仓文档严格收敛为 **6 份职责单一的核心文档**（受 `scripts/guard.mjs` `[G-docs]` 门禁约束）：
+
+| 文档 | 核心职责 | 适用读者 |
+| --- | --- | --- |
+| [README.md](README.md) | 产品定位、能力总览、本地启动命令、目录与隐私边界、文档总索引 | 所有新访客与用户 |
+| [使用指南](docs/USER-GUIDE.md) | 桌面/Web 运行方式、纸感极简三栏操作、设置向导、番茄与头条完整交互流程、助手与故障排查 | 创作者与终端用户 |
+| [写作方法论与创作内核](docs/WRITING.md) | 四大创作原则、确定性 `stage-map.json` 机制、番茄与头条双引擎工作流、质量底线与资产维护 | 创作者、Prompt/方法论维护者 |
+| [系统架构与工程基线](docs/ARCHITECTURE.md) | Monorepo 5 层依赖图、L0/契约基元、双宿主内核、安全边界矩阵、纸感极简令牌、测试与 CI/发布链路 | 架构师与核心开发者 |
+| [项目状态](docs/STATUS.md) | 当前版本实测验证矩阵、静态守卫基线数据、6 个工作区包清单与远端 CI/Release 覆盖 | 开发者与发版审计 |
+| [更新日志](CHANGELOG.md) | 按语义版本组织的完整发布历史（作为 GitHub Release 自动提取来源） | 所有用户与贡献者 |

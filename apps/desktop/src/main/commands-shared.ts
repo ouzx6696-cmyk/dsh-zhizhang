@@ -27,29 +27,42 @@ export type CommandHandler<K extends WorkbenchCommand> = (
 
 export type CommandGroup<P extends string> = Extract<WorkbenchCommand, `${P}.${string}`>;
 
+const WINDOWS_RESERVED_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
 export function safeId(value: string, field: string): string {
   if (!/^[\w\u4e00-\u9fff-]{1,80}$/.test(value)) {
     throw new AppError("input.invalid", `${field} 只能包含字母、数字、汉字、下划线与连字符`, {
       field,
     });
   }
+  if (WINDOWS_RESERVED_NAMES.test(value)) {
+    throw new AppError("input.invalid", `${field} 不能使用系统保留名称`, { field });
+  }
   return value;
 }
 
 /** 书名转目录名：去掉文件系统保留字符，保留汉字。 */
 export function workDirName(title: string): string {
-  const name = title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "")
+  const withoutControl = Array.from(title, (ch) => (ch.charCodeAt(0) < 0x20 ? "" : ch)).join("");
+  const name = withoutControl
+    .replace(/[\\/:*?"<>|]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\.+$/, "");
   if (!name) throw new AppError("input.invalid", "书名不能只包含特殊字符", { field: "title" });
+  if (WINDOWS_RESERVED_NAMES.test(name)) {
+    throw new AppError("input.invalid", "书名不能使用系统保留名称", { field: "title" });
+  }
   return name;
 }
 
 function isWithinDir(baseDir: string, target: string): boolean {
-  const rel = path.relative(path.resolve(baseDir), path.resolve(target));
-  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  const b =
+    process.platform === "win32" ? path.resolve(baseDir).toLowerCase() : path.resolve(baseDir);
+  const t =
+    process.platform === "win32" ? path.resolve(target).toLowerCase() : path.resolve(target);
+  const rel = path.relative(b, t);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 export function assertOutPath(

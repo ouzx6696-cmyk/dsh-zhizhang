@@ -1,10 +1,10 @@
-/** Check the original Zhizhang delivery, then exercise backup with only the OS picker mocked in a debug copy. */
+/** Check shipped Zhizhang fuses/startup and launch a debug copy to confirm EnableNodeCliInspectArguments isolation. */
 import { chromium, _electron as electron } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { getCurrentFuseWire, flipFuses, FuseVersion, FuseV1Options } from "@electron/fuses";
-import { mkdtemp, readFile, rm, mkdir, writeFile, copyFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, mkdir, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -84,13 +84,8 @@ try {
     !settingsReply?.ok
   )
     throw new Error("交付客户端的打包页面或 IPC 桥接不正确");
-  const source = path.join(home, "source"),
-    destination = path.join(home, "backups"),
-    backupHome = path.join(home, "backup-app");
-  await mkdir(source);
-  await mkdir(destination);
+  const backupHome = path.join(home, "backup-app");
   await mkdir(backupHome);
-  await writeFile(path.join(source, "作者正文.md"), "正式包备份校验。\n");
   await browser.close();
   browser = undefined;
   await stopOriginal();

@@ -193,6 +193,7 @@ export function subscribeDesktopEvents(): () => void {
         const sameMode = selected?.mode === event.target.mode;
         const relevant =
           event.scope === "library" ||
+          event.scope === "profiles" ||
           (selected !== null &&
             (scopeKey(selected) === scopeKey(event.target) ||
               (sameMode && event.target.mode === "toutiao")));

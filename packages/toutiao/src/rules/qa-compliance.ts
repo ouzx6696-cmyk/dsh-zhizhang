@@ -25,6 +25,7 @@ export interface ComplianceScoreResult {
   risk: string[];
   extension: ExtensionMetrics | null;
   extGate: boolean;
+  complianceGate: boolean;
 }
 
 export function evaluateCompliance(input: {
@@ -52,18 +53,21 @@ export function evaluateCompliance(input: {
 }): ComplianceScoreResult {
   const risk: string[] = [];
   let cp = 100;
+  let complianceGate = false;
   for (const [rawPat, why] of COMPLIANCE) {
     const pat = input.story && why === "未经证实信息" ? "内幕|独家爆料|知情人透露" : rawPat;
     const m = new RegExp(pat).exec(input.scan);
     if (m) {
-      cp -= 11;
+      cp -= 15;
+      complianceGate = true;
       risk.push(`“${m[0]}”命中${why}`);
     }
   }
   if (input.story) {
     const m = new RegExp(STORY_FACT_RE).exec(input.scan);
     if (m) {
-      cp -= 8;
+      cp -= 12;
+      complianceGate = true;
       risk.push(`“${m[0]}”：把神话写成了史实。没有本次打开的出处就删掉，有出处就改成转述`);
     }
   }
@@ -90,7 +94,7 @@ export function evaluateCompliance(input: {
   if (input.mode === "long") {
     const sp = splitExt(input.paras, input.hpos ?? [], input.extStart);
     if (!input.extStart) {
-      risk.push("长图文没标延伸节从哪开始（--ext 或立项卡“延伸.起始小标题”），没法分查主稿和延伸");
+      risk.push("长图文没标延伸节从哪开始（立项卡“延伸.起始小标题”），没法分查主稿和延伸");
     } else if (!sp) {
       cp -= 6;
       risk.push(`找不到延伸节起始小标题“${input.extStart}”`);
@@ -140,11 +144,9 @@ export function evaluateCompliance(input: {
     risk.push(`AI 身份泄漏 ${input.leakHits.map(([w]) => w).join("、")}，严禁发出`);
   }
   if (input.nearDup) {
-    cp -= 6;
     risk.push(`有 ${input.nearDup} 组近似重复句（前12字相同）`);
   }
   if (input.dup) {
-    cp -= 6;
     risk.push(`有${input.dup}句在文中重复出现`);
   }
   if (input.pronounMix) risk.push(`${input.pronounMix}段同时出现“他”和“她”，人工核对指代是否错位`);
@@ -160,5 +162,5 @@ export function evaluateCompliance(input: {
     risk.push(`标题 ${input.title.length} 字，超过平台 ${TITLE_MAX} 字硬上限，严禁发出`);
   }
 
-  return { score: clamp(cp), risk, extension: extInfo, extGate };
+  return { score: clamp(cp), risk, extension: extInfo, extGate, complianceGate };
 }

@@ -3,6 +3,7 @@
  * 具备看门狗 + 瞬态重试 + 溢出自动压缩恢复 + 思考链流式推送 + 提示词缓存统计。
  */
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { createSerialRunner } from "@zhizhang/core/lock";
 import type { SessionEvent } from "../shared/events.js";
@@ -31,7 +32,7 @@ export type { AssistantBinding, SessionDeps } from "./turn-runner.js";
 const DEFAULT_VIEW_LIMIT = 80;
 const MAX_CACHED_STATES = 16;
 
-const keyOf = (target: Target) => `${target.mode}:${target.path}`;
+const keyOf = (target: Target) => `${target.mode}:${path.resolve(target.path)}`;
 
 export function createSessionManager(deps: SessionDeps) {
   const states = new Map<string, TargetState>();

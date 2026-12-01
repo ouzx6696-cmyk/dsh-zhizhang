@@ -31,8 +31,6 @@ export const WORKBENCH_COPY = {
     findHint: "Ctrl+F 查找",
     loadFailed: "章节加载失败",
     emptyBody: "本章还没有正文",
-    emptyBodyHint: "点“编辑”开始写，或在右栏发起章节流水线，采纳候选稿后正文会出现在这里。",
-    article: "文章",
   },
   editor: {
     title: "源码编辑",
@@ -81,11 +79,6 @@ export const WORKBENCH_COPY = {
     finalizeAsk: (chapter: string) => `确定将章节 ${chapter} 标记为定稿吗？`,
     finalizeNote: "定稿后该章将作为后续章节一致性检查的稳定基线。",
     finalizeOk: "确认定稿",
-    acceptTitle: "采纳候选稿",
-    acceptAsk: (candidate: string, chapter: string) =>
-      `确定采纳候选稿 ${candidate} 作为章节 ${chapter} 的正文吗？`,
-    acceptNote: "采纳操作会覆盖当前正文章节并更新版本基线。",
-    acceptOk: "确认采纳",
   },
   toutiao: {
     steps: "头条写作阶段",

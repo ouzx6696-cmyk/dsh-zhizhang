@@ -1,14 +1,14 @@
-import os from "node:os";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { Clock } from "../clock.js";
-import { AppError } from "../errors/app-error.js";
+import { AppError, isAppError } from "../errors/app-error.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { readJson } from "../fs/read.js";
-import { obj, str, int } from "../schema/index.js";
-import { isPidAlive, withWriteLock, type ResourceKey } from "./write-lock.js";
 import { FORMAT_VERSION, formatTag, WORKSPACE_META_DIR } from "../paths.js";
+import { int, obj, str } from "../schema/index.js";
+import { isPidAlive, withWriteLock, type ResourceKey } from "./write-lock.js";
 
 export interface Lease {
   readonly root: string;
@@ -24,6 +24,17 @@ const LeaseSchema = obj({
   acquiredAt: str(),
 });
 
+async function readLeaseSafe(file: string) {
+  try {
+    return await readJson(file, LeaseSchema);
+  } catch (err) {
+    if (isAppError(err) && err.code === "storage.format_unsupported") {
+      return undefined;
+    }
+    throw err;
+  }
+}
+
 export async function acquireLease(
   root: string,
   clock: Clock,
@@ -36,7 +47,7 @@ export async function acquireLease(
   const owner = `${host}:${process.pid}:${randomUUID()}`;
   const resource: ResourceKey = { kind: "work", path: root };
   await withWriteLock(resource, clock, async () => {
-    const prev = await readJson(file, LeaseSchema);
+    const prev = await readLeaseSafe(file);
     if (expectedOwner !== undefined && prev?.owner !== expectedOwner) {
       throw new AppError("storage.conflict", "占用者已变化，请刷新后再接管");
     }
@@ -66,8 +77,8 @@ export async function acquireLease(
     owner,
     async release() {
       await withWriteLock(resource, clock, async () => {
-        const current = await readJson(file, LeaseSchema);
-        if (current?.owner === owner) await fs.rm(file);
+        const current = await readLeaseSafe(file);
+        if (current?.owner === owner) await fs.rm(file, { force: true });
       });
     },
   };

@@ -6,26 +6,22 @@ import type { createBibleStore } from "../../bible/store.js";
 import { listChapters, readChapter } from "../../commands/chapter.js";
 import { readWorkPlan } from "../../commands/plan.js";
 import { buildChapterContext, formatHandoffNatural } from "../../context/builder.js";
+import { chapterPositionFromId } from "../../domain/chapter.js";
+import { BOOK_PACES, inferPaceFromGenre, type BookPace } from "../../domain/pace.js";
 import { resolveChapterPlan } from "../../domain/plan.js";
-import type { BookPace } from "../book/schemas.js";
 
-const DEFAULT_CONTINUITY_BUDGET = 6000;
+export { inferPaceFromGenre };
+
+const DEFAULT_CONTINUITY_TOKENS = 6000;
 const REVIEW_PREV_TAIL_CHARS = 800;
 
 const CardPaceSchema = obj(
   {
-    pace: opt(lit("fast", "steady", "slow")),
+    pace: opt(lit(...BOOK_PACES)),
     genre: opt(str()),
   },
   { strict: false },
 );
-
-export function inferPaceFromGenre(genre?: string): BookPace {
-  if (!genre) return "fast";
-  if (/悬疑|灵异|刑侦|温情|群像|文艺|慢热/.test(genre)) return "slow";
-  if (/权谋|经营|种田|都市日常|言情|历史|谍战|职场/.test(genre)) return "steady";
-  return "fast";
-}
 
 export async function resolveWorkPace(workPath: string): Promise<BookPace> {
   const card = await readJson(path.join(workPath, "plan", "card.json"), CardPaceSchema).catch(
@@ -43,7 +39,7 @@ export interface ContinuityPacketInput {
   outline?: Record<string, string>;
   note?: string;
   extraSuffix?: ContextPacket["suffix"];
-  budget?: number;
+  contextTokens?: number;
   bibleStore: ReturnType<typeof createBibleStore>;
 }
 
@@ -62,15 +58,18 @@ export async function buildContinuityContextPacket(
 
   const pace: BookPace = plan.card?.pace ?? fallbackPace;
   const listedSelf = chapters.find((c) => c.id === input.chapterId);
+  const idPos = chapterPositionFromId(input.chapterId);
   const position =
     (listedSelf && listedSelf.position > 0 ? listedSelf.position : undefined) ??
-    (Number(/\d+/.exec(input.chapterId)?.[0]) || bible.chapters.length + 1);
+    (idPos > 0 ? idPos : bible.chapters.length + 1);
   const view = input.bibleStore.asOf(bible, position);
   const prevRecord = bible.chapters
     .filter((c) => c.position < position)
     .sort((a, b) => b.position - a.position)[0];
 
-  const previous = chapters.filter((chapter) => chapter.position < position).at(-1);
+  const previous = [...chapters]
+    .filter((chapter) => chapter.position < position)
+    .sort((a, b) => b.position - a.position)[0];
   let previousBody: string | undefined;
   if (previous) {
     const prevDoc = await readChapter(input.workPath, previous.id).catch(() => undefined);
@@ -132,9 +131,10 @@ export async function buildContinuityContextPacket(
     hits,
     recentSummaries: bible.chapters
       .filter((c) => c.position < position)
+      .sort((a, b) => a.position - b.position)
       .slice(-5)
       .map((c) => ({ position: c.position, summary: c.summary })),
-    budget: input.budget ?? DEFAULT_CONTINUITY_BUDGET,
+    budget: input.contextTokens ?? DEFAULT_CONTINUITY_TOKENS,
     previousTextMode: { kind: "tail", chars: REVIEW_PREV_TAIL_CHARS },
   });
 

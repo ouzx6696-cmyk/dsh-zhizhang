@@ -1,6 +1,8 @@
 import path from "node:path";
-import { arr, obj, opt, str, type Infer } from "../schema/parse.js";
+import { AppError } from "../errors/app-error.js";
+import { createSerialRunner } from "../lock/serial.js";
 import { FORMAT_VERSION, formatTag, stateSubpath } from "../paths.js";
+import { arr, obj, opt, str, type Infer } from "../schema/parse.js";
 import { atomicWrite } from "./atomic.js";
 import { readJson } from "./read.js";
 
@@ -18,6 +20,13 @@ const RecentFileSchema = obj({
 
 export type RecentEntry = Infer<typeof RecentEntrySchema>;
 
+const recentSerial = createSerialRunner();
+
+function normalizeTargetKey(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 export async function loadRecentTargets(env?: NodeJS.ProcessEnv): Promise<RecentEntry[]> {
   const file = stateSubpath("recent.json", env);
   const data = await readJson(file, RecentFileSchema);
@@ -30,12 +39,22 @@ export async function recordRecentTarget(
   env?: NodeJS.ProcessEnv,
 ): Promise<RecentEntry[]> {
   const file = stateSubpath("recent.json", env);
-  const existing = await loadRecentTargets(env).catch(() => []);
-  const norm = path.resolve(entry.path);
-  const next: RecentEntry[] = [
-    { ...entry, path: norm, updatedAt: nowIso },
-    ...existing.filter((item) => path.resolve(item.path) !== norm),
-  ].slice(0, 30);
-  await atomicWrite(file, JSON.stringify({ format: FORMAT_VERSION, items: next }, null, 2));
-  return next;
+  return recentSerial(normalizeTargetKey(file), async () => {
+    let existing: RecentEntry[] = [];
+    try {
+      existing = await loadRecentTargets(env);
+    } catch (err) {
+      if (!(err instanceof AppError && err.code === "storage.format_unsupported")) {
+        throw err;
+      }
+    }
+    const norm = path.resolve(entry.path);
+    const key = normalizeTargetKey(norm);
+    const next: RecentEntry[] = [
+      { ...entry, path: norm, updatedAt: nowIso },
+      ...existing.filter((item) => normalizeTargetKey(item.path) !== key),
+    ].slice(0, 30);
+    await atomicWrite(file, JSON.stringify({ format: FORMAT_VERSION, items: next }, null, 2));
+    return next;
+  });
 }

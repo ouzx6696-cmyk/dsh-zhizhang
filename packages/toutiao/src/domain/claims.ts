@@ -11,7 +11,7 @@ export interface ClaimCandidate {
   status: "supported" | "unsupported" | "unlocated";
 }
 
-const SURNAME =
+export const SURNAME =
   "王张李刘陈杨赵黄周吴徐孙马朱胡郭何林罗高郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘蒋蔡余杜叶程苏魏吕丁任沈" +
   "姚卢姜崔钟谭陆汪范金石廖贾夏韦方白邹孟熊秦邱江尹薛段雷侯龙史陶黎贺顾毛郝龚邵万钱严武戴莫孔汤";
 

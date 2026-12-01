@@ -39,32 +39,6 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
           }))}
           onChange={(grade) => setEngine({ ...engine, grade })}
         />
-        <NumberField
-          label={C.engine.inputBudget}
-          value={engine.inputBudget}
-          testId="engine-input-budget"
-          onChange={(inputBudget) => setEngine({ ...engine, inputBudget })}
-        />
-        <NumberField
-          label={C.engine.runBudget}
-          value={engine.runBudget}
-          testId="engine-run-budget"
-          onChange={(runBudget) => setEngine({ ...engine, runBudget })}
-        />
-        <TextField
-          label={C.engine.moneyCap}
-          type="number"
-          value={engine.moneyCap === undefined ? "" : String(engine.moneyCap)}
-          hint={C.engine.moneyCapHint}
-          testId="engine-money-cap"
-          onChange={(raw) => {
-            const value = Number(raw);
-            setEngine({
-              ...engine,
-              moneyCap: raw.trim() === "" || !Number.isFinite(value) ? undefined : value,
-            });
-          }}
-        />
         <div className="zz-row">
           <NumberField
             label={C.engine.concurrencyGlobal}

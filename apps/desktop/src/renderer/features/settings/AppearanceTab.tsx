@@ -96,11 +96,17 @@ export function AppearanceTab({ settings }: { settings: PublicSettings }) {
   const saved = settings.appearance;
   const [draft, setDraft] = useState<AppearanceSettings>(saved);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queued = useRef<AppearanceSettings | null>(null);
 
   useEffect(() => setDraft(saved), [saved]);
   useEffect(
     () => () => {
       if (pending.current) clearTimeout(pending.current);
+      if (queued.current) {
+        const next = queued.current;
+        queued.current = null;
+        saveSettings({ appearance: next }).catch(notifyError);
+      }
     },
     [],
   );
@@ -108,8 +114,10 @@ export function AppearanceTab({ settings }: { settings: PublicSettings }) {
   const update = (patch: Partial<AppearanceSettings>, delay = 0) => {
     const next = { ...draft, ...patch };
     setDraft(next);
+    queued.current = next;
     if (pending.current) clearTimeout(pending.current);
     pending.current = setTimeout(() => {
+      queued.current = null;
       saveSettings({ appearance: next }).catch(notifyError);
     }, delay);
   };

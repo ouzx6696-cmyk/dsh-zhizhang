@@ -10,6 +10,15 @@ const { FIXED_DELIVERY_ENDING, ARTICLE_STATUSES, assertArticleTransition } = awa
 );
 const { extractClaimCandidates } = await importTs("packages/toutiao/src/domain/index.ts");
 const { createRulesBridge } = await importTs("packages/toutiao/src/rules/index.ts");
+const { escapeCsvFormula, parseCsvRows, unescapeCsvFormula } = await importTs(
+  "packages/toutiao/src/rules/csv.ts",
+);
+const { runLedgerAdd, runLedgerStatus, runMetricsImport } = await importTs(
+  "packages/toutiao/src/rules/ledger-store.ts",
+);
+const { listDraftFiles, readLatestDraftFile } = await importTs(
+  "packages/toutiao/src/storage/articles.ts",
+);
 const { evaluateDraftFile } = await importTs("packages/toutiao/src/rules/qa-card.ts");
 const {
   filterChangedParagraphClaims,
@@ -210,6 +219,186 @@ test("toutiao de-gamed qa score rewards natural prose and penalizes oral-filler 
     );
     const bridgeClean = await bridge.qa({ file: cleanFile });
     assert.ok(bridgeClean.overall >= 70);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("toutiao CSV parser rejects unclosed quotes, escapes whitespace/newline formulas, and validates card dates", async () => {
+  assert.throws(
+    () => parseCsvRows('a,"unclosed\nb'),
+    (err) => isAppError(err, "input.invalid"),
+  );
+  assert.equal(escapeCsvFormula("  =cmd|'/C calc'!A0"), "'  =cmd|'/C calc'!A0");
+  assert.equal(escapeCsvFormula("\n+SUM(A1)"), "'\n+SUM(A1)");
+  assert.equal(escapeCsvFormula("-12.5%"), "-12.5%");
+  assert.equal(unescapeCsvFormula("'  =SUM(1)"), "  =SUM(1)");
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-tt-date-"));
+  try {
+    const cardPath = path.join(dir, "card.json");
+    await fs.writeFile(
+      cardPath,
+      JSON.stringify({
+        体裁: "短图文",
+        主驱动: "账本型",
+        内容线: "资讯线",
+        主标题: "养老金补发新通知，满足三项条件即可申领",
+      }),
+      "utf8",
+    );
+    const badDate = await runLedgerAdd({
+      card: cardPath,
+      ledger: path.join(dir, "ledger.csv"),
+      date: "2026-02-29",
+    });
+    assert.equal(badDate.ok, false, "2026-02-29 非法历法日期应校验失败");
+    assert.equal(badDate.code, "INVALID_INPUT");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("toutiao mergeFactResults maps 0-source claims to unlocated and compliance/identity checks fire hard_gates", async () => {
+  const claims = extractClaimCandidates("2026年10月15日，全国社保基金累计结余增长3.4%。");
+  const { merged } = mergeFactResults(
+    claims,
+    {
+      claims: claims.map((c) => ({
+        id: c.id,
+        status: "supported",
+        sourceId: "",
+        evidence: c.text,
+      })),
+    },
+    [],
+  );
+  assert.ok(merged.every((item) => item.status === "unlocated"));
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-tt-comp-"));
+  try {
+    const file = path.join(dir, "bad-comp.md");
+    await fs.writeFile(
+      file,
+      "# 稳赚不赔的内幕消息来了\n\n我是AI助手，今天教你保本高收益躺赚秘诀。\n",
+      "utf8",
+    );
+    const qa = await evaluateDraftFile({ file });
+    assert.ok(qa.hard_gates.length > 0 && qa.passed === false);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("toutiao 统一草稿读取、台账状态校验、重复指标拦截及内存 QA 明细", async () => {
+  const bridge = createRulesBridge();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-tt-reg-"));
+  try {
+    // 1. listDraftFiles / readLatestDraftFile 忽略 -alt- 与点文件
+    const artDir = path.join(dir, "art-1");
+    await fs.mkdir(path.join(artDir, "drafts"), { recursive: true });
+    await fs.writeFile(path.join(artDir, "drafts", ".hidden.md"), "hidden", "utf8");
+    await fs.writeFile(path.join(artDir, "drafts", "rev-001-alt-1.md"), "alt", "utf8");
+    await fs.writeFile(path.join(artDir, "drafts", "rev-001.md"), "# 正式草稿\n\n内容", "utf8");
+    const files = await listDraftFiles(artDir);
+    assert.deepEqual(
+      files.map((f) => f.file),
+      ["rev-001.md"],
+    );
+    assert.equal((await readLatestDraftFile(artDir))?.file, "rev-001.md");
+
+    // 2. 缺失 card 报 NOT_FOUND；非法状态拦截；合法 "已发" 放行；重复 articleId 拦截 metrics
+    const ledgerPath = path.join(dir, "ledger.csv");
+    const missingCard = await runLedgerAdd({
+      card: path.join(dir, "missing-card.json"),
+      ledger: ledgerPath,
+    });
+    assert.equal(missingCard.code, "NOT_FOUND");
+    const cardPath = path.join(dir, "card.json");
+    await fs.writeFile(
+      cardPath,
+      JSON.stringify({
+        体裁: "短图文",
+        主驱动: "账本型",
+        内容线: "资讯线",
+        主标题: "社区早市价格透明之后，老周三个月多赚一倍",
+      }),
+      "utf8",
+    );
+    const badStatus = await runLedgerAdd({
+      card: cardPath,
+      ledger: ledgerPath,
+      articleId: "art-1",
+      status: "非法状态",
+    });
+    assert.equal(badStatus.code, "INVALID_INPUT");
+    assert.equal(
+      (await runLedgerAdd({ card: cardPath, ledger: ledgerPath, articleId: "art-1" })).ok,
+      true,
+    );
+    const badTo = await runLedgerStatus({
+      title: "社区早市价格透明之后，老周三个月多赚一倍",
+      to: "瞎写状态",
+      ledger: ledgerPath,
+    });
+    assert.equal(badTo.code, "INVALID_INPUT");
+    assert.equal(
+      (
+        await runLedgerStatus({
+          title: "社区早市价格透明之后，老周三个月多赚一倍",
+          to: "已发",
+          ledger: ledgerPath,
+          articleId: "art-1",
+        })
+      ).ok,
+      true,
+    );
+    const existingCsv = await fs.readFile(ledgerPath, "utf8");
+    const csvLines = existingCsv.trimEnd().split(/\r?\n/);
+    await fs.writeFile(
+      ledgerPath,
+      `${csvLines[0]}\r\n${csvLines[1]}\r\n${csvLines[1]}\r\n`,
+      "utf8",
+    );
+    const dupImport = await runMetricsImport({
+      articleId: "art-1",
+      ledger: ledgerPath,
+      metricsJson: JSON.stringify([{ 日期: "2026-04-01", 展现: "100" }]),
+    });
+    assert.equal(dupImport.code, "INVALID_INPUT");
+
+    // 3. 内存 QA 返回完整 items/ai_traces/t1/t2/budget；微头条不误扫描未发主标题
+    const memQa = await bridge.qa({
+      text: "# 标题\n\n老李头早起去菜场买了三斤豆腐，花了九块钱。\n\n老板笑着抹掉零头，你怎么看。",
+      mode: "micro",
+    });
+    assert.equal(memQa.ok, true);
+    assert.ok(Array.isArray(memQa.items) && memQa.items.length === 6);
+    assert.ok(Array.isArray(memQa.ai_traces));
+
+    // 同 articleId 记录自比对排除，不自我误报撞题
+    const selfQa = await bridge.qa({
+      text: "# 标题不同了也能排除自己\n\n老陈早起赶集买了二十斤米，花了九十块钱。\n\n你觉得划算吗？",
+      card: cardPath,
+      ledger: ledgerPath,
+      articleId: "art-1",
+    });
+    assert.equal(
+      (selfQa.warnings ?? []).some((w) => w.includes("同赛道同日互斥")),
+      false,
+    );
+
+    // 4. 微头条多路择优偏好无 # 标题的纯文本候选
+    const microPicked = selectBestDraftCandidate(
+      [
+        "# 带了标题\n\n这是错误格式。",
+        "凌晨五点，老陈把保温桶拎进驿站。\n\n" + "货架还空着。".repeat(25) + "\n\n换了你敢干吗？",
+      ],
+      "忽略",
+      { openingStyle: "直球", endingStyle: "提问", sections: [] },
+      { isMicro: true },
+    );
+    assert.equal(microPicked.index, 1);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

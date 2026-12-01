@@ -1,3 +1,4 @@
+import { chapterPositionFromId } from "../domain/chapter.js";
 import type { ChapterStatus } from "../domain/status.js";
 
 export interface ChapterRowView {
@@ -25,11 +26,6 @@ export interface FanqieSnapshotDelta {
   buffer?: SerialBufferMetrics;
 }
 
-function parsePositionFromId(id: string): number | null {
-  const match = /(\d+)/.exec(id);
-  return match ? Number.parseInt(match[1], 10) : null;
-}
-
 export function computeSerialBuffer(
   rows: ReadonlyArray<Pick<ChapterRowView, "id" | "position" | "status" | "wordCount">>,
   options: { publishedThrough?: string; dailyTargetChars?: number } = {},
@@ -45,8 +41,8 @@ export function computeSerialBuffer(
       startIndex = exactIndex + 1;
       if (sorted[exactIndex].position > 0) expectedPosition = sorted[exactIndex].position + 1;
     } else {
-      const pubPos = parsePositionFromId(published);
-      if (pubPos !== null) {
+      const pubPos = chapterPositionFromId(published);
+      if (pubPos > 0) {
         const nextIdx = sorted.findIndex((row) => row.position > pubPos);
         startIndex = nextIdx === -1 ? sorted.length : nextIdx;
         expectedPosition = pubPos + 1;

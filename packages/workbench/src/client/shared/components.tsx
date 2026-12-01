@@ -90,7 +90,6 @@ export function Callout({
   children,
 }: {
   tone?: "info" | "warning" | "danger" | "success";
-  role?: string;
   children?: ReactNode;
 }) {
   const map = { info: "neutral", warning: "warn", danger: "bad", success: "ok" } as const;

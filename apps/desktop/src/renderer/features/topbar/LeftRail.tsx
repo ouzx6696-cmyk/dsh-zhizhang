@@ -20,6 +20,7 @@ import {
   saveSettings,
   select,
   startCreate,
+  switchView,
 } from "../../state/controller";
 import { desktopStore, sameTarget, useDesktop, type MainView } from "../../state/store";
 import { run } from "../../format";
@@ -89,7 +90,7 @@ export function LeftRail() {
   };
 
   const navTo = (nextView: MainView) => {
-    set({ view: nextView, compare: null });
+    void run(() => switchView(nextView));
   };
 
   const chaptersTotal = selected?.chapterCount ?? 0;

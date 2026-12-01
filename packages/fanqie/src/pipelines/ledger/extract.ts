@@ -1,9 +1,8 @@
+import { shortHash } from "@zhizhang/core/fs";
 import { arr, int, lit, obj, opt, record, str, type Infer } from "@zhizhang/core/schema";
 import type { ProposeOpMeta } from "../../bible/store.js";
 import type { Bible, BibleOp, Entity, SettlementKind, Thread } from "../../bible/types.js";
 import { mergeUniqueStrings } from "../../bible/view.js";
-
-const UNLOCATED_TAG = "【待核对：原文未定位到引文】";
 
 const ExtractedHandoffSchema = obj(
   {
@@ -99,7 +98,7 @@ export function deltaToBibleOp(
 ): { op: BibleOp; meta: ProposeOpMeta } {
   const provenance = { source: "ledger" as const, run: runId, chapter: position, at: nowIso };
   const evidence = { chapter: position, quote: delta.quote, located: isLocated };
-  const annotatedDetail = isLocated ? delta.detail : `${delta.detail} ${UNLOCATED_TAG}`;
+  const detailText = delta.detail;
 
   if (delta.kind === "entity") {
     const existing = resolveExistingEntity(bible, delta);
@@ -120,7 +119,7 @@ export function deltaToBibleOp(
           kind: delta.entityKind ?? existing?.kind ?? "character",
           name: delta.name || existing?.name || delta.targetId,
           aliases: mergedAliases,
-          summary: annotatedDetail,
+          summary: detailText,
           locked: mergedLocked,
           ...(existing?.global ? { global: true } : {}),
           ...(existing?.related ? { related: existing.related } : {}),
@@ -140,16 +139,16 @@ export function deltaToBibleOp(
   if (delta.kind === "state") {
     const existing = resolveExistingEntity(bible, delta);
     const targetId = existing?.id ?? delta.targetId;
+    const field = delta.field ?? "状态";
+    const fieldHash = shortHash(`${targetId}\0${field}\0${delta.value ?? detailText}`);
     return {
       op: {
         type: "state.add",
         entry: {
-          id: `st-${targetId}-${position}`,
+          id: `st-${targetId}-${position}-${fieldHash}`,
           entity: targetId,
-          field: delta.field ?? "状态",
-          value: isLocated
-            ? (delta.value ?? delta.detail)
-            : `${delta.value ?? delta.detail} ${UNLOCATED_TAG}`,
+          field,
+          value: delta.value ?? detailText,
           since: position,
           mode: "replace",
           status: "planned",
@@ -181,7 +180,7 @@ export function deltaToBibleOp(
             {
               chapter: position,
               kind: beatKind,
-              note: annotatedDetail,
+              note: detailText,
               evidence,
             },
           ],
@@ -192,12 +191,13 @@ export function deltaToBibleOp(
     };
   }
 
+  const knHash = shortHash(`${delta.name}\0${detailText}`);
   return {
     op: {
       type: "knowledge.set",
       row: {
-        id: `kn-${delta.targetId}-${position}`,
-        fact: annotatedDetail,
+        id: `kn-${delta.targetId}-${position}-${knHash}`,
+        fact: detailText,
         holder: delta.name,
         level: delta.level ?? "知情",
         since: position,

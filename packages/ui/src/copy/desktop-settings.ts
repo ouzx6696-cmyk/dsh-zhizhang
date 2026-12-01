@@ -4,7 +4,6 @@ import { WORKFLOW_KIND } from "./desktop-shell.js";
 export const DESKTOP_SETTINGS_COPY = {
   onboarding: {
     title: "开始创作",
-    lead: "把想法写成作品，让决定留在你手中。",
     later: "稍后再说",
     next: "下一步",
     steps: { workspace: "写作文件夹", model: "连接模型", start: "第一部作品" },
@@ -60,10 +59,6 @@ export const DESKTOP_SETTINGS_COPY = {
   },
   engine: {
     title: "写作引擎",
-    inputBudget: "单阶段输入预算（token）",
-    runBudget: "单任务总预算（token）",
-    moneyCap: "单任务金额上限（美元）",
-    moneyCapHint: "留空表示不限",
     concurrencyGlobal: "全局并发",
     concurrencyRun: "单任务并发",
     assistant: "助手",
@@ -82,9 +77,7 @@ export const DESKTOP_SETTINGS_COPY = {
     paragraph: "段落样式",
     paragraphs: { indent: "首行缩进", spaced: "段间留白" },
     fontSize: "正文字号",
-    fontSizeHint: "14–26",
     measure: "行长（字）",
-    measureHint: "30–44",
     window: "窗口",
     layout: "大窗口布局",
     layouts: { fluid: "自适应铺开", zoom: "等比放大", off: "保持默认" },

@@ -6,7 +6,6 @@ import {
   ConnectionInputSchema,
   parseModelsInput,
   parseSettingsPatch,
-  THINKING_LEVELS,
 } from "../../shared/settings.js";
 import type { Focus, RecoverAction, RunRef, SessionSend, Target } from "../../shared/views.js";
 import { isWorkbenchCommand } from "../commands.js";
@@ -85,11 +84,17 @@ const none = (args: unknown[]): [] => {
 
 const one =
   <A>(p: Parser<A>) =>
-  (args: unknown[]): [A] => [p(args[0], "$args[0]")];
+  (args: unknown[]): [A] => {
+    if (args.length > 1) throw new AppError("ipc.invalid_args", "参数数量过多");
+    return [p(args[0], "$args[0]")];
+  };
 
 const two =
   <A, B>(pa: Parser<A>, pb: Parser<B>) =>
-  (args: unknown[]): [A, B] => [pa(args[0], "$args[0]"), pb(args[1], "$args[1]")];
+  (args: unknown[]): [A, B] => {
+    if (args.length > 2) throw new AppError("ipc.invalid_args", "参数数量过多");
+    return [pa(args[0], "$args[0]"), pb(args[1], "$args[1]")];
+  };
 
 export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> } = {
   "workbench.call": one(workbenchCall),
@@ -120,7 +125,6 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
     obj({
       connectionId: str({ min: 1, max: 40 }),
       model: str({ min: 1, max: 200 }),
-      thinking: opt(lit(...THINKING_LEVELS)),
       draft: opt(draftConnection),
     }),
   ),
@@ -144,6 +148,9 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
     obj({
       format: lit("txt", "docx", "md", "copy"),
       finalOnly: opt(bool),
+      numberFormat: opt(lit("chinese", "arabic")),
+      strict: opt(bool),
+      preview: opt(bool),
       includeDelivery: opt(bool),
     }),
   ),

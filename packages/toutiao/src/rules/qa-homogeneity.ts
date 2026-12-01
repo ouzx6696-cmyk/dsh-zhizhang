@@ -1,8 +1,8 @@
 /**
  * 头条台账近稿同质化机械比对（段长分布、小标题位置、引语位置、结尾提问句式）。
  */
-import fs from "node:fs/promises";
 import path from "node:path";
+import { resolveResourcePathAsync } from "@zhizhang/core/fs";
 import {
   END_QUESTION_RATIO,
   HOMOGENEITY_MIN_DRAFTS,
@@ -10,6 +10,7 @@ import {
   PARA_BINS,
   PARA_DIST_WARN,
 } from "./constants.js";
+import { listDraftFiles } from "../storage/articles.js";
 import { readLedgerFile } from "./ledger-store.js";
 import { loadManuscript, type LoadedManuscript } from "./qa-parse.js";
 
@@ -32,17 +33,16 @@ export async function loadHistory(
     const aid = (row["文章ID"] ?? "").trim();
     if (!aid || aid === excludeId) continue;
     if (excludeTitle && (row["主标题"] ?? "").trim() === excludeTitle) continue;
-    const draftsDir = path.join(root, aid, "drafts");
-    let entries: string[];
+    let latest: { path: string } | undefined;
     try {
-      entries = await fs.readdir(draftsDir);
+      const aidDir = await resolveResourcePathAsync(root, aid);
+      latest = (await listDraftFiles(aidDir))[0];
     } catch {
       continue;
     }
-    const revs = entries.filter((name) => /^rev-\d{3}\.md$/.test(name)).sort();
-    if (revs.length === 0) continue;
+    if (!latest) continue;
     try {
-      const doc = await loadManuscript(path.join(draftsDir, revs[revs.length - 1]));
+      const doc = await loadManuscript(latest.path);
       out.push({
         ...doc,
         id: aid,

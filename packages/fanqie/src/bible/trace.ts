@@ -133,7 +133,8 @@ export async function traceEntityTimeline(
   }
 
   for (const row of bible.knowledge) {
-    if (hasTerm(row.holder) || hasTerm(row.fact)) {
+    const matchById = matchedEntity ? row.holder === matchedEntity.id : false;
+    if (matchById || hasTerm(row.holder) || hasTerm(row.fact)) {
       events.push({
         chapter: row.since,
         source: "knowledge",

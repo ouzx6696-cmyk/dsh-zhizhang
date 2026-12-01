@@ -1,6 +1,7 @@
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock } from "@zhizhang/core/pipeline";
 import type { Bible, BibleView, EntityHit, Thread } from "../bible/types.js";
+import type { BookPace } from "../domain/pace.js";
 import {
   fitItemsByBudget,
   formatRollupLine,
@@ -43,10 +44,11 @@ export interface ChapterContextInput {
   onDiagnostics?: (diagnostics: ContextDiagnostics) => void;
 }
 
-const PACE_LABELS: Record<"fast" | "steady" | "slow", string> = {
+const PACE_LABELS: Record<BookPace, string> = {
   fast: "快节奏",
   steady: "稳步推进",
   slow: "慢热铺陈",
+  layered: "叠档节奏",
 };
 
 function sortThreadsDueFirst(threads: readonly Thread[], position: number): Thread[] {
@@ -125,9 +127,8 @@ export function buildPlanArcBlock(
     if (vol.exitGoal) arcLines.push(`- 卷终目标：${vol.exitGoal}`);
   }
   if (act) {
-    const prog = act.progressText ? `（${act.progressText}）` : "";
     arcLines.push(
-      `当前幕：「${act.title}」第${act.startChapter}-${act.endChapter}章${prog}：${act.summary}`,
+      `当前幕：「${act.title}」第${act.startChapter}-${act.endChapter}章：${act.summary}`,
     );
     if (act.climax) arcLines.push(`- 本幕高潮目标：${act.climax}`);
   }
@@ -266,20 +267,49 @@ export function buildL1BlockWithQuota(
   const softQuota = input.budget >= 1000 ? Math.floor(input.budget * 0.42) : hardAvailable;
   const targetL1Budget = Math.min(hardAvailable, softQuota);
   if (block.tokens > targetL1Budget) {
+    const origLen = prevText.length;
     const metaOnly = makeL1("");
-    const metaOnlyTokens = metaOnly?.tokens ?? 0;
-    const prevTokenBudget = Math.max(0, targetL1Budget - metaOnlyTokens);
-    const targetChars = Math.min(prevText.length, Math.max(0, Math.floor(prevTokenBudget * 1.4)));
-    prevText = targetChars > 0 ? prevText.slice(-targetChars) : "";
-    block = makeL1(prevText);
-    if (block && block.tokens > hardAvailable) {
+    if (metaOnly && metaOnly.tokens > hardAvailable) {
       omitted.push({ id: "l1-continuity", why: "剩余预算极紧，省略前章接续以保必选任务与约束" });
       return undefined;
     }
-    omitted.push({
-      id: "l1-continuity:tail",
-      why: "按分层配额收窄前文截取长度，保障设定与伏笔空间",
-    });
+
+    let lo = 0;
+    let hi = origLen;
+    let bestTail = "";
+    let bestBlock: ContextBlock | undefined = metaOnly;
+    while (lo <= hi) {
+      let mid = (lo + hi) >> 1;
+      let startIdx = origLen - mid;
+      if (startIdx > 0 && startIdx < origLen) {
+        const code = prevText.charCodeAt(startIdx);
+        if (code >= 0xdc00 && code <= 0xdfff) {
+          startIdx += 1;
+          mid = origLen - startIdx;
+        }
+      }
+      const candidateTail = mid > 0 ? prevText.slice(origLen - mid) : "";
+      const candidateBlock = makeL1(candidateTail);
+      if (!candidateBlock || candidateBlock.tokens <= targetL1Budget) {
+        bestTail = candidateTail;
+        bestBlock = candidateBlock;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    block = bestBlock;
+    if (!block || block.tokens > hardAvailable) {
+      omitted.push({ id: "l1-continuity", why: "剩余预算极紧，省略前章接续以保必选任务与约束" });
+      return undefined;
+    }
+    if (bestTail.length < origLen) {
+      omitted.push({
+        id: "l1-continuity:tail",
+        why: "按分层配额收窄前文截取长度，保障设定与伏笔空间",
+      });
+    }
   }
   return block;
 }

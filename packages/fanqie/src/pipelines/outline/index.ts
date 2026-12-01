@@ -8,6 +8,7 @@ import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson, sha256 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
+import { estimateTokensRaw } from "@zhizhang/core/model";
 import {
   buildDeliveryMarker,
   definePipeline,
@@ -132,7 +133,7 @@ export const outlinePipeline: PipelineDefinition<
       state: {},
       clock,
       lock,
-      budget: env.budget,
+      contextTokens: env.contextTokens,
       profileId: env.profileId,
       profile: env.profile,
       profileRoots: env.profileRoots,
@@ -156,19 +157,40 @@ export const outlinePipeline: PipelineDefinition<
         });
       }
       const act = req.actId ? volume.acts.find((a) => a.id === req.actId) : undefined;
+      if (req.actId && !act) {
+        throw new AppError("input.not_found", `第 ${req.volume} 卷中未找到指定幕：${req.actId}`, {
+          volume: req.volume,
+          actId: req.actId,
+        });
+      }
       const rangeStart = act ? act.startChapter : volume.startChapter;
       const rangeEnd = act ? act.endChapter : volume.endChapter;
       const plannedInRange = plan.outlines
         .filter((o) => o.position >= rangeStart && o.position <= rangeEnd)
         .map((o) => o.position);
       const maxPlanned = plannedInRange.length > 0 ? Math.max(...plannedInRange) : rangeStart - 1;
-      const startChapter = req.startChapter ?? Math.min(rangeEnd, maxPlanned + 1);
+      if (req.startChapter === undefined && maxPlanned >= rangeEnd) {
+        throw new AppError(
+          "input.invalid",
+          `当前范围第 ${rangeStart}-${rangeEnd} 章已全部规划完毕`,
+          { rangeStart, rangeEnd },
+        );
+      }
+      const startChapter = req.startChapter ?? maxPlanned + 1;
+      if (startChapter < rangeStart || startChapter > rangeEnd) {
+        throw new AppError(
+          "input.invalid",
+          `起始章号第 ${startChapter} 章超出当前范围 [${rangeStart}, ${rangeEnd}]`,
+          { startChapter, rangeStart, rangeEnd },
+        );
+      }
       const remaining = Math.max(1, rangeEnd - startChapter + 1);
-      const count = Math.min(req.count ?? Math.min(remaining, 10), 30);
+      const count = Math.min(req.count ?? Math.min(remaining, 10), remaining, 30);
 
       const view = bibleStore.asOf(bible, Math.max(1, startChapter - 1));
       const prevOutlines = plan.outlines
         .filter((o) => o.position < startChapter)
+        .sort((a, b) => a.position - b.position)
         .slice(-5)
         .map((o) => `第${o.position}章「${o.title}」：${o.synopsis}（钩子：${o.hook}）`);
       const recentSummaries = bible.chapters
@@ -199,6 +221,8 @@ export const outlinePipeline: PipelineDefinition<
 
       const prefixText = coreLines.join("\n");
       const suffixText = dynamicLines.join("\n\n");
+      const prefixTokens = estimateTokensRaw(prefixText);
+      const suffixTokens = estimateTokensRaw(suffixText);
       const packet: ContextPacket = {
         prefix: [
           {
@@ -206,7 +230,7 @@ export const outlinePipeline: PipelineDefinition<
             layer: 6,
             text: prefixText,
             required: true,
-            tokens: Math.ceil(prefixText.length / 2),
+            tokens: prefixTokens,
             reason: "卷与幕核心结构锚点",
             source: { kind: "plan", ref: `v${volume.volume}${act ? `:${act.id}` : ""}` },
           },
@@ -217,18 +241,20 @@ export const outlinePipeline: PipelineDefinition<
             layer: 0,
             text: suffixText,
             required: true,
-            tokens: Math.ceil(suffixText.length / 2),
+            tokens: suffixTokens,
             reason: "前序进度与滚动章纲任务",
             source: { kind: "outline", ref: `pos:${startChapter}` },
           },
         ],
         omitted: [],
-        estimate: Math.ceil((prefixText.length + suffixText.length) / 2),
+        estimate: prefixTokens + suffixTokens,
       };
 
       return {
         startChapter,
         count,
+        rangeStart,
+        rangeEnd,
         volumeTitle: volume.title,
         actTitle: act?.title,
         packet,
@@ -241,11 +267,29 @@ export const outlinePipeline: PipelineDefinition<
     ctx.state.actTitle = prepared.actTitle;
 
     const generated = await runner.stage(rollOutlineStage, prepared.packet);
-    const normalizedChapters = generated.chapters.map((ch) => ({
-      ...ch,
-      volume: ch.volume ?? req.volume,
-      ...(ch.actId || req.actId ? { actId: ch.actId ?? req.actId } : {}),
-    }));
+    const seenPositions = new Set<number>();
+    const normalizedChapters = generated.chapters
+      .map((ch) => {
+        if (ch.position < prepared.rangeStart || ch.position > prepared.rangeEnd) {
+          throw new AppError(
+            "model.output_invalid",
+            `生成章纲第 ${ch.position} 章超出当前范围 [${prepared.rangeStart}, ${prepared.rangeEnd}]`,
+            { position: ch.position },
+          );
+        }
+        if (seenPositions.has(ch.position)) {
+          throw new AppError("model.output_invalid", `生成章纲存在重复章号：第 ${ch.position} 章`, {
+            position: ch.position,
+          });
+        }
+        seenPositions.add(ch.position);
+        return {
+          ...ch,
+          volume: ch.volume ?? req.volume,
+          ...(ch.actId || req.actId ? { actId: ch.actId ?? req.actId } : {}),
+        };
+      })
+      .sort((a, b) => a.position - b.position);
 
     const result: ActOutlineResult = {
       volume: req.volume,
@@ -298,11 +342,13 @@ export const outlinePipeline: PipelineDefinition<
     }
     const clock = ctx.clock ?? systemClock;
     const lock = ctx.lock ?? createLockService(clock);
-    const plan = await readWorkPlan(ctx.target.path);
-    const merged = mergeChapterOutlines(plan.outlines, chapters, {
-      volume: ctx.request.volume,
-      actId: ctx.request.actId,
+    await lock.write({ kind: "work", path: ctx.target.path }, async () => {
+      const plan = await readWorkPlan(ctx.target.path);
+      const merged = mergeChapterOutlines(plan.outlines, chapters, {
+        volume: ctx.request.volume,
+        actId: ctx.request.actId,
+      });
+      await saveWorkPlan(ctx.target.path, { outlines: merged }, lock, clock);
     });
-    await saveWorkPlan(ctx.target.path, { outlines: merged }, lock, clock);
   },
 });

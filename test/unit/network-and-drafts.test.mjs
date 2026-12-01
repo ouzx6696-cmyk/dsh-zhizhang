@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 import { importBundle } from "../support/bundle.mjs";
+import { withTempDir } from "../support/fixtures.mjs";
 import { importTs } from "../support/ts-loader.mjs";
 
+const execFileAsync = promisify(execFile);
 const { createNodeDraftBackend, readDraftFile, writeDraftFile } = await importTs(
   "packages/workbench/src/editor/index.ts",
 );
@@ -15,10 +18,8 @@ test("decodeSourceBytes 正确解码 UTF-8 与 GBK/GB18030 字节流", () => {
   const utf8 = Buffer.from("县城菜市场的账本记录", "utf8");
   assert.equal(desk.decodeSourceBytes(utf8, "text/html; charset=utf-8"), "县城菜市场的账本记录");
 
-  // "你好" 的 GBK 编码为 0xC4 0xE3 0xBA 0xC3
   const gbkBytes = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]);
   assert.equal(desk.decodeSourceBytes(gbkBytes, "text/html; charset=gb2312"), "你好");
-  // 无声明 charset 时 UTF-8 fatal 失败后回退到 gb18030
   assert.equal(desk.decodeSourceBytes(gbkBytes, "text/html"), "你好");
 });
 
@@ -37,13 +38,31 @@ test("extractReadableText 剔除导航与脚本噪音并保留段落换行与 HT
       </body>
     </html>
   `;
-  const text = desk.extractReadableText(html);
-  assert.equal(text, "菜场三笔账\n第一段“成本”核算&对比。\n第二段换行\n继续说明A。");
+  assert.equal(
+    desk.extractReadableText(html),
+    "菜场三笔账\n第一段“成本”核算&对比。\n第二段换行\n继续说明A。",
+  );
+});
+
+test("assertPublicEndpoint blocks Teredo, ORCHID, IPv4-compatible IPv6, and TEST-NET SSRF targets", async () => {
+  for (const blocked of [
+    "http://127.0.0.1:8080/a",
+    "http://169.254.169.254/latest/meta-data",
+    "http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/",
+    "http://[2001:20::1]/",
+    "http://[::127.0.0.1]/",
+    "http://192.0.2.1/api",
+  ]) {
+    await assert.rejects(
+      () => desk.assertPublicEndpoint(blocked),
+      (err) => desk.isAppError(err, "input.invalid"),
+      `Expected SSRF block for ${blocked}`,
+    );
+  }
 });
 
 test("workbench Node 后端以原子写入保存草稿且 writeDraftFile 支持可注入时钟", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-draft-"));
-  try {
+  await withTempDir("zhizhang-draft-", async (dir) => {
     const backend = createNodeDraftBackend();
     const fixedClock = () => 1700000000000;
 
@@ -61,7 +80,55 @@ test("workbench Node 后端以原子写入保存草稿且 writeDraftFile 支持�
       files.some((name) => name.endsWith(".tmp")),
       false,
     );
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+  });
+});
+
+test("scripts/backup.mjs creates verified backups, checks containment, and does not create symlinks on disk", async () => {
+  await withTempDir("zhizhang-backup-unit-", async (dir) => {
+    const src = path.join(dir, "workspace");
+    const dest = path.join(dir, "backup-out");
+    await fs.mkdir(src, { recursive: true });
+    await fs.writeFile(path.join(src, "note.md"), "# 笔记\n内容\n", "utf8");
+    const linkTarget = path.join(dir, "outside.txt");
+    await fs.writeFile(linkTarget, "secret", "utf8");
+    let createdSymlink = false;
+    try {
+      await fs.symlink(linkTarget, path.join(src, "ext-link.txt"));
+      createdSymlink = true;
+    } catch (err) {
+      if (err?.code !== "EPERM" && err?.code !== "EACCES") throw err;
+    }
+
+    await execFileAsync(
+      process.execPath,
+      ["scripts/backup.mjs", "--source", src, "--output", dest],
+      {
+        cwd: process.cwd(),
+      },
+    );
+    await execFileAsync(process.execPath, ["scripts/backup.mjs", "--verify", dest], {
+      cwd: process.cwd(),
+    });
+
+    if (createdSymlink) {
+      await assert.rejects(() => fs.lstat(path.join(dest, "root-1", "ext-link.txt")));
+      const manifest = JSON.parse(
+        await fs.readFile(path.join(dest, "zhizhang-backup-manifest.json"), "utf8"),
+      );
+      assert.equal(
+        manifest.roots[0].entries.some((e) => e.path === "ext-link.txt" && e.type === "symlink"),
+        true,
+      );
+    }
+
+    await assert.rejects(() =>
+      execFileAsync(process.execPath, [
+        "scripts/backup.mjs",
+        "--source",
+        path.join(src, "sub"),
+        "--output",
+        src,
+      ]),
+    );
+  });
 });

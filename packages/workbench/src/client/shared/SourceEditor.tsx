@@ -52,6 +52,8 @@ export interface SourceEditorProps {
   lead?: React.ReactNode;
   /** 编辑条下方的附加栏（例如头条的标题输入）。 */
   extra?: React.ReactNode;
+  /** 附加栏自身是否已修改（如头条标题改动但正文未改）。 */
+  extraDirty?: boolean;
   note?: string;
   hint?: string;
   draftKey: string;
@@ -68,6 +70,7 @@ export function SourceEditor({
   title,
   lead,
   extra,
+  extraDirty = false,
   note,
   hint = "",
   draftKey,
@@ -95,7 +98,7 @@ export function SourceEditor({
   );
   const { open: openFind, close: closeFind } = find;
 
-  const dirty = text !== initial;
+  const dirty = text !== initial || extraDirty;
   const confirming = useRef(false);
   const latest = useRef({ saving, dirty, discard, hasOffer: !!stash.offer, findOpen: !!find.mode });
   latest.current = { saving, dirty, discard, hasOffer: !!stash.offer, findOpen: !!find.mode };
@@ -120,7 +123,7 @@ export function SourceEditor({
 
   useEffect(() => {
     surfaceRef.current?.setBackdrop(backdrop.current);
-  });
+  }, [draftKey]);
 
   useEffect(() => {
     onStateChange?.({ dirty, saving, discard: () => leaveRef.current() });
@@ -154,6 +157,7 @@ export function SourceEditor({
 
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key === "Process" || event.keyCode === 229) return;
       if (document.querySelector("dialog[open]")) return;
       if (isShortcut(event, "s")) {
         event.preventDefault();

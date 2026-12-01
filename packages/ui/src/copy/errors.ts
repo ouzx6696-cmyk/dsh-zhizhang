@@ -15,8 +15,6 @@ export const ERROR_COPY: Record<ErrorCode, string> = {
   "model.balance": "模型账户余额不足，任务已暂停",
   "model.auth": "模型密钥验证失败，请检查设置",
   "model.output_invalid": "模型输出格式不符合要求",
-  "budget.tokens": "任务 token 预算已用尽，已在阶段边界暂停",
-  "budget.money": "任务金额上限已达到，已在阶段边界暂停",
   "run.stopped": "任务已停止",
   "run.interrupted": "任务因应用退出中断，可从断点恢复",
   "run.invalid_transition": "内部状态转移异常",

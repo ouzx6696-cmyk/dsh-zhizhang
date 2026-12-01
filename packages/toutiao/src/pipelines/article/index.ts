@@ -1,12 +1,10 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
-import { atomicWrite, readJson, readTextIfExists, sha256 } from "@zhizhang/core/fs";
+import { readJson, readTextIfExists } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
 import { loadProfile } from "@zhizhang/core/methods";
-import { isAppError } from "@zhizhang/core/errors";
+import { AppError, isAppError } from "@zhizhang/core/errors";
 import {
-  buildDeliveryMarker,
   definePipeline,
   isAlreadyDelivered,
   type DeliveryReceipt,
@@ -36,13 +34,20 @@ import {
   type ArticlePipelineState,
   type ArticleReq,
 } from "./schemas.js";
-import { buildDraftStage, buildFactsStage, buildPlanStage, buildPolishStage } from "./stages.js";
+import {
+  buildDraftStage,
+  buildFactsStage,
+  buildPlanStage,
+  buildPolishStage,
+  deliverArticleArtifacts,
+  loadArticleSources,
+} from "./stages.js";
 
 export * from "./schemas.js";
 export * from "./rules.js";
 
 const DEFAULT_PROFILES_ROOT = path.resolve(import.meta.dirname, "../../../profiles");
-const DEFAULT_ARTICLE_BUDGET = 12_000;
+const DEFAULT_ARTICLE_CONTEXT_TOKENS = 12_000;
 
 function resolveProfileDir(req: ArticleReq): string {
   return (
@@ -80,7 +85,7 @@ export const articlePipeline: PipelineDefinition<
       state: { draftTrack: resolveDraftTrack(req) },
       clock,
       lock,
-      budget: env.budget,
+      contextTokens: env.contextTokens,
       profileId: env.profileId,
       profile,
       profileRoots: env.profileRoots ?? { builtinDir: path.dirname(profileDir) },
@@ -91,51 +96,48 @@ export const articlePipeline: PipelineDefinition<
     const clock = ctx.clock ?? systemClock;
     const lock = ctx.lock ?? createLockService(clock);
     const articleDir = ctx.target.path;
-    const bridge = createRulesBridge({ signal: runner.signal });
-    const inputBudget = ctx.budget?.inputBudget ?? DEFAULT_ARTICLE_BUDGET;
+    const currentMeta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema).catch(
+      () => undefined,
+    );
+    if (currentMeta?.status === "已交稿") {
+      throw new AppError("gate.denied", "文章已交稿，已锁定不可再执行生成流水线");
+    }
+    const bridge = createRulesBridge({ signal: runner.signal, lock });
+    const contextTokens = ctx.contextTokens ?? DEFAULT_ARTICLE_CONTEXT_TOKENS;
 
     // 1. source: 登记/读取素材来源
-    const sourceData = await runner.local("source", async () => {
-      const sourcesDir = path.join(articleDir, "sources");
-      await fs.mkdir(sourcesDir, { recursive: true });
-      if (req.sourceText?.trim()) {
-        await registerSource(
-          articleDir,
-          "source-1",
-          req.sourceKind ?? "paste",
-          req.sourceText,
-          clock.iso(),
-          lock,
-        );
-      }
-      const entries = await fs.readdir(sourcesDir).catch(() => []);
-      const txtFiles = entries.filter((name) => name.endsWith(".txt")).sort();
-      const contents = await Promise.all(
-        txtFiles.map(async (file) => {
-          const text = (await readTextIfExists(path.join(sourcesDir, file))) ?? "";
-          return { id: file.replace(/\.txt$/, ""), text, hash: sha256(text) };
-        }),
-      );
-      return {
-        sources: contents,
-        combinedText: contents.map((c) => `[${c.id}]\n${c.text}`).join("\n\n"),
-      };
-    });
+    const sourceData = await runner.local("source", async () =>
+      loadArticleSources(articleDir, req, clock.iso(), (dir, id, kind, content, at) =>
+        registerSource(dir, id, kind, content, at, lock),
+      ),
+    );
 
     const limits = await runner.local("rules-limits", () => bridge.limits());
     const stylesCatalog = await runner.local("rules-styles", () => bridge.styles());
     const activeLine = req.line ?? (req.driver === "故事型" ? "故事线" : "资讯线");
+    let recentOpenings = req.recentOpenings;
+    let recentEndings = req.recentEndings;
+    if ((!recentOpenings || !recentEndings) && (req.ledgerPath || path.dirname(articleDir))) {
+      const ledgerFile = req.ledgerPath ?? path.join(path.dirname(articleDir), "ledger.csv");
+      const ledgerRes = await runner.local("ledger-styles", async () =>
+        bridge.ledgerShow({ ledger: ledgerFile, last: 20 }),
+      );
+      if (ledgerRes.ok) {
+        const sameLine = ledgerRes.rows.filter((r) => (r["内容线"] || "资讯线") === activeLine);
+        if (!recentOpenings) {
+          recentOpenings = sameLine.map((r) => r["开头式"] ?? "").filter(Boolean);
+        }
+        if (!recentEndings) {
+          recentEndings = sameLine.map((r) => r["结尾式"] ?? "").filter(Boolean);
+        }
+      }
+    }
     const lineStyles = stylesCatalog.byLine[activeLine];
     const openingPool = lineStyles?.openings.length
       ? lineStyles.openings
       : stylesCatalog.allOpenings;
     const endingPool = lineStyles?.endings.length ? lineStyles.endings : stylesCatalog.allEndings;
-    const rotated = pickRotatedStyles(
-      req.recentOpenings,
-      req.recentEndings,
-      openingPool,
-      endingPool,
-    );
+    const rotated = pickRotatedStyles(recentOpenings, recentEndings, openingPool, endingPool);
 
     const sourcePacket = makeArticlePacket(
       [
@@ -152,7 +154,7 @@ export const articlePipeline: PipelineDefinition<
           kind: "source",
         },
       ],
-      inputBudget,
+      contextTokens,
     );
 
     // 2. plan: 立项卡 + 标题矩阵 + 结构蓝图 合并 1 次调用 + 本地硬校验
@@ -165,15 +167,14 @@ export const articlePipeline: PipelineDefinition<
     const plan = await runner.stage(
       buildPlanStage({
         req,
-        sourceText: sourceData.combinedText,
         cardPath,
         limits,
         motifs: s3Motifs,
         recommendedOpening: rotated.openingStyle,
         recommendedEnding: rotated.endingStyle,
-        recentOpenings: req.recentOpenings ?? [],
-        recentEndings: req.recentEndings ?? [],
-        checkCard: (p) => bridge.checkCard(p),
+        recentOpenings: recentOpenings ?? [],
+        recentEndings: recentEndings ?? [],
+        checkCardData: (c) => bridge.checkCardData(c),
       }),
       sourcePacket,
     );
@@ -197,35 +198,39 @@ export const articlePipeline: PipelineDefinition<
           kind: "source",
         },
       ],
-      inputBudget,
+      contextTokens,
     );
 
     // 3. draft（默认单轨直出；多切角对比时差异化扇出并保留备选稿）
     const totalBranches = req.draftCount ?? 1;
-    const draftCandidates = await runner.fanOut(
-      buildDraftStage({
-        card,
-        title: titleMatrix.main,
-        blueprint,
-        sourceText: sourceData.combinedText,
-      }),
-      cardPacket,
-    );
+    const isMicro = resolveDraftTrack(req) === "micro";
+    const draftStage = buildDraftStage({
+      card,
+      title: titleMatrix.main,
+      blueprint,
+    });
+    const draftEntries = runner.fanOutEntries
+      ? await runner.fanOutEntries(draftStage, cardPacket)
+      : (await runner.fanOut(draftStage, cardPacket)).map((value, branchIndex) => ({
+          branchIndex,
+          value,
+        }));
+    const draftCandidates = draftEntries.map((entry) => entry.value);
     const selected = await runner.local("draft-select", async () =>
-      selectBestDraftCandidate(draftCandidates, titleMatrix.main.text, blueprint),
+      selectBestDraftCandidate(draftCandidates, titleMatrix.main.text, blueprint, { isMicro }),
     );
-    ctx.state.selectedDraftIndex = selected.index;
+    ctx.state.selectedDraftIndex = draftEntries[selected.index]?.branchIndex ?? selected.index;
     const initialDraft = selected.draft;
     const alternateDrafts =
-      draftCandidates.length > 1
-        ? draftCandidates
-            .map((draft, idx) => ({
-              idx,
-              label: articleRouteForBranch(idx, totalBranches)?.label ?? `方案 ${idx + 1}`,
-              draft,
+      draftEntries.length > 1
+        ? draftEntries
+            .filter((_, idx) => idx !== selected.index)
+            .map((entry) => ({
+              label:
+                articleRouteForBranch(entry.branchIndex, totalBranches)?.label ??
+                `方案 ${entry.branchIndex + 1}`,
+              draft: entry.value,
             }))
-            .filter((item) => item.idx !== selected.index)
-            .map(({ label, draft }) => ({ label, draft }))
         : undefined;
 
     // 4. claims + 条件 facts（仅有可核验断言且存在素材时才触发）
@@ -234,32 +239,25 @@ export const articlePipeline: PipelineDefinition<
     );
     const sourceHashMap = new Map(sourceData.sources.map((s) => [s.id, s.hash]));
     const runFacts = async (stepId: string, list: ClaimCandidate[]): Promise<ClaimCandidate[]> => {
-      if (list.length === 0 || sourceData.sources.length === 0) return list;
-      return runner.stage(
-        buildFactsStage(stepId, list, sourceData.combinedText, sourceData.sources),
-        sourcePacket,
-      );
+      if (list.length === 0) return list;
+      if (sourceData.sources.length === 0) {
+        return list.map((c) => ({ ...c, status: "unlocated" as const }));
+      }
+      return runner.stage(buildFactsStage(stepId, list, sourceData.sources), sourcePacket);
     };
     let verifiedClaims = await runFacts("facts", claimCandidates);
 
     // 5. 本地纯 TS 质检（先检再决定是否需要精修）
     const runQaOnText = async (stepId: string, text: string): Promise<QaCheckResult> => {
-      return runner.local(stepId, async () => {
-        const qaDir = path.join(articleDir, ".tmp");
-        const qaFile = path.join(qaDir, `${ctx.runId}.${stepId}.md`);
-        await atomicWrite(qaFile, text);
-        try {
-          return await bridge.qa({
-            file: qaFile,
-            card: cardPath,
-            ledger: req.ledgerPath,
-            mode: limits.genres.includes(req.genre) ? undefined : "long",
-            articleId: req.articleId,
-          });
-        } finally {
-          await fs.rm(qaFile, { force: true }).catch(() => undefined);
-        }
-      });
+      return runner.local(stepId, async () =>
+        bridge.qa({
+          text,
+          card: cardPath,
+          ledger: req.ledgerPath,
+          mode: limits.genres.includes(req.genre) ? undefined : "long",
+          articleId: req.articleId,
+        }),
+      );
     };
 
     const verifyRevision = async (text: string, stepId: string) => {
@@ -272,6 +270,11 @@ export const articlePipeline: PipelineDefinition<
 
     let currentDraft = initialDraft;
     let qaResult = await runQaOnText("qa", currentDraft);
+    if (!qaResult.ok) {
+      throw new AppError("model.output_invalid", qaResult.message || "质检执行失败", {
+        code: qaResult.code,
+      });
+    }
     const passScore = limits.pass_score;
     const unsupportedNow = () => verifiedClaims.filter((c) => c.status === "unsupported");
 
@@ -279,32 +282,46 @@ export const articlePipeline: PipelineDefinition<
     const needsPolish =
       !(qaResult.overall >= passScore && qaResult.passed) || unsupportedNow().length > 0;
     if (needsPolish) {
-      currentDraft = await runner.stage(
-        buildPolishStage({
-          draft: currentDraft,
-          card,
-          qa: qaResult,
-          unsupportedClaims: unsupportedNow(),
-          round: 1,
-        }),
-        cardPacket,
-      );
-      await verifyRevision(currentDraft, "polish");
-      qaResult = await runQaOnText("qa-recheck-1", currentDraft);
-
-      if (qaResult.hard_gates.length > 0) {
-        currentDraft = await runner.stage(
+      const applyPolishRound = async (round: number, stepSuffix: string) => {
+        const beforeDraft = currentDraft;
+        const beforeQa = qaResult;
+        const beforeClaims = verifiedClaims;
+        const beforeChars = beforeDraft.replace(/\s+/g, "").length;
+        const candidateDraft = await runner.stage(
           buildPolishStage({
-            draft: currentDraft,
-            card,
-            qa: qaResult,
+            draft: beforeDraft,
+            isMicro,
+            qa: beforeQa,
             unsupportedClaims: unsupportedNow(),
-            round: 2,
+            round,
           }),
           cardPacket,
         );
-        await verifyRevision(currentDraft, "polish-hardgate");
-        qaResult = await runQaOnText("qa-recheck-2", currentDraft);
+        await verifyRevision(candidateDraft, stepSuffix);
+        const nextQa = await runQaOnText(`qa-recheck-${round}`, candidateDraft);
+        const nextChars = candidateDraft.replace(/\s+/g, "").length;
+        const regressedChars = beforeChars >= 300 && nextChars < Math.floor(beforeChars * 0.65);
+        const regressedScore =
+          !nextQa.ok ||
+          (beforeQa.passed && !nextQa.passed) ||
+          nextQa.hard_gates.length > beforeQa.hard_gates.length ||
+          (!nextQa.passed &&
+            nextQa.hard_gates.length >= beforeQa.hard_gates.length &&
+            nextQa.overall < beforeQa.overall);
+        if (regressedChars || regressedScore) {
+          currentDraft = beforeDraft;
+          qaResult = beforeQa;
+          verifiedClaims = beforeClaims;
+          return false;
+        }
+        currentDraft = candidateDraft;
+        qaResult = nextQa;
+        return true;
+      };
+
+      await applyPolishRound(1, "polish");
+      if (qaResult.hard_gates.length > 0) {
+        await applyPolishRound(2, "polish-hardgate");
       }
     }
 
@@ -328,48 +345,25 @@ export const articlePipeline: PipelineDefinition<
   async deliver(res, ctx): Promise<DeliveryReceipt> {
     const clock = ctx.clock ?? systemClock;
     const lock = ctx.lock ?? createLockService(clock);
-    const draftPath = path.join(ctx.target.path, "drafts", `rev-${ctx.runId}.md`);
-    const marker = path.join(ctx.target.path, "drafts", `${ctx.runId}.marker.json`);
-    if (await isAlreadyDelivered(marker, ctx.runId)) {
-      return {
+    return lock.write({ kind: "article", path: ctx.target.path }, async () =>
+      deliverArticleArtifacts({
+        articleDir: ctx.target.path,
         runId: ctx.runId,
-        deliveredPaths: [],
-        contentHash: sha256(res.draft),
-        summary: "已幂等交付",
-      };
-    }
-    const content = res.draft.startsWith("# ") ? res.draft : `# ${res.title}\n\n${res.draft}`;
-    await atomicWrite(draftPath, content);
-    const deliveredPaths = [draftPath];
-
-    if (res.alternateDrafts && res.alternateDrafts.length > 0) {
-      for (let i = 0; i < res.alternateDrafts.length; i++) {
-        const alt = res.alternateDrafts[i];
-        const altPath = path.join(ctx.target.path, "drafts", `rev-${ctx.runId}-alt-${i + 1}.md`);
-        const altContent = alt.draft.startsWith("# ")
-          ? alt.draft
-          : `# ${res.title}（${alt.label}）\n\n${alt.draft}`;
-        await atomicWrite(altPath, altContent);
-        deliveredPaths.push(altPath);
-      }
-    }
-
-    await atomicWrite(marker, buildDeliveryMarker(ctx.runId, res.draft));
-
-    const meta = await readJson(path.join(ctx.target.path, "meta.json"), ArticleMetaSchema);
-    if (meta && (meta.status === "初稿待改" || meta.status === "验收退回")) {
-      await transitionArticleStatus(ctx.target.path, "待验收", clock.iso(), lock);
-    }
-
-    const altNote = res.alternateDrafts?.length
-      ? `，另存 ${res.alternateDrafts.length} 份对比切角`
-      : "";
-    return {
-      runId: ctx.runId,
-      deliveredPaths,
-      contentHash: sha256(res.draft),
-      summary: `已生成待验收草稿「${res.title}」（QA ${res.qa.overall} 分${altNote}）`,
-    };
+        isMicro: ctx.request.genre === "微头条",
+        res,
+        onDraftWritten: async () => {
+          const meta = await readJson(path.join(ctx.target.path, "meta.json"), ArticleMetaSchema);
+          if (
+            meta &&
+            (meta.status === "初稿待改" || meta.status === "验收退回" || meta.status === "已验收")
+          ) {
+            await transitionArticleStatus(ctx.target.path, "待验收", clock.iso(), lock, {
+              acceptedRevision: null,
+            });
+          }
+        },
+      }),
+    );
   },
   async recover(record, ctx) {
     const marker = path.join(ctx.target.path, "drafts", `${record.id}.marker.json`);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Check, Copy, RotateCcw, Save, Trash2 } from "lucide-react";
-import { DESKTOP_COPY } from "@zhizhang/ui/copy";
+import { DESKTOP_COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Skeleton } from "@zhizhang/ui/primitives";
 import type { ProfileFileView, ProfileSummaryView } from "@zhizhang/workbench/contract";
@@ -24,6 +24,7 @@ export function ProfilesPanel() {
   const [files, setFiles] = useState<ProfileFileView[]>([]);
   const [selectedFile, setSelectedFile] = useState("");
   const [text, setText] = useState("");
+  const [savedText, setSavedText] = useState("");
   const [baseText, setBaseText] = useState<string | undefined>(undefined);
   const [forkName, setForkName] = useState("");
   const [viewMode, setViewMode] = useState<MethodViewMode>("split");
@@ -76,6 +77,7 @@ export function ProfilesPanel() {
         id: selectedFile,
       });
       setText(res.method.text);
+      setSavedText(res.method.text);
       setBaseText(res.base_text);
     } catch (err) {
       notifyError(err);
@@ -89,6 +91,9 @@ export function ProfilesPanel() {
   const currentProfile = profiles?.find((p) => p.id === selectedId) ?? null;
   const isBuiltin = Boolean(currentProfile?.builtin);
   const isDiffFromBase = baseText !== undefined && baseText !== text;
+  const dirtyMethod = !isBuiltin && text !== savedText;
+  const confirmLeaveMethod = async () =>
+    !dirtyMethod || (await askConfirm(WORKBENCH_COPY.editor.leave));
 
   const activate = async (id: string) => {
     setBusy("use");
@@ -147,6 +152,7 @@ export function ProfilesPanel() {
         id: selectedFile,
         text,
       });
+      setSavedText(text);
       notify({ tone: "success", text: C.warehouse.savedMethod });
       await loadDetail();
     } catch (err) {
@@ -181,7 +187,7 @@ export function ProfilesPanel() {
             className="zz-filter-btn"
             aria-pressed={mode === "fanqie"}
             aria-selected={mode === "fanqie"}
-            onClick={() => setMode("fanqie")}
+            onClick={() => void confirmLeaveMethod().then((ok) => ok && setMode("fanqie"))}
           >
             {C.warehouse.modeFanqie}
           </button>
@@ -191,7 +197,7 @@ export function ProfilesPanel() {
             className="zz-filter-btn"
             aria-pressed={mode === "toutiao"}
             aria-selected={mode === "toutiao"}
-            onClick={() => setMode("toutiao")}
+            onClick={() => void confirmLeaveMethod().then((ok) => ok && setMode("toutiao"))}
           >
             {C.warehouse.modeToutiao}
           </button>
@@ -208,7 +214,9 @@ export function ProfilesPanel() {
                     type="button"
                     className="zz-source-row"
                     data-active={p.id === selectedId}
-                    onClick={() => setSelectedId(p.id)}
+                    onClick={() =>
+                      void confirmLeaveMethod().then((ok) => ok && setSelectedId(p.id))
+                    }
                   >
                     <strong>{p.name || p.id}</strong>
                     <span className="zz-meta-tag">
@@ -293,7 +301,9 @@ export function ProfilesPanel() {
                       type="button"
                       className="zz-source-row"
                       data-active={file.id === selectedFile}
-                      onClick={() => setSelectedFile(file.id)}
+                      onClick={() =>
+                        void confirmLeaveMethod().then((ok) => ok && setSelectedFile(file.id))
+                      }
                     >
                       <span>{file.id}</span>
                       {file.modified ? (

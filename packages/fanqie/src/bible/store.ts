@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
@@ -75,16 +76,17 @@ async function readBibleFile<T>(file: string, parser: Parser<T>, fallback: T): P
     const parsed: unknown = JSON.parse(raw);
     return parser(parsed, file);
   } catch (err) {
-    if (isEnoent(err)) return fallback;
+    if (isEnoent(err)) return structuredClone(fallback);
     throw new AppError("storage.format_unsupported", `Invalid bible file: ${file}`, { file });
   }
 }
 
 async function bibleDirSignature(dir: string): Promise<string> {
+  const files = [...BIBLE_FILES, "index.json"];
   const stats = await Promise.all(
-    BIBLE_FILES.map(async (name) => {
+    files.map(async (name) => {
       const st = await fs.stat(path.join(dir, name)).catch(() => undefined);
-      return st ? `${st.mtimeMs}:${st.size}` : "0:0";
+      return st ? `${st.mtimeMs}:${st.ctimeMs}:${st.size}` : "0:0:0";
     }),
   );
   return stats.join("|");
@@ -150,7 +152,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       pending,
     };
     cache.set(dir, { signature: sig, bible: cloneBible(loaded) });
-    return loaded;
+    return cloneBible(loaded);
   }
 
   async function propose(
@@ -162,13 +164,14 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     return lock.write({ kind: "work", path: workPath }, async () => {
       const bible = await read(workPath);
       const baseTs = clock.now();
+      const nonce = randomUUID().slice(0, 6);
       const added: PendingItem[] = ops.map((op, i) => {
         const meta = metaList?.[i];
         const evidence = meta?.evidence ?? extractOpEvidence(op);
         const located = meta?.located ?? evidence?.located ?? true;
         const conflictsWith = detectOpConflict(bible, op);
         const item: PendingItem = {
-          id: `pend-${baseTs}-${i}`,
+          id: `pend-${baseTs}-${i}-${nonce}`,
           op,
           run: from.run,
           located,
@@ -323,6 +326,61 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     });
   }
 
+  async function replace(
+    workPath: string,
+    nextBible: Bible,
+    meta: Record<string, string> = { operation: "bible.replace" },
+  ): Promise<void> {
+    const validated: Bible = {
+      entities: EntitiesFileSchema(nextBible.entities, "bible.entities"),
+      states: StatesFileSchema(nextBible.states, "bible.states"),
+      threads: ThreadsFileSchema(nextBible.threads, "bible.threads"),
+      knowledge: KnowledgeFileSchema(nextBible.knowledge, "bible.knowledge"),
+      chapters: ChaptersFileSchema(nextBible.chapters, "bible.chapters"),
+      rollups: RollupsFileSchema(nextBible.rollups ?? [], "bible.rollups"),
+      style: StyleContractSchema(nextBible.style, "bible.style"),
+      pending: PendingFileSchema(nextBible.pending, "bible.pending"),
+    };
+    return lock.write({ kind: "work", path: workPath }, async () => {
+      const dir = dirOf(workPath);
+      const writes = await Promise.all([
+        makeIntentWrite(
+          path.join(dir, "entities.json"),
+          JSON.stringify(validated.entities, null, 2),
+        ),
+        makeIntentWrite(path.join(dir, "states.json"), JSON.stringify(validated.states, null, 2)),
+        makeIntentWrite(path.join(dir, "threads.json"), JSON.stringify(validated.threads, null, 2)),
+        makeIntentWrite(
+          path.join(dir, "knowledge.json"),
+          JSON.stringify(validated.knowledge, null, 2),
+        ),
+        makeIntentWrite(
+          path.join(dir, "chapters.json"),
+          JSON.stringify(validated.chapters, null, 2),
+        ),
+        makeIntentWrite(
+          path.join(dir, "rollups.json"),
+          JSON.stringify(validated.rollups ?? [], null, 2),
+        ),
+        makeIntentWrite(path.join(dir, "style.json"), JSON.stringify(validated.style, null, 2)),
+        makeIntentWrite(path.join(dir, "pending.json"), JSON.stringify(validated.pending, null, 2)),
+        makeIntentWrite(path.join(dir, "index.json"), buildIndexJson(validated)),
+      ]);
+      await commitIntent(
+        path.join(workPath, ".journal"),
+        {
+          format: FORMAT_VERSION,
+          id: `bible-replace-${clock.now()}`,
+          writes,
+          meta,
+        },
+        lock,
+        { kind: "work", path: workPath },
+      );
+      cache.delete(dir);
+    });
+  }
+
   return {
     read,
     asOf: asOfBible,
@@ -332,6 +390,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     decide,
     updateEntityLocks,
     upsertRollup,
+    replace,
     audit: auditBibleData,
   };
 }

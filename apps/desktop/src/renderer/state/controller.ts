@@ -7,11 +7,11 @@ import { notify } from "@zhizhang/ui/notify";
 import { canLeaveEdit, type EditorGuardSnapshot } from "@zhizhang/workbench/client";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/settings";
 import { bindingFor } from "../../shared/roles";
-import type { Focus, SessionIntent, Target } from "../../shared/views";
+import type { Focus, RunSummary, SessionIntent, Target } from "../../shared/views";
 import { askConfirm } from "./confirm";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
-import { desktopStore, scopeKey, type CreateKind, type DockTab } from "./store";
+import { desktopStore, scopeKey, type CreateKind, type DockTab, type MainView } from "./store";
 
 const set = desktopStore.set;
 
@@ -30,6 +30,10 @@ let editor: EditorGuardSnapshot | null = null;
 
 export function trackEditor(snapshot: EditorGuardSnapshot | null): void {
   editor = snapshot;
+}
+
+export function hasUnsavedChanges(): boolean {
+  return Boolean(editor && (editor.dirty || editor.saving));
 }
 
 export async function canLeave(): Promise<boolean> {
@@ -70,13 +74,33 @@ export async function boot(): Promise<void> {
   });
   if (app.settingsIssue)
     notify({ tone: "warning", text: C.shell.settingsIssue, detail: app.settingsIssue.message });
+  const OPEN_RUN_STATES = new Set(["running", "paused", "failed", "awaiting-author"]);
+
   const [running] = await Promise.all([
     desktop.running(),
     app.workspace.configured ? refreshTargets() : Promise.resolve(),
   ]);
   set({ running, boot: "ready" });
   const last = app.recent[0];
-  if (last && app.workspace.configured) await select(last.target).catch(() => undefined);
+  if (last && app.workspace.configured) {
+    await select(last.target).catch(() => undefined);
+  } else if (app.workspace.configured && running.length > 0) {
+    const emptyRuns: RunSummary[] = [];
+    const histories = await Promise.all(
+      running.map((row) => desktop.runHistory(row.target).catch(() => emptyRuns)),
+    );
+    const seen = new Map<string, RunSummary>();
+    for (const list of histories) {
+      for (const item of list) {
+        if (!OPEN_RUN_STATES.has(item.state)) continue;
+        const prev = seen.get(item.id);
+        if (!prev || item.updated > prev.updated) seen.set(item.id, item);
+      }
+    }
+    if (seen.size > 0) {
+      set({ runs: [...seen.values()].sort((a, b) => b.updated.localeCompare(a.updated)) });
+    }
+  }
 }
 
 export async function refreshTargets(): Promise<void> {
@@ -123,22 +147,61 @@ export function startCreate(kind: CreateKind): void {
 
 // ── 目标选择 ─────────────────────────────────────────────────────────────────
 
+const OPEN_STATES = new Set(["running", "paused", "failed", "awaiting-author"]);
+let selectSeq = 0;
+
+function mergeTargetRuns(
+  existing: readonly RunSummary[],
+  target: Target,
+  fetched: readonly RunSummary[],
+): RunSummary[] {
+  const key = scopeKey(target);
+  const kept = existing.filter((r) => scopeKey(r.target) !== key);
+  const open = fetched.filter((r) => OPEN_STATES.has(r.state));
+  return [...open, ...kept].sort((a, b) => b.updated.localeCompare(a.updated));
+}
+
+export async function switchView(
+  view: MainView,
+  opts?: { jumpChapterId?: string },
+): Promise<boolean> {
+  const cur = desktopStore.get();
+  if (cur.view === view && !cur.compare && !opts?.jumpChapterId) return true;
+  if (!(await canLeave())) return false;
+  set({
+    view,
+    compare: null,
+    ...(opts?.jumpChapterId ? { jumpChapterId: opts.jumpChapterId } : {}),
+  });
+  return true;
+}
+
 export async function select(target: Target, focus: Focus = {}, guard = true): Promise<void> {
   const current = desktopStore.get().selected;
   if (current && scopeKey(current.target) === scopeKey(target)) {
     set({ focus });
     return;
   }
+  const seq = ++selectSeq;
   if (guard && !(await canLeave())) return;
+  if (seq !== selectSeq) return;
   const item = await desktop.select(target);
+  if (seq !== selectSeq) return;
   set({ selected: item, focus, view: "writing", compare: null, chapters: [] });
-  await loadChat(item.target);
+  const emptyHistory: RunSummary[] = [];
+  const [, history] = await Promise.all([
+    loadChat(item.target),
+    desktop.runHistory(item.target).catch(() => emptyHistory),
+  ]);
+  if (seq !== selectSeq) return;
+  set((state) => ({ runs: mergeTargetRuns(state.runs, item.target, history) }));
 }
 
 export async function createWork(input: {
   title: string;
   premise: string;
   grade: "economy" | "standard" | "premium";
+  scale?: "short" | "medium" | "long";
 }) {
   const root = desktopStore.get().workspace?.roots.fanqie;
   if (!root) return;
@@ -207,14 +270,17 @@ function selectedTarget(): Target | null {
   return desktopStore.get().selected?.target ?? null;
 }
 
+let chatSeq = 0;
+
 export async function loadChat(target: Target, conversationId?: string): Promise<void> {
   const scope = scopeKey(target);
+  const seq = ++chatSeq;
   chatStore.set({ ...emptyChat, scope });
   const [view, conversations] = await Promise.all([
     desktop.sessionView(target, conversationId ? { conversationId } : {}),
     desktop.conversations(target),
   ]);
-  if (chatStore.get().scope !== scope) return;
+  if (seq !== chatSeq || chatStore.get().scope !== scope) return;
   chatStore.set({
     conversationId: view.conversationId,
     messages: view.messages,

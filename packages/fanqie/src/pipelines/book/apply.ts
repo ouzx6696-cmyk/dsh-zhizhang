@@ -9,6 +9,8 @@ import type { RunCtx } from "@zhizhang/core/pipeline";
 import { arr, isRecord } from "@zhizhang/core/schema";
 import { createBibleStore } from "../../bible/store.js";
 import type { Entity, StateEntry } from "../../bible/types.js";
+import { mergeUniqueStrings } from "../../bible/view.js";
+import { WorkMetaSchema, type WorkScale } from "../../storage/work.js";
 import {
   BookCardFileSchema,
   BookFoundationSchema,
@@ -90,12 +92,27 @@ function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
+function upsertPlanEntity(list: Entity[], item: Entity): Entity[] {
+  const idx = list.findIndex((x) => x.id === item.id);
+  if (idx === -1) return [...list, item];
+  const prev = list[idx];
+  const next = [...list];
+  next[idx] = {
+    ...item,
+    aliases: mergeUniqueStrings(prev.aliases, item.aliases),
+    locked: mergeUniqueStrings(prev.locked, item.locked),
+    related: mergeUniqueStrings(prev.related ?? [], item.related ?? []),
+  };
+  return next;
+}
+
 export async function applyBookPlan(
   workPath: string,
   runId: string,
   plan: BookPlanResult,
   lock: LockService = createLockService(systemClock),
   clock: Clock = systemClock,
+  opts: { scale?: WorkScale } = {},
 ): Promise<{ backupDir: string; backedUpFiles: string[]; writtenPlanFiles: string[] }> {
   const bibleStore = createBibleStore(lock, clock);
   return lock.write({ kind: "work", path: workPath }, async () => {
@@ -110,6 +127,18 @@ export async function applyBookPlan(
       const existing = await readTextIfExists(src);
       if (existing !== undefined) {
         const dst = path.join(backupDir, file);
+        await atomicWrite(dst, existing);
+        backedUpFiles.push(dst);
+      }
+    }
+
+    const bibleDir = path.join(workPath, "bible");
+    const bibleBackupDir = path.join(backupDir, "bible");
+    await fs.mkdir(bibleBackupDir, { recursive: true });
+    for (const name of ["entities.json", "states.json", "index.json"]) {
+      const existing = await readTextIfExists(path.join(bibleDir, name));
+      if (existing !== undefined) {
+        const dst = path.join(bibleBackupDir, name);
         await atomicWrite(dst, existing);
         backedUpFiles.push(dst);
       }
@@ -154,9 +183,9 @@ export async function applyBookPlan(
       provenance,
     };
 
-    let nextEntities = upsertById(bible.entities, protagonistEntity);
-    nextEntities = upsertById(nextEntities, worldviewEntity);
-    nextEntities = upsertById(nextEntities, powerEntity);
+    let nextEntities = upsertPlanEntity(bible.entities, protagonistEntity);
+    nextEntities = upsertPlanEntity(nextEntities, worldviewEntity);
+    nextEntities = upsertPlanEntity(nextEntities, powerEntity);
     if (plan.foundation.antagonist) {
       const antagonist = plan.foundation.antagonist;
       const antagonistEntity: Entity = {
@@ -168,7 +197,7 @@ export async function applyBookPlan(
         locked: [],
         provenance,
       };
-      nextEntities = upsertById(nextEntities, antagonistEntity);
+      nextEntities = upsertPlanEntity(nextEntities, antagonistEntity);
     }
 
     const plannedStates: StateEntry[] = [
@@ -222,7 +251,8 @@ export async function applyBookPlan(
       nextStates = upsertById(nextStates, entry);
     }
 
-    const bibleDir = path.join(workPath, "bible");
+    const entitiesJson = JSON.stringify(nextEntities, null, 2);
+    const statesJson = JSON.stringify(nextStates, null, 2);
     const hashes = {
       entities: sha256(JSON.stringify(nextEntities)),
       states: sha256(JSON.stringify(nextStates)),
@@ -239,13 +269,25 @@ export async function applyBookPlan(
       makeIntentWrite(foundationFile, JSON.stringify(plan.foundation, null, 2)),
       makeIntentWrite(structureFile, JSON.stringify(plan.structure.volumes, null, 2)),
       makeIntentWrite(outlineFile, JSON.stringify(plan.outline.chapters, null, 2)),
-      makeIntentWrite(path.join(bibleDir, "entities.json"), JSON.stringify(nextEntities, null, 2)),
-      makeIntentWrite(path.join(bibleDir, "states.json"), JSON.stringify(nextStates, null, 2)),
+      makeIntentWrite(path.join(bibleDir, "entities.json"), entitiesJson),
+      makeIntentWrite(path.join(bibleDir, "states.json"), statesJson),
       makeIntentWrite(
         path.join(bibleDir, "index.json"),
         JSON.stringify({ format: FORMAT_VERSION, hashes }, null, 2),
       ),
     ]);
+
+    if (opts.scale) {
+      const workFile = path.join(workPath, "work.json");
+      const existingMeta = await readJson(workFile, WorkMetaSchema).catch(() => undefined);
+      if (existingMeta && existingMeta.scale !== opts.scale) {
+        const nextMeta = WorkMetaSchema(
+          { ...existingMeta, scale: opts.scale, updatedAt: nowIso },
+          "work.json",
+        );
+        writes.push(await makeIntentWrite(workFile, JSON.stringify(nextMeta, null, 2)));
+      }
+    }
 
     await commitIntent(
       path.join(workPath, ".journal"),

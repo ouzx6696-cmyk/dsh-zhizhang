@@ -71,6 +71,7 @@ const ThreadSchema: Parser<Thread> = obj(
     kind: lit("foreshadow", "mystery", "promise", "debt"),
     opened: int(),
     plannedPayoff: opt(int()),
+    closedAt: opt(int()),
     beats: arr(
       obj(
         {

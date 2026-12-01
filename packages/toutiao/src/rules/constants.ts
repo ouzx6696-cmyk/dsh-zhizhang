@@ -2,7 +2,16 @@
  * 头条创作规则常量与配置表（唯一规则源，纯 TypeScript 实现）。
  * 对齐 toutiao-viral-writer 4.0.0 规则口径，无需外部 Python 运行时。
  */
+import { SURNAME } from "../domain/claims.js";
 export * from "./lexicon.js";
+
+export function localTodayYmd(): string {
+  const d = new Date();
+  const y = String(d.getFullYear());
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 export const RULES_VERSION = "4.0.0";
 export const TITLE_MAX = 34;
@@ -62,11 +71,7 @@ export const LONG_BUDGET_SCALE = 1.5;
 export const IMG_RE = /^!\[[^\]]*\]\([^)]*\)$/;
 export const IMG_MARK_RE = /^【配图[：:][^】]*】$/;
 export const PRONOUN_STRIP = /其他|他们|她们|他人|她人|他乡|他日|他处|利他|吉他|无他|排他/g;
-export const SENT_SPLIT = /(?<=[。！？][””’’])|(?<=[。！？])(?![””’’。！？])/;
-
-const SURNAME =
-  "王张李刘陈杨赵黄周吴徐孙马朱胡郭何林罗高郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘蒋蔡余杜叶程苏魏吕丁任沈" +
-  "姚卢姜崔钟谭陆汪范金石廖贾夏韦方白邹孟熊秦邱江尹薛段雷侯龙史陶黎贺顾毛郝龚邵万钱严武戴莫孔汤";
+export const SENT_SPLIT = /(?<=[。！？][”’])|(?<=[。！？])(?![”’。！？])/;
 
 export const NUM_T = "\\d|[一二两三四五六七八九十百千万]+(?:年|天|块|元|岁|次|个|趟|万|千)";
 export const PERSON_T =
@@ -203,7 +208,14 @@ export const LEDGER_METRIC_FIELDS = [
   "涨粉",
 ] as const;
 export const METRIC_SNAPSHOT_FIELDS = LEDGER_METRIC_FIELDS.slice(2);
-export const LEDGER_STATUSES = ["初稿待改", "待验收", "已验收", "验收退回", "已交稿"] as const;
+export const LEDGER_STATUSES = [
+  "初稿待改",
+  "待验收",
+  "已验收",
+  "验收退回",
+  "已交稿",
+  "已发",
+] as const;
 
 export const HOMOGENEITY_WINDOW = 10;
 export const HOMOGENEITY_MIN_DRAFTS = 3;

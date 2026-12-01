@@ -209,6 +209,7 @@ function DraftPanel({
                   </div>
                 }
                 initial={draft.body}
+                extraDirty={title.trim() !== (draft.title || row.title).trim()}
                 title={C.toutiao.draft}
                 lead={lead}
                 draftKey={articleDraftKey({ root: articleDir, id: row.id })}

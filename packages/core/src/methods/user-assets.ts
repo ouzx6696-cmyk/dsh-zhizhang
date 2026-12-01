@@ -4,10 +4,9 @@ import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { isEnoent, readTextIfExists } from "../fs/read.js";
-import { resolveInsideAsync } from "../fs/sandbox.js";
-import { stateSubpath } from "../paths.js";
+import { resolveInsideAsync, resolveResourcePathAsync } from "../fs/sandbox.js";
 import { obj, opt, record, str } from "../schema/parse.js";
-import type { ProfileRoots } from "./profiles.js";
+import { invalidateProfileCache, type ProfileRoots } from "./profiles.js";
 
 export interface UserAssetInfo {
   mode: string;
@@ -21,9 +20,22 @@ const ALLOWED_ASSET_EXT = [".md", ".json"] as const;
 const ProfileMetaSchema = obj({ name: opt(str()) }, { strict: false });
 const ProfileRecordSchema = record((v: unknown) => v);
 
+function hasControlChars(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) < 0x20) return true;
+  }
+  return false;
+}
+
 function assertSafeSegment(value: string, label: string): string {
   const trimmed = value.trim();
-  if (!trimmed || trimmed === "." || trimmed === ".." || /[\\/]/.test(trimmed)) {
+  if (
+    !trimmed ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    /[\\/:*?"<>|]/.test(trimmed) ||
+    hasControlChars(trimmed)
+  ) {
     throw new AppError("input.invalid", `Invalid ${label}: ${value}`, { label, value });
   }
   return trimmed;
@@ -31,16 +43,13 @@ function assertSafeSegment(value: string, label: string): string {
 
 function assertAllowedAssetFile(fileName: string): string {
   const clean = assertSafeSegment(fileName, "asset filename");
-  if (!ALLOWED_ASSET_EXT.some((ext) => clean.endsWith(ext))) {
+  const matchedExt = ALLOWED_ASSET_EXT.find((ext) => clean.endsWith(ext));
+  if (!matchedExt || clean.length === matchedExt.length) {
     throw new AppError("input.invalid", `Unsupported method asset extension: ${fileName}`, {
       fileName,
     });
   }
   return clean;
-}
-
-export function resolveUserProfilesDir(env?: NodeJS.ProcessEnv): string {
-  return stateSubpath("profiles", env);
 }
 
 async function readProfileInfo(dir: string, mode: string, id: string): Promise<UserAssetInfo> {
@@ -85,12 +94,17 @@ export async function listUserProfiles(userDir: string, mode?: string): Promise<
 
   const results: UserAssetInfo[] = [];
   for (const m of modes.sort()) {
-    const modeDir = await resolveInsideAsync(userDir, m);
+    const modeDir = await resolveResourcePathAsync(userDir, m).catch(() => undefined);
+    if (!modeDir) continue;
     const entries = await fs.readdir(modeDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory()) continue;
-      const profileDir = await resolveInsideAsync(modeDir, entry.name);
-      results.push(await readProfileInfo(profileDir, m, entry.name));
+      try {
+        const profileDir = await resolveInsideAsync(modeDir, entry.name);
+        results.push(await readProfileInfo(profileDir, m, entry.name));
+      } catch {
+        // 单个损坏或非法方案目录不阻断其余可用方案列出
+      }
     }
   }
   return results;
@@ -105,7 +119,7 @@ export async function readUserAssetFile(
   const safeMode = assertSafeSegment(mode, "mode");
   const safeId = assertSafeSegment(profileId, "profileId");
   const safeFile = assertAllowedAssetFile(fileName);
-  const target = await resolveInsideAsync(userDir, path.join(safeMode, safeId, safeFile));
+  const target = await resolveResourcePathAsync(userDir, safeMode, safeId, safeFile);
   return readTextIfExists(target);
 }
 
@@ -119,8 +133,9 @@ export async function saveUserAssetFile(
   const safeMode = assertSafeSegment(mode, "mode");
   const safeId = assertSafeSegment(profileId, "profileId");
   const safeFile = assertAllowedAssetFile(fileName);
-  const target = await resolveInsideAsync(userDir, path.join(safeMode, safeId, safeFile));
+  const target = await resolveResourcePathAsync(userDir, safeMode, safeId, safeFile);
   await atomicWrite(target, content);
+  invalidateProfileCache();
   return target;
 }
 
@@ -133,9 +148,10 @@ export async function deleteUserAssetFile(
   const safeMode = assertSafeSegment(mode, "mode");
   const safeId = assertSafeSegment(profileId, "profileId");
   const safeFile = assertAllowedAssetFile(fileName);
-  const target = await resolveInsideAsync(userDir, path.join(safeMode, safeId, safeFile));
+  const target = await resolveResourcePathAsync(userDir, safeMode, safeId, safeFile);
   try {
     await fs.rm(target);
+    invalidateProfileCache();
     return true;
   } catch (err) {
     if (isEnoent(err)) return false;
@@ -160,7 +176,7 @@ export async function forkBuiltinProfile(
   const safeSource = assertSafeSegment(sourceId, "sourceId");
   const safeTarget = assertSafeSegment(targetId, "targetId");
 
-  const srcDir = await resolveInsideAsync(roots.builtinDir, safeSource);
+  const srcDir = await resolveResourcePathAsync(roots.builtinDir, safeSource);
   const stat = await fs.stat(srcDir).catch(() => undefined);
   if (!stat?.isDirectory()) {
     throw new AppError("input.not_found", `Builtin profile not found: ${safeSource}`, {
@@ -169,18 +185,26 @@ export async function forkBuiltinProfile(
     });
   }
 
-  const destDir = await resolveInsideAsync(roots.userDir, path.join(safeMode, safeTarget));
-  const entries = await fs.readdir(srcDir, { withFileTypes: true });
-  let hasProfileJson = false;
+  const destDir = await resolveResourcePathAsync(roots.userDir, safeMode, safeTarget);
+  const existing = await fs.stat(destDir).catch(() => undefined);
+  if (existing) {
+    throw new AppError("storage.conflict", `目标方案已存在：${safeTarget}`, {
+      mode: safeMode,
+      targetId: safeTarget,
+    });
+  }
 
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    if (!ALLOWED_ASSET_EXT.some((ext) => entry.name.endsWith(ext))) continue;
-    const srcFile = path.join(srcDir, entry.name);
-    let content = await fs.readFile(srcFile, "utf8");
-    if (entry.name === "profile.json") {
-      hasProfileJson = true;
-      if (name) {
+  try {
+    const entries = await fs.readdir(srcDir, { withFileTypes: true });
+    let hasProfileJson = false;
+
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (!ALLOWED_ASSET_EXT.some((ext) => entry.name.endsWith(ext))) continue;
+      const srcFile = path.join(srcDir, entry.name);
+      let content = await fs.readFile(srcFile, "utf8");
+      if (entry.name === "profile.json") {
+        hasProfileJson = true;
         let meta: Record<string, unknown>;
         try {
           meta = ProfileRecordSchema(JSON.parse(content), srcFile);
@@ -189,18 +213,21 @@ export async function forkBuiltinProfile(
             file: srcFile,
           });
         }
-        content = `${JSON.stringify({ ...meta, id: safeTarget, name }, null, 2)}\n`;
+        content = `${JSON.stringify({ ...meta, id: safeTarget, ...(name ? { name } : {}) }, null, 2)}\n`;
       }
+      await atomicWrite(path.join(destDir, entry.name), content);
     }
-    await atomicWrite(path.join(destDir, entry.name), content);
-  }
 
-  if (!hasProfileJson && name) {
-    await atomicWrite(
-      path.join(destDir, "profile.json"),
-      `${JSON.stringify({ id: safeTarget, name }, null, 2)}\n`,
-    );
+    if (!hasProfileJson) {
+      await atomicWrite(
+        path.join(destDir, "profile.json"),
+        `${JSON.stringify({ id: safeTarget, ...(name ? { name } : {}) }, null, 2)}\n`,
+      );
+    }
+    invalidateProfileCache();
+    return await readProfileInfo(destDir, safeMode, safeTarget);
+  } catch (err) {
+    await fs.rm(destDir, { recursive: true, force: true }).catch(() => undefined);
+    throw classify(err);
   }
-
-  return readProfileInfo(destDir, safeMode, safeTarget);
 }

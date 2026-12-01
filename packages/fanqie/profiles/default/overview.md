@@ -13,12 +13,12 @@
 
 | 环节 | 核心目标 | 对应流程 / 产出 | 专项方法 |
 | --- | --- | --- | --- |
-| 1. 拆书建库 | 抽离可迁移机制，不复制原著表达 | `library.dissect`（短样章 1 步直出，长样章 2 步抽样提炼）→ 技法参考卡 | `library` |
+| 1. 拆书建库 | 抽离可迁移机制，不复制原著表达 | `library.dissect`（短样章 1 步直出，长样章 2 步抽样提炼）+ 内置 9 类 70 张技法库（`fanqie_recommend_techniques` 按症状召回） | `library` |
 | 2. 三步立项 | 立住卖点、卷幕因果链与前序章纲 | `fanqie.book`：`concept`（立项与根基）→ `structure`（卷幕结构）→ `outline`（章纲） | `genres`、`plan-foundation`、`plan-structure`、`plan-outline` |
 | 3. 章节起稿 | 基于 L0–L6 上下文把章纲写成可亲历正文 | `fanqie.chapter`：分场（有任务单已定节拍则跳过）→ 单轨/关键章多路线起稿 → 硬闸 → 多路线择优 → 1 步合并审读 → 最多 1 轮受控修订 | `write-chapter`、`scene`、`prose`、`rhythm` |
 | 4. 专项精修 | 针对已有正文做审改、去 AI 腔或轻润色 | `fanqie.revise`（`revise` / `deai` / `polish`）→ 候选稿待对照裁决 | `edit`、`revise`、`prose` |
 | 5. 定稿与记账 | 封口短期状态、沉淀长期事实与章末交接 | 作者定稿 → `fanqie.ledger`（1 步同步产出设定提案、本章摘要与章末交接） | `continuity` |
-| 6. 连续性体检 | 跨章核对伏笔超期、知情越界与状态冲突 | `fanqie.health` + 设定集时间切片 `asOf(N)` / 实体时间线回查 | `continuity`、`platform` |
+| 6. 连续性体检 | 跨章核对伏笔超期、知情越界与状态冲突 | `fanqie.health` + `fanqie_inspect_chapters` 机械巡检 + 设定集时间切片 `asOf(N)` / 实体时间线回查 | `continuity`、`platform` |
 
 ## 三、四条贯穿底线
 
@@ -40,9 +40,12 @@
 | `write-chapter` | 写章流程：单轨/多路线起稿、半章续写、移动端阅读节奏与硬闸 |
 | `scene` | 场景与情节手法：动作因果、对白潜台词、视角与多人场面 |
 | `prose` | 句面与人味：一阶/二阶 AI 腔双层诊断、误杀防护与声线锚定 |
-| `rhythm` | 节奏档位（快爽/稳推/慢燃）、兑现在场与钩子克制 |
+| `rhythm` | 节奏档位（快爽/稳推/慢燃/叠档）、兑现在场与钩子克制 |
 | `edit` | 合并审读与多路线盲评：四类硬伤、L1–L3 损失与快爽五项专属审改 |
 | `revise` | 受控修订：按单定点修改、保留基线与去 AI 腔准则 |
 | `continuity` | 连续性与旧账：四态边界、知情隔离、伏笔台账与记账交接 |
 | `platform` | 番茄连载平台节点、存稿节奏与合规要点 |
+| `templates-plan` | 规划类模板合集：故事根基、人物卡、规则卡、卷幕章纲与技法卡结构 |
+| `templates-write` | 写作类模板：文风契约、当前状态与卷末汇总骨架 |
+| `examples-plan` | 规划阶段正反对比示范：卖点替换、天堑前置与细纲留白 |
 | `examples-write` | 精选改前改后对照与移动端实操片段 |

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BrowserWindow, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import type { AppearanceSettings } from "../shared/settings.js";
 import { DEV_CONTENT_SECURITY_POLICY } from "./csp.js";
 import { guardUnload } from "./exit.js";
@@ -42,20 +42,28 @@ export async function createMainWindow(
   });
   guardUnload(window);
   window.once("ready-to-show", () => window.show());
-  // ready-to-show 依赖首帧；渲染进程启动出错时它不会触发，兜底显示窗口，让错误可见。
-  setTimeout(() => {
+  const showFallback = setTimeout(() => {
     if (!window.isDestroyed() && !window.isVisible()) window.show();
   }, 3000);
-  const rendererOrigin = process.env.ELECTRON_RENDERER_URL;
-  window.webContents.on("will-navigate", (event, url) => {
-    const allowed = rendererOrigin
-      ? new URL(url).origin === new URL(rendererOrigin).origin
-      : url.startsWith("file:") && url.split("#")[0] === window.webContents.getURL().split("#")[0];
+  window.once("closed", () => clearTimeout(showFallback));
+  const rendererOrigin = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined;
+  const guardNavigation = (event: Electron.Event, url: string) => {
+    let allowed: boolean;
+    try {
+      allowed = rendererOrigin
+        ? new URL(url).origin === new URL(rendererOrigin).origin
+        : url.startsWith("file:") &&
+          url.split("#")[0] === window.webContents.getURL().split("#")[0];
+    } catch {
+      allowed = false;
+    }
     if (!allowed) {
       event.preventDefault();
       if (/^https?:/.test(url)) void shell.openExternal(url);
     }
-  });
+  };
+  window.webContents.on("will-navigate", guardNavigation);
+  window.webContents.on("will-redirect", guardNavigation);
   // 生产构建的策略在 index.html 的 meta 里；响应头只对开发服务器的 http 页面生效。
   if (rendererOrigin) {
     window.webContents.session.webRequest.onHeadersReceived((details, callback) =>

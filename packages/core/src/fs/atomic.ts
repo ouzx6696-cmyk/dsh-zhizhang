@@ -45,10 +45,10 @@ export async function atomicWrite(
   opts?: AtomicWriteOptions,
 ): Promise<void> {
   const dir = path.dirname(file);
-  await fs.mkdir(dir, { recursive: true });
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${crypto.randomUUID()}.tmp`);
   let fh: fs.FileHandle | undefined;
   try {
+    await fs.mkdir(dir, { recursive: true });
     fh = await fs.open(tmp, "wx", opts?.mode);
     await fh.writeFile(data);
     await fh.sync();
@@ -67,7 +67,15 @@ export async function atomicWrite(
       }
     } catch (err) {
       const code = errCode(err);
-      if (code === "EINVAL" || code === "ENOTSUP" || code === "EPERM") {
+      if (
+        code === "EINVAL" ||
+        code === "ENOTSUP" ||
+        code === "EPERM" ||
+        code === "EBADF" ||
+        code === "EISDIR" ||
+        code === "EACCES" ||
+        code === "EROFS"
+      ) {
         opts?.onEinval?.(dir);
       } else {
         throw err;

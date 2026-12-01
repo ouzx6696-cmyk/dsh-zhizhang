@@ -32,6 +32,7 @@ function isThreadOpenAt(thread: Thread, position: number): boolean {
     }
   }
   if (payChapter !== undefined) return position < payChapter;
+  if (thread.closedAt !== undefined) return position < thread.closedAt;
   return thread.status === "open";
 }
 
@@ -111,7 +112,12 @@ export function asOfBible(bible: Bible, position: number): BibleView {
         e.provenance.chapter <= position,
     ),
     states: normalizeStatesAt(bible.states, position),
-    threads: bible.threads.filter((t) => isThreadOpenAt(t, position)),
+    threads: bible.threads
+      .filter((t) => isThreadOpenAt(t, position))
+      .map((t) => ({
+        ...t,
+        beats: t.beats.filter((b) => b.chapter <= position),
+      })),
     knowledge: normalizeKnowledgeAt(bible.knowledge, position),
     rollups: activeRollupsBefore(bible.rollups ?? [], position),
   };
@@ -196,6 +202,15 @@ export function expandRelatedHits(
   return [...hits, ...extras];
 }
 
+function mergeEntitySummary(prevSummary: string, nextSummary: string): string {
+  const a = prevSummary.trim();
+  const b = nextSummary.trim();
+  if (!b) return a;
+  if (!a || a === b || b.includes(a)) return b;
+  if (a.includes(b)) return a;
+  return `${a}；${b}`;
+}
+
 export function applyBibleOp(
   bible: Bible,
   op: BibleOp,
@@ -205,18 +220,26 @@ export function applyBibleOp(
     const idx = bible.entities.findIndex((e) => e.id === op.entity.id);
     if (idx === -1) {
       bible.entities.push(op.entity);
-    } else if (settlement === "update_profile") {
+    } else {
       const prev = bible.entities[idx];
+      const keepPrevProvenance =
+        prev.provenance.source !== "ledger" ||
+        (op.entity.provenance.source === "ledger" &&
+          (prev.provenance.chapter ?? Number.MAX_SAFE_INTEGER) <=
+            (op.entity.provenance.chapter ?? Number.MAX_SAFE_INTEGER));
+      const summary =
+        settlement === "update_profile"
+          ? mergeEntitySummary(prev.summary, op.entity.summary)
+          : op.entity.summary || prev.summary;
       bible.entities[idx] = {
         ...prev,
         ...op.entity,
         aliases: mergeUniqueStrings(prev.aliases, op.entity.aliases),
         locked: mergeUniqueStrings(prev.locked, op.entity.locked),
         related: mergeUniqueStrings(prev.related ?? [], op.entity.related ?? []),
-        summary: op.entity.summary || prev.summary,
+        summary,
+        provenance: keepPrevProvenance ? prev.provenance : op.entity.provenance,
       };
-    } else {
-      bible.entities[idx] = op.entity;
     }
     return "entities.json";
   }
@@ -229,11 +252,12 @@ export function applyBibleOp(
       settlement === "update_profile"
         ? { ...op.entry, status: confirmedStatus }
         : op.entry;
-    if (settlement === "resolve_short_term" || settlement === "update_profile") {
+    if (nextEntry.mode === "replace") {
       for (const existing of bible.states) {
         if (
           existing.entity === nextEntry.entity &&
           existing.field === nextEntry.field &&
+          existing.mode === "replace" &&
           existing.until === undefined &&
           existing.since <= nextEntry.since
         ) {
@@ -253,20 +277,37 @@ export function applyBibleOp(
         : settlement === "settle_long_term" && op.thread.status !== "dropped"
           ? "open"
           : op.thread.status;
-    const nextThread = { ...op.thread, status: resolvedStatus };
+    const baseThread = { ...op.thread, status: resolvedStatus };
     if (idx === -1) {
-      bible.threads.push(nextThread);
+      const hasPayBeat = baseThread.beats.some((b) => b.kind === "pay");
+      const closedAt =
+        resolvedStatus !== "open" && !hasPayBeat && baseThread.closedAt === undefined
+          ? Math.max(baseThread.opened, ...baseThread.beats.map((b) => b.chapter))
+          : baseThread.closedAt;
+      bible.threads.push(closedAt !== undefined ? { ...baseThread, closedAt } : baseThread);
     } else {
       const prev = bible.threads[idx];
       const existingBeatKeys = new Set(prev.beats.map((b) => `${b.chapter}:${b.kind}:${b.note}`));
-      const extraBeats = nextThread.beats.filter(
+      const extraBeats = baseThread.beats.filter(
         (b) => !existingBeatKeys.has(`${b.chapter}:${b.kind}:${b.note}`),
       );
+      const mergedBeats = [...prev.beats, ...extraBeats];
+      const hasPayBeat = mergedBeats.some((b) => b.kind === "pay");
+      const closedAt =
+        resolvedStatus !== "open" && !hasPayBeat
+          ? (baseThread.closedAt ??
+            prev.closedAt ??
+            Math.max(
+              Math.min(prev.opened, baseThread.opened),
+              ...mergedBeats.map((b) => b.chapter),
+            ))
+          : undefined;
       bible.threads[idx] = {
         ...prev,
-        ...nextThread,
-        opened: Math.min(prev.opened, nextThread.opened),
-        beats: [...prev.beats, ...extraBeats],
+        ...baseThread,
+        opened: Math.min(prev.opened, baseThread.opened),
+        beats: mergedBeats,
+        ...(closedAt !== undefined ? { closedAt } : { closedAt: undefined }),
       };
     }
     return "threads.json";

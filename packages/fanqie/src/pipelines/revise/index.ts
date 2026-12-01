@@ -9,11 +9,14 @@ import {
   sha256,
 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
+import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextPacket, DeliveryReceipt, PipelineDefinition } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
 import { arr, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { createBibleStore } from "../../bible/store.js";
-import { parseChapterMarkdown } from "../../domain/chapter.js";
+import { parseChapterMarkdown, countChineseWords } from "../../domain/chapter.js";
+import { formatInspectHintsForReview, inspectChapterText } from "../../domain/inspect.js";
+import type { BookPace } from "../../domain/pace.js";
 import { MAX_EDITOR_REJECTIONS } from "../../domain/status.js";
 import { WorkMetaSchema } from "../../storage/work.js";
 import {
@@ -84,7 +87,8 @@ export const revisePipeline: PipelineDefinition<
   ReviseReq,
   StandaloneReviseResult,
   Record<string, unknown> & {
-    pace?: "fast" | "steady" | "slow";
+    pace?: BookPace;
+    mechanicalHints?: string;
     currentDraft?: { title: string; body: string };
     pendingIssues?: ReviewIssue[];
   }
@@ -100,7 +104,7 @@ export const revisePipeline: PipelineDefinition<
       state: {},
       clock,
       lock: env?.lock,
-      budget: env?.budget,
+      contextTokens: env?.contextTokens,
       profileId: env?.profileId,
       profile: env?.profile,
       profileRoots: env?.profileRoots,
@@ -127,6 +131,12 @@ export const revisePipeline: PipelineDefinition<
       }
       const doc = parseChapterMarkdown(raw);
       const title = doc.meta.title || req.chapterId;
+      if (mode === "revise" && !(req.issues && req.issues.length > 0) && !req.note?.trim()) {
+        throw new AppError(
+          "input.invalid",
+          "普通修稿模式（revise）必须提供问题清单 issues 或作者批注 note",
+        );
+      }
       const extraSuffix: ContextPacket["suffix"] = specialist
         ? [
             {
@@ -134,7 +144,7 @@ export const revisePipeline: PipelineDefinition<
               layer: 0,
               text: specialist.text,
               required: true,
-              tokens: Math.ceil(specialist.text.length / 2),
+              tokens: estimateTokensRaw(specialist.text),
               reason: mode === "deai" ? "去 AI 腔专项指令" : "轻润色专项指令",
               source: { kind: "author", ref: `mode:${mode}` },
             },
@@ -148,11 +158,12 @@ export const revisePipeline: PipelineDefinition<
         outline: doc.meta.outline,
         note: req.note,
         extraSuffix,
-        budget: ctx.budget?.inputBudget,
+        contextTokens: ctx.contextTokens,
         bibleStore,
       });
       return {
         draft: { title, body: doc.body },
+        origWords: countChineseWords(doc.body),
         targetWords: workMeta?.settings.targetWords ?? 3000,
         pace: continuity.pace,
         packet: continuity.packet,
@@ -160,7 +171,7 @@ export const revisePipeline: PipelineDefinition<
     });
 
     let current: DraftOutput = prepared.draft;
-    let currentGate = gateDraft(current, { targetWords: prepared.targetWords });
+    let currentGate: GateReport | undefined;
     let pendingIssues: ReviewIssue[] =
       req.issues && req.issues.length > 0 ? req.issues : specialist ? [specialist.issue] : [];
     let latestReview: ReviewResult = {
@@ -180,7 +191,7 @@ export const revisePipeline: PipelineDefinition<
       ctx.state.pendingIssues = pendingIssues;
       const revised = await runner.stage(makeReviseStage(round), packet);
       const revisedGate = await runner.local(`gate-revise-${round}`, async () =>
-        gateDraft(revised, { targetWords: prepared.targetWords }),
+        gateDraft(revised, { targetWords: prepared.targetWords, pace: prepared.pace }),
       );
       if (!revisedGate.passed) {
         throw new AppError(
@@ -189,9 +200,22 @@ export const revisePipeline: PipelineDefinition<
           { reasons: revisedGate.reasons },
         );
       }
+      if (prepared.origWords >= 400) {
+        const minRetain = Math.floor(prepared.origWords * (specialist ? 0.8 : 0.7));
+        if (revisedGate.wordCount < minRetain) {
+          throw new AppError(
+            "model.output_invalid",
+            `修稿第 ${round} 轮出现大幅缩水回归（${revisedGate.wordCount} < ${minRetain} 字），已拒绝采纳`,
+            { origWords: prepared.origWords, wordCount: revisedGate.wordCount, minRetain },
+          );
+        }
+      }
       current = revised;
       currentGate = revisedGate;
       ctx.state.currentDraft = current;
+      ctx.state.mechanicalHints = formatInspectHintsForReview(
+        inspectChapterText(current.body, { pace: prepared.pace }),
+      );
 
       if (specialist) {
         editorPass = false;
@@ -215,6 +239,9 @@ export const revisePipeline: PipelineDefinition<
       pendingIssues = latestReview.issues;
     }
 
+    if (!currentGate) {
+      throw new AppError("internal", "修稿流水线未执行有效修订轮次");
+    }
     return {
       chapterId: req.chapterId,
       mode,

@@ -43,6 +43,7 @@ export interface ImportLegacyWorkInput {
   sourceKind: "single_txt" | "folder";
   allowedRoot?: string;
   grade?: WorkMeta["grade"];
+  scale?: WorkMeta["scale"];
   profile?: string;
   chapterStatus?: "final" | "drafted";
 }
@@ -178,11 +179,12 @@ export async function previewLegacyWork(
 ): Promise<PreviewLegacyWorkResult> {
   const loaded = await loadLegacySource(input);
   let totalWords = 0;
-  const chapters: PreviewLegacyChapterItem[] = loaded.chapters.map((chunk, i) => {
+  let chapSeq = 0;
+  const chapters: PreviewLegacyChapterItem[] = loaded.chapters.map((chunk) => {
     const wordCount = countChineseWords(chunk.body);
     totalWords += wordCount;
     return {
-      chapterId: formatChapterId(i + 1),
+      chapterId: chunk.kind === "prelude" ? formatChapterId(0) : formatChapterId(++chapSeq),
       originalNumber: chunk.number,
       ...(chunk.volume ? { volume: chunk.volume } : {}),
       title: chunk.title,
@@ -242,6 +244,7 @@ export async function importLegacyWork(
     created: nowIso,
     profile: input.profile ?? "default",
     grade: input.grade ?? "standard",
+    ...(input.scale ? { scale: input.scale } : {}),
     tags: undefined,
     pinned: undefined,
     archived: undefined,
@@ -288,6 +291,7 @@ export async function importLegacyWork(
       ["threads.json", "[]"],
       ["knowledge.json", "[]"],
       ["chapters.json", "[]"],
+      ["rollups.json", "[]"],
       ["style.json", JSON.stringify(emptyStyle, null, 2)],
       ["pending.json", "[]"],
     ];
@@ -303,6 +307,7 @@ export async function importLegacyWork(
           threads: sha256("[]"),
           knowledge: sha256("[]"),
           chapters: sha256("[]"),
+          rollups: sha256("[]"),
           style: sha256(JSON.stringify(emptyStyle)),
           pending: sha256("[]"),
         },
@@ -313,9 +318,9 @@ export async function importLegacyWork(
     writes.push(await makeIntentWrite(path.join(workPath, "bible", "index.json"), indexJson));
 
     const manifestChapters: Array<Record<string, unknown>> = [];
-    for (let i = 0; i < loaded.chapters.length; i++) {
-      const chunk = loaded.chapters[i];
-      const chapterId = formatChapterId(i + 1);
+    let chapSeq = 0;
+    for (const chunk of loaded.chapters) {
+      const chapterId = chunk.kind === "prelude" ? formatChapterId(0) : formatChapterId(++chapSeq);
       const wordCount = countChineseWords(chunk.body);
       chapterIds.push(chapterId);
       totalWords += wordCount;

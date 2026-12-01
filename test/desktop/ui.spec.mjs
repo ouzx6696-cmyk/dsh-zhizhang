@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, _electron as electron } from "@playwright/test";
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -66,6 +67,7 @@ test.afterAll(async () => {
   await model?.close();
 });
 
+// eslint-disable-next-line no-empty-pattern
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus && page) {
     await info.attach("desktop", { body: await page.screenshot(), contentType: "image/png" });
@@ -199,4 +201,12 @@ test("(d) 头条：新建文章、编辑草稿、状态流转", async () => {
   const ok = tid("confirm-ok");
   if (await ok.isVisible().catch(() => false)) await ok.click();
   await expect(tid("article-status")).not.toHaveText(before);
+});
+
+test("(e) 无障碍检查：主工作区无 critical/serious 违规", async () => {
+  const results = await new AxeBuilder({ page }).analyze();
+  const severe = results.violations.filter(
+    (v) => v.impact === "critical" || v.impact === "serious",
+  );
+  expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
 });

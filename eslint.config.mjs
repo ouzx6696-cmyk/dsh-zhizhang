@@ -1,3 +1,4 @@
+import js from "@eslint/js";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
@@ -11,16 +12,20 @@ export default [
       "apps/desktop/out/**",
       "apps/desktop/out-test/**",
       "apps/desktop/release/**",
+      "apps/desktop/resources/**",
+      "outputs/**",
+      "acceptance-results/**",
+      "参考素材/**",
       "test-results/**",
       "playwright-report/**",
       ".cache/**",
       ".aistudio/**",
       ".playwright-cli/**",
       ".zhizhang-web/**",
-      "public/**",
       "**/*.d.ts",
     ],
   },
+  js.configs.recommended,
   {
     files: ["**/*.{js,jsx,mjs,ts,tsx}"],
     languageOptions: {
@@ -43,6 +48,13 @@ export default [
       "no-empty": "error",
       "no-constant-condition": "error",
       "no-fallthrough": "error",
+    },
+  },
+  {
+    files: ["**/*.{ts,tsx}"],
+    rules: {
+      "no-undef": "off",
+      "no-redeclare": "off",
     },
   },
 ];

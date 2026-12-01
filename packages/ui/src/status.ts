@@ -57,7 +57,6 @@ export const statusChipTone = (mode: StatusMode, status?: string): SemanticTone 
   CHIP_TONE[statusInfo(mode, status).tone];
 
 export const statusLabel = (mode: StatusMode, status?: string) => statusInfo(mode, status).label;
-export const statusTone = (mode: StatusMode, status?: string) => statusInfo(mode, status).tone;
 
 export const ARTICLE_STEPS = ["立项", "成稿", "红笔", "质检", "交稿"];
 export function articleProgress(

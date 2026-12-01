@@ -17,7 +17,7 @@
 | 1. 合并规划 | 一次产出立项卡、标题矩阵（≤ 34 字）与骨架蓝图 | `toutiao.article.plan` | `s2-selection`、`s3-headline`、`s4-common` |
 | 2. 赛道起稿 | 按资讯/故事/微头条与 12 垂类语料动态路由起稿（默认单轨，可选双切角） | `toutiao.article.draft` | `s4-common` + `s4-news` / `s4-story` / `s4-micro` + `corpus-[垂类]` |
 | 3. 条件式证据核验 | 仅当稿件含数字/引语/实体主张且已登记来源时，逐字核对来源防虚构 | `facts`（条件触发） | 本地抽词核验 + 模型增量核验 |
-| 4. 本地优先质检与定向精修 | 先跑纯 TypeScript 六维质检（≥ 84 分且零硬闸）；达标直出，未达标最多 1 轮定向红笔精修 | `toutiao.article.polish` | `s5-editing`、`s6-qa` |
+| 4. 本地优先质检与定向精修 | 先跑纯 TypeScript 六维质检（≥ 84 分且零硬闸）；达标直出，未达标最多 1 轮定向红笔精修（仍有硬闸再补 1 轮修复） | `toutiao.article.polish` | `s5-editing`、`s6-qa` |
 | 5. 验收与交稿 | 作者确认验收后生成带固定末句的交稿单并同步发稿台账 | `toutiao.article.deliver` | `s7-delivery`、`template-delivery` |
 
 ## 三、三条编辑铁律

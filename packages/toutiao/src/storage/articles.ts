@@ -88,15 +88,68 @@ export async function registerSource(
   lock: LockService,
 ): Promise<void> {
   await lock.write({ kind: "article", path: articleDir }, async () => {
-    await atomicWrite(
-      await resolveResourcePathAsync(articleDir, "sources", `${sourceId}.txt`),
-      content,
+    const txtPath = await resolveResourcePathAsync(articleDir, "sources", `${sourceId}.txt`);
+    const metaPath = await resolveResourcePathAsync(articleDir, "sources", `${sourceId}.json`);
+    const prevTxt = await readTextIfExists(txtPath);
+    const prevMeta = await readTextIfExists(metaPath);
+    const nextMeta = JSON.stringify(
+      { id: sourceId, kind, hash: sha256(content), at: nowIso },
+      null,
+      2,
     );
-    await atomicWrite(
-      await resolveResourcePathAsync(articleDir, "sources", `${sourceId}.json`),
-      JSON.stringify({ id: sourceId, kind, hash: sha256(content), at: nowIso }, null, 2),
+    await commitIntent(
+      path.join(articleDir, ".journal"),
+      {
+        format: FORMAT_VERSION,
+        id: `source-${sourceId}`,
+        writes: [
+          {
+            path: txtPath,
+            beforeHash: prevTxt === undefined ? null : sha256(prevTxt),
+            after: content,
+          },
+          {
+            path: metaPath,
+            beforeHash: prevMeta === undefined ? null : sha256(prevMeta),
+            after: nextMeta,
+          },
+        ],
+        meta: { operation: "registerSource", sourceId },
+      },
+      lock,
+      { kind: "article", path: articleDir },
     );
   });
+}
+
+export interface DraftFileEntry {
+  file: string;
+  path: string;
+  mtimeMs: number;
+}
+
+export async function listDraftFiles(articleDir: string): Promise<DraftFileEntry[]> {
+  const dir = path.join(articleDir, "drafts");
+  const names = await fs.readdir(dir).catch(() => []);
+  const entries: DraftFileEntry[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".md") || name.startsWith(".") || /-alt-\d+\.md$/.test(name)) continue;
+    const full = await resolveResourcePathAsync(articleDir, "drafts", name);
+    const stat = await fs.stat(full).catch(() => undefined);
+    if (!stat?.isFile()) continue;
+    entries.push({ file: name, path: full, mtimeMs: stat.mtimeMs });
+  }
+  entries.sort((a, b) => b.mtimeMs - a.mtimeMs || b.file.localeCompare(a.file));
+  return entries;
+}
+
+export async function readLatestDraftFile(
+  articleDir: string,
+): Promise<{ file: string; path: string; text: string } | undefined> {
+  const latest = (await listDraftFiles(articleDir))[0];
+  if (!latest) return undefined;
+  const text = (await readTextIfExists(latest.path)) ?? "";
+  return { file: latest.file, path: latest.path, text };
 }
 
 export async function transitionArticleStatus(

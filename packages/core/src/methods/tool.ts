@@ -8,7 +8,7 @@ import { defineTool, type ToolCtx, type ToolDefinition } from "../tool/index.js"
 import { loadProfile } from "./profiles.js";
 import { methodFor } from "./stage-map.js";
 
-export type MethodPace = "fast" | "steady" | "slow";
+export type MethodPace = "fast" | "steady" | "slow" | "layered";
 
 export interface ReadMethodToolConfig {
   name: string;
@@ -37,7 +37,10 @@ export function createReadMethodTool(config: ReadMethodToolConfig): ToolDefiniti
     const profileId = await config.resolveProfileId();
     const profile = await loadProfile(config.mode, profileId, ctx.profileRoots);
     const trimmed = rawStage.trim();
-    const stage = config.stageAliases?.[trimmed] ?? trimmed;
+    const stage =
+      config.stageAliases && Object.hasOwn(config.stageAliases, trimmed)
+        ? config.stageAliases[trimmed]
+        : trimmed;
     const pace = config.resolvePace ? await config.resolvePace(requestedPace) : undefined;
     const method = methodFor(profile, stage, pace ? { pace } : undefined);
     if (!method.text) {
@@ -58,7 +61,10 @@ export function createReadMethodTool(config: ReadMethodToolConfig): ToolDefiniti
   if (config.allowPaceParam) {
     const params = obj({
       stage: desc(str({ min: 1 }), config.stageDescription),
-      pace: desc(opt(lit("fast", "steady", "slow")), "可选节奏档位，默认按当前作品自动识别"),
+      pace: desc(
+        opt(lit("fast", "steady", "slow", "layered")),
+        "可选节奏档位，默认按当前作品自动识别",
+      ),
     });
     return defineTool({
       name: config.name,

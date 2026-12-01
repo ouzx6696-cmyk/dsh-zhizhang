@@ -6,17 +6,23 @@ import {
   assertRevisionMatch,
   atomicWrite,
   contentRevision,
+  isEnoent,
   readJson,
   readTextIfExists,
-  resolveInside,
+  resolveResourcePath,
+  sha256,
 } from "@zhizhang/core/fs";
+import { commitIntent } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
-import { lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { lit, num, obj, opt, str } from "@zhizhang/core/schema";
 import { assertArticleTransition, ARTICLE_STATUSES, type ArticleStatus } from "../domain/status.js";
 import { createRulesBridge, type LedgerMutateResult } from "../rules/bridge.js";
+import { localTodayYmd } from "../rules/constants.js";
 import {
   ArticleMetaSchema,
   createArticle,
+  readLatestDraftFile,
   registerSource,
   transitionArticleStatus,
   writeDeliverySheet,
@@ -53,24 +59,35 @@ export const RegisterSourceReq = obj({
   content: str({ min: 1 }),
 });
 
-export type CreateArticleInput = Infer<typeof CreateArticleReq>;
-export type TransitionArticleInput = Infer<typeof TransitionArticleReq>;
-export type DeliverArticleInput = Infer<typeof DeliverArticleReq>;
-export type RegisterSourceInput = Infer<typeof RegisterSourceReq>;
-
 export async function createArticleCommand(
   rawInput: unknown,
   lock: LockService = createLockService(systemClock),
 ): Promise<{ articleDir: string; meta: ArticleMeta }> {
   const input = CreateArticleReq(rawInput);
   const id = input.id ?? `tt-${systemClock.now()}`;
-  const articleDir = resolveInside(input.root, id);
+  const articleDir = resolveResourcePath(input.root, id);
+  const existingMeta = await fs.stat(path.join(articleDir, "meta.json")).then(
+    () => true,
+    (err) => {
+      if (isEnoent(err)) return false;
+      throw err;
+    },
+  );
+  if (existingMeta) {
+    throw new AppError("storage.conflict", `文章已存在：${id}`, { id });
+  }
   const bridge = createRulesBridge();
   const limits = await bridge.limits();
   if (!limits.genres.includes(input.genre)) {
     throw new AppError("input.invalid", `不支持的体裁：${input.genre}`, {
       genre: input.genre,
       supported: limits.genres,
+    });
+  }
+  if (!limits.drivers.includes(input.driver)) {
+    throw new AppError("input.invalid", `不支持的主驱动：${input.driver}`, {
+      driver: input.driver,
+      supported: limits.drivers,
     });
   }
   const meta = await createArticle(
@@ -140,6 +157,16 @@ export async function deliverArticleCommand(
         actualRevision: latestRev,
       });
     }
+    if (latest) {
+      const heading = /^# .+\r?\n(?:\r?\n)?/.exec(latest.text);
+      const latestBody = (heading ? latest.text.slice(heading[0].length) : latest.text).trim();
+      if (latestBody && latestBody !== input.body.trim()) {
+        throw new AppError("storage.conflict", "交稿正文与最新已验收草稿不一致，请先保存并验收", {
+          expectedBodyHash: contentRevision(latestBody),
+          actualBodyHash: contentRevision(input.body.trim()),
+        });
+      }
+    }
     const cardPath = input.cardPath ?? path.join(input.articleDir, "card.json");
     const cardExists = await fs.access(cardPath).then(
       () => true,
@@ -148,17 +175,25 @@ export async function deliverArticleCommand(
     if (!cardExists && (input.ledgerPath || input.cardPath)) {
       throw new AppError("input.not_found", `未找到立项卡文件：${cardPath}`, { cardPath });
     }
+    const bridge = createRulesBridge({ lock });
+    if (cardExists) {
+      const cardCheck = await bridge.checkCard(cardPath);
+      if (!cardCheck.ok) {
+        throw new AppError("input.invalid", cardCheck.errors.join("；") || "立项卡预检未通过", {
+          cardPath,
+        });
+      }
+    }
     let ledger: LedgerMutateResult | undefined;
     if (cardExists) {
       const ledgerPath =
         input.ledgerPath ?? path.join(path.dirname(input.articleDir), "ledger.csv");
-      const bridge = createRulesBridge();
       ledger = await bridge.ledgerAdd({
         card: cardPath,
         ledger: ledgerPath,
         articleId: meta.id,
         status: "已交稿",
-        date: input.date ?? nowIso.slice(0, 10),
+        date: input.date ?? localTodayYmd(),
       });
       if (ledger.ok && ledger.existing && ledger.row?.["状态"] !== "已交稿") {
         ledger = await bridge.ledgerStatus({
@@ -203,6 +238,7 @@ export async function registerSourceCommand(
 }
 
 const CardTitlePreviewSchema = obj({ 主标题: opt(str()) }, { strict: false });
+const QaScorePreviewSchema = obj({ overall: opt(num()) }, { strict: false });
 
 export async function listArticleRowsCommand(root: string): Promise<{ rows: ArticleRowView[] }> {
   const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
@@ -221,6 +257,9 @@ export async function listArticleRowsCommand(root: string): Promise<{ rows: Arti
       );
       if (card?.主标题?.trim()) title = card.主标题.trim();
     }
+    const qa = await readJson(path.join(articleDir, "qa-report.json"), QaScorePreviewSchema).catch(
+      () => undefined,
+    );
     const updatedAt = meta.history.at(-1)?.at ?? "";
     rows.push({
       id: meta.id,
@@ -228,6 +267,7 @@ export async function listArticleRowsCommand(root: string): Promise<{ rows: Arti
       genre: meta.genre,
       driver: meta.driver,
       status: meta.status,
+      ...(typeof qa?.overall === "number" ? { qaScore: qa.overall } : {}),
       updatedAt,
     });
   }
@@ -237,22 +277,6 @@ export async function listArticleRowsCommand(root: string): Promise<{ rows: Arti
       b.updatedAt.localeCompare(a.updatedAt),
   );
   return { rows };
-}
-
-async function readLatestDraftFile(
-  articleDir: string,
-): Promise<{ file: string; text: string } | undefined> {
-  const dir = path.join(articleDir, "drafts");
-  const names = (await fs.readdir(dir).catch(() => []))
-    .filter((n) => /^rev-[\w-]+\.md$/.test(n))
-    .sort();
-  let best: { file: string; mtime: number } | undefined;
-  for (const name of names) {
-    const stat = await fs.stat(path.join(dir, name));
-    if (!best || stat.mtimeMs >= best.mtime) best = { file: name, mtime: stat.mtimeMs };
-  }
-  if (!best) return undefined;
-  return { file: best.file, text: (await readTextIfExists(path.join(dir, best.file))) ?? "" };
 }
 
 export async function readDraftCommand(
@@ -305,7 +329,6 @@ export async function saveDraftCommand(
       "drafts",
       `rev-${String(next).padStart(3, "0")}.md`,
     );
-    await atomicWrite(draftPath, text);
     if (meta && meta.status === "已验收" && nextRevision !== latestRevision) {
       const rolledBack: ArticleMeta = {
         ...meta,
@@ -313,7 +336,32 @@ export async function saveDraftCommand(
         acceptedRevision: undefined,
         history: [...meta.history, { to: "初稿待改", at: systemClock.iso() }],
       };
-      await atomicWrite(metaFile, JSON.stringify(rolledBack, null, 2));
+      const prevDraft = await readTextIfExists(draftPath);
+      const prevMeta = (await readTextIfExists(metaFile)) ?? "";
+      await commitIntent(
+        path.join(input.articleDir, ".journal"),
+        {
+          format: FORMAT_VERSION,
+          id: `draft-${next}`,
+          writes: [
+            {
+              path: draftPath,
+              beforeHash: prevDraft === undefined ? null : sha256(prevDraft),
+              after: text,
+            },
+            {
+              path: metaFile,
+              beforeHash: sha256(prevMeta),
+              after: JSON.stringify(rolledBack, null, 2),
+            },
+          ],
+          meta: { operation: "saveDraftRollback" },
+        },
+        lock,
+        { kind: "article", path: input.articleDir },
+      );
+    } else {
+      await atomicWrite(draftPath, text);
     }
     return {
       draftPath,

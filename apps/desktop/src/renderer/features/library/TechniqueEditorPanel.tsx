@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Copy, Plus, Save, Trash2 } from "lucide-react";
-import { DESKTOP_COPY } from "@zhizhang/ui/copy";
+import { DESKTOP_COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
 import type { TechniqueCardView } from "@zhizhang/workbench/contract";
@@ -13,6 +13,7 @@ import { TechniqueCardForm } from "./TechniqueCardForm";
 import {
   cardInjectionTier,
   createEmptyTechniqueCard,
+  normalizeTechniqueCard,
   techniqueCardToMarkdown,
 } from "./technique-markdown";
 
@@ -21,11 +22,13 @@ const E = C.techniqueEditor;
 const W = C.warehouse;
 
 type ViewMode = "edit" | "split" | "preview";
+const NEW_SOURCE_ID = "__new__";
 
 interface SourceRow {
   id: string;
   title: string;
   cardCount: number;
+  builtin?: boolean;
 }
 
 function starterDraft(): TechniqueCardView {
@@ -75,8 +78,8 @@ export function TechniqueEditorPanel({
       const res = await desktop.workbench("library.list", { libraryRoot });
       setSources(res.sources);
       setSourceId((prev) => {
-        if (prev && res.sources.some((s) => s.id === prev)) return prev;
-        return res.sources[0]?.id ?? "";
+        if (prev === NEW_SOURCE_ID || (prev && res.sources.some((s) => s.id === prev))) return prev;
+        return (res.sources.find((s) => !s.builtin) ?? res.sources[0])?.id ?? "";
       });
     } catch (err) {
       notifyError(err);
@@ -88,7 +91,7 @@ export function TechniqueEditorPanel({
   }, [loadSources, revision]);
 
   const loadCards = useCallback(async () => {
-    if (!libraryRoot || !sourceId) {
+    if (!libraryRoot || !sourceId || sourceId === NEW_SOURCE_ID) {
       setCards([]);
       return;
     }
@@ -117,9 +120,11 @@ export function TechniqueEditorPanel({
     void loadCards();
   }, [loadCards, revision]);
 
-  const selectCard = (id: string) => {
+  const confirmDiscard = async () => !dirty || (await askConfirm(WORKBENCH_COPY.editor.leave));
+
+  const selectCard = async (id: string) => {
     const found = cards.find((c) => c.id === id);
-    if (!found) return;
+    if (!found || found.id === selectedCardId || !(await confirmDiscard())) return;
     setSelectedCardId(found.id);
     setDraft(found);
     setDirty(false);
@@ -130,11 +135,15 @@ export function TechniqueEditorPanel({
     setDirty(true);
   };
 
-  const createNewCard = () => {
-    const fresh = createEmptyTechniqueCard(cards.length, {
+  const isBuiltinSource = Boolean(sources.find((s) => s.id === sourceId)?.builtin);
+  const createNewCard = async () => {
+    if (readonly || !(await confirmDiscard())) return;
+    if (isBuiltinSource || !sourceId) setSourceId(NEW_SOURCE_ID);
+    const fresh = createEmptyTechniqueCard(isBuiltinSource ? 0 : cards.length, {
       title: E.newCardTitle,
       category: E.newCardCategory,
     });
+    selectedCardIdRef.current = fresh.id;
     setSelectedCardId(fresh.id);
     setDraft(fresh);
     setDirty(true);
@@ -174,7 +183,7 @@ export function TechniqueEditorPanel({
     setBusy("save");
     try {
       let targetSource = sourceId;
-      if (!targetSource) {
+      if (!targetSource || targetSource === NEW_SOURCE_ID) {
         targetSource = "custom-techniques";
         await desktop.workbench("library.import", {
           libraryRoot,
@@ -184,22 +193,7 @@ export function TechniqueEditorPanel({
         });
         setSourceId(targetSource);
       }
-      const cleanedSteps = (draft.steps ?? []).map((s) => s.trim()).filter(Boolean);
-      const cleanedGuard = (draft.mustNotCopy ?? []).map((s) => s.trim()).filter(Boolean);
-      const cleanedReplaceables = (draft.replaceables ?? []).map((s) => s.trim()).filter(Boolean);
-      const cleanedBanned = (draft.bannedDiction ?? []).map((s) => s.trim()).filter(Boolean);
-      const normalized: TechniqueCardView = {
-        ...draft,
-        title: draft.title.trim(),
-        category: draft.category.trim() || E.newCardCategory,
-        pattern: draft.pattern.trim(),
-        example: draft.example.trim(),
-        usage: draft.usage.trim(),
-        steps: cleanedSteps.length > 0 ? cleanedSteps : undefined,
-        mustNotCopy: cleanedGuard.length > 0 ? cleanedGuard : undefined,
-        replaceables: cleanedReplaceables.length > 0 ? cleanedReplaceables : undefined,
-        bannedDiction: cleanedBanned.length > 0 ? cleanedBanned : undefined,
-      };
+      const normalized = normalizeTechniqueCard(draft, E.newCardCategory);
       const exists = cards.some((c) => c.id === normalized.id);
       const nextList = exists
         ? cards.map((c) => (c.id === normalized.id ? normalized : c))
@@ -248,6 +242,10 @@ export function TechniqueEditorPanel({
   };
 
   const copyMarkdown = async () => {
+    if (!navigator.clipboard?.writeText) {
+      notify({ tone: "warning", text: C.topbar.copyFailed });
+      return;
+    }
     try {
       await navigator.clipboard.writeText(markdown);
       notify({ tone: "success", text: E.copiedMarkdown });
@@ -257,8 +255,9 @@ export function TechniqueEditorPanel({
   };
 
   const tier = cardInjectionTier(draft.layer);
+  const isReadonly = readonly || isBuiltinSource;
   const canSave =
-    !readonly && busy === "" && draft.title.trim().length > 0 && draft.pattern.trim().length > 0;
+    !isReadonly && busy === "" && draft.title.trim().length > 0 && draft.pattern.trim().length > 0;
 
   return (
     <div className="zz-tech-editor" data-testid="technique-editor">
@@ -272,8 +271,13 @@ export function TechniqueEditorPanel({
                 value={sourceId}
                 data-testid="editor-source-select"
                 onChange={(e) => {
-                  setSourceId(e.target.value);
-                  setSelectedCardId("");
+                  const next = e.target.value;
+                  void confirmDiscard().then((ok) => {
+                    if (ok) {
+                      setSourceId(next);
+                      setSelectedCardId("");
+                    }
+                  });
                 }}
               >
                 {sources.map((src) => (
@@ -281,6 +285,7 @@ export function TechniqueEditorPanel({
                     {src.title} ({src.cardCount})
                   </option>
                 ))}
+                {!readonly ? <option value={NEW_SOURCE_ID}>{E.newCustomSource}</option> : null}
               </select>
             </label>
           ) : null}
@@ -292,7 +297,7 @@ export function TechniqueEditorPanel({
                 className="zz-input zz-tech-editor__select"
                 value={selectedCardId}
                 data-testid="editor-card-select"
-                onChange={(e) => selectCard(e.target.value)}
+                onChange={(e) => void selectCard(e.target.value)}
               >
                 {cards.map((card) => (
                   <option key={card.id} value={card.id}>
@@ -308,7 +313,7 @@ export function TechniqueEditorPanel({
             variant="ghost"
             disabled={readonly}
             data-testid="editor-new-card"
-            onClick={createNewCard}
+            onClick={() => void createNewCard()}
           >
             <Plus size={13} aria-hidden="true" />
             {W.newCard}
@@ -345,7 +350,7 @@ export function TechniqueEditorPanel({
             <Button
               size="sm"
               variant="ghost"
-              disabled={readonly || busy !== ""}
+              disabled={isReadonly || busy !== ""}
               onClick={() => void deleteCard()}
             >
               <Trash2 size={13} aria-hidden="true" />
@@ -368,12 +373,13 @@ export function TechniqueEditorPanel({
 
       <div className="zz-tech-editor__tier" data-tier={tier}>
         <strong>{tier === "l2-craft" ? E.tierL2 : E.tierL6}</strong>
+        {isBuiltinSource ? <span className="zz-meta-tag">{W.builtinBadge}</span> : null}
         {dirty ? <span className="zz-tech-editor__dirty">{E.unsavedTag}</span> : null}
       </div>
 
       <div className="zz-tech-editor__panes" data-mode={viewMode}>
         {viewMode !== "preview" ? (
-          <TechniqueCardForm draft={draft} readonly={readonly} onPatch={patchDraft} />
+          <TechniqueCardForm draft={draft} readonly={isReadonly} onPatch={patchDraft} />
         ) : null}
 
         {viewMode !== "edit" ? (

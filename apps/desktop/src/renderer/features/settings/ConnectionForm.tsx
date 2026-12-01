@@ -82,6 +82,14 @@ export function binding(connection: string, model: string, previous?: RoleBindin
 }
 
 /** 一条模型连接 + 绑定到给定角色（引导与设置共用）。 */
+function endpointOrigin(raw: string): string {
+  try {
+    return new URL(raw.trim()).origin;
+  } catch {
+    return raw.trim();
+  }
+}
+
 export function ConnectionForm({
   settings,
   connectionId,
@@ -103,7 +111,13 @@ export function ConnectionForm({
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const patch = (next: Partial<ConnectionDraft>) => setDraft((d) => ({ ...d, ...next }));
   const existing = settings.models.connections.find((c) => c.id === draft.id);
-  const configured = existing?.configured ?? false;
+  const draftProvider = draft.api.split("-")[0] ?? draft.api;
+  const endpointChanged = Boolean(
+    existing &&
+    (endpointOrigin(draft.baseUrl) !== endpointOrigin(existing.baseUrl) ||
+      draftProvider !== existing.provider),
+  );
+  const configured = Boolean(existing?.configured && !endpointChanged);
   const valid =
     draft.baseUrl.trim() !== "" &&
     draft.model.trim() !== "" &&

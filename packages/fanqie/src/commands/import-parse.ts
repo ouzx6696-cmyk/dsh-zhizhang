@@ -1,4 +1,4 @@
-export type LegacyEncoding = "utf-8" | "utf-8-bom" | "gb18030";
+export type LegacyEncoding = "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "gb18030";
 
 export interface LegacyChapterChunk {
   number: number | null;
@@ -41,12 +41,24 @@ const CN_UNITS: Record<string, number> = {
 const VOLUME_HEADING_RE = /^\s*第([零〇一二三四五六七八九十百千万两\d]+)[卷部](?:\s+.*|\s*)$/;
 
 const CHAPTER_HEADING_RE =
-  /^\s*(?:第([零〇一二三四五六七八九十百千万两\d]+)[章节回](?:\s*[:：.\-—]?\s*(.*))?|(?:Chapter|CHAPTER)\s+(\d+)\s*[:：.\-]?\s*(.*))$/;
+  /^\s*(?:第([零〇一二三四五六七八九十百千万两\d]+)[章节回](?:(\s+|[:：.\-—]\s*)(.{0,50}))?|(?:Chapter|CHAPTER)\s+(\d+)(?:(\s+|[:：.\-—]\s*)(.{0,50}))?)\s*$/;
 
 export function decodeTextBufferWithEncoding(buf: Uint8Array): {
   text: string;
   encoding: LegacyEncoding;
 } {
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return {
+      text: new TextDecoder("utf-16le").decode(buf).replace(/^\uFEFF/, ""),
+      encoding: "utf-16le",
+    };
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    return {
+      text: new TextDecoder("utf-16be").decode(buf).replace(/^\uFEFF/, ""),
+      encoding: "utf-16be",
+    };
+  }
   const hasUtf8Bom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
   try {
     const utf8 = new TextDecoder("utf-8", { fatal: true }).decode(buf);
@@ -70,10 +82,14 @@ export function parseChineseNumber(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (/^\d+$/.test(trimmed)) return Number.parseInt(trimmed, 10);
+  if (Array.from(trimmed).every((ch) => ch in CN_DIGITS)) {
+    return Number.parseInt(Array.from(trimmed, (ch) => String(CN_DIGITS[ch])).join(""), 10);
+  }
 
   let total = 0;
   let section = 0;
   let current = 0;
+  let prevCh = "";
   let sawValid = false;
 
   for (const ch of trimmed) {
@@ -89,13 +105,15 @@ export function parseChineseNumber(raw: string): number | null {
         section = 0;
         current = 0;
       } else {
-        const factor = current === 0 && unit === 10 && section === 0 ? 1 : current;
+        const factor =
+          current === 0 && unit === 10 && prevCh !== "零" && prevCh !== "〇" ? 1 : current;
         section += factor * unit;
         current = 0;
       }
     } else {
       return null;
     }
+    prevCh = ch;
   }
   return sawValid ? total + section + current : null;
 }
@@ -120,9 +138,12 @@ export function splitLegacyChaptersDetailed(rawText: string): LegacySplitReport 
       continue;
     }
     const match = CHAPTER_HEADING_RE.exec(line);
-    if (match) {
+    const sep = match ? (match[2] ?? match[5] ?? "") : "";
+    const tail = match ? (match[3] ?? match[6] ?? "").trim() : "";
+    const looksLikeProse = Boolean(match && /^\s+$/.test(sep) && /[，。；！？]/.test(tail));
+    if (match && !looksLikeProse) {
       if (current) rawChunks.push(current);
-      const rawNum = match[1] ?? match[3] ?? "";
+      const rawNum = match[1] ?? match[4] ?? "";
       const parsedNum = parseChineseNumber(rawNum);
       current = {
         number: parsedNum,

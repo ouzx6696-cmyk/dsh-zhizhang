@@ -1,0 +1,617 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { importBundle } from "../support/bundle.mjs";
+import { createFakeClock } from "../support/clock.mjs";
+import { createFakeModelPort } from "../support/fake-port.mjs";
+import { withTempDir } from "../support/fixtures.mjs";
+
+const desk = await importBundle("test/support/desktop-entry.ts");
+
+test("RunStore 隔离损坏记录、兼容历史 budget 字段并裁剪终态历史", async () => {
+  await withTempDir("zz-runs-", async (dir) => {
+    const corruptEvents = [];
+    const store = desk.createRunStore(dir, {
+      maxTerminalRuns: 2,
+      onCorrupt: (file, err) => corruptEvents.push({ file, code: err.code }),
+    });
+
+    const target = { mode: "fanqie", path: path.join(dir, "book") };
+    const makeRec = (id, created) => ({
+      format: desk.FORMAT_VERSION,
+      id,
+      kind: "fanqie.chapter",
+      target,
+      request: {},
+      state: "applied",
+      stateHistory: [{ to: "applied", reason: "ok", at: created }],
+      steps: [],
+      usage: { calls: 0, input: 0, output: 0, cached: 0, cost: 0 },
+      budget: { inputBudget: 1000, runBudget: 10000, moneyCap: 5 },
+      created,
+      updated: created,
+    });
+
+    await store.save(makeRec("run-1", "2026-01-01T00:00:01.000Z"));
+    await store.save(makeRec("run-2", "2026-01-01T00:00:02.000Z"));
+    await store.save(makeRec("run-3", "2026-01-01T00:00:03.000Z"));
+
+    const subdirs = await fs.readdir(dir, { withFileTypes: true });
+    const targetSub = subdirs.find((d) => d.isDirectory());
+    assert.ok(targetSub);
+    await fs.writeFile(path.join(dir, targetSub.name, "run-corrupt.json"), "{ broken json", "utf8");
+
+    const listed = await store.list(target);
+    assert.deepEqual(
+      listed.map((r) => r.id),
+      ["run-3", "run-2"],
+    );
+    assert.equal(corruptEvents.length, 1);
+    assert.ok(corruptEvents[0].file.endsWith("run-corrupt.json"));
+  });
+});
+
+test("ConfigService secrets.bin 权限与 onChange；runTool 截断；SessionManager 并发只读工具", async () => {
+  await withTempDir("zz-cfg-sec-", async (dir) => {
+    const cipher = {
+      available: () => true,
+      encrypt: (plain) => Buffer.from(plain, "utf8").toString("base64"),
+      decrypt: (cipherText) => Buffer.from(cipherText, "base64").toString("utf8"),
+    };
+    const cfg = await desk.createConfigService({ stateRoot: dir, cipher });
+
+    let notifications = 0;
+    const dispose = cfg.onChange(() => {
+      notifications += 1;
+    });
+
+    await cfg.saveModels({
+      connections: [
+        {
+          id: "c1",
+          label: "测试连接",
+          provider: "openai",
+          api: "openai-completions",
+          baseUrl: "https://example.invalid/v1",
+          keyless: false,
+          contextWindow: 32_000,
+          maxTokens: 4096,
+          apiKey: "sk-test-secret",
+        },
+      ],
+      roles: {},
+    });
+    assert.equal(notifications, 1);
+    assert.equal(cfg.apiKey("c1"), "sk-test-secret");
+
+    if (process.platform !== "win32") {
+      const stat = await fs.stat(path.join(dir, "secrets.bin"));
+      assert.equal(stat.mode & 0o777, 0o600);
+    }
+
+    dispose();
+    await cfg.savePatch({
+      appearance: { ...desk.DEFAULT_SETTINGS.appearance, theme: "dark" },
+    });
+    assert.equal(notifications, 1);
+  });
+
+  const clock = createFakeClock();
+  const bigTool = desk.defineTool({
+    name: "big_echo",
+    description: "返回超长文本",
+    roles: ["assistant"],
+    readonly: true,
+    params: desk.obj({}),
+    run: async () => ({ text: "甲".repeat(30_000) }),
+    render: (v) => v.text,
+  });
+
+  const outcome = await desk.runTool(
+    [bigTool],
+    { id: "call-1", name: "big_echo", args: {} },
+    { role: "assistant", target: { mode: "fanqie", path: "/tmp" }, clock },
+  );
+  assert.equal(outcome.isError, false);
+  assert.ok(outcome.text.length < 25_000);
+  assert.ok(outcome.text.includes("工具返回已截断"));
+
+  await withTempDir("zz-session-ro-", async (dir) => {
+    const target = { mode: "fanqie", path: dir };
+    let activeReadonly = 0;
+    let peakReadonly = 0;
+    let releaseFirstTurn;
+    const firstTurnEntered = new Promise((resolve) => {
+      releaseFirstTurn = resolve;
+    });
+    let continueTurn;
+    const waitTurn = new Promise((resolve) => {
+      continueTurn = resolve;
+    });
+
+    const slowRead = (name, value) =>
+      desk.defineTool({
+        name,
+        description: `只读工具${value}`,
+        roles: ["assistant"],
+        readonly: true,
+        params: desk.obj({}),
+        run: async () => {
+          activeReadonly += 1;
+          peakReadonly = Math.max(peakReadonly, activeReadonly);
+          await new Promise((r) => setTimeout(r, 25));
+          activeReadonly -= 1;
+          return { value };
+        },
+      });
+
+    let turnCount = 0;
+    let resolveDone;
+    const turnFinished = new Promise((resolve) => {
+      resolveDone = resolve;
+    });
+    const fakePi = {
+      turn: async () => {
+        turnCount += 1;
+        if (turnCount === 1) {
+          releaseFirstTurn();
+          await waitTurn;
+          return {
+            text: "",
+            toolCalls: [
+              { id: "tc-1", name: "read_a", args: {} },
+              { id: "tc-2", name: "read_b", args: {} },
+            ],
+            usage: { input: 10, output: 10, cachedInput: 0 },
+            cost: null,
+          };
+        }
+        return {
+          text: "读取完成",
+          toolCalls: [],
+          usage: { input: 10, output: 10, cachedInput: 0 },
+          cost: null,
+        };
+      },
+    };
+
+    const gateway = desk.createModelGateway(
+      createFakeModelPort([{ text: "ok" }]),
+      {
+        globalConcurrency: 2,
+        perRunConcurrency: 2,
+        roles: { assistant: { connection: "c1", model: "m1" } },
+      },
+      clock,
+    );
+
+    const manager = desk.createSessionManager({
+      clock,
+      store: desk.createConversationStore(path.join(dir, "conv"), clock),
+      gateway: () => gateway,
+      port: () => fakePi,
+      binding: () => ({ connection: "c1", model: "m1", contextWindow: 32_000, maxTokens: 4096 }),
+      tools: () => [slowRead("read_a", "A"), slowRead("read_b", "B")],
+      toolCtx: (t) => ({ role: "assistant", target: t, clock }),
+      context: () => desk.DEFAULT_SETTINGS.context,
+      preferences: () => "",
+      readonly: () => false,
+      title: async () => "测试作品",
+      emit: (ev) => {
+        if (ev.kind === "session" && ev.event.type === "end") resolveDone();
+      },
+    });
+
+    const firstSend = manager.send(target, { text: "同时读取两个只读项" });
+    await firstTurnEntered;
+
+    await assert.rejects(
+      () => manager.send(target, { text: "并发插入消息" }),
+      (err) => desk.isAppError(err, "gate.denied"),
+    );
+
+    continueTurn();
+    await firstSend;
+    await turnFinished;
+    assert.equal(peakReadonly, 2);
+  });
+});
+
+test("assertPublicEndpoint 屏蔽内网、回环、Teredo/ORCHID/IPv4兼容与 TEST-NET 地址，放行公网", async () => {
+  const blocked = [
+    "http://127.0.0.1:11434/v1",
+    "http://localhost:8080/v1",
+    "http://10.0.0.5/v1",
+    "http://172.16.0.9/v1",
+    "http://192.168.1.20/v1",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://192.0.2.1/v1",
+    "http://198.51.100.1/v1",
+    "http://203.0.113.1/v1",
+    "http://[::1]:11434/v1",
+    "http://[::127.0.0.1]/v1",
+    "http://[fe80::1]/v1",
+    "http://[2001:0000::1]/v1",
+    "http://[2001:0020::1]/v1",
+    "file:///etc/passwd",
+    "https://user:pass@api.example.com/v1",
+  ];
+  for (const url of blocked) {
+    await assert.rejects(
+      () => desk.assertPublicEndpoint(url),
+      (err) => desk.isAppError(err, "input.invalid"),
+      `应阻止非公网或非法端点：${url}`,
+    );
+  }
+  await desk.assertPublicEndpoint("https://93.184.216.34/v1");
+  await desk.assertPublicEndpoint("https://[2606:4700:4700::1111]/v1");
+});
+
+test("Web 预览服务器默认 127.0.0.1、LAN 口令门禁、CORS/JSON/穿越校验与 CSP", async () => {
+  await withTempDir("zz-web-", async (dir) => {
+    const stateRoot = path.join(dir, "state");
+    const workspaceRoot = path.join(dir, "workspace");
+    const staticDir = path.join(dir, "static");
+    await fs.mkdir(staticDir, { recursive: true });
+    await fs.writeFile(
+      path.join(staticDir, "index.html"),
+      "<!doctype html><title>OK</title>",
+      "utf8",
+    );
+
+    // 监听非回环地址无口令且未显式允许时必须拒绝启动
+    await assert.rejects(
+      () =>
+        desk.startWebPreviewServer({
+          host: "0.0.0.0",
+          port: 0,
+          repoRoot: process.cwd(),
+          stateRoot,
+          workspaceRoot,
+          staticDir,
+        }),
+      (err) => desk.isAppError(err, "gate.denied"),
+    );
+
+    const srv = await desk.startWebPreviewServer({
+      port: 0,
+      repoRoot: process.cwd(),
+      stateRoot,
+      workspaceRoot,
+      staticDir,
+    });
+    assert.equal(srv.host, "127.0.0.1");
+
+    try {
+      const addr = srv.server.address();
+      const port = typeof addr === "object" && addr ? addr.port : srv.port;
+      const base = `http://127.0.0.1:${port}`;
+
+      const crossOrigin = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+        body: JSON.stringify({ args: [] }),
+      });
+      assert.equal(crossOrigin.status, 403);
+      assert.equal(crossOrigin.headers.get("x-content-type-options"), "nosniff");
+      assert.ok(crossOrigin.headers.get("content-security-policy")?.includes("default-src 'self'"));
+
+      // 未设置 ZHIZHANG_TRUST_PROXY=1 时忽略 x-forwarded-host
+      const spoofedProxy = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://proxy.example",
+          "X-Forwarded-Host": "proxy.example",
+        },
+        body: JSON.stringify({ args: [] }),
+      });
+      assert.equal(spoofedProxy.status, 403);
+
+      const wrongType = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain", Origin: base },
+        body: "not-json",
+      });
+      const wrongBody = await wrongType.json();
+      assert.equal(wrongBody.ok, false);
+      assert.equal(wrongBody.error.code, "ipc.invalid_args");
+
+      const okRes = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: base },
+        body: JSON.stringify({ args: [] }),
+      });
+      assert.equal(okRes.status, 200);
+      const okBody = await okRes.json();
+      assert.equal(okBody.ok, true);
+      assert.equal(okBody.value.platform, process.platform);
+
+      const healthBody = await (await fetch(`${base}/api/health`)).json();
+      assert.equal(healthBody.ok, true);
+      assert.equal(healthBody.workspaceConfigured, true);
+      assert.equal(healthBody.authRequired, false);
+      assert.equal("workspace" in healthBody, false);
+
+      const traversal = await fetch(`${base}/%2e%2e/state/settings.json`);
+      assert.ok(!(await traversal.text()).includes("connections"));
+
+      const exportTraversal = await fetch(`${base}/api/exports/..%2Fsettings.json`);
+      assert.ok(exportTraversal.status === 400 || exportTraversal.status === 403);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+test("Web 预览 Cookie 鉴权、登出吊销、限流/包体上限、导出下载、内网模型屏蔽与备份", async () => {
+  await withTempDir("zz-sec-web-", async (dir) => {
+    const stateRoot = path.join(dir, "state");
+    const workspaceRoot = path.join(dir, "workspace");
+    const staticDir = path.join(dir, "static");
+    await fs.mkdir(staticDir, { recursive: true });
+    await fs.writeFile(
+      path.join(staticDir, "index.html"),
+      "<!doctype html><title>OK</title>",
+      "utf8",
+    );
+
+    const srv = await desk.startWebPreviewServer({
+      host: "127.0.0.1",
+      port: 0,
+      repoRoot: process.cwd(),
+      stateRoot,
+      workspaceRoot,
+      staticDir,
+      passcode: "top-secret-2026",
+      allowPrivateModelEndpoints: false,
+    });
+
+    try {
+      const addr = srv.server.address();
+      const port = typeof addr === "object" && addr ? addr.port : srv.port;
+      const base = `http://127.0.0.1:${port}`;
+
+      const health = await (await fetch(`${base}/api/health`)).json();
+      assert.equal(health.ok, true);
+      assert.equal(health.authRequired, true);
+
+      const noOriginRes = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ args: [] }),
+      });
+      assert.equal(noOriginRes.status, 403);
+
+      const unauthRpc = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "zhizhang" },
+        body: JSON.stringify({ args: [] }),
+      });
+      assert.equal(unauthRpc.status, 401);
+      assert.equal((await fetch(`${base}/api/events`)).status, 401);
+      assert.equal((await fetch(`${base}/api/exports/demo.txt`)).status, 401);
+
+      // 超大登录请求体被 400(input.invalid) 拦截
+      const bigLogin = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "zhizhang" },
+        body: JSON.stringify({ passcode: "x".repeat(5000) }),
+      });
+      assert.equal(bigLogin.status, 400);
+      assert.equal((await bigLogin.json()).error.code, "input.invalid");
+
+      // 错误口令返回 401，并成功通过 Cookie 登录拿回 HttpOnly; SameSite=Strict 会话
+      const badLogin = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "zhizhang" },
+        body: JSON.stringify({ passcode: "wrong" }),
+      });
+      assert.equal(badLogin.status, 401);
+
+      const okLogin = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "zhizhang" },
+        body: JSON.stringify({ passcode: "top-secret-2026" }),
+      });
+      assert.equal(okLogin.status, 200);
+      const loginJson = await okLogin.json();
+      assert.deepEqual(loginJson, { ok: true });
+      assert.equal("token" in loginJson, false);
+
+      const setCookie = okLogin.headers.get("set-cookie") ?? "";
+      assert.match(setCookie, /^zhizhang_session=[a-f0-9]+;/);
+      assert.match(setCookie, /HttpOnly/i);
+      assert.match(setCookie, /SameSite=Strict/i);
+      const sessionCookie = setCookie.split(";")[0];
+      const sessionToken = sessionCookie.split("=")[1];
+
+      const rpcCall = async (channel, args = [], cookie = sessionCookie) => {
+        const res = await fetch(`${base}/api/rpc/${encodeURIComponent(channel)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Requested-With": "zhizhang",
+            Cookie: cookie,
+          },
+          body: JSON.stringify({ args }),
+        });
+        return { status: res.status, json: await res.json() };
+      };
+
+      const listOut = await rpcCall("targets.list");
+      assert.equal(listOut.status, 200);
+      assert.equal(listOut.json.ok, true);
+      const work = listOut.json.value.find((item) => item.target.mode === "fanqie");
+      assert.ok(work);
+
+      const copyOut = await rpcCall("export.save", [
+        work.target,
+        { format: "copy", finalOnly: false },
+      ]);
+      assert.equal(copyOut.json.ok, true);
+      assert.equal(copyOut.json.value.copied, true);
+
+      const txtOut = await rpcCall("export.save", [
+        work.target,
+        { format: "txt", finalOnly: false },
+      ]);
+      assert.equal(txtOut.json.ok, true);
+      assert.ok(txtOut.json.value.downloadUrl?.startsWith("/api/exports/"));
+      assert.ok(!txtOut.json.value.file.includes(dir));
+
+      // 查询参数 ?token=... 不再允许鉴权
+      const queryTokenRes = await fetch(
+        `${base}${txtOut.json.value.downloadUrl}?token=${encodeURIComponent(sessionToken)}`,
+      );
+      assert.equal(queryTokenRes.status, 401);
+
+      const dlRes = await fetch(`${base}${txtOut.json.value.downloadUrl}`, {
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(dlRes.status, 200);
+      assert.ok((await dlRes.text()).length > 20);
+
+      const escapeReply = (
+        await rpcCall("workbench.call", [
+          {
+            command: "fanqie.book.export",
+            input: {
+              work: work.target.path,
+              format: "txt",
+              finalOnly: false,
+              outPath: path.join(dir, "outside-escaped.txt"),
+            },
+          },
+        ])
+      ).json;
+      assert.equal(escapeReply.ok, false);
+      assert.equal(escapeReply.error.code, "input.invalid");
+
+      const article = listOut.json.value.find((item) => item.target.mode === "toutiao");
+      assert.ok(article);
+      const escapeLedger = (
+        await rpcCall("workflow.start", [
+          article.target,
+          {
+            kind: "toutiao.article",
+            request: {
+              articleId: "demo",
+              genre: "短图文",
+              driver: "账本型",
+              ledgerPath: path.join(dir, "outside-ledger.csv"),
+            },
+          },
+        ])
+      ).json;
+      assert.equal(escapeLedger.ok, false);
+      assert.equal(escapeLedger.error.code, "input.invalid");
+
+      const privateCatalog = (
+        await rpcCall("models.catalog", [
+          { api: "openai-completions", baseUrl: "http://127.0.0.1:11434/v1" },
+        ])
+      ).json;
+      assert.equal(privateCatalog.ok, false);
+      assert.equal(privateCatalog.error.code, "input.invalid");
+
+      const metaTest = (
+        await rpcCall("models.test", [
+          {
+            api: "openai-completions",
+            baseUrl: "http://169.254.169.254/latest/meta-data/",
+            model: "gpt-4o-mini",
+            keyless: true,
+          },
+        ])
+      ).json;
+      assert.equal(metaTest.ok, false);
+      assert.equal(metaTest.error.code, "input.invalid");
+
+      const backupReply = (await rpcCall("backup.start")).json;
+      assert.equal(backupReply.ok, true);
+      assert.ok(backupReply.value.dir && !backupReply.value.dir.includes(dir));
+      const backupEntries = await fs.readdir(path.join(stateRoot, "backups"));
+      assert.ok(backupEntries.length >= 1);
+
+      // 登出后吊销 Cookie，后续请求返回 401
+      const logoutRes = await fetch(`${base}/api/auth/logout`, {
+        method: "POST",
+        headers: { "X-Requested-With": "zhizhang", Cookie: sessionCookie },
+      });
+      assert.equal(logoutRes.status, 200);
+      assert.match(logoutRes.headers.get("set-cookie") ?? "", /Max-Age=0/);
+      const afterLogout = await rpcCall("app.state", [], sessionCookie);
+      assert.equal(afterLogout.status, 401);
+
+      // 连续 10 次失败登录触发 429 限流
+      for (let i = 0; i < 10; i++) {
+        const attempt = await fetch(`${base}/api/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Requested-With": "zhizhang" },
+          body: JSON.stringify({ passcode: "wrong" }),
+        });
+        assert.equal(attempt.status, 401);
+      }
+      const throttled = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "zhizhang" },
+        body: JSON.stringify({ passcode: "top-secret-2026" }),
+      });
+      assert.equal(throttled.status, 429);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+test("createUpdaterAdapter 完整驱动检查、下载进度、就绪与安装状态机", async () => {
+  const listeners = new Map();
+  const emitDriver = (event, payload) => {
+    for (const fn of listeners.get(event) ?? []) fn(payload);
+  };
+  let installed = false;
+  const driver = {
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
+    on(event, listener) {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+    },
+    async checkForUpdates() {
+      emitDriver("checking-for-update");
+      emitDriver("update-available", { version: "0.9.0", releaseNotes: "修复若干问题" });
+      return null;
+    },
+    async downloadUpdate() {
+      emitDriver("download-progress", { percent: 42.4 });
+      emitDriver("update-downloaded", { version: "0.9.0" });
+      return [];
+    },
+    quitAndInstall() {
+      installed = true;
+    },
+  };
+
+  const pushed = [];
+  const updater = desk.createUpdaterAdapter("0.8.0", driver, (event) => {
+    if (event.kind === "updates") pushed.push(event.status);
+  });
+  assert.equal(driver.autoDownload, false);
+  assert.deepEqual(await updater.handle("status"), { state: "idle", version: "0.8.0" });
+
+  const afterCheck = await updater.handle("check");
+  assert.equal(afterCheck.state, "available");
+  assert.equal(afterCheck.next, "0.9.0");
+
+  const afterDownload = await updater.handle("download");
+  assert.equal(afterDownload.state, "ready");
+  assert.ok(pushed.some((s) => s.state === "downloading" && s.percent === 42));
+
+  const afterInstall = await updater.handle("install");
+  assert.equal(afterInstall.state, "ready");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(installed, true);
+});

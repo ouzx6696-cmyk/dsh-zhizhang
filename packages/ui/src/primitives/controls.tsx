@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useId, useRef, type KeyboardEvent } from "react";
 import {
-  checkboxClasses,
   fieldClasses,
   segmentedClasses,
   selectClasses,
@@ -8,50 +7,12 @@ import {
   tabPanelId,
   tabsClasses,
   toggleClasses,
-  type CheckboxProps,
   type FieldProps,
   type SegmentedProps,
   type SelectProps,
   type TabsProps,
   type ToggleProps,
 } from "./types.js";
-
-export function Checkbox({
-  label,
-  checked,
-  indeterminate = false,
-  disabled = false,
-  description,
-  className,
-  testId,
-  onChange,
-}: CheckboxProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.indeterminate = indeterminate;
-    }
-  }, [indeterminate]);
-
-  return (
-    <label className={checkboxClasses({ disabled, className })}>
-      <input
-        ref={inputRef}
-        type="checkbox"
-        className="zz-checkbox__box"
-        data-testid={testId}
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="zz-checkbox__text">
-        <span>{label}</span>
-        {description ? <small className="zz-checkbox__desc">{description}</small> : null}
-      </span>
-    </label>
-  );
-}
 
 export function Toggle({
   label,

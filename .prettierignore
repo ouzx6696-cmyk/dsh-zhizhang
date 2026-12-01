@@ -12,8 +12,8 @@ package-lock.json
 # 方法资产：原文受保护，不参与格式化
 assets/
 packages/*/profiles/
-packages/*/skill/
 apps/desktop/resources/
+参考素材/
 
 # 文档按原文排版，不做自动折行
 docs/
@@ -24,4 +24,3 @@ docs/
 .aistudio/
 .playwright-cli/
 .zhizhang-web/
-public/assets/aistudio/

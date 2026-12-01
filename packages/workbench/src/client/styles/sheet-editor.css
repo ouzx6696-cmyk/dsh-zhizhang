@@ -46,11 +46,23 @@
 }
 
 .wb-source-backdrop {
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: scroll;
   background: var(--zz-paper);
   box-shadow: var(--zz-paper-shadow);
   color: transparent;
   pointer-events: none;
+  scrollbar-color: transparent transparent;
+}
+
+.wb-source-backdrop::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.wb-source-backdrop::-webkit-scrollbar-thumb,
+.wb-source-backdrop::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .wb-source-backdrop mark {
@@ -63,15 +75,15 @@
   background: color-mix(in srgb, var(--zz-warn) 42%, transparent);
 }
 
-.wb-source-backdrop ::highlight(wb-editor-find) {
+::highlight(wb-editor-find) {
   background-color: var(--zz-warn-soft);
 }
 
-.wb-source-backdrop ::highlight(wb-editor-find-active) {
+::highlight(wb-editor-find-active) {
   background-color: color-mix(in srgb, var(--zz-warn) 42%, transparent);
 }
 
-.wb-source-backdrop ::highlight(wb-editor-issue) {
+::highlight(wb-editor-issue) {
   background-color: var(--zz-bad-soft);
 }
 

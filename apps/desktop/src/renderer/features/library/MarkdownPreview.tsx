@@ -1,9 +1,7 @@
 import React from "react";
-import Markdown from "react-markdown";
-import rehypeSanitize from "rehype-sanitize";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@zhizhang/ui/markdown";
 
-/** 安全渲染 GFM Markdown 逻辑结构预览（经 rehype-sanitize 过滤，零裸 HTML 注入）。 */
+/** 安全渲染 GFM Markdown 逻辑结构预览（复用 @zhizhang/ui sanitize 与链接白名单）。 */
 export function MarkdownPreview({
   content,
   className = "",
@@ -13,9 +11,7 @@ export function MarkdownPreview({
 }) {
   return (
     <div className={`zz-md-preview ${className}`.trim()} data-testid="markdown-preview">
-      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
-        {content}
-      </Markdown>
+      <Markdown text={content} />
     </div>
   );
 }

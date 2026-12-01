@@ -1,16 +1,13 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { APP_VERSION } from "../../packages/core/src/version";
 
 const desktopDir = path.dirname(fileURLToPath(import.meta.url));
-const pkg = JSON.parse(fs.readFileSync(path.join(desktopDir, "package.json"), "utf8")) as {
-  version: string;
-};
 
 export default defineConfig({
   root: desktopDir,
-  define: { __WB_VERSION__: JSON.stringify(pkg.version) },
+  define: { __WB_VERSION__: JSON.stringify(APP_VERSION) },
   server: {
     hmr: false,
   },

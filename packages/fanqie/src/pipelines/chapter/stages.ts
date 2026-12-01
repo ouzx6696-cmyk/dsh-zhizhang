@@ -125,7 +125,7 @@ export const selectRoutesStage: ChapterStage<
 export function makeReviewStage<Req extends { chapterId: string } = ChapterReq>(
   round: number,
 ): StageSpec<
-  { chapterId: string; round: number; title: string; body: string },
+  { chapterId: string; round: number; title: string; body: string; mechanicalHints?: string },
   ReviewResult,
   Req,
   ChapterPipelineState
@@ -140,7 +140,13 @@ export function makeReviewStage<Req extends { chapterId: string } = ChapterReq>(
     },
     input: (ctx) => {
       const draft = getCurrentDraftFromState(ctx);
-      return { chapterId: ctx.request.chapterId, round, title: draft.title, body: draft.body };
+      return {
+        chapterId: ctx.request.chapterId,
+        round,
+        title: draft.title,
+        body: draft.body,
+        ...(ctx.state.mechanicalHints ? { mechanicalHints: ctx.state.mechanicalHints } : {}),
+      };
     },
     shape:
       'JSON 格式：{"verdict":"pass|revise|reject","issues":[{"kind":"continuity|reader","quote":"原文精确引文","issue":"问题","fix":"修改建议"}],"summary":"审读总结"}',

@@ -3,6 +3,7 @@ import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock, ContextPacket } from "@zhizhang/core/pipeline";
 import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import { extractClaimCandidates, type ClaimCandidate } from "../../domain/claims.js";
+import { HUMAN_MARKERS, PARTICLE_RE } from "../../rules/constants.js";
 import type {
   AntiGamingCounts,
   AntiGamingReport,
@@ -10,28 +11,6 @@ import type {
   BlueprintOutput,
   FactCheckOutput,
 } from "./schemas.js";
-
-const ORAL_MARKER_WORDS = [
-  "说白了",
-  "讲真",
-  "这事儿",
-  "怎么说呢",
-  "你别不信",
-  "我琢磨",
-  "反正",
-  "话说回来",
-  "得承认",
-  "说实话",
-  "其实",
-  "大概",
-  "可能",
-  "我也没",
-  "不敢瞎说",
-  "——",
-  "……",
-] as const;
-
-const SENTENCE_PARTICLE_RE = /[吧呢啊呗嘛哦呀哈嘿嗯](?=[，。！？…””’\s,.!?]|$)/g;
 
 export function resolveDraftTrack(
   req: Pick<ArticleReq, "genre" | "driver" | "line">,
@@ -135,14 +114,14 @@ export function filterChangedParagraphClaims(
 
 export function countOralMarkersAndHeadings(text: string): AntiGamingCounts {
   let oralMarkers = 0;
-  for (const marker of ORAL_MARKER_WORDS) {
+  for (const marker of HUMAN_MARKERS) {
     let idx = 0;
     while ((idx = text.indexOf(marker, idx)) !== -1) {
       oralMarkers++;
       idx += marker.length;
     }
   }
-  const particles = text.match(SENTENCE_PARTICLE_RE);
+  const particles = text.match(PARTICLE_RE);
   if (particles) oralMarkers += particles.length;
 
   const headings = text.split(/\r?\n/).filter((line) => /^##\s+/.test(line.trim())).length;
@@ -165,18 +144,28 @@ export function evaluateAntiGaming(beforeText: string, afterText: string): AntiG
   return { before, after, oralDelta, headingDelta, warnings };
 }
 
+function pickLruStyle(recent: readonly string[], available: readonly string[]): string {
+  if (available.length === 0) return "";
+  const recentSet = new Set(recent.filter(Boolean));
+  const unseen = available.find((s) => !recentSet.has(s));
+  if (unseen) return unseen;
+  const availableSet = new Set(available);
+  for (const s of recent) {
+    if (availableSet.has(s)) return s;
+  }
+  return available[0];
+}
+
 export function pickRotatedStyles(
   recentOpenings: string[] = [],
   recentEndings: string[] = [],
   availableOpenings: readonly string[] = [],
   availableEndings: readonly string[] = [],
 ): { openingStyle: string; endingStyle: string } {
-  const lastOpening = recentOpenings.at(-1);
-  const lastEnding = recentEndings.at(-1);
-  const openingStyle =
-    availableOpenings.find((s) => s !== lastOpening) ?? availableOpenings[0] ?? "";
-  const endingStyle = availableEndings.find((s) => s !== lastEnding) ?? availableEndings[0] ?? "";
-  return { openingStyle, endingStyle };
+  return {
+    openingStyle: pickLruStyle(recentOpenings, availableOpenings),
+    endingStyle: pickLruStyle(recentEndings, availableEndings),
+  };
 }
 
 export function mergeFactResults(
@@ -199,8 +188,13 @@ export function mergeFactResults(
     }
     if (hit.status === "supported" && sourceById) {
       const src = hit.sourceId ? sourceById.get(hit.sourceId) : undefined;
+      const normEv = hit.evidence ? normalizeQuoteWhitespace(hit.evidence) : "";
+      const claimAnchor = cand.text.replace(/[“”]/g, "");
+      const hasEnoughDetail =
+        normEv.length >= 6 ||
+        (normEv.length >= 2 && claimAnchor.length >= 2 && normEv.includes(claimAnchor));
       const locatedInSource = Boolean(
-        src && hit.evidence && hasNormalizedQuote(src.norm, hit.evidence),
+        src && hasEnoughDetail && hasNormalizedQuote(src.norm, normEv),
       );
       if (!locatedInSource) {
         unlocatedCount++;
@@ -250,6 +244,7 @@ export function selectBestDraftCandidate(
   candidates: readonly string[],
   title: string,
   blueprint: BlueprintOutput,
+  options?: { isMicro?: boolean },
 ): { draft: string; index: number; score: number } {
   if (candidates.length === 0) {
     throw new AppError("model.output_invalid", "未生成可用起稿候选");
@@ -258,37 +253,43 @@ export function selectBestDraftCandidate(
     return { draft: candidates[0], index: 0, score: 0 };
   }
 
+  const isMicro = Boolean(options?.isMicro);
   let bestIndex = 0;
   let bestScore = -Infinity;
 
   for (let i = 0; i < candidates.length; i++) {
     const text = candidates[i];
     let score = 0;
-    if (text.startsWith(`# ${title}`) || text.startsWith("# ")) score += 20;
-
-    const sectionCount = blueprint.sections.length;
-    if (sectionCount > 0) {
-      let covered = 0;
-      for (const sec of blueprint.sections) {
-        if (sec.heading && text.includes(sec.heading)) covered++;
-      }
-      score += Math.round((covered / sectionCount) * 35);
-    }
-
     const paragraphs = text
       .split(/\n{2,}/)
       .map((p) => p.trim())
       .filter((p) => p.length > 0 && !p.startsWith("#"));
     const chars = text.replace(/\s+/g, "").length;
-    if (paragraphs.length >= 4) score += 15;
-    if (chars >= 600) score += 15;
-
     const counts = countOralMarkersAndHeadings(text);
-    // 过度堆砌口语标记或拆碎小标题扣分
-    if (counts.oralMarkers > 15) score -= Math.min(20, (counts.oralMarkers - 15) * 2);
-    if (sectionCount > 0 && counts.headings > sectionCount + 3) {
-      score -= (counts.headings - sectionCount - 3) * 3;
+
+    if (isMicro) {
+      if (!text.trimStart().startsWith("#")) score += 20;
+      if (paragraphs.length >= 3) score += 15;
+      if (chars >= 300 && chars <= 1200) score += 15;
+    } else {
+      if (text.startsWith(`# ${title}`) || text.startsWith("# ")) score += 20;
+      const sectionCount = blueprint.sections.length;
+      if (sectionCount > 0) {
+        let covered = 0;
+        for (const sec of blueprint.sections) {
+          if (sec.heading && text.includes(sec.heading)) covered++;
+        }
+        score += Math.round((covered / sectionCount) * 35);
+      }
+      if (paragraphs.length >= 4) score += 15;
+      if (chars >= 600) score += 15;
+      if (sectionCount > 0 && counts.headings > sectionCount + 3) {
+        score -= (counts.headings - sectionCount - 3) * 3;
+      }
     }
+
+    // 过度堆砌口语标记扣分
+    if (counts.oralMarkers > 15) score -= Math.min(20, (counts.oralMarkers - 15) * 2);
 
     if (score > bestScore) {
       bestScore = score;

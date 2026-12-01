@@ -173,7 +173,21 @@ export async function createConfigService(opts: {
           }
         }
         for (const conn of input.connections) {
-          if (conn.apiKey === undefined) continue;
+          if (conn.apiKey === undefined) {
+            const prev = current.models.connections.find((c) => c.id === conn.id);
+            if (prev) {
+              let sameOrigin: boolean;
+              try {
+                sameOrigin = new URL(conn.baseUrl).origin === new URL(prev.baseUrl).origin;
+              } catch {
+                sameOrigin = false;
+              }
+              if (!sameOrigin || conn.provider !== prev.provider) {
+                keys.delete(conn.id);
+              }
+            }
+            continue;
+          }
           if (conn.apiKey === "") keys.delete(conn.id);
           else keys.set(conn.id, conn.apiKey.trim());
         }

@@ -1,10 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Clock } from "../clock.js";
 import { AppError } from "../errors/app-error.js";
+import { classify } from "../errors/classify.js";
 import { atomicWrite } from "../fs/atomic.js";
+import { resolveInsideAsync } from "../fs/sandbox.js";
 import { int, obj, opt, str } from "../schema/parse.js";
 
 export interface ResourceKey {
@@ -23,6 +26,7 @@ export interface StaleLock {
 
 export interface InspectStaleLocksOptions {
   orphanGraceMs?: number;
+  clock?: Clock;
 }
 
 export interface AuthorConfirmation {
@@ -30,19 +34,29 @@ export interface AuthorConfirmation {
   at: string;
 }
 
-const activeLocks = new AsyncLocalStorage<Set<string>>();
+interface HeldLockToken {
+  active: boolean;
+}
+
+const activeLocks = new AsyncLocalStorage<Map<string, HeldLockToken>>();
 const LOCK_DIR_NAME = ".zhizhang-lock";
 const DEFAULT_ORPHAN_GRACE_MS = 15_000;
 
 const LockOwnerSchema = obj(
   {
     owner: opt(str()),
+    token: opt(str()),
     pid: int({ min: 1 }),
     host: str({ min: 1 }),
     acquiredAt: opt(str()),
   },
   { strict: false },
 );
+
+function normalizeLockKey(kind: ResourceKey["kind"], resolvedPath: string): string {
+  const norm = process.platform === "win32" ? resolvedPath.toLowerCase() : resolvedPath;
+  return `${kind}:${norm}`;
+}
 
 export function isPidAlive(pid: number): boolean {
   if (pid <= 0) return false;
@@ -60,16 +74,18 @@ export async function withWriteLock<T>(
   fn: () => Promise<T>,
   waitMs = 10_000,
 ): Promise<T> {
-  const held = activeLocks.getStore() ?? new Set<string>();
-  const key = `${resource.kind}:${path.resolve(resource.path)}`;
-  if (held.has(key)) return fn();
+  const resolved = path.resolve(resource.path);
+  const held = activeLocks.getStore() ?? new Map<string, HeldLockToken>();
+  const key = normalizeLockKey(resource.kind, resolved);
+  if (held.get(key)?.active) return fn();
 
-  const lockDir = path.join(
-    path.dirname(path.resolve(resource.path)),
-    `${LOCK_DIR_NAME}-${resource.kind}-${path.basename(resource.path)}`,
-  );
+  const parent = path.dirname(resolved);
+  const baseName = path.basename(resolved) || "root";
+  const lockDir = path.join(parent, `${LOCK_DIR_NAME}-${resource.kind}-${baseName}`);
   const ownerFile = path.join(lockDir, "owner.json");
   const deadline = clock.now() + waitMs;
+  const retryCodes =
+    process.platform === "win32" ? new Set(["EEXIST", "EPERM", "EACCES"]) : new Set(["EEXIST"]);
 
   while (true) {
     try {
@@ -77,7 +93,7 @@ export async function withWriteLock<T>(
       break;
     } catch (err) {
       const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
-      if (code !== "EEXIST") throw err;
+      if (typeof code !== "string" || !retryCodes.has(code)) throw classify(err);
       if (clock.now() >= deadline) {
         throw new AppError("storage.locked", "另一处正在写入该资源，请稍后重试", {
           resource: key,
@@ -88,21 +104,37 @@ export async function withWriteLock<T>(
     }
   }
 
+  const token = randomUUID();
+  const leaseToken: HeldLockToken = { active: true };
   try {
     await atomicWrite(
       ownerFile,
       JSON.stringify({
         owner: `${os.hostname()}:${process.pid}`,
+        token,
         pid: process.pid,
         host: os.hostname(),
         acquiredAt: clock.iso(),
       }),
     );
-    const next = new Set(held);
-    next.add(key);
+    const next = new Map(held);
+    next.set(key, leaseToken);
     return await activeLocks.run(next, fn);
   } finally {
-    await fs.rm(lockDir, { recursive: true, force: true }).catch(() => undefined);
+    leaseToken.active = false;
+    const raw = await fs.readFile(ownerFile, "utf8").catch(() => undefined);
+    let ownedBySelf = raw === undefined;
+    if (raw !== undefined) {
+      try {
+        const parsed = LockOwnerSchema(JSON.parse(raw), ownerFile);
+        ownedBySelf = parsed.token === token;
+      } catch {
+        ownedBySelf = false;
+      }
+    }
+    if (ownedBySelf) {
+      await fs.rm(lockDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
 }
 
@@ -110,10 +142,11 @@ async function inspectOrphanLock(
   lockDir: string,
   host: string,
   graceMs: number,
+  nowMs: number,
 ): Promise<StaleLock | null> {
   const stat = await fs.stat(lockDir).catch(() => undefined);
   if (!stat) return null;
-  if (Date.now() - stat.mtimeMs < graceMs) return null;
+  if (nowMs - stat.mtimeMs < graceMs) return null;
   return {
     lockDir,
     owner: "orphan",
@@ -131,13 +164,14 @@ export async function inspectStaleLocks(
   const results: StaleLock[] = [];
   const host = os.hostname();
   const graceMs = opts?.orphanGraceMs ?? DEFAULT_ORPHAN_GRACE_MS;
+  const nowMs = opts?.clock?.now() ?? Date.now();
   const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(LOCK_DIR_NAME)) continue;
     const lockDir = path.join(root, entry.name);
     const raw = await fs.readFile(ownerFileLabel(lockDir), "utf8").catch(() => undefined);
     if (!raw) {
-      const orphan = await inspectOrphanLock(lockDir, host, graceMs);
+      const orphan = await inspectOrphanLock(lockDir, host, graceMs, nowMs);
       if (orphan) results.push(orphan);
       continue;
     }
@@ -153,7 +187,7 @@ export async function inspectStaleLocks(
         });
       }
     } catch {
-      const orphan = await inspectOrphanLock(lockDir, host, graceMs);
+      const orphan = await inspectOrphanLock(lockDir, host, graceMs, nowMs);
       if (orphan) results.push(orphan);
     }
   }
@@ -164,16 +198,65 @@ function ownerFileLabel(lockDir: string): string {
   return path.join(lockDir, "owner.json");
 }
 
-export async function clearStaleLock(lock: StaleLock, confirm: AuthorConfirmation): Promise<void> {
+async function removeLockDirSafely(lockDir: string): Promise<void> {
+  const tombstone = `${lockDir}.clearing.${randomUUID()}`;
+  try {
+    await fs.rename(lockDir, tombstone);
+    await fs.rm(tombstone, { recursive: true, force: true });
+  } catch (err) {
+    if (typeof err === "object" && err !== null && Reflect.get(err, "code") === "ENOENT") {
+      return;
+    }
+    await fs.rm(lockDir, { recursive: true, force: true });
+  }
+}
+
+export async function clearStaleLock(
+  lock: StaleLock,
+  confirm: AuthorConfirmation,
+  allowedRoots?: readonly string[],
+): Promise<void> {
   if (!confirm.confirmedByAuthor) {
     throw new AppError("gate.denied", "清理遗留写锁需要作者确认");
   }
+  const resolved = path.resolve(lock.lockDir);
+  const name = path.basename(resolved);
+  if (!name.startsWith(LOCK_DIR_NAME)) {
+    throw new AppError("input.invalid", `非法的写锁目录路径：${lock.lockDir}`);
+  }
+  const stat = await fs.lstat(resolved).catch(() => undefined);
+  if (!stat) return;
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new AppError("input.invalid", `禁止清理非写锁目录或符号链接：${lock.lockDir}`);
+  }
+  if (allowedRoots && allowedRoots.length > 0) {
+    let insideAny = false;
+    for (const root of allowedRoots) {
+      const base = path.resolve(root);
+      const rel = path.relative(base, resolved);
+      if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        continue;
+      }
+      try {
+        await resolveInsideAsync(base, rel);
+        insideAny = true;
+        break;
+      } catch {
+        // continue checking other roots
+      }
+    }
+    if (!insideAny) {
+      throw new AppError("input.invalid", `写锁目录超出允许边界：${lock.lockDir}`);
+    }
+  }
+
   const host = os.hostname();
+  const raw = await fs.readFile(ownerFileLabel(resolved), "utf8").catch(() => undefined);
+
   if (lock.orphan && lock.pid === 0 && lock.host === host) {
-    const raw = await fs.readFile(ownerFileLabel(lock.lockDir), "utf8").catch(() => undefined);
     if (raw) {
       try {
-        const parsed = LockOwnerSchema(JSON.parse(raw), ownerFileLabel(lock.lockDir));
+        const parsed = LockOwnerSchema(JSON.parse(raw), ownerFileLabel(resolved));
         if (parsed.host !== host || isPidAlive(parsed.pid)) {
           throw new AppError("storage.locked", "该锁目录已被活跃进程占用，已中止清理", {
             pid: parsed.pid,
@@ -184,14 +267,28 @@ export async function clearStaleLock(lock: StaleLock, confirm: AuthorConfirmatio
         if (err instanceof AppError) throw err;
       }
     }
-    await fs.rm(lock.lockDir, { recursive: true, force: true });
+    await removeLockDirSafely(resolved);
     return;
   }
+
   if (lock.host !== host || isPidAlive(lock.pid)) {
     throw new AppError("storage.locked", "仅允许清理本机且原进程已停止的写锁", {
       pid: lock.pid,
       host: lock.host,
     });
   }
-  await fs.rm(lock.lockDir, { recursive: true, force: true });
+  if (raw !== undefined) {
+    try {
+      const parsed = LockOwnerSchema(JSON.parse(raw), ownerFileLabel(resolved));
+      if (parsed.host !== host || isPidAlive(parsed.pid) || parsed.pid !== lock.pid) {
+        throw new AppError("storage.locked", "该写锁已由新进程重新持有，已中止清理", {
+          pid: parsed.pid,
+          host: parsed.host,
+        });
+      }
+    } catch (err) {
+      if (err instanceof AppError && err.code === "storage.locked") throw err;
+    }
+  }
+  await removeLockDirSafely(resolved);
 }

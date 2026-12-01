@@ -1,7 +1,6 @@
 /**
  * Web 预览传输桥（DesktopBridge 的浏览器实现）：
- * 当 Electron preload（window.zhizhangBridge）不存在时，通过 HTTP RPC + SSE 连接同源 Node 服务。
- * 令牌仅保存在模块内存中，绝不写入 localStorage / sessionStorage。
+ * 当 Electron preload（window.zhizhangBridge）不存在时，通过同源 HttpOnly Cookie + HTTP RPC + SSE 连接后端。
  */
 import type { DesktopEvent } from "../../shared/events.js";
 import type { DesktopBridge, IpcArgs, IpcChannel, IpcResult, Reply } from "../../shared/ipc.js";
@@ -9,17 +8,9 @@ import type { OpenedText } from "../../shared/views.js";
 
 const LONG_CHANNELS = new Set<IpcChannel>(["workbench.call", "models.test", "backup.start"]);
 
-let authToken = "";
-
-export function withWebAuthUrl(url: string): string {
-  if (!authToken) return url;
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}token=${encodeURIComponent(authToken)}`;
-}
-
 export function triggerWebDownload(url: string, fileName?: string): void {
   const link = document.createElement("a");
-  link.href = withWebAuthUrl(url);
+  link.href = url;
   if (fileName) link.download = fileName;
   link.rel = "noopener";
   document.body.appendChild(link);
@@ -30,7 +21,6 @@ export function triggerWebDownload(url: string, fileName?: string): void {
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return {
     "X-Requested-With": "zhizhang",
-    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     ...extra,
   };
 }
@@ -39,7 +29,10 @@ export async function checkWebAuthStatus(): Promise<{
   required: boolean;
   authenticated: boolean;
 }> {
-  const res = await fetch("/api/auth/status", { headers: authHeaders() });
+  const res = await fetch("/api/auth/status", {
+    headers: authHeaders(),
+    credentials: "same-origin",
+  });
   if (!res.ok) return { required: false, authenticated: true };
   const parsed: unknown = await res.json();
   if (typeof parsed !== "object" || parsed === null) {
@@ -57,12 +50,11 @@ export async function loginWebPasscode(
   const res = await fetch("/api/auth/login", {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
+    credentials: "same-origin",
     body: JSON.stringify({ passcode }),
   });
   const body: unknown = await res.json().catch(() => null);
   if (res.ok && typeof body === "object" && body !== null && Reflect.get(body, "ok") === true) {
-    const token = Reflect.get(body, "token");
-    authToken = typeof token === "string" ? token : "";
     return { ok: true };
   }
   const errObj = typeof body === "object" && body !== null ? Reflect.get(body, "error") : null;
@@ -117,6 +109,22 @@ function pickBrowserTextFile(options: { extensions?: string[] }): Promise<Opened
   });
 }
 
+function isValidReply<T>(body: unknown): body is Reply<T> {
+  if (typeof body !== "object" || body === null) return false;
+  const okVal: unknown = Reflect.get(body, "ok");
+  if (okVal === true) return "value" in body;
+  if (okVal === false) {
+    const errVal: unknown = Reflect.get(body, "error");
+    return (
+      typeof errVal === "object" &&
+      errVal !== null &&
+      typeof Reflect.get(errVal, "code") === "string" &&
+      typeof Reflect.get(errVal, "message") === "string"
+    );
+  }
+  return false;
+}
+
 let cachedBridge: DesktopBridge | undefined;
 
 export function getWebDesktopBridge(): DesktopBridge {
@@ -125,16 +133,35 @@ export function getWebDesktopBridge(): DesktopBridge {
   const listeners = new Set<(event: DesktopEvent) => void>();
   let source: EventSource | null = null;
   let wasDisconnected = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleReconnect(): void {
+    if (reconnectTimer || listeners.size === 0) return;
+    const delayMs =
+      Math.min(30_000, 1000 * 2 ** Math.min(reconnectAttempt, 5)) + Math.floor(Math.random() * 400);
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (listeners.size > 0) ensureStream();
+    }, delayMs);
+  }
 
   function ensureStream(): void {
     if (source || typeof EventSource === "undefined") return;
-    source = new EventSource(withWebAuthUrl("/api/events"));
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    source = new EventSource("/api/events", { withCredentials: true });
     source.onopen = () => {
+      reconnectAttempt = 0;
       if (!wasDisconnected) return;
       wasDisconnected = false;
       void fetch("/api/rpc/workspace.status", {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
+        credentials: "same-origin",
         body: JSON.stringify({ args: [] }),
       })
         .then((res) => (res.ok ? res.json() : null))
@@ -159,6 +186,11 @@ export function getWebDesktopBridge(): DesktopBridge {
     };
     source.onerror = () => {
       wasDisconnected = true;
+      if (source && source.readyState === EventSource.CLOSED) {
+        source.close();
+        source = null;
+        scheduleReconnect();
+      }
     };
     source.onmessage = (msg) => {
       try {
@@ -171,9 +203,16 @@ export function getWebDesktopBridge(): DesktopBridge {
   }
 
   function closeStreamIfIdle(): void {
-    if (listeners.size === 0 && source) {
-      source.close();
-      source = null;
+    if (listeners.size === 0) {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      reconnectAttempt = 0;
+      if (source) {
+        source.close();
+        source = null;
+      }
       wasDisconnected = false;
     }
   }
@@ -193,17 +232,21 @@ export function getWebDesktopBridge(): DesktopBridge {
         const res = await fetch(`/api/rpc/${encodeURIComponent(channel)}`, {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
+          credentials: "same-origin",
           body: JSON.stringify({ args }),
           signal: AbortSignal.timeout(timeoutMs),
         });
-        const body = (await res.json()) as Reply<IpcResult<K>>;
-        if (!res.ok && body && body.ok !== false) {
-          return {
-            ok: false,
-            error: { code: "network.proxy", message: `本地服务返回 HTTP ${res.status}` },
-          };
+        const body: unknown = await res.json().catch(() => null);
+        if (isValidReply<IpcResult<K>>(body)) {
+          return body;
         }
-        return body;
+        return {
+          ok: false,
+          error: {
+            code: "network.proxy",
+            message: res.ok ? "本地服务返回格式无效" : `本地服务返回 HTTP ${res.status}`,
+          },
+        };
       } catch (err) {
         return {
           ok: false,

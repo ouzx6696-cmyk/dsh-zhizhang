@@ -180,7 +180,7 @@ export function createConversationStore(root: string, clock: Clock): Conversatio
       const dir = dirOf(target);
       const names = await fs.readdir(dir).catch(() => []);
       const pointer = await readTextIfExists(pointerOf(target));
-      let currentId = "";
+      let currentId: string;
       try {
         currentId = pointer ? text(JSON.parse(pointer).id) : "";
       } catch {

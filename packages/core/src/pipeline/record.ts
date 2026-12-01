@@ -8,12 +8,6 @@ export interface UsageTotals {
   cost: number | null;
 }
 
-export interface BudgetConfig {
-  inputBudget: number;
-  runBudget: number;
-  moneyCap: number | null;
-}
-
 export interface StepRecord {
   id: string;
   role: string;
@@ -27,6 +21,13 @@ export interface StepRecord {
   finishedAt: string;
 }
 
+export interface DeliveryReceipt {
+  runId: string;
+  deliveredPaths: string[];
+  contentHash: string;
+  summary: string;
+}
+
 export interface RunRecord {
   format: FormatVersion;
   id: string;
@@ -36,8 +37,8 @@ export interface RunRecord {
   state: RunState;
   stateHistory: StateHistoryEntry[];
   steps: StepRecord[];
+  delivery?: DeliveryReceipt;
   usage: UsageTotals;
-  budget: BudgetConfig;
   created: string;
   updated: string;
 }

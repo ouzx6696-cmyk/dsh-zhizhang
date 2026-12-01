@@ -316,7 +316,6 @@
 
 .zz-card,
 .zz-hub-card,
-.zz-bible-card,
 .zz-entity-card {
   transition:
     box-shadow var(--zz-dur-2) var(--zz-ease),
@@ -325,7 +324,6 @@
 
 .zz-card:hover,
 .zz-hub-card:hover,
-.zz-bible-card:hover,
 .zz-entity-card:hover {
   box-shadow: var(--zz-shadow-2);
 }

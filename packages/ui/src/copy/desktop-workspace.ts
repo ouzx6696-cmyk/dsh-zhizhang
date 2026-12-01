@@ -21,8 +21,6 @@ export const DESKTOP_WORKSPACE_COPY = {
     loadFailed: "作品读取失败",
     emptyBoard: "还没有章节",
     boardChapters: (n: number) => `${n} 章`,
-    boardFinal: (n: number) => `定稿 ${n} 章`,
-    boardWords: (n: number) => `共 ${n.toLocaleString("zh-CN")} 字`,
     navTotal: (chapters: number, words: number) =>
       `全书 ${chapters} 章 · ${words.toLocaleString("zh-CN")} 字`,
     statChapters: "章节",
@@ -104,9 +102,6 @@ export const DESKTOP_WORKSPACE_COPY = {
     stages: "已完成阶段",
     stagesSummary: (n: number) => `阶段明细 · 已完成 ${n} 步`,
     chapterRef: (n: number, title: string) => (title ? `第 ${n} 章 · ${title}` : `第 ${n} 章`),
-    working: "正在进行下一阶段…",
-    usage: (tokens: number, cost: string) =>
-      `用量 ${tokens.toLocaleString("zh-CN")} tokens · ${cost}`,
     stopConfirm: "停止当前流水线？已完成的阶段会保留，可稍后重试。",
     official: "正式稿",
     candidate: "候选稿",
@@ -130,7 +125,6 @@ export const DESKTOP_WORKSPACE_COPY = {
       const no = /(\d+)\s*$/.exec(chapter);
       return `${no ? `第 ${Number(no[1])} 章` : chapter} · 正式稿与候选稿`;
     },
-    adoptCandidate: "采纳候选稿",
     closeCompare: "关闭对照",
     wordsDelta: (delta: number) =>
       delta === 0 ? "字数持平" : delta > 0 ? `多 ${delta} 字` : `少 ${-delta} 字`,
@@ -222,7 +216,6 @@ export const DESKTOP_WORKSPACE_COPY = {
     failed: "本轮回复未完成",
     noModel: "还没有连接模型。",
     openModels: "去连接",
-    usedTools: (labels: string) => `已调用：${labels}`,
     toolFailed: "（失败）",
     tools: TOOL_LABELS,
     toolFallback: "读取创作材料",
@@ -233,17 +226,11 @@ export const DESKTOP_WORKSPACE_COPY = {
     placeholder: "说说你想做什么…",
     sendHint: "Enter 发送 · Shift+Enter 换行",
     where: (where: string) => `作用于 ${where}`,
-    you: "你",
-    assistant: "助手",
     send: "发送",
     stop: "停止",
     quick: {
       continue: "续写本章",
       continueText: "按当前章纲继续写本章。",
-      check: "检查本章",
-      checkText: "检查当前稿件的连续性与硬伤。",
-      plan: "规划下一章",
-      planText: "为本书规划下一章：先确认标题、冲突和章纲，不自动写正文。",
       review: "审读草稿",
       reviewText: "审读当前草稿，指出需要修改的地方。",
     },

@@ -34,6 +34,7 @@ const STAGE_ALIASES: Record<string, string> = {
   review: "fanqie.chapter.review",
   revise: "fanqie.chapter.revise",
   ledger: "fanqie.ledger.extract",
+  health: "fanqie.health",
   dissect: "library.dissect",
 };
 
@@ -101,7 +102,11 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
       return {
         title: meta.title,
         grade: meta.grade,
+        scale: meta.scale ?? null,
         profile: meta.profile,
+        publishedThrough: meta.publishedThrough ?? null,
+        dailyTargetChars: meta.dailyTargetChars ?? null,
+        targetTotalWords: meta.targetTotalWords ?? null,
         settings: meta.settings,
         volumesCount: plan.volumes.length,
         actsCount,
@@ -258,7 +263,7 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
           ...(args.note ? { note: args.note } : {}),
           ...(args.grade ? { grade: args.grade } : {}),
         },
-        { lock: ctx.lock },
+        { lock: ctx.lock, libraryRoot: ctx.libraryRoot },
       );
     },
   });

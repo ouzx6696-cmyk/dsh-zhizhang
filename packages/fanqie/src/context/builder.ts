@@ -16,7 +16,12 @@ import {
   toLayerDiagnostic,
   type ChapterContextInput,
 } from "./layers.js";
-import { extractMatchExcerpt, retrieveEarlyChapters, type EarlyChapterDoc } from "./retrieval.js";
+import {
+  computeQueryTermIdf,
+  extractMatchExcerpt,
+  retrieveEarlyChapters,
+  type EarlyChapterDoc,
+} from "./retrieval.js";
 
 export {
   formatHandoffNatural,
@@ -47,7 +52,10 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
   const usedCore = (l1Block?.tokens ?? 0) + baseRequiredTokens;
   let remaining = Math.max(0, input.budget - usedCore);
 
-  // 1. Static prefix: l6-static-core (book core + global iron rules + style contract/voice)
+  const craftCards = (input.referenceCards ?? []).filter(isCraftCard);
+  const macroCards = (input.referenceCards ?? []).filter((c) => !isCraftCard(c));
+
+  // 1. Static prefix blocks allocated first so dynamic suffix churn never shifts prefix membership
   let l6StaticCore: ContextBlock | undefined;
   const staticCoreText = buildStaticCoreText(input);
   if (staticCoreText) {
@@ -67,7 +75,44 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
-  // 2. Dynamic L2 entities (direct + 1-hop related, with locked iron rules + normalized states)
+  // 2. Static prefix: l6-plan-arc (current volume/act + completed rollups)
+  const planArc = buildPlanArcBlock(input, remaining);
+  if (planArc.block) {
+    remaining = Math.max(0, remaining - planArc.block.tokens);
+  }
+  if (planArc.droppedRollups > 0) {
+    omitted.push({
+      id: "l6-plan-arc",
+      why: `超出剩余预算，裁剪 ${planArc.droppedRollups} 条阶段记忆摘要`,
+    });
+  }
+
+  // 3. Static prefix: l6-macro-cards (work-level reference cards)
+  let l6MacroCardsBlock: ContextBlock | undefined;
+  if (macroCards.length > 0) {
+    const header = "【全书参考技法卡（参考机制，不复制）】";
+    const fitted = fitItemsByBudget(header, macroCards, formatReferenceCard, remaining);
+    if (fitted.lines.length > 0) {
+      l6MacroCardsBlock = makeBlock(
+        "l6-macro-cards",
+        6,
+        `${header}\n${fitted.lines.join("\n")}`,
+        false,
+        "全书参考技法卡（参考机制，不复制）",
+        { kind: "reference", ref: "macro-cards" },
+      );
+      remaining = Math.max(0, remaining - l6MacroCardsBlock.tokens);
+      includedCardIds.push(...fitted.kept.map((c) => c.id));
+    }
+    if (fitted.dropped > 0) {
+      omitted.push({
+        id: "l6-macro-cards",
+        why: `超出剩余预算，裁剪 ${fitted.dropped} 张全书参考卡`,
+      });
+    }
+  }
+
+  // 4. Dynamic L2 entities (direct + 1-hop related, with locked iron rules + normalized states)
   let l2EntitiesBlock: ContextBlock | undefined;
   if (input.hits.length > 0) {
     const header = "【在场、关联与全局实体】";
@@ -96,9 +141,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
-  // 3. Dynamic L2 craft cards
-  const craftCards = (input.referenceCards ?? []).filter(isCraftCard);
-  const macroCards = (input.referenceCards ?? []).filter((c) => !isCraftCard(c));
+  // 5. Dynamic L2 craft cards
   let l2CraftBlock: ContextBlock | undefined;
   if (craftCards.length > 0) {
     const header = "【本章实操技法卡（只迁机制，严禁洗稿）】";
@@ -120,19 +163,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
-  // 4. Static prefix: l6-plan-arc (current volume/act + completed rollups)
-  const planArc = buildPlanArcBlock(input, remaining);
-  if (planArc.block) {
-    remaining = Math.max(0, remaining - planArc.block.tokens);
-  }
-  if (planArc.droppedRollups > 0) {
-    omitted.push({
-      id: "l6-plan-arc",
-      why: `超出剩余预算，裁剪 ${planArc.droppedRollups} 条阶段记忆摘要`,
-    });
-  }
-
-  // 5. Dynamic L4 recent summaries
+  // 6. Dynamic L4 recent summaries
   let l4RecentBlock: ContextBlock | undefined;
   if (input.recentSummaries.length > 0) {
     const header = "【近期回顾】";
@@ -162,7 +193,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
-  // 6. Dynamic L5 early chapter retrieval (enriched query + keyword-window excerpts)
+  // 7. Dynamic L5 early chapter retrieval (enriched query + IDF keyword-window excerpts)
   let l5RetrievalBlock: ContextBlock | undefined;
   const earlyCandidates: EarlyChapterDoc[] =
     input.earlyChapters ??
@@ -180,13 +211,14 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     .join("\n");
   const earlyHits = retrieveEarlyChapters(retrievalQuery, earlyCandidates, input.l5TopK ?? 3);
   if (earlyHits.length > 0) {
+    const queryIdf = computeQueryTermIdf(retrievalQuery, earlyCandidates);
     const header = "【远期章节定向检索】";
     const fitted = fitItemsByBudget(
       header,
       earlyHits,
       (hit) => {
         const excerpt = hit.doc.body
-          ? `；命中片段：${extractMatchExcerpt(hit.doc.body, retrievalQuery, 140)}`
+          ? `；命中片段：${extractMatchExcerpt(hit.doc.body, retrievalQuery, 140, queryIdf)}`
           : "";
         return `第${hit.doc.position}章（${hit.doc.chapter}）：${hit.doc.summary}${excerpt}`;
       },
@@ -208,7 +240,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
-  // 7. Dynamic L0 next-chapter lookahead guard
+  // 8. Dynamic L0 next-chapter lookahead guard
   let l0LookaheadBlock: ContextBlock | undefined;
   if (input.bookPlan?.nextChapter) {
     const next = input.bookPlan.nextChapter;
@@ -226,34 +258,8 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     });
     if (candidate.tokens <= remaining) {
       l0LookaheadBlock = candidate;
-      remaining = Math.max(0, remaining - candidate.tokens);
     } else {
       omitted.push({ id: "l0-lookahead", why: "超出剩余预算，省略下章衔接预览" });
-    }
-  }
-
-  // 8. Static prefix: l6-macro-cards (work-level reference cards)
-  let l6MacroCardsBlock: ContextBlock | undefined;
-  if (macroCards.length > 0) {
-    const header = "【全书参考技法卡（参考机制，不复制）】";
-    const fitted = fitItemsByBudget(header, macroCards, formatReferenceCard, remaining);
-    if (fitted.lines.length > 0) {
-      l6MacroCardsBlock = makeBlock(
-        "l6-macro-cards",
-        6,
-        `${header}\n${fitted.lines.join("\n")}`,
-        false,
-        "全书参考技法卡（参考机制，不复制）",
-        { kind: "reference", ref: "macro-cards" },
-      );
-      remaining = Math.max(0, remaining - l6MacroCardsBlock.tokens);
-      includedCardIds.push(...fitted.kept.map((c) => c.id));
-    }
-    if (fitted.dropped > 0) {
-      omitted.push({
-        id: "l6-macro-cards",
-        why: `超出剩余预算，裁剪 ${fitted.dropped} 张全书参考卡`,
-      });
     }
   }
 
@@ -282,7 +288,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
       estimate,
       prefixTokens,
       suffixTokens,
-      utilization: input.budget > 0 ? Math.min(1, Number((estimate / input.budget).toFixed(3))) : 0,
+      utilization: input.budget > 0 ? Number((estimate / input.budget).toFixed(3)) : 0,
       layers: [
         ...prefix.map((b) => toLayerDiagnostic(b, "prefix")),
         ...suffix.map((b) => toLayerDiagnostic(b, "suffix")),

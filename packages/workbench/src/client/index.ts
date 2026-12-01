@@ -3,7 +3,7 @@ export {
   type RequestOptions,
   type WorkbenchTransport,
 } from "../adapters/index.js";
-export { callCommand, fanqie, toutiao } from "./shared/api.js";
+export { fanqie, toutiao } from "./shared/api.js";
 export { confirmAction, setConfirm, type ConfirmHandler } from "./shared/confirm.js";
 export { PREF, oneOf, readPref, writePref } from "./shared/prefs.js";
 export {

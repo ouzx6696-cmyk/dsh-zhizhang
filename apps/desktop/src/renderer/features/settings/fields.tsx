@@ -1,7 +1,7 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { TextField } from "../workspace/TextField";
 
-/** 数字输入：空串或非数字时回落到上一个合法值。 */
+/** 数字输入：编辑中允许临时清空或改写，提交与失焦时回落到合法数字。 */
 export function NumberField({
   label,
   value,
@@ -15,17 +15,21 @@ export function NumberField({
   testId: string;
   hint?: string;
 }) {
+  const [raw, setRaw] = useState(String(value));
+  useEffect(() => setRaw(String(value)), [value]);
   return (
     <TextField
       label={label}
       type="number"
-      value={String(value)}
+      value={raw}
       testId={testId}
       hint={hint}
-      onChange={(raw) => {
-        const next = Number(raw);
-        if (raw.trim() !== "" && Number.isFinite(next)) onChange(next);
+      onChange={(nextRaw) => {
+        setRaw(nextRaw);
+        const next = Number(nextRaw);
+        if (nextRaw.trim() !== "" && Number.isFinite(next)) onChange(next);
       }}
+      onBlur={() => setRaw(String(value))}
     />
   );
 }

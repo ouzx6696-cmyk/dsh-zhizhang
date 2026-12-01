@@ -2,7 +2,9 @@
 import { Document, HeadingLevel, Packer, Paragraph } from "docx";
 
 export async function wordDocument(title: string, text: string): Promise<Buffer> {
-  const body = text.startsWith(`${title}\n`) ? text.slice(title.length).trimStart() : text;
+  let body = text;
+  if (body.startsWith(`《${title}》\n`)) body = body.slice(title.length + 3).trimStart();
+  else if (body.startsWith(`${title}\n`)) body = body.slice(title.length + 1).trimStart();
   return Packer.toBuffer(
     new Document({
       sections: [

@@ -21,6 +21,7 @@ export interface ToolCtx {
   readonly: boolean;
   signal?: AbortSignal;
   profileRoots?: ProfileRoots;
+  libraryRoot?: string;
   host?: ToolHost;
   lock?: LockService;
   clock?: Clock;

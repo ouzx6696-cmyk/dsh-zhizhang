@@ -126,8 +126,8 @@ export function punctIssues(chunks: string[]): Array<[string, string, string]> {
   return out;
 }
 
-export async function loadManuscript(filePath: string): Promise<LoadedManuscript> {
-  const raw = await fs.readFile(filePath, "utf8");
+export function parseManuscriptText(rawText: string): LoadedManuscript {
+  const raw = rawText.replace(/^\uFEFF/, "");
   const lines = raw.split(/\r\n|\n|\r/);
   let title = "";
   const headings: string[] = [];
@@ -137,15 +137,19 @@ export async function loadManuscript(filePath: string): Promise<LoadedManuscript
   const boldByPara: number[] = [];
   let bold = 0;
   for (const ln of lines) {
+    const rawTrimmed = ln.trim();
+    if (!rawTrimmed) continue;
+    if (/^[-*_]{3,}$/.test(rawTrimmed)) continue;
     const spans = Math.floor(countMatches(ln, /\*\*|__|~~/g) / 2);
     bold += spans;
     let s = ln.replace(/\*\*|__|~~/g, "").trim();
     if (!s) continue;
-    if (s.startsWith("#")) {
-      const h = s.replace(/^#+/, "").trim();
-      if (s.startsWith("# ") && !title) {
+    const headingMatch = /^(#{1,6})\s+(.*)$/.exec(s);
+    if (headingMatch) {
+      const h = headingMatch[2].trim();
+      if (headingMatch[1] === "#" && !title) {
         title = h;
-      } else {
+      } else if (h) {
         headings.push(h);
         hpos.push([h, paras.length]);
       }
@@ -155,7 +159,6 @@ export async function loadManuscript(filePath: string): Promise<LoadedManuscript
       images += 1;
       continue;
     }
-    if (/^[-*_]{3,}$/.test(s)) continue;
     s = s.replace(/^(>\s*)+/, "");
     s = s.replace(/^([-*+]|\d+[.、])\s+/, "");
     if (s) {
@@ -164,6 +167,10 @@ export async function loadManuscript(filePath: string): Promise<LoadedManuscript
     }
   }
   return { title, headings, paras, images, hpos, bold, boldByPara };
+}
+
+export async function loadManuscript(filePath: string): Promise<LoadedManuscript> {
+  return parseManuscriptText(await fs.readFile(filePath, "utf8"));
 }
 
 export function titleScore(t: string, micro: boolean, names: readonly string[]): number {

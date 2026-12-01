@@ -3,6 +3,7 @@
  */
 
 const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
+const GROUNDING_CORE_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff0-9A-Za-z]/g;
 
 export type QuoteLocateStatus = "verified" | "partial" | "unverified";
 
@@ -12,16 +13,25 @@ export interface QuoteLocateResult {
   overlap: number;
 }
 
-/** 按最大字符数安全截断文本并返回是否发生截断。 */
+/** 按最大字符数安全截断文本并返回是否发生截断（不撕裂 UTF-16 代理对）。 */
 export function clipText(text: string, maxChars: number): { text: string; truncated: boolean } {
-  return text.length > maxChars
-    ? { text: text.slice(0, maxChars), truncated: true }
-    : { text, truncated: false };
+  let limit = Math.max(0, Math.floor(maxChars));
+  if (text.length <= limit) return { text, truncated: false };
+  if (limit > 0) {
+    const code = text.charCodeAt(limit - 1);
+    if (code >= 0xd800 && code <= 0xdbff) limit -= 1;
+  }
+  return { text: text.slice(0, limit), truncated: true };
 }
 
 /** 提取文本中的核心汉字序列（去标点、空白与非汉字字符）。 */
 export function extractCjkCore(text: string): string {
   return (text.match(CJK_RE) ?? []).join("");
+}
+
+/** 提取用于引文定位的核心字符序列（汉字 + ASCII 字母小写 + 数字）。 */
+function extractGroundingCore(text: string): string {
+  return (text.match(GROUNDING_CORE_RE) ?? []).join("").toLowerCase();
 }
 
 /** 规范化空白用于逐字引文比对（保留标点与数字，折叠连续空白）。 */
@@ -36,7 +46,7 @@ export function hasNormalizedQuote(normalizedSource: string, quote: string): boo
 }
 
 /**
- * 核对引文是否为原文逐字内容（去标点与空白后比对核心汉字串，返回行号与重合率）。
+ * 核对引文是否为原文逐字内容（去标点与空白后比对核心汉字/数字/字母串，返回行号与重合率）。
  * - exact hit → verified + sourceLine + overlap=1
  * - longest common slice >= 50% → partial + sourceLine + overlap
  * - otherwise → unverified
@@ -47,7 +57,7 @@ export function locateQuote(
   opts?: { minCoreLen?: number },
 ): QuoteLocateResult {
   const minCoreLen = opts?.minCoreLen ?? 4;
-  const target = extractCjkCore(quote);
+  const target = extractGroundingCore(quote);
   if (target.length < minCoreLen) {
     return { status: "unverified", overlap: 0 };
   }
@@ -56,7 +66,7 @@ export function locateQuote(
   const chars: string[] = [];
   const lineOf: number[] = [];
   for (let no = 0; no < lines.length; no++) {
-    const core = extractCjkCore(lines[no]);
+    const core = extractGroundingCore(lines[no]);
     for (let j = 0; j < core.length; j++) {
       chars.push(core[j]);
       lineOf.push(no + 1);
@@ -73,24 +83,27 @@ export function locateQuote(
   let bestLine: number | undefined;
   for (let start = 0; start <= target.length - probeLen; start++) {
     const sub = target.slice(start, start + probeLen);
-    const hit = src.indexOf(sub);
-    if (hit < 0) continue;
-    let len = probeLen;
-    while (
-      start + len < target.length &&
-      hit + len < src.length &&
-      target[start + len] === src[hit + len]
-    ) {
-      len += 1;
-    }
-    if (len > bestMatch) {
-      bestMatch = len;
-      bestLine = lineOf[hit];
+    let hit = src.indexOf(sub);
+    while (hit >= 0) {
+      let len = probeLen;
+      while (
+        start + len < target.length &&
+        hit + len < src.length &&
+        target[start + len] === src[hit + len]
+      ) {
+        len += 1;
+      }
+      if (len > bestMatch) {
+        bestMatch = len;
+        bestLine = lineOf[hit];
+      }
+      hit = src.indexOf(sub, hit + 1);
     }
   }
-  const overlap = Number((bestMatch / target.length).toFixed(2));
+  const rawRatio = bestMatch / target.length;
+  const overlap = Number(rawRatio.toFixed(2));
   return {
-    status: overlap >= 0.5 ? "partial" : "unverified",
+    status: rawRatio >= 0.5 ? "partial" : "unverified",
     ...(bestLine !== undefined ? { sourceLine: bestLine } : {}),
     overlap,
   };

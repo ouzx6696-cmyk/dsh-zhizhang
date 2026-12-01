@@ -14,6 +14,7 @@ export function TextField({
   placeholder,
   disabled,
   autoFocus,
+  onBlur,
 }: {
   label: string;
   value: string;
@@ -26,6 +27,7 @@ export function TextField({
   placeholder?: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  onBlur?: () => void;
 }) {
   const id = useId();
   return (
@@ -39,6 +41,7 @@ export function TextField({
           placeholder={placeholder}
           disabled={disabled}
           autoFocus={autoFocus}
+          onBlur={onBlur}
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
@@ -52,6 +55,7 @@ export function TextField({
           disabled={disabled}
           autoFocus={autoFocus}
           required={required}
+          onBlur={onBlur}
           onChange={(event) => onChange(event.target.value)}
         />
       )}

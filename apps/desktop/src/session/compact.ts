@@ -42,10 +42,17 @@ export async function compactConversation(
   const keepBudget = ctx.context().keepRecentTokens;
   let keepFrom = messages.length;
   let kept = 0;
+  let exceeded = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     kept += messageTokens(messages[i]);
-    if (kept > keepBudget) break;
+    if (kept > keepBudget) {
+      exceeded = true;
+      break;
+    }
     if (messages[i].role === "user") keepFrom = i;
+  }
+  if (!exceeded) {
+    return { tokensBefore, tokensAfter: tokensBefore, summary: "" };
   }
   const older = messages.slice(0, keepFrom);
   if (older.length === 0) {

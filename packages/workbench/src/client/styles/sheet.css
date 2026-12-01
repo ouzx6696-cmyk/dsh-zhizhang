@@ -241,12 +241,11 @@
   letter-spacing: normal;
 }
 
-.wb-reader-body::highlight(wb-find),
-.wb-reader-body ::highlight(wb-find) {
+::highlight(wb-find) {
   background-color: var(--zz-warn-soft);
 }
 
-.wb-reader-body ::highlight(wb-find-current) {
+::highlight(wb-find-current) {
   background-color: var(--zz-warn);
   color: var(--zz-paper);
 }

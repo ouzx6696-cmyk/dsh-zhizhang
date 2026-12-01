@@ -29,7 +29,7 @@ await esbuild({
   platform: "node",
   target: "node22",
   nodePaths: [desktopNodeModules],
-  external: ["electron", "@earendil-works/*", "docx", "undici", "typebox", "vite"],
+  external: ["electron", "electron-updater", "@earendil-works/*", "docx", "undici", "vite"],
 });
 
 const { createServer: createViteServer } = await loadVite();
@@ -42,7 +42,7 @@ const vite = await createViteServer({
 const { startWebPreviewServer } = await import(pathToFileURL(serverBundle).href);
 const preview = await startWebPreviewServer({
   repoRoot,
-  host: process.env.HOST ?? "0.0.0.0",
+  host: process.env.HOST ?? "127.0.0.1",
   port: Number(process.env.PORT ?? 3000),
   middleware: (req, res, next) => vite.middlewares(req, res, next),
 });
