@@ -25,7 +25,7 @@ const ChapterRow = React.memo(function ChapterRow({
   onSelect: (id: string) => void;
 }) {
   return (
-    <li>
+    <li role="none">
       <button
         type="button"
         role="option"
