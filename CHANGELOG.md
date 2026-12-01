@@ -1,13 +1,31 @@
 # 更新日志
 
+## 3.2.0
+
+### 创作质量内核、内置 9 类 70 张技法库与番茄长篇升级
+- **正文机械质检与审读/导出联动**（`packages/fanqie/src/domain/inspect.ts`、`commands/export-preflight.ts`）：新增 `inspectChapterText` 计算纯汉字数、引号对话占比与感叹号千字密度，硬闸拦截空稿、HTML 注释、代码块围栏、TODO/FIXME/施工占位符及裸露 Markdown 粗体，并将残废标点、隔离对话引号后的全知越界线索与风格密度提示作为软线索传入审读/修稿流程（严禁盲替）；导出支持 `numberFormat: "chinese" | "arabic"`、缺章/重号/空稿/残留预检（`preflightBookExport`）与 `strict` / `preview` 门禁。
+- **四档节奏、方法资产升级与内置精选技法库**（`domain/pace.ts`、`domain/builtin-techniques*.ts`、`packages/fanqie/profiles/default/`）：补全 `layered`（叠档）节奏识别与 `stage-map.json` 阶段路由；融合创作基因四问、尺度递进、安静戏检验、3 秒视角越界自检与反跨题材污染矩阵；拆书库置顶提供只读 **内置 9 类 70 张精选技法库**（支持 `symptomIndex` 症状检索与直接绑定入 L2/L6 上下文，拦截写入/拆解），新增只读助手工具 `fanqie_recommend_techniques` 与 `fanqie_inspect_chapters`，并清理默认方法文档中的过时外部工具名。
+- **跨章接缝体检、按体量裁剪与第 57 条安全合章命令**（`health/index.ts`、`storage/work.ts`、`commands/merge-chapters.ts`）：`fanqie.health` 扩展 `1..upToChapter` 正文机械巡检与跨卷/相邻章接缝抽样；建书与规划支持 `scale`（`short` / `medium` / `long`）按体量向下裁剪卷幕结构；新增第 57 条契约命令 `fanqie.chapter.merge`，硬拦截 `publishedThrough` 已发布章节，合章前在 `history/merge-<ts>/` 无损备份，并原子同步 `plan/`、`bible/`（`bibleStore.replace`）及扫描 `overflowRefs`。
+
+### 今日头条引擎、纯内存质检与流水线一致性升级
+- **纯内存规则质检与统一草稿读取**（`packages/toutiao/src/rules/`、`storage/articles.ts`）：抽离统一 `listDraftFiles`/`readLatestDraftFile`（忽略 `-alt-` 备选稿）与 `localTodayYmd()`；`bridge.qa({ text })` 改为纯内存解析与评分，消除 `.tmp/` 临时文件；保留 `items`/`ai_traces`/`t1`/`t2`/`budget` 诊断字段并收紧台账状态校验（含 `已发`）与 `metricsImport` 重复指标拦截。
+- **赛道路由与交稿事务序**（`pipelines/article/`、`commands/deliver`、`packages/core/src/pipeline/`）：完善 `stage-map.json` 中 `news`/`story`/`micro` 动态路由与 `corpus-story-motifs.md` 字符预算，去除阶段重复载荷、将交付单回执 `RunRecord.delivery` 持久化并在 `WorkflowRunView` 展示，调整交稿命令先校验并更新台账后再落盘交稿单。
+
+### 移除 Token 预算拦截与全仓安全稳定性加固
+- **移除 Token 预算拦截模块**：彻底移除 `BudgetGuard` / `BudgetConfig` / `createEstimator`、`budget.tokens` / `budget.money` 错误码、`PauseReason: "budget"` 与设置页预算输入框；保留非阻塞式 `contextTokens`（默认 `12000`）上下文装配、会话自动整理配置与被动 `RunRecord.usage` 统计，`parseSettings()` 自动兼容裁剪旧版配置字段。
+- **双宿主安全、并发与前端交互加固**：Web 预览收紧为默认 `127.0.0.1` 绑定、`HttpOnly; SameSite=Strict` 会话 Cookie（移除 URL `?token=`）、防爆破限流与改端点自动清密；加固 Windows 保留设备名拦截、路径 containment 边界与严格 IPC 参数数量校验；修复导出前移预检、流式预览不重复扣减余量、`Dialog` 遮罩点击、Diff 局部合并保序、`--zz-highlight` 语义隔离、`symptomIndex` 症状过滤、`__new__` 技法卡新建及 `useShortcuts`（`Ctrl+\` / IME 保护）；`scripts/backup.mjs` 仅在清单记录符号链接，启用 `eslint --max-warnings=0` 与 `@eslint/js`。
+
+### 静态守卫升级、测试整合与文档体系重构
+- **AST 守卫与零超长文件**：`scripts/guard.mjs` 引入 TypeScript AST 真实非 `const` `as` 断言统计并将全仓基线从 `84` 收紧至 `17`，清理未用导出与死 CSS，维持全仓 0 个 `[G-size]` 超限警告与 `as=17` / `any=0` / `!=0` / `!=:0` / `main=0` / `unused=0`。
+- **测试体系精简重构**：将 36 个碎片化测试文件合并重构为 13 个高内聚测试套件（`test/unit/` 7 份 + `test/engine/` 6 份，共 95 项测试），并在 Electron E2E（`test/desktop/ui.spec.mjs`）接入 `@axe-core/playwright` 可访问性审计。
+- **全仓文档体系重构**：重建并对齐 6 份核心文档职责边界（[README](README.md)、[使用指南](docs/USER-GUIDE.md)、[写作方法论](docs/WRITING.md)、[系统架构](docs/ARCHITECTURE.md)、[项目状态](docs/STATUS.md)、[更新日志](CHANGELOG.md)），同步「纸感极简」交互、安全边界与 `3.2.0` 实测基线。
+
 ## 3.1.0
 
-### 界面重设计「纸感极简」
-- **新视觉语言**：参考 Ulysses / iA Writer 一类写作工具，暖白纸面 + 暖炭夜读；墨色为主操作，橙色只作点睛（当前章序号、当前导航）与作者裁决；运行蓝、完成绿等状态色降饱和。
-- **平铺三栏**：去掉浮卡与重投影，左栏纸灰、中栏与右栏同一张纸面，以细线分隔；稿纸不再是浮起卡片，正文直接落在纸面上，章标题 34px 衬线，元信息细线收束。
-- **组件重做**：主按钮为墨色胶囊、次按钮为描边胶囊、裁决为橙色胶囊；模式切换与标签改为下划线；分段控件为纸灰底白选中块；流水线选项以细线分行、复选框改为墨色开关；助手快捷建议改为胶囊；输入框统一 9px 圆角与墨色焦点环。
-- **交互**：顶部仪表盘默认收起为一行状态条并记住选择；去掉左栏底部重复的流水线按钮，入口统一为章节栏（墨色主按钮）、右栏与命令面板（新增“新章节/文章流水线”命令）；视图与浮层进入动效；日夜主题切换整屏淡入淡出（减少动效时关闭）。
-- 外壳与组件覆盖集中在 `studio-refresh.css`、`studio-refresh-forms.css`，色值仍只在 `palette.css`。
+### 界面重设计「纸感极简」与发布整理
+- **新视觉语言**：暖白纸面 + 暖炭夜读；墨色为主操作，赭橙仅作点睛（当前章序号、当前导航）与作者裁决；运行蓝、完成绿等状态色降饱和；按钮采用柔和双色焦点环。
+- **平铺三栏与组件重做**：左栏纸灰、中栏与右栏暖白/暖炭纸面以细线分隔；稿纸正文直接落在纸面上，章标题 34px 衬线；主/次/裁决胶囊按钮、下划线切换、开关与统一 9px 圆角输入框集中于 `studio-refresh.css` 与 `studio-refresh-forms.css`。
+- **工作流入口收口**：顶部仪表盘默认收起为一行状态条并记住偏好；右栏流程主按钮常驻底栏避免滚动丢失，入口统一至章节栏、右栏与命令面板（含“新章节/文章流水线”命令），并补全日夜切换渐隐动效与工作区版本对齐。
 
 ## 3.0.0
 
@@ -16,72 +34,34 @@
 - **资产清单升级与静态门禁**：`assets/sources.json` 升级至 `schemaVersion: 3`，精简 `scripts/assets.mjs` 与 `scripts/runtime-assets.mjs`，并在 `scripts/guard.mjs` 新增 `[G-assets]` 规则永久禁止旧版 `skill/` 与 `.py` 文件回流。
 
 ### 单一真源命令契约与 L0 同核基元
-- **56 条命令单一真源注册表**：增强 `@zhizhang/core/schema` 的 `obj()` 原生可选属性推导与 `undefined` 键裁剪；在 `@zhizhang/workbench/contract` 以 `defineCommand<Result>()({ input, access, refresh })` 统一声明 `COMMAND_SPECS`，自动派生 `WorkbenchCommand`、`CommandInput<K>`、`CommandResult<K>`、`COMMAND_POLICY` 与 `parseCommandInput()`，消除原 `contract/policy.ts` 与 `main/commands-inputs.ts` 等多份平行表（净删 312+ 行）。
-- **双模式同核基元收敛**：
-  - 新增 `@zhizhang/core/text`（`clipText`、`extractCjkCore`、`normalizeQuoteWhitespace`、`hasNormalizedQuote`、`locateQuote`），统一驱动拆书引文核验、番茄审读引文定位过滤与头条逐字证据核验；
-  - 新增 `@zhizhang/core/fs` 乐观锁基元 `contentRevision` / `assertRevisionMatch`，统一章节定稿、候选编辑与头条草稿保存的版本冲突检查；
-  - 新增 `@zhizhang/core/methods` 助手工具工厂 `createReadMethodTool()`，统一番茄与头条只读方法查阅工具。
-- **`zhizhang/3.0` 洁净格式升级**：全仓版本号升级至 `3.0.0`，磁盘格式升级至 `FORMAT_VERSION = "zhizhang/3.0"`，清除头条 `快图文` / `深图文` 等旧版兼容别名。
-- **2.x 写作文件夹平滑升级**：所有磁盘文件的 `format` 字段改由 `formatTag` 解析，`zhizhang/2.0` 仍可读取并在下次写入时落盘为 `zhizhang/3.0`（作品、头条文章、设定集、意图日志、占用锁、最近打开、对话记录、运行记录、密钥文件），写作文件夹标记 `root.json` 打开时自动升级；头条旧体裁名 `快图文` / `深图文` 读取时统一为 `短图文`。新增 `test/unit/format-legacy.test.mjs`。
-- **发版前修复**：桌面 e2e 看板用例适配默认“树”视图；`[G-assets]` 只检查 git 跟踪文件，旧版本残留的 `__pycache__` 不再让本地 `check` 失败；清除 `core/methods/tool.ts` 两条 lint 警告。
-
-### 模块化收口、CSS 整洁与类型加固
-- **长文件拆分与样式模块整理**：拆分 `pi-adapter.ts` → `pi-messages.ts`、`WorkflowStartForm.tsx` → `useWorkflowStartState.ts`、`studio-pages.css` → `command-palette.css` 与 `studio-library.css` → `technique-card.css`，消除全部接近 400 行边界的拥挤模块，保持全仓 `0` 个 `[G-size]` 提示。
-- **类型断言再收紧**：消除 `status.ts`、`health/index.ts`、`ledger/index.ts`、`prefs.ts`、`http-io.ts`、`web-server.ts` 等 12 处可避免的 `as` 断言，将 `scripts/any-baseline.json` 中 `as` 门禁基线从 `97` 进一步收紧至 `84`，并新增 `test/unit/core-primitives.test.mjs` 单元测试（全仓测试增至 `137` 项）。
+- **命令单一真源注册表**：增强 `@zhizhang/core/schema` 的 `obj()` 原生可选属性推导与 `undefined` 键裁剪；在 `@zhizhang/workbench/contract` 以 `defineCommand<Result>()({ input, access, refresh })` 统一声明 `COMMAND_SPECS`，自动派生类型、输入解析与权限策略。
+- **双模式同核基元收敛**：新增 `@zhizhang/core/text`（引文定位）、`@zhizhang/core/fs` 乐观锁 `contentRevision` / `assertRevisionMatch` 与 `@zhizhang/core/methods` `createReadMethodTool()`。
+- **`zhizhang/3.0` 洁净格式升级**：磁盘格式升级至 `FORMAT_VERSION = "zhizhang/3.0"`，兼容平滑读取 `zhizhang/2.0` 并在下次写入时升级落盘。
+- **发版前修复**：桌面 E2E 看板用例适配默认“树”视图；`[G-assets]` 仅扫描 git 跟踪文件；清除 `core/methods/tool.ts` lint 警告；长文件拆分与 `as` 断言收紧至 `84`。
 
 ## 2.3.1
 
 ### 写作工作流精简与方法论统一
-- **轻快单轨 + 关键节点差异化多方案**：番茄普通章默认 1 稿直出，关键章按档位开启 2–3 条差异化路线（快爽强压 / 悬念暗线 / 奇招破局）并行起稿并由评审输出差异摘要；头条文章精简为 `plan → draft → facts/qa → polish → deliver` 四阶段，默认单轨并支持可选「双切角对比」。
-- **番茄全书规划与拆书提速**：全书规划合并立项卡与故事根基为 `concept → structure → outline` 三阶段；拆书支持轻拆单步直出与深度拆解双路径；作者确认 `agreedBeats` 后写本章自动跳过冗余分场步骤。
-- **方法论资产净化与切片校验修复**：全面清理内置方法论中已失效的外部 CLI 工具指令与废弃阶段键；修复 `scripts/assets.mjs` 此前跳过对象形式 `stage-map.json` 校验的缺陷，并补齐番茄审读/盲评缺失的 4 处章节切片引用。
-- **工作台交互提效**：右栏升级为「写本章 / 精修本章 / 更多工具」三段式入口；已有正文自动探测续写、任务单默认折叠并支持与只读助手 `BriefDrawer` 一键同步；设定集中心新增「一键采纳全部已定位项」，技法仓库支持折叠清爽视图。
-
-### 后端效能、模块治理与基线文档重建
-- **后端并行 I/O 与签名缓存**：`loadProfile` 改为并行读取并加入有界 `mtime/size` LRU 缓存；`RunStore` 列表加载与 `recentTargets` 路径校验改为并行执行，终态裁剪增加文件数短路快路径。
-- **全仓零超长文件治理**：拆分 `candidate.ts`、`qa-card.ts`、`qa-score.ts` 与 `WorkflowStartForm.tsx`，实现全仓 `0` 个 `[G-size]` 超限警告与 `0` 死导出。
-- **文档基线重建**：全面重构 6 份核心文档，清除全部过时 Python 脚本与旧流水线描述，建立完整的顶层创作哲学、工程基线与实测状态矩阵。
-- **方法论零截断、节奏路由与 Schema 对齐**：`methodFor` 升级为段落/换行边界安全截断，全量校准番茄与头条 `stage-map.json` 预算至零静默截断，修复 `prose.md` / `edit.md` 编号跳号与幽灵工具引用，补挂 `platform.md` 开篇基准并引入番茄 `pace`（快/稳/慢）动态方法路由；扩展 `fanqie.book` 结构化落盘（`pace` / `locks` / `antagonist` / `acts`），并让独立 `fanqie.review` / `fanqie.revise` 完整接入 L0–L3 设定集与文风连续性上下文。
-- **Agent 内核深化与实时流式生成**：助手会话自动注入紧凑作品创作画像（`book-profile.ts`），补全 `fanqie_start_book` / `fanqie_start_ledger`、`fanqie_start_chapter` 关键章参数与 `fanqie_read_method` 短别名/节奏路由；流水线打通 `stage.delta → run.delta` 节流广播并在右栏实时预览生成内容。
-- **卷-幕-章三级纲要与按幕滚动生成**：打通 `plan/structure.json` + `plan/outline.json` 统一解析（`resolveChapterPlan`），新增 `fanqie.outline` 按幕滚动生成章纲流水线与原子合并，大纲视图升级为可折叠「卷 → 幕 → 章」三级树，支持直编、按幕生成与一键从章纲创建正式章节。
-- **双层长期/动态记忆库与精准记账**：强化静态长期设定层（实体 `locked` 铁律强锁与 `lock:<entityId>` 冲突拦截、`style.voiceSamples` 文风样段注入）与动态流转记忆层（`asOf` 状态/认知自动去重、1 跳 `Entity.related` 关联扩展、`rollups.json` 卷幕阶段记忆沉淀）；`fanqie.ledger` 记账前注入已有实体与未回收伏笔目录，覆盖全量实体/线索类型与节拍。
-- **动静分层上下文包与发稿前透视器**：写章上下文重构为静态可缓存前缀（`prefix` → `system`）与远到近排序的动态章节包（`suffix` → `user`，`l0-task` 锚定最末），引入 L1 42% 配额防饿死、自然语言前章交接、下一章衔接预告与关键词命中窗口摘录，并在写作右栏与只读助手提供零模型调用的「透视上下文」诊断器。
-- **全仓代码架构统一与深度清理**：清除失效的旧版 Python 语料脚本（`scripts/fanqie-corpus.{mjs,py}`）与 7 个历史 v1 死文案模块，将 `@zhizhang/ui/copy` 收口为统一导出门面；把 `isRecord`、`isEnoent`、`makeIntentWrite`、`isPidAlive` 与 `countChineseWords` 提升为全仓唯一公共基元并消除 15+ 处跨包重复实现；移除渲染层未使用的 `editorDirty` 导出并将守卫类型断言基线 `as` 从 `115` 收紧至 `97`，同步重构 6 份核心基线文档。
-- **Windows 打包修复**：修复 Windows 打包客户端启动时无法读取自动更新模块的问题，并在主分支 CI 中验证安装包与客户端启动。
-
-本次发行包含下方 2.3.0 的全部变更。
+- **轻快单轨 + 关键节点差异化多方案**：番茄普通章默认 1 稿直出，关键章按档位开启 2–3 条差异化路线并行起稿与评审；头条文章精简为四阶段，可选「双切角对比」。
+- **番茄全书规划与拆书提速**：全书规划合并为 `concept → structure → outline` 三阶段；拆书支持轻拆单步与深拆双路径；确认 `agreedBeats` 后跳过冗余分场步骤。
+- **后端效能、三级纲要与双层记忆**：`loadProfile` 并行读取与签名 LRU 缓存；卷-幕-章三级纲要与按幕滚动生成；静态铁律与动态 `asOf`/`rollups` 双层记忆；动静分层上下文包与发稿前透视器；Windows 打包与自动更新修复。
 
 ## 2.3.0
 
-### 新增能力
-- **番茄长篇方法论与轻量单点工作流**：内置六大题材节奏基准表、一阶/二阶 AI 腔诊断规范与双稿盲评口径；支持半章锁定前缀断点续写（`continueFromExisting`）与专项去 AI 腔 / 轻润色（`fanqie.revise` `deai` / `polish` 模式）。
-- **跨书实体时间线回查**：新增 `traceEntityTimeline`、`fanqie.bible.trace` 命令与只读助手工具 `fanqie_trace_entity`，支持按别名展开串联全书轨迹与正文摘录，并在设定集中心提供交互式时间线页签与跳章定位。
-- **连载存稿缓冲 KPI**：支持配置已发布截止章与日更目标字数，实时计算连续可发定稿章数、字数、可撑天数与断档/跳号缺口提醒。
-- **旧书零模型批量接管**：新增 `previewLegacyWork` 与 `importLegacyWork`，支持单 TXT 智能切章（区分卷标/章标、零丢弃保留楔子）与分章目录自然序导入，内置 UTF-8 / GB18030 解码、原字节无损归档与 `import-manifest.json` 审计清单。
-- **多分支衍生谱系与设定集三分类沉淀**：候选稿记录真实来源状态与内容哈希，采纳上游分支时自动检测并提醒失配的下游衍生候选；设定集提案支持短期封口、长期确认与人物档案增量合并三分类沉淀。
-- **创作工作流一体化整合**：统一流程启动器完整覆盖全书规划、章节写作、章节精修、本章记账、连续性体检、拆书提炼与头条文章流水线，支持跨视图自动同步当前章节与真实已写进度统计。
-
-### 可靠性与架构加固
-- **应用内规则引擎**：头条质检与台账迁移到 TypeScript，Windows 安装包与 Web 服务无需 Python 运行时。
-- **桌面稳定性**：修复正式构建中新建长篇后仪表盘崩溃的问题，将 Windows 自动更新指向实际发行仓库。
-- **离线字体与 CSP 洁净**：移除全部外部字体 `<link>`，全面统一本地打包 `@fontsource/noto-serif-sc` 与系统字体。
-- **原子意图与并发预算防护**：`commitIntent` 写锁内校验前置文件哈希防静默覆盖；`replayIntents` 增加路径沙箱与写锁保护；`BudgetGuard` 引入并发在途金额预留防止并发请求穿透金额上限。
-- **上下文、设定集与头条验收锁**：优化 L2/L4/L6 逐项预算裁剪与 BM25 内容哈希缓存；补齐设定集时间片未来事实过滤与记账真实章号解析；头条新增原文逐字证据核验、来源哈希失效与验收修订锁（交稿后草稿只读）。
-- **测试体系与文档架构重构**：按分层与业务域重组全部单元测试与引擎集成测试，清除历史迭代残留；精简并重建核心文档体系，校准 workspace 依赖归属与静态守卫规则。
+- 新增番茄长篇半章锁定续写、专项去 AI 腔/轻润色、跨书实体时间线回查（`traceEntityTimeline`）、连载存稿缓冲 KPI、旧书零模型批量接管与多分支衍生谱系提醒。
+- 头条质检与台账迁移为应用内 TypeScript 模块，新增原文逐字证据核验与验收修订锁，离线打包思源宋体，强化 `commitIntent` / `replayIntents` 原子并发保护。
 
 ## 2.2.0
 
-- 落地柔和纸面 C2 三层设计令牌、日夜双主题、无顶栏三栏布局、D3 创作内核仪表盘与并排双稿纸逐处局部采纳。
-- 深化 PI 只读会话内核隔离与运行时缓存失效，完成全仓 400 行模块拆分与零死导出清理。
+- 落地三层设计令牌、日夜双主题、无顶栏三栏布局、D3 创作内核仪表盘与并排双稿纸逐处局部采纳；深化 PI 只读会话内核隔离与 400 行模块拆分。
 
 ## 2.1.0
 
-- 加固 Python 跨进程 UTF-8 Buffer 拼接、原子写锁命名空间、`RunStore` 损坏隔离与终态裁剪、`ConfigService` `0600` 密钥权限与 Web 预览同源/沙箱安全边界。
-- 重构设定集索引化审计、头条规则桥接缓存与前端防竞态刷新机制。
+- 加固跨进程缓冲、写锁命名空间、`RunStore` 损坏隔离、`ConfigService` `0600` 密钥权限与 Web 预览同源/沙箱边界；重构设定集审计与防竞态刷新。
 
 ## 2.0.0
 
-- 确立 `zhizhang/2.0` 统一磁盘格式与 Electron + Web 双宿主共享组合根架构，新增 Schema 单源 JSON Schema 推导、`StageRunner` `fanOut`、头条赛道动态路由与番茄全书规划提案隔离。
+- 确立 `zhizhang/2.0` 统一磁盘格式与 Electron + Web 双宿主共享组合根架构，引入 Schema JSON Schema 推导与 `StageRunner` `fanOut`。
 
 ## 1.x
 
