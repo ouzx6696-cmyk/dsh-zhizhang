@@ -204,7 +204,7 @@ test("(d) 头条：新建文章、编辑草稿、状态流转", async () => {
 });
 
 test("(e) 无障碍检查：主工作区无 critical/serious 违规", async () => {
-  const results = await new AxeBuilder({ page }).analyze();
+  const results = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
   const severe = results.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious",
   );

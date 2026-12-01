@@ -23,7 +23,7 @@ export function ArticleList({ state, rows, dispatch }: ArticleListProps) {
       {rows.map((row, index) => {
         const active = row.id === state.selectedId;
         return (
-          <li key={row.id}>
+          <li key={row.id} role="none">
             <button
               type="button"
               role="option"
