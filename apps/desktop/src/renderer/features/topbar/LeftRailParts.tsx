@@ -76,6 +76,17 @@ export function QuietFooter() {
         <span className="zz-rail__status-text" title={latest.detail || latest.text}>
           {latest.text}
         </span>
+        {latest.action ? (
+          <Button
+            size="xs"
+            variant="text"
+            onClick={() => {
+              void Promise.resolve(latest.action?.run()).finally(() => dismissNotice(latest.id));
+            }}
+          >
+            {latest.action.label}
+          </Button>
+        ) : null}
         {latest.tone === "danger" || latest.tone === "warning" ? (
           <button
             type="button"

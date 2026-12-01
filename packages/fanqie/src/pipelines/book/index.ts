@@ -3,6 +3,7 @@ import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, sha256 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
+import { estimateTokensRaw } from "@zhizhang/core/model";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import {
   buildDeliveryMarker,
@@ -16,6 +17,8 @@ import {
 } from "@zhizhang/core/pipeline";
 import { isRecord } from "@zhizhang/core/schema";
 import { readLibraryCards, readWorkReferenceBindings } from "../../commands/library.js";
+import { isBuiltinLibrarySource } from "../../domain/builtin-techniques.js";
+import { readWorkMeta, type WorkScale } from "../../storage/work.js";
 import { applyBookPlan, proposalDirOf, resolveBookPlanChoice } from "./apply.js";
 import {
   BookPipelineReq,
@@ -43,7 +46,7 @@ export const bookPipeline: PipelineDefinition<BookReq, BookPlanResult, BookPipel
         state: {},
         clock,
         lock,
-        budget: env.budget,
+        contextTokens: env.contextTokens,
         profileId: env.profileId,
         profile: env.profile,
         profileRoots: env.profileRoots,
@@ -51,11 +54,20 @@ export const bookPipeline: PipelineDefinition<BookReq, BookPlanResult, BookPipel
     },
     async run(runner, ctx) {
       const req = ctx.request;
+      const workMeta = await readWorkMeta(ctx.target.path).catch(() => undefined);
+      const scale: WorkScale = req.scale ?? workMeta?.scale ?? "long";
+      ctx.state.scale = scale;
+      const scaleGuide =
+        scale === "short"
+          ? "短篇（3–10万字，从幕起盘，单卷 2–4 幕直接收束主线，不强凑大卷）"
+          : scale === "medium"
+            ? "中篇（10–30万字，单卷或双卷起盘，聚焦核心冲突与阶段收束）"
+            : "长篇（30万字以上，完整启用卷→幕→章三级结构）";
+
       const macroCardsText = await runner.local("load-references", async () => {
-        if (!ctx.libraryRoot) return "";
-        const bindings = (await readWorkReferenceBindings(ctx.target.path)).filter(
-          (b) => (b.scope ?? "work") === "work",
-        );
+        const bindings = (await readWorkReferenceBindings(ctx.target.path))
+          .filter((b) => (b.scope ?? "work") === "work")
+          .filter((b) => Boolean(ctx.libraryRoot) || isBuiltinLibrarySource(b.sourceId));
         if (bindings.length === 0) return "";
         const loaded = (
           await Promise.all(
@@ -82,13 +94,14 @@ export const bookPipeline: PipelineDefinition<BookReq, BookPlanResult, BookPipel
         ].join("\n");
       });
 
+      const premiseText = `书名：${req.title}\n题材：${req.genre ?? "未指定"}\n体量规划：${scaleGuide}\n核心设定：${req.premise}`;
       const prefix = [
         {
           id: "book-premise",
           layer: 0 as const,
-          text: `书名：${req.title}\n题材：${req.genre ?? "未指定"}\n核心设定：${req.premise}`,
+          text: premiseText,
           required: true,
-          tokens: Math.ceil((req.title.length + req.premise.length) / 2),
+          tokens: estimateTokensRaw(premiseText),
           reason: "全书立项输入",
           source: { kind: "author" as const, ref: "premise" },
         },
@@ -99,7 +112,7 @@ export const bookPipeline: PipelineDefinition<BookReq, BookPlanResult, BookPipel
                 layer: 2 as const,
                 text: macroCardsText,
                 required: false,
-                tokens: Math.ceil(macroCardsText.length / 2),
+                tokens: estimateTokensRaw(macroCardsText),
                 reason: "作品绑定的宏观技法参考卡",
                 source: { kind: "reference" as const, ref: "work-cards" },
               },
@@ -183,6 +196,7 @@ export const bookPipeline: PipelineDefinition<BookReq, BookPlanResult, BookPipel
       }
       const clock = ctx.clock ?? systemClock;
       const lock = ctx.lock ?? createLockService(clock);
-      await applyBookPlan(ctx.target.path, runId, plan, lock, clock);
+      const scale = ctx.state.scale ?? ctx.request.scale;
+      await applyBookPlan(ctx.target.path, runId, plan, lock, clock, { scale });
     },
   });

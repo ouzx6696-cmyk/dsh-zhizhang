@@ -12,6 +12,7 @@ import {
 } from "@zhizhang/core/fs";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import {
+  chapterPositionFromId,
   countChineseWords,
   parseChapterMarkdown,
   serializeChapterMarkdown,
@@ -23,17 +24,12 @@ import { alignTwoLevel, classifyHunks, createLearningStore } from "../learning/i
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 
-function parseChapterPosition(id: string): number {
-  const m = /(\d+)/.exec(id);
-  return m ? Number.parseInt(m[1], 10) : 0;
-}
-
 export function chapterDocToRow(doc: ChapterDocument, fallbackId = doc.meta.id): ChapterRowView {
   const id = doc.meta.id || fallbackId;
   return {
     id,
     title: doc.meta.title || id,
-    position: parseChapterPosition(id),
+    position: chapterPositionFromId(id),
     status: doc.meta.status,
     wordCount: countChineseWords(doc.body),
     revision: doc.meta.revision,
@@ -101,18 +97,26 @@ export async function saveChapter(
     const nextStatus: ChapterStatus =
       input.status ??
       (prev ? (bodyChanged ? downgradeOnEdit(prev.meta.status) : prev.meta.status) : "drafted");
-    const nextRevision = contentRevision(input.body, { prefix: "rev-", length: 8 });
+    const nextTitle = input.title ?? prev?.meta.title ?? input.chapterId;
+    const nextOutline = input.outline ?? prev?.meta.outline;
+    const nextRevision = contentRevision(
+      JSON.stringify({ title: nextTitle, outline: nextOutline ?? null, body: input.body }),
+      { prefix: "rev-", length: 8 },
+    );
 
     const meta: ChapterFrontMatter = {
       id: input.chapterId,
-      title: input.title ?? prev?.meta.title ?? input.chapterId,
+      title: nextTitle,
       status: nextStatus,
       revision: nextRevision,
-      outline: input.outline ?? prev?.meta.outline,
+      outline: nextOutline,
       scenes: prev?.meta.scenes,
       review: prev?.meta.review,
       editorPass: bodyChanged ? false : prev?.meta.editorPass,
       editorRejections: prev?.meta.editorRejections,
+      ...(nextStatus === "final"
+        ? { finalizedAt: prev?.meta.finalizedAt ?? systemClock.iso() }
+        : {}),
     };
 
     const doc: ChapterDocument = { meta, body: input.body };
@@ -174,6 +178,7 @@ export async function finalizeChapter(
       requireEditorPass: workMeta.settings.requireEditorPass,
       editorPass: doc.meta.editorPass,
       editorRejections: doc.meta.editorRejections,
+      reviewVerdict: doc.meta.review?.verdict,
     });
 
     const updated: ChapterDocument = {

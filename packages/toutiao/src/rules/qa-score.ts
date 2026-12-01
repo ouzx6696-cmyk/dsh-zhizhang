@@ -52,7 +52,7 @@ export function analyzeManuscript(input: {
   const story = input.driver === "故事型" || input.line === "故事线";
   const { title, headings, paras, images } = input;
   const text = paras.join("\n");
-  const scan = [title, ...headings, text].join("\n");
+  const scan = micro ? [...headings, text].join("\n") : [title, ...headings, text].join("\n");
   const chars = text.replace(/\s/g, "").length;
   const sents = splitSents(text);
   const lens = sents.map(cnLen);
@@ -79,9 +79,11 @@ export function analyzeManuscript(input: {
   const first2 = paras.map((p) => p.slice(0, 2));
   let opener = 0;
   for (let i = 1; i < first2.length; i += 1) if (first2[i] === first2[i - 1]) opener += 1;
-  const leakHits = IDENTITY_LEAK.map((w): [string, number] => [w, countStr(scan, w)]).filter(
-    ([, c]) => c > 0,
-  );
+  const lowerScan = scan.toLowerCase();
+  const leakHits = IDENTITY_LEAK.map((w): [string, number] => [
+    w,
+    countStr(lowerScan, w.toLowerCase()),
+  ]).filter(([, c]) => c > 0);
   const leak = leakHits.reduce((s, [, c]) => s + c, 0);
   const buzz = BUZZ_WORDS.reduce((s, w) => s + countStr(scan, w), 0);
   const openTpl = countMatches(scan, OPEN_TPL);
@@ -141,17 +143,14 @@ export function analyzeManuscript(input: {
     hits * 7 -
     parallel * 9 -
     pronounMix * 3 -
-    dup * 6 -
     listing * 6 -
     t1Pen -
     t2Pen -
-    leak * 25 -
     oralStuffPen -
     (buzz * 4 + openTpl * 8 + emptyEnd * 7 + ladder * 3 + seesaw * 6 + uniformPen + along);
   if (hookLen > 100) ai -= 5;
   if (longPara) ai -= 5;
   ai += Math.min(14, variance * 1.1);
-  if (unfilled.length) ai -= 45;
   ai = clamp(ai);
 
   // 2. 可读性（不奖励凑破折号/省略号，过度堆砌扣分）
@@ -179,7 +178,7 @@ export function analyzeManuscript(input: {
     text,
     "[一两二三四五六七八九十百千万亿]+(?=[块元趟次年月天岁张条])|[三四五六七八九]十[几多]?",
   );
-  const quotes = countMatches(text, "[““‘]");
+  const quotes = countMatches(text, "“[^”\\n]{1,200}”");
   const per1k = (digits + cnNums) / Math.max(0.3, chars / 1000);
   const denseParas = paras.filter((p) => countMatches(p, NUM_RE) >= 4).length;
   const billPer1k = countMatches(text, BILL_RE) / Math.max(0.3, chars / 1000);
@@ -214,16 +213,10 @@ export function analyzeManuscript(input: {
   if (input.driver && LOW_NUMBER_DRIVER_SET.has(input.driver)) {
     numCredit = Math.max(numCredit, NUMBER_CREDIT_FLOOR);
   }
-  const dt = clamp(
-    50 +
-      numCredit +
-      Math.min(14, quotes * 2.8) -
-      billPen -
-      driverPen -
-      dup * 9 -
-      nearDup * 5 -
-      (unfilled.length ? 40 : 0),
-  );
+  const quoteCredit = micro
+    ? Math.min(14, quotes * 4)
+    : Math.min(14, (quotes / Math.max(0.8, chars / 1500)) * 3.5);
+  const dt = clamp(50 + numCredit + quoteCredit - billPen - driverPen - dup * 9 - nearDup * 5);
 
   // 5. 结构
   const lastSents = paras.length ? splitSents(paras[paras.length - 1]).length : 9;
@@ -245,7 +238,6 @@ export function analyzeManuscript(input: {
       (chars >= 1400 ? 14 : chars >= 1100 ? 12 : chars >= 900 ? 3 : -14);
   const endHasNum = paras.length > 0 && new RegExp(NUM_RE).test(paras[paras.length - 1]);
   if (endHasNum) st -= 4;
-  if (unfilled.length) st -= 30;
   st = clamp(st);
 
   // 6. 合规
@@ -276,6 +268,7 @@ export function analyzeManuscript(input: {
   const risk = complianceRes.risk;
   const extInfo = complianceRes.extension;
   const extGate = complianceRes.extGate;
+  const complianceGate = complianceRes.complianceGate;
 
   const hints: string[] = [];
   const usedSamples = SAMPLE_NAMES.filter((n) => scan.includes(n));
@@ -330,6 +323,7 @@ export function analyzeManuscript(input: {
     hints,
     extInfo,
     extGate,
+    complianceGate,
     budget,
   });
 }

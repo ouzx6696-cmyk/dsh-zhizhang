@@ -7,7 +7,9 @@ export {
   type CommandRefreshScope,
   type CommandResult,
   type ProfileFileView,
+  type ProfileMethodView,
   type ProfileSummaryView,
+  type ReferenceBindingView,
   type TechniqueCardView,
   type WorkbenchCommand,
 } from "./commands.js";

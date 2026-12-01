@@ -25,7 +25,7 @@ function matchesWhen(
   if (!when) return true;
   if (!vars) return false;
   for (const [key, expected] of Object.entries(when)) {
-    const actual = vars[key];
+    const actual = Object.hasOwn(vars, key) ? vars[key] : undefined;
     if (actual === undefined) return false;
     if (Array.isArray(expected)) {
       if (!expected.includes(actual)) return false;
@@ -43,13 +43,43 @@ function extractSections(markdown: string, wanted?: string[]): { text: string; m
   const lines = markdown.split(/\r?\n/);
   const blocks = new Map<string, string[]>();
   let current: string | undefined;
+  let fenceChar: "`" | "~" | undefined;
+  let fenceLen = 0;
 
   for (const line of lines) {
-    const match = /^##\s+(.+?)\s*$/.exec(line);
-    if (match) {
-      current = match[1].trim();
-      if (!blocks.has(current)) blocks.set(current, [line]);
-    } else if (current) {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (!fenceChar) {
+        fenceChar = marker.startsWith("~") ? "~" : "`";
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
+        fenceChar = undefined;
+        fenceLen = 0;
+      }
+      if (current) blocks.get(current)?.push(line);
+      continue;
+    }
+
+    if (!fenceChar) {
+      if (/^#\s+/.test(line)) {
+        current = undefined;
+        continue;
+      }
+      const match = /^##\s+(.+?)\s*$/.exec(line);
+      if (match) {
+        current = match[1].trim();
+        const existing = blocks.get(current);
+        if (existing) {
+          existing.push("", line);
+        } else {
+          blocks.set(current, [line]);
+        }
+        continue;
+      }
+    }
+
+    if (current) {
       blocks.get(current)?.push(line);
     }
   }
@@ -64,9 +94,20 @@ function extractSections(markdown: string, wanted?: string[]): { text: string; m
   return { text: out.join("\n\n"), missing };
 }
 
+function safeEndIndex(text: string, limit: number): number {
+  let end = Math.max(0, Math.min(text.length, limit));
+  if (end > 0 && end < text.length) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  return end;
+}
+
 function truncateAtBoundary(content: string, maxChars: number): string {
-  const slice = content.slice(0, maxChars);
-  const floor = Math.floor(maxChars * 0.6);
+  const end = safeEndIndex(content, maxChars);
+  if (end <= 0) return "";
+  const slice = content.slice(0, end);
+  const floor = Math.floor(end * 0.6);
   const para = slice.lastIndexOf("\n\n");
   if (para >= floor) return slice.slice(0, para).trimEnd();
   const line = slice.lastIndexOf("\n");
@@ -79,7 +120,7 @@ export function methodFor(
   stage: string,
   vars?: Record<string, string | undefined>,
 ): { text: string; hash: string; omitted: string[] } {
-  const rule = profile.stageMap[stage];
+  const rule = Object.hasOwn(profile.stageMap, stage) ? profile.stageMap[stage] : undefined;
   if (!rule) {
     return { text: "", hash: sha256(""), omitted: [] };
   }
@@ -88,7 +129,7 @@ export function methodFor(
 
   for (const take of rule.take) {
     if (!matchesWhen(take.when, vars)) continue;
-    const raw = profile.files[take.file];
+    const raw = Object.hasOwn(profile.files, take.file) ? profile.files[take.file] : undefined;
     if (raw === undefined) {
       omitted.push(take.file);
       continue;

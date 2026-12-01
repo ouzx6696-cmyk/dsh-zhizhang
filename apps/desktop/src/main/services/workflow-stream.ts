@@ -53,7 +53,7 @@ export function createRunDeltaBroadcaster(
       if (nextStageId !== stageId) {
         this.startStage(nextStageId);
       }
-      const remaining = MAX_STAGE_PREVIEW_CHARS - emittedChars - pending.length;
+      const remaining = MAX_STAGE_PREVIEW_CHARS - emittedChars;
       if (remaining <= 0) return;
       const chunk = delta.length > remaining ? delta.slice(0, remaining) : delta;
       pending += chunk;

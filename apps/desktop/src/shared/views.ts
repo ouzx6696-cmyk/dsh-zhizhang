@@ -5,7 +5,7 @@
 import type { ErrorCode } from "@zhizhang/core/errors";
 import type { StaleLock } from "@zhizhang/core/lock";
 import type { RunRecord, RunState, UsageTotals } from "@zhizhang/core/pipeline";
-import type { PublicSettings, ThinkingLevel } from "./settings.js";
+import type { PublicSettings } from "./settings.js";
 import type { ChatMessage, TaskState } from "./types.js";
 
 export type Mode = "fanqie" | "toutiao";
@@ -76,6 +76,7 @@ export interface TargetItem {
   genre?: string;
   driver?: string;
   profile?: string;
+  scale?: string;
   tags?: string[];
   pinned?: boolean;
   archived?: boolean;
@@ -117,7 +118,7 @@ export interface RunSummary {
   kind: string;
   target: Target;
   state: RunState;
-  /** 最近一次状态转移原因（例如 budget、author-stop、error）。 */
+  /** 最近一次状态转移原因（例如 author-stop、error）。 */
   reason?: string;
   /** 已完成的阶段 id，按完成顺序。 */
   stages: string[];
@@ -192,7 +193,6 @@ export interface CompactResult {
 export interface ModelTestInput {
   connectionId: string;
   model: string;
-  thinking?: ThinkingLevel;
   /** 未保存的草稿连接：带上即按草稿测试，apiKey 省略时沿用已存密钥。 */
   draft?: import("./settings.js").ConnectionInput;
 }
@@ -221,6 +221,12 @@ export interface ExportRequest {
   format: ExportFormat;
   /** 番茄：只导出已定稿章节（缺省 true）。 */
   finalOnly?: boolean;
+  /** 番茄：章节编号格式（缺省 arabic）。 */
+  numberFormat?: "chinese" | "arabic";
+  /** 番茄：严格导出预检门禁（默认 false）。 */
+  strict?: boolean;
+  /** 番茄：预览导出跳过严格阻塞。 */
+  preview?: boolean;
   /** 头条：导出交稿单而不是最新草稿。 */
   includeDelivery?: boolean;
 }

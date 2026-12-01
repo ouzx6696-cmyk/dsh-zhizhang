@@ -1,0 +1,370 @@
+import assert from "node:assert/strict";
+import test, { describe, it } from "node:test";
+import { importBundle } from "../support/bundle.mjs";
+import { createFakeClock } from "../support/clock.mjs";
+import { withTempDir } from "../support/fixtures.mjs";
+import { importTs } from "../support/ts-loader.mjs";
+
+const { createLockService } = await importTs("packages/core/src/lock/index.ts");
+const { buildChapterContext } = await importTs("packages/fanqie/src/context/index.ts");
+const { createLearningStore } = await importTs("packages/fanqie/src/learning/store.ts");
+const { formatRunDebrief, userPrompt } = await importTs("apps/desktop/src/session/prompt.ts");
+const { compactConversation } = await importTs("apps/desktop/src/session/compact.ts");
+
+let cached;
+const desktop = () => (cached ??= importBundle("test/support/desktop-entry.ts"));
+const TARGET = { mode: "fanqie", path: "/tmp/pi-kernel-work" };
+
+test("userPrompt 注入划词选区、@引用上下文与新增协作意图", () => {
+  const msg = userPrompt("看看这段节奏", "diagnose", {
+    workTitle: "云海闻铃",
+    chapter: "ch-003",
+    title: "夜探青崖",
+    selection: { text: "风灯熄灭的那一刻，铜铃忽然无风自鸣。", paragraphStart: 4, paragraphEnd: 5 },
+    mentions: [{ kind: "chapter", id: "ch-001", label: "雨夜开篇" }],
+  });
+  assert.ok(msg.includes("ch-003"));
+  assert.ok(msg.includes("风灯熄灭的那一刻"));
+  assert.ok(msg.includes("@章节:雨夜开篇(ch-001)"));
+  assert.ok(msg.includes("深度诊断"));
+});
+
+test("formatRunDebrief 为等待作者决定与失败流水线生成零额外模型调用的简报", () => {
+  const awaiting = formatRunDebrief({
+    id: "run-1",
+    kind: "fanqie.chapter",
+    state: "awaiting-author",
+    target: { mode: "fanqie", path: "/tmp/work" },
+    stages: ["prepare", "draft", "review"],
+    usage: { input: 1200, output: 800, cached: 0, calls: 2, costUsd: 0 },
+    created: "2026-01-01T00:00:00.000Z",
+    updated: "2026-01-01T00:01:00.000Z",
+  });
+  assert.ok(awaiting.includes("run-1"));
+  assert.ok(awaiting.includes("prepare → draft → review"));
+  assert.ok(awaiting.includes("段落对照"));
+
+  const failed = formatRunDebrief({
+    id: "run-2",
+    kind: "toutiao.article",
+    state: "failed",
+    target: { mode: "toutiao", path: "/tmp/art" },
+    stages: ["prepare"],
+    usage: { input: 500, output: 100, cached: 0, calls: 1, costUsd: 0 },
+    created: "2026-01-01T00:00:00.000Z",
+    updated: "2026-01-01T00:01:00.000Z",
+    error: { code: "model.timeout", message: "模型响应超时" },
+  });
+  assert.ok(failed.includes("模型响应超时"));
+});
+
+test("buildChapterContext 将结构化 WritingBrief 注入任务块", () => {
+  const packet = buildChapterContext({
+    chapterId: "ch-002",
+    position: 2,
+    outlineText: "第二章细纲",
+    previousBody: "第一章结尾。",
+    bible: {
+      entities: [],
+      states: [],
+      threads: [],
+      knowledge: [],
+      chapters: [],
+      style: { contract: "", rules: [], voiceSamples: [] },
+      pending: [],
+    },
+    view: { position: 2, entities: [], states: [], threads: [], knowledge: [] },
+    hits: [],
+    recentSummaries: [],
+    budget: 2000,
+    previousTextMode: { kind: "full", maxChars: 2000 },
+    brief: {
+      goal: "让主角当众亮出账簿反杀",
+      agreedBeats: ["先示弱引对手露底", "当堂摊开旧账簿"],
+      mustKeepQuotes: ["这本账，我替你算了三年。"],
+      avoidPatterns: ["不要用大段心理独白解释"],
+    },
+  });
+  const taskBlock = packet.suffix.find((b) => b.source.kind === "outline");
+  assert.ok(taskBlock);
+  assert.ok(taskBlock.text.includes("写作任务单"));
+  assert.ok(taskBlock.text.includes("这本账，我替你算了三年。"));
+});
+
+test("LearningStore 支持 proposeOnly 提议态与作者显式 accept/dismiss（且 dismiss 不重新自动晋升）", async () => {
+  await withTempDir("zz-learning-decide-", async (dir) => {
+    const clock = createFakeClock();
+    const store = createLearningStore(createLockService(clock));
+    const edit = {
+      signature: "delete:filler-intro",
+      kind: "delete",
+      condition: "段首出现冗长铺垫时",
+      change: "直接删去铺垫从动作切入",
+      why: "保持开篇节奏紧凑",
+      before: "其实说起来那天天气本来就不好，他才走进去。",
+      after: "他推门走了进去。",
+    };
+
+    for (let i = 0; i < 3; i++) {
+      await store.record(dir, [edit], {
+        chapter: `ch-00${i + 1}`,
+        nowIso: clock.iso(),
+        proposeOnly: true,
+      });
+    }
+    const proposed = await store.read(dir);
+    assert.equal(proposed.patterns[0].status, "proposed");
+
+    const accepted = await store.decide(dir, edit.signature, "accept", clock.iso());
+    assert.equal(accepted.rules.length, 1);
+
+    const dismissed = await store.decide(dir, edit.signature, "dismiss", clock.iso());
+    assert.equal(dismissed.state.patterns[0].status, "dismissed");
+    assert.equal(dismissed.rules.length, 0);
+
+    // Repeating dismissed pattern should keep it dismissed rather than re-promoting automatically
+    await store.record(dir, [edit], { chapter: "ch-004", nowIso: clock.iso(), proposeOnly: false });
+    assert.equal((await store.read(dir)).patterns[0].status, "dismissed");
+  });
+});
+
+test("compactConversation skips summarization safely when recent tokens fit keepRecentTokens without overflowing", async () => {
+  await withTempDir("zz-compact-guard-", async (dir) => {
+    const clock = createFakeClock(1000);
+    const { createConversationStore, createModelGateway } = await desktop();
+    const store = createConversationStore(dir, clock);
+    const gw = createModelGateway(
+      {
+        async stream() {
+          throw new Error("should not call model");
+        },
+      },
+      { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
+      clock,
+    );
+    let called = false;
+    const conv = await store.create(TARGET, "短对话");
+    conv.messages.push(
+      { id: "m1", role: "user", text: "你好", at: 1 },
+      { id: "m2", role: "assistant", text: "你好", at: 2 },
+    );
+    await store.save(conv);
+    const res = await compactConversation(
+      {
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => ({
+          async turn() {
+            called = true;
+            return {
+              text: "summary",
+              toolCalls: [],
+              usage: { input: 1, cachedInput: 0, output: 1 },
+              cost: 0,
+            };
+          },
+        }),
+        binding: () => ({ connection: "c", model: "m", maxTokens: 4096 }),
+        context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 10_000 }),
+        nextId: (p) => `${p}-1`,
+        emit: () => undefined,
+      },
+      conv,
+      "fanqie:test",
+      "system",
+    );
+    assert.equal(called, false);
+    assert.equal(res.summary, "");
+    assert.equal(res.tokensAfter, res.tokensBefore);
+  });
+});
+
+describe("PI 内核适配与会话集成", () => {
+  it("resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, and ModelGateway", async () => {
+    const { resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, createModelGateway } =
+      await desktop();
+    assert.equal(resolvePiProviderId("kimi"), "moonshotai-cn");
+    assert.equal(resolvePiProviderId("qwen"), "qwen-token-plan-cn");
+    assert.equal(resolvePiProviderId("glm"), "zai-coding-cn");
+    assert.equal(resolvePiProviderId("gemini"), "google");
+    assert.equal(resolvePiProviderId("claude"), "anthropic");
+
+    const repaired = repairOrphanedToolCalls([
+      { role: "user", id: "u1", text: "读一下第一章", at: 1 },
+      {
+        role: "assistant",
+        id: "a1",
+        text: "",
+        at: 2,
+        toolCalls: [
+          { id: "c1", name: "read_chapter", args: { chapter: "ch-001" } },
+          { id: "c2", name: "read_bible", args: {} },
+        ],
+      },
+      {
+        role: "tool",
+        id: "r1",
+        callId: "c1",
+        name: "read_chapter",
+        text: "正文",
+        isError: false,
+        at: 3,
+      },
+      { role: "user", id: "u2", text: "继续吧", at: 4 },
+    ]);
+    assert.equal(repaired.length, 5);
+    assert.match(repaired[3].text, /run\.stopped/);
+
+    const view = toChatMessages([
+      { role: "user", id: "u1", text: "帮我拆一下节奏", at: 1 },
+      {
+        role: "assistant",
+        id: "a1",
+        text: "",
+        thinking: "思路1",
+        toolCalls: [{ id: "c1", name: "x", args: {} }],
+        at: 2,
+      },
+      { role: "tool", id: "r1", callId: "c1", name: "x", text: "{}", isError: false, at: 3 },
+      { role: "assistant", id: "a2", text: "最终建议", thinking: "思路2", toolCalls: [], at: 4 },
+    ]);
+    assert.equal(view[1].thinking, "思路1\n\n思路2");
+
+    const clock = createFakeClock(1000);
+    const seen = [];
+    const gw = createModelGateway(
+      {
+        async stream(req) {
+          seen.push(req);
+          return { text: "ok", usage: { input: 100, cachedInput: 60, output: 20 }, cost: 0 };
+        },
+      },
+      {
+        globalConcurrency: 2,
+        perRunConcurrency: 2,
+        roles: {
+          writer: { connection: "c1", model: "m1", thinking: "low", temperature: 0.9 },
+          reviewer: { connection: "c1", model: "m1", thinking: "high", temperature: 0.2 },
+        },
+      },
+      clock,
+    );
+    await gw.run(
+      "writer",
+      { system: "s", user: "u" },
+      { runId: "run-01", stage: "draft", signal: new AbortController().signal },
+    );
+    await gw.run(
+      "reviewer",
+      { system: "s", user: "u" },
+      { runId: "run-01", stage: "review", signal: new AbortController().signal },
+    );
+    assert.equal(seen[0].thinking, "low");
+    assert.equal(seen[1].thinking, "high");
+  });
+
+  it("SessionManager 透传角色参数、流式推送 thinking_delta 并在溢出与限流时自动恢复", async () => {
+    const { createSessionManager, createConversationStore, createModelGateway, AppError } =
+      await desktop();
+    await withTempDir("zz-pi-session-", async (dir) => {
+      const clock = createFakeClock(1_700_000_000_000);
+      const store = createConversationStore(dir, clock);
+      const events = [];
+      const seenRequests = [];
+      let callCount = 0;
+
+      const assistantPort = {
+        async turn(req, _signal, on) {
+          seenRequests.push(req);
+          callCount += 1;
+          if (callCount === 1) throw new AppError("model.rate_limited", "429 rate limited");
+          if (req.tools.length === 0) {
+            return {
+              text: "已压缩的历史摘要",
+              toolCalls: [],
+              usage: { input: 50, cachedInput: 0, output: 20 },
+              cost: 0,
+            };
+          }
+          if (
+            req.messages.some((m) => m.role === "user" && m.text.includes("触发溢出")) &&
+            !req.messages.some((m) => m.role === "summary")
+          ) {
+            throw new AppError("model.context_overflow", "prompt is too long");
+          }
+          on({ type: "thinking_delta", delta: "推演思路A" });
+          on({ type: "thinking_delta", delta: "→推演思路B" });
+          on({ type: "text_delta", delta: "最终建议正文" });
+          return {
+            text: "最终建议正文",
+            thinking: "推演思路A→推演思路B",
+            toolCalls: [],
+            usage: { input: 320, cachedInput: 240, output: 80 },
+            cost: 0.01,
+          };
+        },
+      };
+
+      const gw = createModelGateway(
+        {
+          async stream() {
+            return { text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 };
+          },
+        },
+        { globalConcurrency: 2, perRunConcurrency: 2, roles: {} },
+        clock,
+      );
+
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => assistantPort,
+        binding: () => ({
+          connection: "conn-1",
+          model: "claude-sonnet",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+          thinking: "high",
+          temperature: 0.35,
+        }),
+        tools: () => [
+          {
+            name: "read_dummy",
+            description: "dummy",
+            jsonSchema: { type: "object", properties: {} },
+            readonly: true,
+            parse: (v) => v,
+            run: async () => ({ ok: true }),
+          },
+        ],
+        toolCtx: () => ({}),
+        context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "",
+        readonly: () => false,
+        title: async () => "测试长篇",
+        emit: (ev) => events.push(ev),
+      });
+
+      const { conversationId } = await manager.send(TARGET, { text: "第一轮提问" });
+      await manager.idle(TARGET);
+      assert.deepEqual(
+        events
+          .filter((e) => e.kind === "session" && e.event.type === "thinking_delta")
+          .map((e) => e.event.delta),
+        ["推演思路A", "→推演思路B"],
+      );
+      assert.equal(seenRequests.at(-1).sessionId, conversationId);
+      assert.equal((await manager.view(TARGET)).task?.cachedTokens, 240);
+
+      await manager.send(TARGET, { text: "触发溢出测试" });
+      await manager.idle(TARGET);
+      assert.equal(
+        events.filter((e) => e.kind === "session" && e.event.type === "compacted").length,
+        1,
+      );
+      await manager.dispose();
+    });
+  });
+});

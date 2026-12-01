@@ -1,6 +1,7 @@
 /**
  * 头条规则、六维质检与台账桥（纯 TypeScript 进程内执行，无 Python 依赖）。
  */
+import type { LockService } from "@zhizhang/core/lock";
 import {
   BANDS,
   DRIVERS,
@@ -16,7 +17,8 @@ import {
   allOpenings,
 } from "./constants.js";
 import { runLedgerAdd, runLedgerShow, runLedgerStatus, runMetricsImport } from "./ledger-store.js";
-import { QAInputError, evaluateDraftFile, loadCardFile } from "./qa-card.js";
+import { QAInputError, evaluateDraftFile, loadCardFile, validateCardTypes } from "./qa-card.js";
+import type { QaItem } from "./qa-score.js";
 
 export interface RulesLimits {
   rules_version: string;
@@ -43,6 +45,11 @@ export interface QaCheckResult {
   passed: boolean;
   score?: number;
   pass?: boolean;
+  items?: QaItem[];
+  ai_traces?: Array<[string, number]>;
+  t1?: string[];
+  t2?: string[];
+  budget?: Record<string, unknown> | null;
   warnings?: string[];
   fails: Array<{ code: string; message: string; score?: number }>;
   hard_gates: string[];
@@ -76,6 +83,7 @@ export interface LedgerMutateResult {
 
 export interface RulesBridgeOptions {
   signal?: AbortSignal;
+  lock?: LockService;
 }
 
 function buildStyleCatalog(): StyleCatalog {
@@ -120,6 +128,15 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
     async styles(): Promise<StyleCatalog> {
       return buildStyleCatalog();
     },
+    checkCardData(card: unknown): { ok: boolean; errors: string[] } {
+      try {
+        validateCardTypes(card);
+        return { ok: true, errors: [] };
+      } catch (err) {
+        if (err instanceof QAInputError) return { ok: false, errors: [err.message] };
+        return { ok: false, errors: [err instanceof Error ? err.message : String(err)] };
+      }
+    },
     async checkCard(cardPath: string): Promise<{ ok: boolean; errors: string[] }> {
       try {
         await loadCardFile(cardPath);
@@ -130,7 +147,8 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
       }
     },
     async qa(args: {
-      file: string;
+      file?: string;
+      text?: string;
       card?: string;
       ledger?: string;
       mode?: string;
@@ -139,6 +157,7 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
       try {
         const r = await evaluateDraftFile({
           file: args.file,
+          text: args.text,
           card: args.card,
           ledger: args.ledger,
           mode: args.mode,
@@ -162,6 +181,11 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
           passed: r.passed,
           score: r.overall,
           pass: r.passed,
+          items: r.items,
+          ai_traces: r.ai_traces,
+          t1: r.t1,
+          t2: r.t2,
+          budget: r.budget,
           fails: [...itemFails, ...cardFails],
           warnings: [...r.risk_flags, ...r.hints, ...cardWarns, ...homoWarns, ...homoNotes],
           hard_gates: [...r.hard_gates],
@@ -215,7 +239,7 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
       date?: string;
     }): Promise<LedgerMutateResult> {
       try {
-        return await runLedgerAdd(args);
+        return await runLedgerAdd({ ...args, lock: _defaultOpts?.lock });
       } catch (err) {
         return {
           ok: false,
@@ -232,7 +256,7 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
       articleId?: string;
     }): Promise<LedgerMutateResult> {
       try {
-        return await runLedgerStatus(args);
+        return await runLedgerStatus({ ...args, lock: _defaultOpts?.lock });
       } catch (err) {
         return {
           ok: false,
@@ -249,7 +273,7 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
       url?: string;
     }): Promise<LedgerMutateResult> {
       try {
-        return await runMetricsImport(args);
+        return await runMetricsImport({ ...args, lock: _defaultOpts?.lock });
       } catch (err) {
         return {
           ok: false,

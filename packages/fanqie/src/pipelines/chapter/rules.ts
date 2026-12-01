@@ -3,6 +3,8 @@ import { parseJson } from "@zhizhang/core/schema";
 import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import type { PreviousTextMode } from "../../context/builder.js";
 import { countChineseWords } from "../../domain/chapter.js";
+import { inspectChapterText } from "../../domain/inspect.js";
+import type { BookPace } from "../../domain/pace.js";
 import {
   DraftJsonSchema,
   type BeatsOutput,
@@ -14,9 +16,9 @@ import {
 const PLACEHOLDER_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: "TODO", pattern: /\bTODO\b/i },
   { label: "TBD", pattern: /\bTBD\b/i },
-  { label: "XXX", pattern: /\bXXX\b/ },
+  { label: "XXX", pattern: /\bXXX\b/i },
   { label: "待补占位", pattern: /【待[^】]{0,20}】|\[待[^\]]{0,20}\]/ },
-  { label: "待续占位", pattern: /（待补|待写|待完善|略写）/ },
+  { label: "待续占位", pattern: /[（(](?:待补|待写|待完善|略写)[）)]/ },
 ];
 
 const FORBIDDEN_HIT_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
@@ -131,7 +133,13 @@ export function parsePlainDraft(raw: string): DraftOutput {
 
 export function gateDraft(
   draft: DraftOutput,
-  opts: { targetWords?: number; minRatio?: number; maxRatio?: number } = {},
+  opts: {
+    targetWords?: number;
+    minRatio?: number;
+    maxRatio?: number;
+    baselineWords?: number;
+    pace?: BookPace;
+  } = {},
 ): GateReport {
   const target = opts.targetWords ?? 3000;
   const minWords = Math.floor(target * (opts.minRatio ?? 0.5));
@@ -144,6 +152,14 @@ export function gateDraft(
     reasons.push(`篇幅不足：当前 ${wordCount} 字，低于下限 ${minWords} 字`);
   } else if (wordCount > maxWords) {
     reasons.push(`篇幅过长：当前 ${wordCount} 字，高于上限 ${maxWords} 字`);
+  }
+
+  if (opts.baselineWords !== undefined && opts.baselineWords > 0) {
+    const addedWords = Math.max(0, wordCount - opts.baselineWords);
+    const minAdded = Math.max(80, Math.min(300, Math.floor((target - opts.baselineWords) * 0.4)));
+    if (addedWords < minAdded) {
+      reasons.push(`续写新增篇幅不足：仅新增 ${addedWords} 字，低于下限 ${minAdded} 字`);
+    }
   }
 
   for (const rule of PLACEHOLDER_PATTERNS) {
@@ -160,11 +176,25 @@ export function gateDraft(
     }
   }
 
+  const inspected = inspectChapterText(draft.body, { pace: opts.pace });
+  for (const issue of inspected.hardIssues) {
+    if (issue.code === "empty") continue;
+    const dupTodo = issue.code === "residue_todo" && /\b(?:TODO|TBD|XXX)\b/i.test(issue.label);
+    const dupPlaceholder =
+      issue.code === "residue_placeholder" && /【待|\[待/.test(issue.sample ?? "");
+    if (dupTodo || dupPlaceholder) continue;
+    hits.push(`机械:${issue.label}`);
+    reasons.push(issue.detail);
+  }
+  const hints = inspected.softHints.map((h) => `${h.label}：${h.detail}`);
+
   return {
     passed: reasons.length === 0,
     wordCount,
     reasons,
     hits,
+    metrics: inspected.metrics,
+    ...(hints.length > 0 ? { hints } : {}),
   };
 }
 

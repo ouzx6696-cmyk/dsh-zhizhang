@@ -9,6 +9,7 @@ import { obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { createBibleStore } from "../../bible/store.js";
 import { reviewChapter } from "../../commands/chapter.js";
 import { parseChapterMarkdown } from "../../domain/chapter.js";
+import { formatInspectHintsForReview, inspectChapterText } from "../../domain/inspect.js";
 import { makeReviewStage, type ReviewIssue, type ReviewResult } from "../chapter/index.js";
 import { buildContinuityContextPacket } from "../chapter/review-context.js";
 
@@ -38,7 +39,7 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
       state: {},
       clock,
       lock: env?.lock,
-      budget: env?.budget,
+      contextTokens: env?.contextTokens,
       profileId: env?.profileId,
       profile: env?.profile,
       profileRoots: env?.profileRoots,
@@ -66,7 +67,7 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
         body: doc.body,
         outline: doc.meta.outline,
         note: req.note,
-        budget: ctx.budget?.inputBudget,
+        contextTokens: ctx.contextTokens,
         bibleStore,
       });
       return {
@@ -80,6 +81,9 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
 
     ctx.state.currentDraft = { title: prepared.title, body: prepared.body };
     ctx.state.pace = prepared.pace;
+    ctx.state.mechanicalHints = formatInspectHintsForReview(
+      inspectChapterText(prepared.body, { pace: prepared.pace }),
+    );
 
     const review = await runner.stage(makeReviewStage(1), prepared.packet);
     const continuityIssues = review.issues.filter((i) => i.kind === "continuity");
@@ -124,7 +128,8 @@ export const reviewPipeline: PipelineDefinition<ReviewReq, StandaloneReviewResul
     );
     return (await isAlreadyDelivered(marker, record.id)) ? "delivered" : "resume";
   },
-  async apply(_record, _choice, ctx) {
+  async apply(_record, choice, ctx) {
+    if (choice === "reject") return;
     const req = ReviewPipelineReq(ctx.request);
     const prepared = obj({ revision: str() }, { strict: false })(ctx.state.prepare);
     const review = makeReviewStage(1).parse(JSON.stringify(ctx.state.review));

@@ -2,13 +2,11 @@
  * export.save：弹出保存对话框后导出稿件；“复制”把正文写入宿主剪贴板（Web 模式回传正文交由浏览器写入）。
  * 桌面端通过系统保存对话框获取受信任的目标路径；Web 端写至受控导出目录并返回下载链接，不暴露宿主机绝对路径。
  */
-import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson, readTextIfExists } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
-import { commands as toutiao } from "@zhizhang/toutiao";
-import { ArticleMetaSchema } from "@zhizhang/toutiao/storage";
+import { ArticleMetaSchema, readLatestDraftFile } from "@zhizhang/toutiao/storage";
 import { wordDocument } from "../../exports.js";
 import type { ExportRequest, ExportResult, Target } from "../../shared/views.js";
 import type { CommandCtx } from "../commands.js";
@@ -30,14 +28,7 @@ async function readArticleText(
     ? await readTextIfExists(path.join(articleDir, "交稿单.md"))
     : undefined;
   if (raw === undefined) {
-    const dir = path.join(articleDir, "drafts");
-    const names = (await fs.readdir(dir).catch(() => [])).filter((n) => n.endsWith(".md"));
-    let newest: { name: string; mtime: number } | undefined;
-    for (const name of names) {
-      const stat = await fs.stat(path.join(dir, name));
-      if (!newest || stat.mtimeMs >= newest.mtime) newest = { name, mtime: stat.mtimeMs };
-    }
-    raw = newest ? await readTextIfExists(path.join(dir, newest.name)) : undefined;
+    raw = (await readLatestDraftFile(articleDir))?.text;
   }
   if (raw === undefined)
     throw new AppError("input.not_found", "这篇文章还没有可导出的稿件", { articleDir });
@@ -70,32 +61,41 @@ export async function exportTarget(
   if (target.mode === "fanqie") {
     const work = ctx.inside(target.path);
     const finalOnly = request.finalOnly ?? true;
+    const exportOpts = {
+      onlyFinal: finalOnly,
+      ...(request.numberFormat ? { numberFormat: request.numberFormat } : {}),
+      ...(request.strict !== undefined ? { strict: request.strict } : {}),
+      ...(request.preview !== undefined ? { preview: request.preview } : {}),
+    };
+    const result = await fanqie.exportWorkTxt(work, exportOpts);
     if (request.format === "copy") {
-      const result = await fanqie.exportWorkTxt(work, { onlyFinal: finalOnly });
       host.copy(result.content);
       return host.kind === "web"
         ? { copied: true, chars: result.content.length, content: result.content }
         : { copied: true, chars: result.content.length };
     }
-    if (request.format === "md")
+    if (request.format === "md") {
       throw new AppError("input.invalid", "长篇导出支持 TXT 与 DOCX", { field: "format" });
+    }
+    if (result.chapterCount === 0) {
+      throw new AppError("input.invalid", "没有可导出的章节", { onlyFinal: finalOnly });
+    }
     const meta = await fanqie.getWork(work);
     const outPath = await host.pickSave(meta.title, request.format);
     if (!outPath) return null;
     if (request.format === "txt") {
-      const result = await fanqie.exportWorkTxt(work, { onlyFinal: finalOnly, outPath });
+      await atomicWrite(outPath, result.content);
       return fileResult(host, outPath, result.chapterCount);
     }
-    const result = await fanqie.exportWorkTxt(work, { onlyFinal: finalOnly });
     await atomicWrite(outPath, await wordDocument(result.title, result.content));
     return fileResult(host, outPath, result.chapterCount);
   }
 
   const articleDir = ctx.inside(target.path);
   const includeDelivery = request.includeDelivery ?? false;
+  const article = await readArticleText(articleDir, includeDelivery);
   if (request.format === "copy") {
-    const { title, text } = await readArticleText(articleDir, includeDelivery);
-    const content = `${title}\n\n${text}`;
+    const content = `${article.title}\n\n${article.text}`;
     host.copy(content);
     return host.kind === "web"
       ? { copied: true, chars: content.length, content }
@@ -104,15 +104,16 @@ export async function exportTarget(
   const outPath = await host.pickSave(path.basename(articleDir), request.format);
   if (!outPath) return null;
   if (request.format === "docx") {
-    const { title, text } = await readArticleText(articleDir, includeDelivery);
-    await atomicWrite(outPath, await wordDocument(title, text));
+    await atomicWrite(outPath, await wordDocument(article.title, article.text));
     return fileResult(host, outPath, 1);
   }
-  await toutiao.exportArticleCommand({
-    articleDir,
-    outPath,
-    format: request.format,
-    includeDelivery,
-  });
+  const formatted =
+    request.format === "txt"
+      ? `${article.title}\n\n${article.text
+          .replace(/^#+\s+/gm, "")
+          .replace(/\r\n/g, "\n")
+          .trim()}\n`
+      : `# ${article.title}\n\n${article.text}\n`;
+  await atomicWrite(outPath, formatted);
   return fileResult(host, outPath, 1);
 }

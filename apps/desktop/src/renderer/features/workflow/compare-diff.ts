@@ -103,42 +103,48 @@ export function buildParagraphDiff(
     }
     const delSlice = official.slice(delStart, i);
     const addSlice = candidate.slice(addStart, j);
-
-    const usedAdd = new Set<number>();
-    const pairedDel = new Map<number, number>();
-    for (let di = 0; di < delSlice.length; di++) {
-      let bestAj = -1;
-      let bestSim = 0.22;
-      for (let aj = 0; aj < addSlice.length; aj++) {
-        if (usedAdd.has(aj)) continue;
-        const sim = similarity(delSlice[di], addSlice[aj]);
-        if (sim >= bestSim) {
-          bestSim = sim;
-          bestAj = aj;
-        }
-      }
-      if (bestAj !== -1) {
-        usedAdd.add(bestAj);
-        pairedDel.set(di, bestAj);
+    const p = delSlice.length;
+    const q = addSlice.length;
+    const matchDp: number[][] = Array.from({ length: p + 1 }, () => Array<number>(q + 1).fill(0));
+    const sims: number[][] = Array.from({ length: p }, (_, di) =>
+      Array.from({ length: q }, (__, aj) => similarity(delSlice[di], addSlice[aj])),
+    );
+    for (let di = p - 1; di >= 0; di--) {
+      for (let aj = q - 1; aj >= 0; aj--) {
+        let best = Math.max(matchDp[di + 1][aj], matchDp[di][aj + 1]);
+        const sim = sims[di][aj];
+        if (sim >= 0.22) best = Math.max(best, sim + matchDp[di + 1][aj + 1]);
+        matchDp[di][aj] = best;
       }
     }
-
-    for (let di = 0; di < delSlice.length; di++) {
-      const aj = pairedDel.get(di);
-      if (aj !== undefined) {
+    let di = 0;
+    let aj = 0;
+    while (di < p && aj < q) {
+      const sim = sims[di][aj];
+      if (sim >= 0.22 && matchDp[di][aj] === sim + matchDp[di + 1][aj + 1]) {
         rows.push({
           index: rows.length,
           kind: "modified",
           official: delSlice[di],
           candidate: addSlice[aj],
         });
-      } else {
+        di += 1;
+        aj += 1;
+      } else if (matchDp[di + 1][aj] >= matchDp[di][aj + 1]) {
         rows.push({ index: rows.length, kind: "removed", official: delSlice[di], candidate: "" });
+        di += 1;
+      } else {
+        rows.push({ index: rows.length, kind: "added", official: "", candidate: addSlice[aj] });
+        aj += 1;
       }
     }
-    for (let aj = 0; aj < addSlice.length; aj++) {
-      if (usedAdd.has(aj)) continue;
+    while (di < p) {
+      rows.push({ index: rows.length, kind: "removed", official: delSlice[di], candidate: "" });
+      di += 1;
+    }
+    while (aj < q) {
       rows.push({ index: rows.length, kind: "added", official: "", candidate: addSlice[aj] });
+      aj += 1;
     }
   }
 

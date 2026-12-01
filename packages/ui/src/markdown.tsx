@@ -6,24 +6,40 @@ import rehypeSanitize from "rehype-sanitize";
 const REMARK_PLUGINS = [remarkGfm];
 const REHYPE_PLUGINS = [rehypeSanitize];
 
+function isSafeHref(href: string | undefined): boolean {
+  if (!href) return false;
+  const trimmed = href.trim().toLowerCase();
+  return (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("mailto:") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("/")
+  );
+}
+
 function MarkdownView({ text, onLink }: { text: string; onLink?: (href: string) => void }) {
   const components = React.useMemo<Components>(
     () => ({
-      a: ({ href, children }) => (
-        <a
-          href={href}
-          target={onLink ? undefined : "_blank"}
-          rel="noreferrer"
-          onClick={(event) => {
-            if (onLink && href) {
-              event.preventDefault();
-              onLink(href);
-            }
-          }}
-        >
-          {children}
-        </a>
-      ),
+      a: ({ href, children }) => {
+        const safe = isSafeHref(href) ? href : undefined;
+        if (!safe) return <span>{children}</span>;
+        return (
+          <a
+            href={safe}
+            target={onLink ? undefined : "_blank"}
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              if (onLink) {
+                event.preventDefault();
+                onLink(safe);
+              }
+            }}
+          >
+            {children}
+          </a>
+        );
+      },
     }),
     [onLink],
   );

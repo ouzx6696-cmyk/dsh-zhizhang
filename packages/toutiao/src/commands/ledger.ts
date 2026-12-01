@@ -1,5 +1,5 @@
 import { AppError } from "@zhizhang/core/errors";
-import { int, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { int, obj, opt, str } from "@zhizhang/core/schema";
 import {
   createRulesBridge,
   type LedgerMutateResult,
@@ -32,11 +32,6 @@ export const MetricsImportReq = obj({
   ledgerPath: str({ min: 1 }),
   url: opt(str()),
 });
-
-export type LedgerShowInput = Infer<typeof LedgerShowReq>;
-export type LedgerAddInput = Infer<typeof LedgerAddReq>;
-export type LedgerStatusInput = Infer<typeof LedgerStatusReq>;
-export type MetricsImportInput = Infer<typeof MetricsImportReq>;
 
 function assertBridgeOk<T extends { ok: boolean; code?: string; message?: string }>(res: T): T {
   if (!res.ok) {

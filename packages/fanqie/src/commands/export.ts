@@ -1,4 +1,5 @@
 import path from "node:path";
+import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
 import { isRecord } from "@zhizhang/core/schema";
 import { countChineseWords } from "../domain/chapter.js";
@@ -6,6 +7,9 @@ import type { ChapterStatus } from "../domain/status.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { listChapters, readChapter } from "./chapter.js";
+import { preflightBookExport, toChineseChapterNumber } from "./export-preflight.js";
+
+export * from "./export-preflight.js";
 
 export interface StructureVolume {
   volume: number;
@@ -19,6 +23,9 @@ export interface ExportOptions {
   finalOnly?: boolean;
   onlyFinal?: boolean;
   outPath?: string;
+  numberFormat?: "chinese" | "arabic";
+  strict?: boolean;
+  preview?: boolean;
 }
 
 export type ExportTxtOptions = ExportOptions;
@@ -86,7 +93,8 @@ export function stripExportMarkers(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
     .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^\s*\x60{3}[^\n]*\n|^\s*\x60{3}\s*$/gm, "")
+    .replace(/^\s*(?:\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^\s*(?:\x60{3,}|~{3,})[^\n]*$/gm, "")
+    .replace(/^\s*(?:\x60{3,}|~{3,})[^\n]*$/gm, "")
     .replace(/^\s*#{1,6}\s+/gm, "")
     .replace(/^\s*>\s?/gm, "")
     .replace(/\x60([^\x60\n]+)\x60/g, "$1")
@@ -96,7 +104,7 @@ export function stripExportMarkers(text: string): string {
     .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1")
     .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
     .replace(/【批注[：:][^】]*】|\[批注[：:][^\]]*\]|（批注[：:][^）]*）|\(批注[：:][^)]*\)/g, "")
-    .replace(/^\s*[（(【\[]?(?:配图|配图提示|配图建议|插图建议|图片提示|批注)[：:][^\n]*$/gm, "")
+    .replace(/^\s*[（(【[]?(?:配图|配图提示|配图建议|插图建议|图片提示|批注)[：:][^\n]*$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -151,6 +159,17 @@ export async function assembleBookExport(
   workPath: string,
   opts: ExportOptions = {},
 ): Promise<ExportBookPayload> {
+  if (opts.strict && !opts.preview) {
+    const preflight = await preflightBookExport(workPath, opts);
+    if (!preflight.ok) {
+      const summary = preflight.issues
+        .filter((i) => i.severity === "error")
+        .slice(0, 6)
+        .map((i) => i.detail)
+        .join("；");
+      throw new AppError("gate.denied", `导出预检未通过：${summary}`, { preflight });
+    }
+  }
   const meta = await readWorkMeta(workPath);
   const rows = await listChapters(workPath);
   const finalOnly = opts.finalOnly ?? opts.onlyFinal ?? false;
@@ -166,9 +185,22 @@ export async function assembleBookExport(
     const { row, volume } = ordered[i];
     const doc = await readChapter(workPath, row.id);
     const cleaned = stripExportMarkers(doc.body);
-    const num = row.position > 0 ? row.position : i + 1;
-    const chapterTitle = stripExportMarkers(doc.meta.title || row.title || row.id);
-    const heading = `第${num}章 ${chapterTitle}`;
+    const rawChapterTitle = stripExportMarkers(doc.meta.title || row.title || row.id);
+    let num = 0;
+    let heading: string;
+    let chapterTitle: string;
+    if (row.position === 0) {
+      chapterTitle = rawChapterTitle || "楔子";
+      heading = chapterTitle;
+    } else {
+      num = row.position > 0 ? row.position : i + 1;
+      const numText = opts.numberFormat === "chinese" ? toChineseChapterNumber(num) : String(num);
+      const strippedTitle = rawChapterTitle
+        .replace(/^第\s*[零一二三四五六七八九十百千万两\d]+\s*[章回节]\s*/, "")
+        .trim();
+      chapterTitle = strippedTitle || rawChapterTitle;
+      heading = strippedTitle ? `第${numText}章 ${strippedTitle}` : `第${numText}章`;
+    }
     const paragraphs = cleaned
       .split(/\n+/)
       .map((p) => p.trim())
@@ -242,6 +274,11 @@ export async function exportWorkDocx(
   workPath: string,
   opts: ExportDocxOptions = {},
 ): Promise<ExportDocxResult> {
+  if (opts.outPath && !opts.pack) {
+    throw new AppError("input.invalid", "写入 DOCX 文件需要提供 pack 打包器", {
+      outPath: opts.outPath,
+    });
+  }
   const payload = await assembleBookExport(workPath, opts);
   if (opts.outPath && opts.pack) {
     const bytes = await opts.pack(payload);

@@ -10,33 +10,49 @@ export function createWatchdog(
 ) {
   const controller = new AbortController();
   let seenFirst = false;
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const onParentAbort = () => controller.abort(parentSignal.reason);
-  if (parentSignal.aborted) {
-    onParentAbort();
-  } else {
-    parentSignal.addEventListener("abort", onParentAbort, { once: true });
-  }
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  const onParentAbort = () => {
+    disposed = true;
+    clearTimer();
+    controller.abort(parentSignal.reason ?? new AppError("run.stopped", "请求已中止"));
+  };
 
   const arm = (ms: number) => {
-    if (timer) clearTimeout(timer);
+    if (disposed || controller.signal.aborted) return;
+    clearTimer();
     timer = setTimeout(() => {
+      if (disposed) return;
       controller.abort(new AppError("model.stalled", "模型流式响应超时"));
     }, ms);
   };
 
-  arm(firstEventMs);
+  if (parentSignal.aborted) {
+    onParentAbort();
+  } else {
+    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    arm(firstEventMs);
+  }
 
   return {
     signal: controller.signal,
     poke() {
+      if (disposed || controller.signal.aborted) return;
       seenFirst = true;
       arm(idleMs);
     },
     hasSeenFirst: () => seenFirst,
     dispose() {
-      if (timer) clearTimeout(timer);
+      disposed = true;
+      clearTimer();
       parentSignal.removeEventListener("abort", onParentAbort);
     },
   };

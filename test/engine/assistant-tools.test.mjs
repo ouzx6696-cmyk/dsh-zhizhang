@@ -95,6 +95,8 @@ const READ_ARGS = {
   fanqie_read_learning: {},
   fanqie_diff_candidate: { chapterId: "ch-001", candidateId: "c1" },
   fanqie_preview_context: { chapterId: "ch-001" },
+  fanqie_recommend_techniques: { symptom: "开头不抓人", limit: 3 },
+  fanqie_inspect_chapters: { startPosition: 1, endPosition: 5 },
 };
 
 test("助手工具只读或发起：番茄 10–24 个工具，没有任何写正文/写候选/写设定集的工具", async () => {
@@ -222,6 +224,23 @@ test("助手工具只读或发起：番茄 10–24 个工具，没有任何写�
   );
   assert.deepEqual([readonly.ok, readonly.code], [false, "storage.locked"]);
   assert.equal(calls.started.length, 5);
+
+  const techRes = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_recommend_techniques"),
+    { symptom: "中段重复", limit: 4 },
+    ctx,
+  );
+  assert.equal(techRes.ok, true);
+  assert.ok(techRes.cards.length >= 1 && techRes.symptomMatches.length >= 1);
+
+  const inspectRes = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_inspect_chapters"),
+    { chapterId: "ch-001" },
+    ctx,
+  );
+  assert.equal(inspectRes.ok, true);
+  assert.equal(inspectRes.count, 1);
+  assert.equal(inspectRes.chapters[0].passed, true);
 });
 
 test("头条助手工具：读状态/草稿/来源，发起文章流水线时带上文章体裁与主驱动，不改任何文件", async () => {
@@ -436,4 +455,104 @@ test("助手会话：模型请求不存在的写正文工具时只得到错误�
     (await restarted.view(target, { conversationId: view.conversationId })).messages.length,
     2,
   );
+});
+
+test("助手工具支持 health 方法别名、ctx.libraryRoot 读取，并忽略 -alt- 草稿文件", async () => {
+  await (async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "zz-tools-ext-"));
+    try {
+      const toutiaoDir = path.join(base, "头条", "tt-alt");
+      const libraryRoot = path.join(base, "custom-library");
+      const fanqieRoot = path.join(base, "长篇");
+      const clock = createFakeClock();
+      const ctxWork = {
+        clock,
+        locks: desk.createLockService(clock),
+        inside: (p) => path.resolve(p),
+        roots: () => ({
+          fanqie: fanqieRoot,
+          toutiao: path.join(base, "头条"),
+          library: libraryRoot,
+        }),
+        profiles: {
+          builtin: (m) => path.join(ROOT, "packages", m, "profiles"),
+          userDir: path.join(base, "profiles"),
+        },
+        workflow: { startAndWait: async () => assert.fail("not used") },
+      };
+      await fs.mkdir(fanqieRoot, { recursive: true });
+      await desk.dispatchWorkbenchCommand(
+        {
+          command: "fanqie.work.create",
+          input: { root: fanqieRoot, title: "库测试", premise: "", grade: "economy" },
+        },
+        ctxWork,
+      );
+      await desk.dispatchWorkbenchCommand(
+        {
+          command: "library.import",
+          input: { libraryRoot, id: "src-custom", title: "自定义书源", content: "测试正文内容" },
+        },
+        ctxWork,
+      );
+
+      const fTools = desk.fanqieModule.tools("assistant", {
+        mode: "fanqie",
+        path: path.join(fanqieRoot, "库测试"),
+      });
+      const fCtx = {
+        workspaceRoot: base,
+        libraryRoot,
+        readonly: false,
+        profileRoots: { builtinDir: path.join(ROOT, "packages/fanqie/profiles") },
+      };
+      const healthMethod = await desk.executeTool(
+        fTools.find((t) => t.name === "fanqie_read_method"),
+        { stage: "health" },
+        fCtx,
+      );
+      assert.equal(healthMethod.ok, true);
+      assert.equal(healthMethod.stage, "fanqie.health");
+      const cards = await desk.executeTool(
+        fTools.find((t) => t.name === "fanqie_list_library_cards"),
+        {},
+        fCtx,
+      );
+      assert.equal(cards.ok, true);
+
+      await fs.mkdir(path.join(toutiaoDir, "drafts", "alternates"), { recursive: true });
+      await fs.writeFile(
+        path.join(toutiaoDir, "meta.json"),
+        JSON.stringify({
+          format: "zhizhang/3.0",
+          id: "tt-alt",
+          genre: "短图文",
+          driver: "账本型",
+          status: "初稿待改",
+          rulesVersion: "4.0.0",
+          history: [],
+        }),
+      );
+      await fs.writeFile(path.join(toutiaoDir, "drafts", "rev-001.md"), "# 主稿\n\n正式正文");
+      await fs.writeFile(
+        path.join(toutiaoDir, "drafts", "rev-002-alt-1.md"),
+        "# 备选草稿\n\n不应被当成主稿",
+      );
+
+      const tTools = desk.toutiaoModule.tools("assistant", { mode: "toutiao", path: toutiaoDir });
+      const draftRes = await desk.executeTool(
+        tTools.find((t) => t.name === "toutiao_read_draft"),
+        {},
+        {
+          workspaceRoot: base,
+          readonly: false,
+          profileRoots: { builtinDir: path.join(ROOT, "packages/toutiao/profiles") },
+        },
+      );
+      assert.equal(draftRes.ok, true);
+      assert.equal(draftRes.file, "rev-001.md");
+    } finally {
+      await fs.rm(base, { recursive: true, force: true });
+    }
+  })();
 });

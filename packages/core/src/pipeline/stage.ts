@@ -4,7 +4,9 @@ import type { Profile, ProfileRoots } from "../methods/index.js";
 import type { Parser } from "../schema/parse.js";
 import type { Role } from "../tool/roles.js";
 import type { ContextPacket } from "./context-packet.js";
-import type { BudgetConfig, RunRecord } from "./record.js";
+import type { DeliveryReceipt, RunRecord } from "./record.js";
+
+export type { DeliveryReceipt };
 
 export interface RunCtx<
   Req = unknown,
@@ -16,7 +18,7 @@ export interface RunCtx<
   state: State;
   clock?: Clock;
   lock?: LockService;
-  budget?: BudgetConfig;
+  contextTokens?: number;
   profileId?: string;
   profile?: Profile;
   profileRoots?: ProfileRoots;
@@ -30,14 +32,7 @@ export interface PipelineEnv {
   profileRoots?: ProfileRoots;
   clock?: Clock;
   lock?: LockService;
-  budget?: BudgetConfig;
-}
-
-export interface DeliveryReceipt {
-  runId: string;
-  deliveredPaths: string[];
-  contentHash: string;
-  summary: string;
+  contextTokens?: number;
 }
 
 export interface StageSpec<
@@ -65,12 +60,21 @@ export interface StageSpec<
   fanOut?: { count(ctx: RunCtx<Req, State>): number; allowPartial?: boolean };
 }
 
+export interface FanOutBranch<O> {
+  branchIndex: number;
+  value: O;
+}
+
 export interface StageRunner<
   Req = unknown,
   State extends Record<string, unknown> = Record<string, unknown>,
 > {
   stage<I, O>(spec: StageSpec<I, O, Req, State>, packet: ContextPacket): Promise<O>;
   fanOut<I, O>(spec: StageSpec<I, O, Req, State>, packet: ContextPacket): Promise<O[]>;
+  fanOutEntries?<I, O>(
+    spec: StageSpec<I, O, Req, State>,
+    packet: ContextPacket,
+  ): Promise<FanOutBranch<O>[]>;
   local<O>(id: string, fn: () => Promise<O>): Promise<O>;
   signal: AbortSignal;
 }
@@ -82,6 +86,7 @@ export interface PipelineEvent {
   title?: string;
   role: string;
   delta?: string;
+  reset?: boolean;
   at: string;
 }
 
@@ -103,8 +108,6 @@ export interface PipelineDefinition<
   recover(record: RunRecord, ctx: RunCtx<Req, State>): Promise<"resume" | "delivered" | "conflict">;
   apply?(record: RunRecord, choice: unknown, ctx: RunCtx<Req, State>): Promise<void>;
 }
-
-export type AnyPipelineDefinition = PipelineDefinition<unknown, unknown, Record<string, unknown>>;
 
 export function definePipeline<
   Req,

@@ -1,0 +1,159 @@
+import { inspectChapterText } from "../domain/inspect.js";
+import { resolveWorkPace } from "../pipelines/chapter/review-context.js";
+import { listChapters, readChapter } from "./chapter.js";
+
+const CN_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"] as const;
+const CN_UNITS = ["", "十", "百", "千"] as const;
+
+export interface ExportPreflightIssue {
+  chapterId?: string;
+  position?: number;
+  severity: "error" | "warn";
+  code: string;
+  detail: string;
+}
+
+export interface ExportPreflightReport {
+  ok: boolean;
+  chapterCount: number;
+  missingPositions: number[];
+  emptyChapterIds: string[];
+  residueChapterIds: string[];
+  issues: ExportPreflightIssue[];
+}
+
+/** 将正整数（1–9999）转为中文数字章号，超范围回落阿拉伯数字。 */
+export function toChineseChapterNumber(n: number): string {
+  if (!Number.isInteger(n) || n < 1 || n > 9999) return String(n);
+  const digits = String(n);
+  const len = digits.length;
+  let out = "";
+  let zeroPending = false;
+  for (let i = 0; i < len; i++) {
+    const d = Number(digits[i]);
+    const unitIdx = len - 1 - i;
+    if (d === 0) {
+      zeroPending = true;
+      continue;
+    }
+    if (zeroPending) {
+      out += "零";
+      zeroPending = false;
+    }
+    if (!(d === 1 && unitIdx === 1 && i === 0)) {
+      out += CN_DIGITS[d];
+    }
+    out += CN_UNITS[unitIdx];
+  }
+  return out || String(n);
+}
+
+/** 导出前机械预检：检查缺章、空稿、施工残留以及审读软线索。 */
+export async function preflightBookExport(
+  workPath: string,
+  opts: { finalOnly?: boolean; onlyFinal?: boolean } = {},
+): Promise<ExportPreflightReport> {
+  const [rows, pace] = await Promise.all([
+    listChapters(workPath),
+    resolveWorkPace(workPath).catch(() => undefined),
+  ]);
+  const finalOnly = opts.finalOnly ?? opts.onlyFinal ?? false;
+  const targetRows = (finalOnly ? rows.filter((r) => r.status === "final") : rows).sort(
+    (a, b) => a.position - b.position || a.id.localeCompare(b.id),
+  );
+
+  const issues: ExportPreflightIssue[] = [];
+  const missingPositions: number[] = [];
+  const emptyChapterIds: string[] = [];
+  const residueChapterIds: string[] = [];
+
+  if (targetRows.length === 0) {
+    issues.push({
+      severity: "error",
+      code: "no_chapters",
+      detail: finalOnly ? "当前没有已定稿章节可导出" : "当前没有章节可导出",
+    });
+    return {
+      ok: false,
+      chapterCount: 0,
+      missingPositions,
+      emptyChapterIds,
+      residueChapterIds,
+      issues,
+    };
+  }
+
+  const posCount = new Map<number, string[]>();
+  for (const row of targetRows) {
+    if (row.position <= 0) continue;
+    const list = posCount.get(row.position) ?? [];
+    list.push(row.id);
+    posCount.set(row.position, list);
+  }
+  for (const [pos, ids] of posCount) {
+    if (ids.length > 1) {
+      issues.push({
+        position: pos,
+        severity: "error",
+        code: "duplicate_position",
+        detail: `第 ${pos} 章存在重复序号文件：${ids.join("、")}`,
+      });
+    }
+  }
+  const maxPos = posCount.size > 0 ? Math.max(...posCount.keys()) : 0;
+  for (let pos = 1; pos <= maxPos; pos++) {
+    if (!posCount.has(pos)) {
+      missingPositions.push(pos);
+      issues.push({
+        position: pos,
+        severity: "error",
+        code: "missing_chapter",
+        detail: `缺少第 ${pos} 章`,
+      });
+    }
+  }
+
+  for (const row of targetRows) {
+    const doc = await readChapter(workPath, row.id);
+    const inspected = inspectChapterText(doc.body, { pace });
+    const hasEmpty = inspected.hardIssues.some((i) => i.code === "empty");
+    if (hasEmpty) {
+      emptyChapterIds.push(row.id);
+      issues.push({
+        chapterId: row.id,
+        position: row.position,
+        severity: "error",
+        code: "empty_chapter",
+        detail: `${row.id}（第${row.position}章）正文为空`,
+      });
+    } else if (inspected.hardIssues.length > 0) {
+      residueChapterIds.push(row.id);
+      const labels = inspected.hardIssues.map((i) => i.label).join("、");
+      issues.push({
+        chapterId: row.id,
+        position: row.position,
+        severity: "error",
+        code: "residue_detected",
+        detail: `${row.id}（第${row.position}章）存在施工残留或格式硬伤：${labels}`,
+      });
+    }
+    if (inspected.softHints.length > 0) {
+      issues.push({
+        chapterId: row.id,
+        position: row.position,
+        severity: "warn",
+        code: "soft_hint",
+        detail: `${row.id}：${inspected.softHints.map((h) => h.label).join("、")}`,
+      });
+    }
+  }
+
+  return {
+    ok: !issues.some((item) => item.severity === "error"),
+    chapterCount: targetRows.length,
+    missingPositions,
+    emptyChapterIds,
+    residueChapterIds,
+    issues,
+  };
+}

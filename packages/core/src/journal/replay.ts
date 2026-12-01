@@ -36,7 +36,9 @@ async function isPathInsideRoots(filePath: string, roots: readonly string[]): Pr
   for (const root of roots) {
     const base = path.resolve(root);
     const rel = path.relative(base, resolved);
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      continue;
+    }
     try {
       await resolveInsideAsync(base, rel);
       return true;
@@ -47,33 +49,57 @@ async function isPathInsideRoots(filePath: string, roots: readonly string[]): Pr
   return false;
 }
 
+async function quarantineConflict(
+  journalDir: string,
+  entryName: string,
+  intentFile: string,
+): Promise<void> {
+  const conflictDir = path.join(journalDir, "conflicts");
+  await fs.mkdir(conflictDir, { recursive: true }).catch(() => undefined);
+  await fs.rename(intentFile, path.join(conflictDir, entryName)).catch(() => undefined);
+}
+
 async function replayIntentsUnlocked(
   journalDir: string,
   allowedRoots: readonly string[],
 ): Promise<{ resumed: string[]; conflicts: string[] }> {
   const resumed: string[] = [];
   const conflicts: string[] = [];
-  const entries = await fs.readdir(journalDir, { withFileTypes: true }).catch(() => []);
+  const entries = (await fs.readdir(journalDir, { withFileTypes: true }).catch(() => [])).sort(
+    (a, b) => a.name.localeCompare(b.name),
+  );
   for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    if (!entry.isFile()) continue;
     const intentFile = path.join(journalDir, entry.name);
+    if (entry.name.startsWith(".") && entry.name.endsWith(".tmp")) {
+      await fs.rm(intentFile, { force: true }).catch(() => undefined);
+      continue;
+    }
+    if (!entry.name.endsWith(".json")) continue;
+
     const raw = await fs.readFile(intentFile, "utf8").catch(() => undefined);
-    if (!raw) continue;
+    if (!raw || !raw.trim()) {
+      conflicts.push(entry.name);
+      await quarantineConflict(journalDir, entry.name, intentFile);
+      continue;
+    }
     let intent: Intent;
     try {
       intent = IntentSchema(JSON.parse(raw), intentFile);
     } catch {
       conflicts.push(entry.name);
+      await quarantineConflict(journalDir, entry.name, intentFile);
       continue;
     }
 
     let conflict = false;
+    const pendingWrites: Array<{ path: string; after: string }> = [];
     for (const w of intent.writes) {
       if (!(await isPathInsideRoots(w.path, allowedRoots))) {
         conflict = true;
         break;
       }
-      let cur: string | null = null;
+      let cur: string | null;
       try {
         cur = await fs.readFile(w.path, "utf8");
       } catch (err) {
@@ -85,21 +111,28 @@ async function replayIntentsUnlocked(
       }
       const curHash = cur === null ? null : sha256(cur);
       const afterHash = sha256(w.after);
-      if (curHash !== afterHash && curHash !== w.beforeHash) {
+      if (curHash === afterHash) continue;
+      if (curHash !== w.beforeHash) {
         conflict = true;
         break;
       }
+      pendingWrites.push({ path: w.path, after: w.after });
     }
     if (conflict) {
       conflicts.push(intent.id);
+      await quarantineConflict(journalDir, entry.name, intentFile);
       continue;
     }
 
-    for (const w of intent.writes) {
-      await atomicWrite(w.path, w.after);
+    try {
+      for (const w of pendingWrites) {
+        await atomicWrite(w.path, w.after);
+      }
+      await fs.rm(intentFile, { force: true });
+      resumed.push(intent.id);
+    } catch {
+      conflicts.push(intent.id);
     }
-    await fs.rm(intentFile, { force: true });
-    resumed.push(intent.id);
   }
   return { resumed, conflicts };
 }

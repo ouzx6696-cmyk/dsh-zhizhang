@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -5,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { transformSync } from "esbuild";
 
 const ROOT = process.cwd();
-const CACHE = path.join(os.tmpdir(), `zhizhang-test-ts-${process.pid}`);
+const CACHE = process.env.ZHIZHANG_TEST_CACHE || path.join(os.tmpdir(), "zhizhang-test-ts-shared");
 const compiled = new Map();
 
 function resolveSource(specifier, from) {
@@ -18,11 +19,36 @@ function resolveSource(specifier, from) {
   return path.resolve(path.dirname(from), specifier).replace(/\.js$/, ".ts");
 }
 
+function writeAtomic(target, contents) {
+  if (fs.existsSync(target)) return;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  fs.writeFileSync(tmp, contents);
+  try {
+    fs.renameSync(tmp, target);
+  } catch {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 function compile(source) {
   if (compiled.has(source)) return compiled.get(source);
-  const output = path.join(CACHE, path.relative(ROOT, source).replace(/\.ts$/, ".mjs"));
+  const raw = fs.readFileSync(source, "utf8");
+  const digest = createHash("sha256").update(`${source}\0${raw}`).digest("hex").slice(0, 12);
+  const relSlug = path
+    .relative(ROOT, source)
+    .replace(/[^\w.-]+/g, "_")
+    .replace(/\.ts$/, "");
+  const output = path.join(CACHE, "ts", `${relSlug}-${digest}.mjs`);
   compiled.set(source, output);
-  const { code } = transformSync(fs.readFileSync(source, "utf8"), {
+  if (fs.existsSync(output)) {
+    const deps = [...raw.matchAll(/from\s+["']([^"']+)["']/g)];
+    for (const m of deps) {
+      if (!m[1].startsWith("node:")) compile(resolveSource(m[1], source));
+    }
+    return output;
+  }
+  const { code } = transformSync(raw, {
     loader: "ts",
     format: "esm",
     target: "node24",
@@ -34,8 +60,7 @@ function compile(source) {
       return `${prefix}${pathToFileURL(compile(resolveSource(specifier, source))).href}${suffix}`;
     },
   );
-  fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, rewritten);
+  writeAtomic(output, rewritten);
   return output;
 }
 

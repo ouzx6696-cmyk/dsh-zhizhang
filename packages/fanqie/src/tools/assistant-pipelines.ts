@@ -12,6 +12,7 @@ import {
 } from "@zhizhang/core/tool";
 import { readCandidate } from "../commands/candidate.js";
 import { WritingBriefSchema } from "../pipelines/chapter/schemas.js";
+import { WORK_SCALES } from "../storage/work.js";
 
 function requireHost(ctx: ToolCtx) {
   if (!ctx.host) {
@@ -25,6 +26,7 @@ const StartBookArgs = obj({
   premise: desc(str({ min: 1 }), "一句话梗概、核心冲突与卖点"),
   genre: desc(opt(str({ max: 120 })), "题材方向，可省略"),
   grade: desc(opt(lit("economy", "standard", "premium")), "写作档位"),
+  scale: desc(opt(lit(...WORK_SCALES)), "作品体量：short(短篇3-10万)/medium(中篇)/long(长篇)"),
   outlineCount: desc(opt(int({ min: 1, max: 100 })), "生成前序章纲数量，默认 10"),
 });
 const StartOutlineArgs = obj({
@@ -91,6 +93,7 @@ export function fanqiePipelineTools(work: string): ToolDefinition[] {
         premise: args.premise,
         ...(args.genre ? { genre: args.genre } : {}),
         ...(args.grade ? { grade: args.grade } : {}),
+        ...(args.scale ? { scale: args.scale } : {}),
         ...(args.outlineCount !== undefined ? { outlineCount: args.outlineCount } : {}),
       });
     },
@@ -197,6 +200,7 @@ export function fanqiePipelineTools(work: string): ToolDefinition[] {
     description: "在中栏打开正文与候选稿的对照视图，供作者决定是否采纳。",
     params: OpenCompareArgs,
     roles: ["assistant"],
+    readonly: true,
     async run(args: Infer<typeof OpenCompareArgs>, ctx: ToolCtx) {
       await readCandidate(work, args.chapterId, args.candidateId);
       requireHost(ctx).navigate({

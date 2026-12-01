@@ -26,7 +26,6 @@ const STAGE_PREFIXES: readonly (keyof typeof C.workflow.stage)[] = [
   "rules",
   "concept",
   "card",
-  "foundation",
   "structure",
   "outline",
   "title",
@@ -135,7 +134,6 @@ export function stageGroup(kind: string, id: string): number {
 const KIND_GROUPS: Record<string, { label: string; prefixes: string[] }[]> = {
   "fanqie.book": [
     { label: C.workflow.group.card, prefixes: ["references", "concept", "card"] },
-    { label: C.workflow.group.foundation, prefixes: ["foundation"] },
     { label: C.workflow.group.structure, prefixes: ["structure"] },
     { label: C.workflow.group.outline, prefixes: ["outline"] },
     { label: C.workflow.group.deliver, prefixes: ["deliver"] },

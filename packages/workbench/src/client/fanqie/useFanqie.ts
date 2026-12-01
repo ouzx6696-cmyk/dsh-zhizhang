@@ -19,20 +19,7 @@ export function useFanqie(workPath?: string) {
   useEffect(() => {
     writePref(PREF.work, state.work);
     writePref(PREF.chapter, state.chapterId);
-    writePref(PREF.candidate, state.candidateId);
-    writePref(PREF.view, state.view);
-    writePref(PREF.tab, state.tab);
-    writePref(PREF.readerView, state.readerView);
-    writePref(PREF.fontStep, String(state.fontStep));
-  }, [
-    state.work,
-    state.chapterId,
-    state.candidateId,
-    state.view,
-    state.tab,
-    state.readerView,
-    state.fontStep,
-  ]);
+  }, [state.work, state.chapterId]);
 
   const refresh = useCallback(async () => {
     const current = stateRef.current;
@@ -138,23 +125,6 @@ export function useFanqie(workPath?: string) {
     [workPath, refresh],
   );
 
-  const acceptCandidate = useCallback(
-    async (chapterId: string, candidateId: string, base: string) => {
-      const work = workPath ?? stateRef.current.work;
-      if (!work) return;
-      dispatch({ type: "busy", action: "accept" });
-      try {
-        await fanqie.acceptCandidate({ work, chapter: chapterId, candidateId, base });
-        dispatch({ type: "closeDialog" });
-        dispatch({ type: "reloadBodies" });
-        await refresh();
-      } finally {
-        dispatch({ type: "busy", action: "" });
-      }
-    },
-    [workPath, refresh],
-  );
-
   const view = useMemo(() => derive(state), [state]);
 
   return {
@@ -164,6 +134,5 @@ export function useFanqie(workPath?: string) {
     refresh,
     saveChapter,
     finalizeChapter,
-    acceptCandidate,
   };
 }

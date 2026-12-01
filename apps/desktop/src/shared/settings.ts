@@ -4,7 +4,18 @@
  * 读到未知键或越界值一律报 input.invalid（data.path 指出键路径），不静默删除。
  */
 import { AppError } from "@zhizhang/core/errors";
-import { arr, bool, int, lit, num, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import {
+  arr,
+  bool,
+  int,
+  isRecord,
+  lit,
+  num,
+  obj,
+  opt,
+  str,
+  type Infer,
+} from "@zhizhang/core/schema";
 
 export const MODEL_ROLES = [
   "writer",
@@ -62,9 +73,6 @@ export type RoleBindings = Infer<typeof RolesSchema>;
 
 export const EngineSchema = obj({
   grade: lit("economy", "standard", "premium"),
-  inputBudget: int({ min: 1000, max: 200000 }),
-  runBudget: int({ min: 10000, max: 10000000 }),
-  moneyCap: opt(num({ min: 0 })),
   concurrency: obj({
     global: int({ min: 1, max: 16 }),
     perRun: int({ min: 1, max: 8 }),
@@ -108,9 +116,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   workspaceRoot: undefined,
   engine: {
     grade: "standard",
-    inputBudget: 24000,
-    runBudget: 1200000,
-    moneyCap: undefined,
     concurrency: { global: 4, perRun: 3 },
   },
   appearance: {
@@ -138,7 +143,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export function parseSettings(raw: unknown): AppSettings {
-  const parsed = SettingsSchema(raw, "$settings");
+  let normalized = raw;
+  if (isRecord(raw)) {
+    const engine = raw.engine;
+    if (isRecord(engine)) {
+      const restEngine = Object.fromEntries(
+        Object.entries(engine).filter(
+          ([k]) => k !== "inputBudget" && k !== "runBudget" && k !== "moneyCap",
+        ),
+      );
+      normalized = { ...raw, engine: restEngine };
+    }
+  }
+  const parsed = SettingsSchema(normalized, "$settings");
   assertUniqueConnections(parsed.models.connections, "$settings.models");
   return parsed;
 }

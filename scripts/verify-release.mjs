@@ -11,6 +11,8 @@ const npm = (args, cwd = root) =>
 if (process.platform !== "win32")
   throw new Error("发行验证请在 Windows 执行，不能以 Linux 构建代替原生交付。");
 npm(["run", "check"]);
+npm(["run", "assets", "--", "check"]);
+npm(["run", "build"]);
 npm(["test"]);
 npm(["run", "test:e2e"]);
 execFileSync(

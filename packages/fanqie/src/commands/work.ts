@@ -11,6 +11,7 @@ export interface WorkSummary {
   title: string;
   workPath: string;
   grade: WorkMeta["grade"];
+  scale?: WorkMeta["scale"];
   profile: string;
   tags?: string[];
   pinned?: boolean;
@@ -21,7 +22,13 @@ export interface WorkSummary {
 
 export async function createWork(
   workPath: string,
-  input: { id: string; title: string; profile?: string; grade?: WorkMeta["grade"] },
+  input: {
+    id: string;
+    title: string;
+    profile?: string;
+    grade?: WorkMeta["grade"];
+    scale?: WorkMeta["scale"];
+  },
   lock: LockService = createLockService(systemClock),
 ): Promise<WorkMeta> {
   return createWorkLayout(
@@ -31,6 +38,7 @@ export async function createWork(
       title: input.title,
       profile: input.profile,
       grade: input.grade,
+      ...(input.scale ? { scale: input.scale } : {}),
       nowIso: systemClock.iso(),
     },
     lock,
@@ -63,6 +71,7 @@ export async function listWorks(worksRoot: string): Promise<WorkSummary[]> {
       title: meta.title,
       workPath,
       grade: meta.grade,
+      ...(meta.scale ? { scale: meta.scale } : {}),
       profile: meta.profile,
       ...(meta.tags ? { tags: meta.tags } : {}),
       ...(meta.pinned !== undefined ? { pinned: meta.pinned } : {}),
@@ -78,6 +87,7 @@ export async function updateWorkSettings(
   workPath: string,
   patch: Partial<WorkMeta["settings"]> & {
     grade?: WorkMeta["grade"];
+    scale?: WorkMeta["scale"];
     profile?: string;
     tags?: string[];
     pinned?: boolean;
@@ -94,6 +104,7 @@ export async function updateWorkSettings(
     const updated: WorkMeta = {
       ...meta,
       grade: patch.grade ?? meta.grade,
+      ...(patch.scale !== undefined ? { scale: patch.scale } : {}),
       profile: patch.profile ?? meta.profile,
       ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
       ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
@@ -109,7 +120,8 @@ export async function updateWorkSettings(
         previousTextMode: patch.previousTextMode ?? meta.settings.previousTextMode,
       },
     };
-    await atomicWrite(path.join(workPath, "work.json"), JSON.stringify(updated, null, 2));
-    return updated;
+    const validated = WorkMetaSchema(updated, "work.json");
+    await atomicWrite(path.join(workPath, "work.json"), JSON.stringify(validated, null, 2));
+    return validated;
   });
 }

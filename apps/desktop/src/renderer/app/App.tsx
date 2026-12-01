@@ -7,7 +7,7 @@ import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, Skeleton, Spinner } from "@zhizhang/ui/primitives";
 import { setConfirm } from "@zhizhang/workbench/client";
 import { askConfirm } from "../state/confirm";
-import { boot } from "../state/controller";
+import { boot, hasUnsavedChanges } from "../state/controller";
 import { subscribeDesktopEvents } from "../state/events";
 import { desktopStore, useDesktop } from "../state/store";
 import { checkWebAuthStatus } from "../state/web-bridge";
@@ -67,6 +67,15 @@ function App() {
   useAppearance(appearance);
   useShortcuts();
   useEffect(() => setConfirm(askConfirm), []);
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
   useEffect(() => {
     if (window.zhizhangBridge) return;
     let active = true;

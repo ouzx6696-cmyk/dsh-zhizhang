@@ -7,7 +7,7 @@
       "mode": "toutiao",
       "kind": "profile",
       "files": 31,
-      "bytes": 96954,
+      "bytes": 97256,
       "loadable": 29,
       "byKind": {
         "corpus": 16,
@@ -21,7 +21,7 @@
       "mode": "fanqie",
       "kind": "profile",
       "files": 20,
-      "bytes": 110345,
+      "bytes": 118085,
       "loadable": 18,
       "byKind": {
         "method": 14,
@@ -40,7 +40,7 @@
       "origin": "local",
       "path": "packages/toutiao/profiles/default/corpus-benchmark.md",
       "bytes": 5464,
-      "sha256": "1972562ff2324e8d0b6383a37d0b3f2385dd473955f65d57aef7f7786ccadc8d"
+      "sha256": "bdc92c1c6b6b130ac6bc68612648fc19061c056ae13cfee70c28aa99edbc0844"
     },
     {
       "source": "toutiao-default-profile",
@@ -199,8 +199,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/overview.md",
-      "bytes": 3071,
-      "sha256": "772a883ef3c871fdc3c7ab448ee5b939b3616131709f94ecd04f88da38b48e76"
+      "bytes": 3107,
+      "sha256": "ef7e20c5fafb111eea332d51db70ca4b0f0159cf815783c7e5dced44922fc4cb"
     },
     {
       "source": "toutiao-default-profile",
@@ -325,8 +325,8 @@
       "kind": "meta",
       "origin": "local",
       "path": "packages/toutiao/profiles/default/stage-map.json",
-      "bytes": 2274,
-      "sha256": "2f77f5a0d26e125875d0b7da2aa7e70505db46588f2f0dd31c899656ced0c46f"
+      "bytes": 2540,
+      "sha256": "70667a9aab6e62e8ee6f6eb2fa24e355abf29c3b939b58ac93fe4b3fcaca04da"
     },
     {
       "source": "toutiao-default-profile",
@@ -355,8 +355,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/edit.md",
-      "bytes": 3365,
-      "sha256": "05654167b7af87012ecf187be090d145824f4c1d081b351707456e55de0c729c"
+      "bytes": 4109,
+      "sha256": "22a59c53438cf2e1d7124f52995ff307bc513425826d8351b5bb2599ae38c185"
     },
     {
       "source": "fanqie-default-profile",
@@ -375,8 +375,8 @@
       "kind": "example",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/examples-write.md",
-      "bytes": 9760,
-      "sha256": "cfb3597b0cc2ba197a333b9ce2ef42eddef6efc4ad5e5a950c51c5929ce44c9a"
+      "bytes": 10725,
+      "sha256": "546eab7ab1fad4084f9ad8a86a95c73845cbe04b213d5df16c7f04851510ebc9"
     },
     {
       "source": "fanqie-default-profile",
@@ -385,8 +385,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/genres.md",
-      "bytes": 11038,
-      "sha256": "db7f7081ee90b77a7b5a614806016950567a32cc709359de09beff78da4811b0"
+      "bytes": 11216,
+      "sha256": "28a4be63cf06de3f5e1741fae0f30d22eec364bea367640cd268fcbc3561022c"
     },
     {
       "source": "fanqie-default-profile",
@@ -395,8 +395,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/library.md",
-      "bytes": 1877,
-      "sha256": "6523624e9e295c3e9dd36e9df17e5f81118e2ca016ef7dacb67b8bcad089c57f"
+      "bytes": 2798,
+      "sha256": "fd54a863c458f0b782ef9e1683bd3d7377eb7895a2974ac1565e9520e5a0b621"
     },
     {
       "source": "fanqie-default-profile",
@@ -405,8 +405,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/overview.md",
-      "bytes": 4892,
-      "sha256": "22f7ade401b7c00cbb3514cac61f9ead5bbfb57d42f9b0f6ce508ed9f23dc132"
+      "bytes": 5308,
+      "sha256": "1e3dda5749f106c245ce816e47423adb184da78f45a1501af6d529508b06018a"
     },
     {
       "source": "fanqie-default-profile",
@@ -415,8 +415,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/plan-foundation.md",
-      "bytes": 7587,
-      "sha256": "98e97837047b5e3ab9345e325e4e8bd53b9e6a9fb2b97f5dd981b1237b654932"
+      "bytes": 8214,
+      "sha256": "2370295323598d02b498ce72a18e2498212dc2ac5e6c5cc8ad50688e023a2604"
     },
     {
       "source": "fanqie-default-profile",
@@ -425,8 +425,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/plan-outline.md",
-      "bytes": 6984,
-      "sha256": "72491c7a9341b10919468106cccc592fe57de0d4976b1b85d3f579886f739e96"
+      "bytes": 7285,
+      "sha256": "ba8e5889d401a7863099e3e5a735fe082cfe021553f5f2a68981c7837c141b52"
     },
     {
       "source": "fanqie-default-profile",
@@ -435,8 +435,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/plan-structure.md",
-      "bytes": 9745,
-      "sha256": "b53eb848cd166dbb944a275841e6331f80682b33999b177beedce3bcf6ff4923"
+      "bytes": 10135,
+      "sha256": "a7c24d360b7b3cee398223449542c1f73eabfd9b2cea3ec4f993a603c545b5ec"
     },
     {
       "source": "fanqie-default-profile",
@@ -445,8 +445,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/platform.md",
-      "bytes": 5533,
-      "sha256": "e7fae38b28d7f220ad80ec2dedbbcb0f44104c299a1378e970de4d1089dd721d"
+      "bytes": 5807,
+      "sha256": "84354b1769e138e466d59e1972cb012976a0e3235a821f6ef50f75913061e22e"
     },
     {
       "source": "fanqie-default-profile",
@@ -473,8 +473,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/revise.md",
-      "bytes": 1357,
-      "sha256": "ef02a16fa43c7a6565fd8da3cd5a840fae4c86310e8121e30075d75a303fbc52"
+      "bytes": 1861,
+      "sha256": "fc1d12bf84ec92d42c6a8373882225eaa2aac9e073a78ea696ca4cd17efc268b"
     },
     {
       "source": "fanqie-default-profile",
@@ -483,8 +483,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/rhythm.md",
-      "bytes": 4893,
-      "sha256": "11f649483ead581a64bd6b520830d15557ab519d0439f1821ca9290870bb9520"
+      "bytes": 5822,
+      "sha256": "5a7f2207e0da81ce580c4eefed0d7df1f5541d7859d7ed8da1db6a390ef3cf16"
     },
     {
       "source": "fanqie-default-profile",
@@ -493,16 +493,16 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/scene.md",
-      "bytes": 5311,
-      "sha256": "48e904f51516b73fd542382c3778e1f22564a2062e53bc61ebbafe9afe17bd6c"
+      "bytes": 5777,
+      "sha256": "de9b21aac5267c7dafd2b2fa8f715cdb29cebc9859cfbfc95247c0252200fd87"
     },
     {
       "source": "fanqie-default-profile",
       "kind": "meta",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/stage-map.json",
-      "bytes": 2866,
-      "sha256": "2f4d595a96b542abc820e89e5bfba4dbb8339587cb60af29bd6e3fbd4061c849"
+      "bytes": 3042,
+      "sha256": "6d787d38a99dbe607db916796044182a7d35891267844ab4041197d4237964f9"
     },
     {
       "source": "fanqie-default-profile",
@@ -511,8 +511,8 @@
       "kind": "template",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/templates-plan.md",
-      "bytes": 6981,
-      "sha256": "b2fce4354fbc5163f5d09524efca4b3daf029cc750627d56e768d952f63fc20f"
+      "bytes": 7022,
+      "sha256": "567534a17a52926947c75ef0c59f2613cbebd412ee4c81aae6e92d9b864e21fe"
     },
     {
       "source": "fanqie-default-profile",
@@ -521,8 +521,8 @@
       "kind": "template",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/templates-write.md",
-      "bytes": 4090,
-      "sha256": "68e9f63806434ed302968d27d0dc4ba19a43d727a3126dd2bf24205f2d89b2d1"
+      "bytes": 4164,
+      "sha256": "cd2a90e8140cfc04b8e06e552cf86f8c36f836f7ee5ca743b776461ed79f0eb7"
     },
     {
       "source": "fanqie-default-profile",
@@ -531,8 +531,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/write-chapter.md",
-      "bytes": 2157,
-      "sha256": "5c63db23991c9879e63b8cabd180143bbdaab3c36dbb63e5858d15c711c7bdcb"
+      "bytes": 2891,
+      "sha256": "e073aabc0a1733e87fd3692941ff9ff4a632a313f0bc347c3e36873dceb485b0"
     }
   ]
 }

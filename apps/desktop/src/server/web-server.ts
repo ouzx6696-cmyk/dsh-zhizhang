@@ -15,7 +15,7 @@ import { createAppRuntime } from "../main/app-runtime.js";
 import { createRpcHandlers } from "../main/ipc/handlers.js";
 import type { HostPlatform } from "../main/platform.js";
 import type { SecretCipher } from "../main/services/config.js";
-import { createWebAuth } from "./auth.js";
+import { createWebAuth, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "./auth.js";
 import {
   isSameOriginRequest,
   readJsonBody,
@@ -45,7 +45,34 @@ export interface WebPreviewOptions {
   middleware?: (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 }
 
+const MAX_SSE_CLIENTS = 32;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
+
+function isSecureRequest(req: IncomingMessage): boolean {
+  const encrypted = Reflect.get(req.socket, "encrypted") === true;
+  if (encrypted) return true;
+  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
+    return req.headers["x-forwarded-proto"] === "https";
+  }
+  return false;
+}
+
 export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
+  const host = (opts.host ?? process.env.HOST ?? "127.0.0.1").trim();
+  const auth = createWebAuth(opts.passcode);
+  if (
+    !LOOPBACK_HOSTS.has(host) &&
+    !auth.required &&
+    process.env.ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN !== "1"
+  ) {
+    throw new AppError(
+      "gate.denied",
+      "在非本机地址监听 Web 预览须先配置 ZHIZHANG_WEB_PASSCODE（或显式设置 ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN=1）",
+      { host },
+    );
+  }
   const here = path.dirname(fileURLToPath(import.meta.url));
   const repoRoot = opts.repoRoot ?? path.resolve(here, "../../../..");
   const cacheRoot = path.join(repoRoot, ".cache", "web-preview");
@@ -54,7 +81,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
   const exportDir = path.join(stateRoot, "exports");
   const backupDir = path.join(stateRoot, "backups");
   const staticDir = opts.staticDir ?? path.join(repoRoot, "apps", "desktop", "out", "web");
-  const auth = createWebAuth(opts.passcode);
+  const loginFailures = new Map<string, { count: number; resetAt: number }>();
   const allowPrivateModelEndpoints =
     opts.allowPrivateModelEndpoints ?? process.env.ZHIZHANG_ALLOW_PRIVATE_MODEL_ENDPOINTS === "1";
 
@@ -140,107 +167,97 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
   heartbeat.unref();
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
 
-    if (req.method === "GET" && url.pathname === "/api/health") {
-      sendJson(res, 200, {
-        ok: true,
-        version: APP_VERSION,
-        host: "web",
-        workspaceConfigured: runtime.services.workspace.status().configured,
-        authRequired: auth.required,
-      });
-      return;
-    }
-
-    if (req.method === "GET" && url.pathname === "/api/auth/status") {
-      sendJson(res, 200, {
-        required: auth.required,
-        authenticated: auth.isAuthorized(req, url),
-      });
-      return;
-    }
-
-    if (req.method === "POST" && url.pathname === "/api/auth/login") {
-      try {
-        if (!isSameOriginRequest(req)) {
-          sendJson(res, 403, {
-            ok: false,
-            error: { code: "gate.denied", message: "拒绝跨源登录请求" },
-          });
-          return;
-        }
-        const parsed = await readJsonBody(req);
-        const raw =
-          typeof parsed === "object" &&
-          parsed !== null &&
-          typeof Reflect.get(parsed, "passcode") === "string"
-            ? String(Reflect.get(parsed, "passcode"))
-            : "";
-        const token = auth.verifyPasscode(raw);
-        if (token === null) {
-          sendJson(res, 401, {
-            ok: false,
-            error: { code: "gate.denied", message: "口令不正确" },
-          });
-          return;
-        }
-        sendJson(res, 200, { ok: true, token });
-      } catch (err) {
-        const serialized = serializeError(classify(err));
-        sendJson(res, 400, {
-          ok: false,
-          error: { code: serialized.code, message: serialized.message },
-        });
-      }
-      return;
-    }
-
-    if (req.method === "GET" && url.pathname.startsWith("/api/exports/")) {
-      if (!auth.isAuthorized(req, url)) {
-        sendJson(res, 401, {
-          ok: false,
-          error: { code: "gate.denied", message: "需要输入访问口令" },
+      if (req.method === "GET" && url.pathname === "/api/health") {
+        sendJson(res, 200, {
+          ok: true,
+          version: APP_VERSION,
+          host: "web",
+          workspaceConfigured: runtime.services.workspace.status().configured,
+          authRequired: auth.required,
         });
         return;
       }
-      await serveExport(exportDir, url.pathname.slice("/api/exports/".length), res);
-      return;
-    }
 
-    if (req.method === "GET" && url.pathname === "/api/events") {
-      if (!auth.isAuthorized(req, url)) {
-        sendJson(res, 401, {
-          ok: false,
-          error: { code: "gate.denied", message: "需要输入访问口令" },
+      if (req.method === "GET" && url.pathname === "/api/auth/status") {
+        sendJson(res, 200, {
+          required: auth.required,
+          authenticated: auth.isAuthorized(req, url),
         });
         return;
       }
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-      });
-      sseClients.add(res);
-      safeWriteSse(res, ": connected\n\n");
-      if (runtime.startupNotice) {
-        safeWriteSse(res, `data: ${JSON.stringify(runtime.startupNotice)}\n\n`);
-      }
-      req.on("close", () => sseClients.delete(res));
-      res.on("error", () => sseClients.delete(res));
-      return;
-    }
 
-    if (req.method === "POST" && url.pathname.startsWith("/api/rpc/")) {
-      try {
+      if (req.method === "POST" && url.pathname === "/api/auth/logout") {
         if (!isSameOriginRequest(req)) {
           sendJson(res, 403, {
             ok: false,
-            error: { code: "gate.denied", message: "拒绝跨源 RPC 请求" },
+            error: { code: "gate.denied", message: "拒绝跨源登出请求" },
           });
           return;
         }
+        auth.revoke(req);
+        const cookie = `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isSecureRequest(req) ? "; Secure" : ""}`;
+        sendJson(res, 200, { ok: true }, { "Set-Cookie": cookie });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/auth/login") {
+        try {
+          if (!isSameOriginRequest(req)) {
+            sendJson(res, 403, {
+              ok: false,
+              error: { code: "gate.denied", message: "拒绝跨源登录请求" },
+            });
+            return;
+          }
+          const ip = req.socket.remoteAddress ?? "unknown";
+          const now = Date.now();
+          const record = loginFailures.get(ip);
+          if (record && record.resetAt > now && record.count >= LOGIN_MAX_FAILURES) {
+            sendJson(res, 429, {
+              ok: false,
+              error: { code: "gate.denied", message: "尝试次数过多，请稍后再试" },
+            });
+            return;
+          }
+          const parsed = await readJsonBody(req, 4096);
+          const raw =
+            typeof parsed === "object" &&
+            parsed !== null &&
+            typeof Reflect.get(parsed, "passcode") === "string"
+              ? String(Reflect.get(parsed, "passcode"))
+              : "";
+          const token = auth.verifyPasscode(raw);
+          if (token === null) {
+            const nextCount = record && record.resetAt > now ? record.count + 1 : 1;
+            loginFailures.set(ip, {
+              count: nextCount,
+              resetAt: record && record.resetAt > now ? record.resetAt : now + LOGIN_WINDOW_MS,
+            });
+            sendJson(res, 401, {
+              ok: false,
+              error: { code: "gate.denied", message: "口令不正确" },
+            });
+            return;
+          }
+          loginFailures.delete(ip);
+          const cookie = token
+            ? `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${isSecureRequest(req) ? "; Secure" : ""}`
+            : undefined;
+          sendJson(res, 200, { ok: true }, cookie ? { "Set-Cookie": cookie } : undefined);
+        } catch (err) {
+          const serialized = serializeError(classify(err));
+          sendJson(res, 400, {
+            ok: false,
+            error: { code: serialized.code, message: serialized.message },
+          });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname.startsWith("/api/exports/")) {
         if (!auth.isAuthorized(req, url)) {
           sendJson(res, 401, {
             ok: false,
@@ -248,45 +265,106 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           });
           return;
         }
-        let channel: string;
-        try {
-          channel = decodeURIComponent(url.pathname.slice("/api/rpc/".length));
-        } catch {
-          throw new AppError("ipc.invalid_args", "RPC 通道编码无效");
-        }
-        if (!rpc.has(channel)) {
-          throw new AppError("ipc.invalid_args", `未知 RPC 通道：${channel}`, { channel });
-        }
-        const parsed = await readJsonBody(req);
-        const rawArgs =
-          typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "args") : undefined;
-        const args: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
-        const reply = await rpc.invoke(channel, args);
-        sendJson(res, 200, reply);
-      } catch (err) {
-        const serialized = serializeError(classify(err));
-        sendJson(res, 200, {
-          ok: false,
-          error: {
-            code: serialized.code,
-            message: serialized.message,
-            ...(serialized.data !== undefined ? { data: serialized.data } : {}),
-          },
-        });
+        await serveExport(exportDir, url.pathname.slice("/api/exports/".length), res);
+        return;
       }
-      return;
-    }
 
-    if (opts.middleware) {
-      opts.middleware(req, res, () => {
-        void serveStatic(staticDir, url.pathname, res);
-      });
-      return;
+      if (req.method === "GET" && url.pathname === "/api/events") {
+        if (!auth.isAuthorized(req, url)) {
+          sendJson(res, 401, {
+            ok: false,
+            error: { code: "gate.denied", message: "需要输入访问口令" },
+          });
+          return;
+        }
+        if (sseClients.size >= MAX_SSE_CLIENTS) {
+          sendJson(res, 503, {
+            ok: false,
+            error: { code: "gate.denied", message: "事件订阅连接数已达上限" },
+          });
+          return;
+        }
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        });
+        sseClients.add(res);
+        safeWriteSse(res, ": connected\n\n");
+        if (runtime.startupNotice) {
+          safeWriteSse(res, `data: ${JSON.stringify(runtime.startupNotice)}\n\n`);
+        }
+        req.on("close", () => sseClients.delete(res));
+        res.on("error", () => sseClients.delete(res));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname.startsWith("/api/rpc/")) {
+        try {
+          if (!isSameOriginRequest(req)) {
+            sendJson(res, 403, {
+              ok: false,
+              error: { code: "gate.denied", message: "拒绝跨源 RPC 请求" },
+            });
+            return;
+          }
+          if (!auth.isAuthorized(req, url)) {
+            sendJson(res, 401, {
+              ok: false,
+              error: { code: "gate.denied", message: "需要输入访问口令" },
+            });
+            return;
+          }
+          let channel: string;
+          try {
+            channel = decodeURIComponent(url.pathname.slice("/api/rpc/".length));
+          } catch {
+            throw new AppError("ipc.invalid_args", "RPC 通道编码无效");
+          }
+          if (!rpc.has(channel)) {
+            throw new AppError("ipc.invalid_args", `未知 RPC 通道：${channel}`, { channel });
+          }
+          const parsed = await readJsonBody(req);
+          const rawArgs =
+            typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "args") : undefined;
+          const args: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
+          const reply = await rpc.invoke(channel, args);
+          sendJson(res, 200, reply);
+        } catch (err) {
+          const serialized = serializeError(classify(err));
+          sendJson(res, 200, {
+            ok: false,
+            error: {
+              code: serialized.code,
+              message: serialized.message,
+              ...(serialized.data !== undefined ? { data: serialized.data } : {}),
+            },
+          });
+        }
+        return;
+      }
+
+      if (opts.middleware) {
+        opts.middleware(req, res, () => {
+          void serveStatic(staticDir, url.pathname, res);
+        });
+        return;
+      }
+      await serveStatic(staticDir, url.pathname, res);
+    } catch (err) {
+      if (!res.headersSent) {
+        const serialized = serializeError(classify(err));
+        sendJson(res, 500, {
+          ok: false,
+          error: { code: serialized.code, message: serialized.message },
+        });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     }
-    await serveStatic(staticDir, url.pathname, res);
   });
 
-  const host = opts.host ?? process.env.HOST ?? "0.0.0.0";
   const port = opts.port ?? Number(process.env.PORT ?? 3000);
 
   await new Promise<void>((resolve, reject) => {

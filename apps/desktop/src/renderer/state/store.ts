@@ -46,7 +46,7 @@ export interface DesktopState {
   creating: CreateKind | null;
   /** 全局命令面板（Ctrl/Cmd+K）开关。 */
   paletteOpen: boolean;
-  /** 专注写作模式（隐藏左栏与右栏，稿纸居中）。 */
+  /** 专注写作模式（Ctrl+\，隐藏左栏与右栏，稿纸居中）。 */
   zenMode: boolean;
   /** 写作区双栏参考开关（番茄：大纲/设定/卡片；头条：立项/来源/质检）。 */
   splitRefOpen: boolean;

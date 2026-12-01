@@ -1,6 +1,9 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite } from "@zhizhang/core/fs";
-import type { StageSpec } from "@zhizhang/core/pipeline";
+import { atomicWrite, readTextIfExists, sha256 } from "@zhizhang/core/fs";
+import type { DeliveryReceipt, StageSpec } from "@zhizhang/core/pipeline";
+import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
 import { parseJson } from "@zhizhang/core/schema";
 import type { ClaimCandidate } from "../../domain/claims.js";
 import type { MotifSpec } from "../../domain/motifs.js";
@@ -15,6 +18,7 @@ import {
 import {
   ArticlePlanOutputSchema,
   FactCheckOutputSchema,
+  type ArticlePipelineResult,
   type ArticlePipelineState,
   type ArticlePlanOutput,
   type ArticleReq,
@@ -27,7 +31,6 @@ type ArticleStage<I, O> = StageSpec<I, O, ArticleReq, ArticlePipelineState>;
 
 export function buildPlanStage(deps: {
   req: ArticleReq;
-  sourceText: string;
   cardPath: string;
   limits: RulesLimits;
   motifs: MotifSpec[];
@@ -35,7 +38,7 @@ export function buildPlanStage(deps: {
   recommendedEnding: string;
   recentOpenings: string[];
   recentEndings: string[];
-  checkCard: (cardPath: string) => Promise<{ ok: boolean; errors: string[] }>;
+  checkCardData: (card: unknown) => { ok: boolean; errors: string[] };
 }): ArticleStage<
   {
     articleId: string;
@@ -43,7 +46,6 @@ export function buildPlanStage(deps: {
     driver: string;
     line?: string;
     note?: string;
-    source: string;
     titleMax: number;
     motifs: MotifSpec[];
     recommendedOpening: string;
@@ -57,14 +59,16 @@ export function buildPlanStage(deps: {
     id: "plan",
     title: "立项卡、标题与结构蓝图",
     role: "planner",
-    method: { stage: "toutiao.article.plan" },
+    method: {
+      stage: "toutiao.article.plan",
+      vars: (ctx) => ({ draftTrack: resolveDraftTrack(ctx.request) }),
+    },
     input: () => ({
       articleId: deps.req.articleId,
       genre: deps.req.genre,
       driver: deps.req.driver,
       line: deps.req.line,
       note: deps.req.note,
-      source: deps.sourceText,
       titleMax: deps.limits.title_max,
       motifs: deps.motifs,
       recommendedOpening: deps.recommendedOpening,
@@ -83,14 +87,22 @@ export function buildPlanStage(deps: {
       };
     },
     async accept(out) {
-      const enrichedCard = {
+      const enrichedCard: Record<string, unknown> = {
+        ...out.card,
         体裁: deps.req.genre,
         主驱动: deps.req.driver,
         ...(deps.req.line ? { 内容线: deps.req.line } : {}),
-        ...out.card,
+        ...(typeof out.card["主标题"] === "string" && out.card["主标题"].trim()
+          ? {}
+          : { 主标题: out.title.main.text }),
+        ...(typeof out.card["开头式"] === "string" && out.card["开头式"].trim()
+          ? {}
+          : { 开头式: out.blueprint.openingStyle }),
+        ...(typeof out.card["结尾式"] === "string" && out.card["结尾式"].trim()
+          ? {}
+          : { 结尾式: out.blueprint.endingStyle }),
       };
-      await atomicWrite(deps.cardPath, JSON.stringify(enrichedCard, null, 2));
-      const check = await deps.checkCard(deps.cardPath);
+      const check = deps.checkCardData(enrichedCard);
       if (!check.ok) {
         throw new AppError("model.output_invalid", `立项卡预检未通过：${check.errors.join("；")}`, {
           errors: check.errors,
@@ -99,6 +111,7 @@ export function buildPlanStage(deps: {
 
       const allTitles = [out.title.main, ...out.title.alternatives];
       const validated = validateTitleMatrix(allTitles, deps.limits.title_max);
+      await atomicWrite(deps.cardPath, JSON.stringify(enrichedCard, null, 2));
       const notes = [...validated.dropped];
       if (deps.motifs.length > 0) {
         const validMotifNames = new Set(deps.motifs.map((m) => m.name));
@@ -126,13 +139,10 @@ export function buildDraftStage(deps: {
   card: Record<string, unknown>;
   title: TitleCandidate;
   blueprint: BlueprintOutput;
-  sourceText: string;
 }): ArticleStage<
   {
-    card: Record<string, unknown>;
     title: TitleCandidate;
     blueprint: BlueprintOutput;
-    source: string;
     route?: { label: string; directive: string };
   },
   string
@@ -153,10 +163,8 @@ export function buildDraftStage(deps: {
       const total = ctx.request.draftCount ?? 1;
       const route = articleRouteForBranch(branchIndex, total);
       return {
-        card: deps.card,
         title: deps.title,
         blueprint: deps.blueprint,
-        source: deps.sourceText,
         ...(route ? { route: { label: route.label, directive: route.directive } } : {}),
       };
     },
@@ -180,14 +188,13 @@ export function buildDraftStage(deps: {
 export function buildFactsStage(
   stepId: string,
   claims: ClaimCandidate[],
-  sourceText: string,
   sources?: readonly RegisteredSourceRef[],
-): ArticleStage<{ claims: ClaimCandidate[]; source: string }, ClaimCandidate[]> {
+): ArticleStage<{ claims: ClaimCandidate[] }, ClaimCandidate[]> {
   return {
     id: stepId,
     title: "逐条事实证据核验",
     role: "extractor",
-    input: () => ({ claims, source: sourceText }),
+    input: () => ({ claims }),
     shape:
       '输出 JSON：{ "claims": [{ "id": "...", "status": "supported"|"unsupported"|"unlocated", "sourceId": "...", "evidence": "..." }] }。找不到出处标为 unlocated，不要编造出处。',
     format: "json",
@@ -200,14 +207,13 @@ export function buildFactsStage(
 
 export function buildPolishStage(deps: {
   draft: string;
-  card: Record<string, unknown>;
+  isMicro: boolean;
   qa: QaCheckResult;
   unsupportedClaims: ClaimCandidate[];
   round: number;
 }): ArticleStage<
   {
     draft: string;
-    card: Record<string, unknown>;
     qa: QaCheckResult;
     unsupportedClaims: ClaimCandidate[];
     round: number;
@@ -219,9 +225,15 @@ export function buildPolishStage(deps: {
     title: deps.round === 1 ? "合并红笔与质检精修" : "硬闸定向修复",
     role: "editor",
     method: { stage: "toutiao.article.polish" },
-    input: () => deps,
-    shape:
-      "针对质检问题、硬闸与未证实事实做一次精准红笔修订，消除 AI 腔并守住原骨架，不靠堆砌口语词或拆小标题凑分，输出修订后的完整 Markdown 正文。",
+    input: () => ({
+      draft: deps.draft,
+      qa: deps.qa,
+      unsupportedClaims: deps.unsupportedClaims,
+      round: deps.round,
+    }),
+    shape: deps.isMicro
+      ? "针对质检问题、硬闸与未证实事实做一次精准红笔修订，消除 AI 腔并守住首句标题，不写 # 标题行与 ## 小标题，不靠堆砌口语词凑分，输出修订后的完整微头条纯文本正文。"
+      : "针对质检问题、硬闸与未证实事实做一次精准红笔修订，消除 AI 腔并守住原骨架，不靠堆砌口语词或拆小标题凑分，输出修订后的完整 Markdown 正文。",
     format: "text",
     parse: (raw) => {
       const text = raw.trim();
@@ -230,5 +242,101 @@ export function buildPolishStage(deps: {
       }
       return text;
     },
+  };
+}
+
+export async function loadArticleSources(
+  articleDir: string,
+  req: Pick<ArticleReq, "sourceText" | "sourceKind">,
+  nowIso: string,
+  registerFn: (
+    dir: string,
+    sourceId: string,
+    kind: "paste" | "file" | "classic",
+    content: string,
+    at: string,
+  ) => Promise<void>,
+): Promise<{ sources: RegisteredSourceRef[]; combinedText: string }> {
+  const sourcesDir = path.join(articleDir, "sources");
+  await fs.mkdir(sourcesDir, { recursive: true });
+  const existingEntries = await fs.readdir(sourcesDir).catch(() => []);
+  if (req.sourceText?.trim()) {
+    const nextNum =
+      existingEntries.reduce((max, name) => {
+        const m = /^source-(\d+)\.txt$/.exec(name);
+        return m ? Math.max(max, Number.parseInt(m[1], 10)) : max;
+      }, 0) + 1;
+    await registerFn(
+      articleDir,
+      `source-${nextNum}`,
+      req.sourceKind ?? "paste",
+      req.sourceText,
+      nowIso,
+    );
+  }
+  const entries = await fs.readdir(sourcesDir).catch(() => []);
+  const txtFiles = entries.filter((name) => name.endsWith(".txt")).sort();
+  const sources = await Promise.all(
+    txtFiles.map(async (file) => {
+      const text = (await readTextIfExists(path.join(sourcesDir, file))) ?? "";
+      return { id: file.replace(/\.txt$/, ""), text, hash: sha256(text) };
+    }),
+  );
+  return { sources, combinedText: sources.map((c) => `[${c.id}]\n${c.text}`).join("\n\n") };
+}
+
+export async function deliverArticleArtifacts(params: {
+  articleDir: string;
+  runId: string;
+  isMicro: boolean;
+  res: ArticlePipelineResult;
+  onDraftWritten: () => Promise<void>;
+}): Promise<DeliveryReceipt> {
+  const { articleDir, runId, isMicro, res, onDraftWritten } = params;
+  const draftPath = path.join(articleDir, "drafts", `rev-${runId}.md`);
+  const marker = path.join(articleDir, "drafts", `${runId}.marker.json`);
+  if (await isAlreadyDelivered(marker, runId)) {
+    return {
+      runId,
+      deliveredPaths: [],
+      contentHash: sha256(res.draft),
+      summary: "已幂等交付",
+    };
+  }
+  const stripHead = (text: string) => text.replace(/^#\s+[^\r\n]+\r?\n+/, "");
+  const content = isMicro
+    ? stripHead(res.draft)
+    : res.draft.startsWith("# ")
+      ? res.draft
+      : `# ${res.title}\n\n${res.draft}`;
+  await atomicWrite(draftPath, content);
+  const qaReportPath = path.join(articleDir, "qa-report.json");
+  await atomicWrite(qaReportPath, JSON.stringify(res.qa, null, 2));
+  const deliveredPaths = [draftPath, qaReportPath];
+
+  if (res.alternateDrafts && res.alternateDrafts.length > 0) {
+    for (let i = 0; i < res.alternateDrafts.length; i++) {
+      const alt = res.alternateDrafts[i];
+      const altPath = path.join(articleDir, "drafts", "alternates", `rev-${runId}-alt-${i + 1}.md`);
+      const altContent = isMicro
+        ? stripHead(alt.draft)
+        : alt.draft.startsWith("# ")
+          ? alt.draft
+          : `# ${res.title}（${alt.label}）\n\n${alt.draft}`;
+      await atomicWrite(altPath, altContent);
+      deliveredPaths.push(altPath);
+    }
+  }
+
+  await onDraftWritten();
+  await atomicWrite(marker, buildDeliveryMarker(runId, res.draft));
+  const altNote = res.alternateDrafts?.length
+    ? `，另存 ${res.alternateDrafts.length} 份对比切角`
+    : "";
+  return {
+    runId,
+    deliveredPaths,
+    contentHash: sha256(res.draft),
+    summary: `已生成待验收草稿「${res.title}」（QA ${res.qa.overall} 分${altNote}）`,
   };
 }

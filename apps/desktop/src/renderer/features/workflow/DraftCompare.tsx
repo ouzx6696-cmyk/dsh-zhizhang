@@ -167,7 +167,6 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
   const decide = async (decision: "apply" | "discard") => {
     setBusy(true);
     try {
-      if (decision === "apply") saveUndoSnapshot();
       await decideRun(
         request.target,
         { id: request.runId, kind },
@@ -176,6 +175,7 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
         sides,
         activeCandidateId,
       );
+      if (decision === "apply") saveUndoSnapshot();
       close();
     } catch (err) {
       notifyError(err);
@@ -188,7 +188,6 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
     if (!sides || !diff) return;
     setBusy(true);
     try {
-      saveUndoSnapshot();
       const merged = mergeParagraphChoices(diff.rows, choices);
       await desktop.workbench("fanqie.chapter.save", {
         work: request.target.path,
@@ -197,6 +196,7 @@ export function CompareView({ request, kind }: { request: CompareRequest; kind: 
         body: merged,
         title: sides.candidate.title || sides.official.title || undefined,
       });
+      saveUndoSnapshot();
       await desktop
         .decideRun({ target: request.target, runId: request.runId }, "discard")
         .catch(() => undefined);

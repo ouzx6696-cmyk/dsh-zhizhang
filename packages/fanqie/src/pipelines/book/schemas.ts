@@ -1,17 +1,20 @@
 import { formatTag } from "@zhizhang/core/paths";
 import { arr, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { BOOK_PACES, type BookPace } from "../../domain/pace.js";
+import { WORK_SCALES, type WorkScale } from "../../storage/work.js";
+
+export type { BookPace, WorkScale };
 
 export const BookPipelineReq = obj({
   title: str({ min: 1 }),
   premise: str({ min: 1 }),
   genre: opt(str()),
   grade: opt(lit("economy", "standard", "premium")),
+  scale: opt(lit(...WORK_SCALES)),
   outlineCount: opt(int({ min: 1, max: 100 })),
 });
 
 export type BookReq = Infer<typeof BookPipelineReq>;
-
-export type BookPace = "fast" | "steady" | "slow";
 
 export interface BookCardOutput {
   title: string;
@@ -92,6 +95,7 @@ export interface BookPlanResult {
 }
 
 export interface BookPipelineState extends Record<string, unknown> {
+  scale?: WorkScale;
   card?: BookCardOutput;
   foundation?: BookFoundationOutput;
   structure?: BookStructureOutput;
@@ -105,7 +109,7 @@ export const BookCardSchema = obj({
   hook: str({ min: 1 }),
   sellingPoints: arr(str({ min: 1 }), { max: 10 }),
   targetAudience: str({ min: 1 }),
-  pace: opt(lit("fast", "steady", "slow")),
+  pace: opt(lit(...BOOK_PACES)),
   readerPromise: opt(str()),
 });
 
@@ -117,7 +121,7 @@ export const BookCardFileSchema = obj(
     hook: str({ min: 1 }),
     sellingPoints: arr(str({ min: 1 }), { max: 10 }),
     targetAudience: str({ min: 1 }),
-    pace: opt(lit("fast", "steady", "slow")),
+    pace: opt(lit(...BOOK_PACES)),
     readerPromise: opt(str()),
   },
   { strict: false },

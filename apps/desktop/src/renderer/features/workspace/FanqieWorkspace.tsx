@@ -311,9 +311,6 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
         state={state}
         dispatch={dispatch}
         onFinalize={(id) => fanqie.finalizeChapter(id).catch(notifyError)}
-        onAcceptCandidate={(chapter, candidate, base) =>
-          fanqie.acceptCandidate(chapter, candidate, base).catch(notifyError)
-        }
       />
       {creating ? (
         <NewChapterDialog

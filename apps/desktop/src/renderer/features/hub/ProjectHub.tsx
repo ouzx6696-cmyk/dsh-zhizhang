@@ -40,8 +40,15 @@ function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
         </span>
         {item.status ? (
           <span className="zz-hub-card__meta">{statusLabel("toutiao", item.status)}</span>
-        ) : item.profile ? (
-          <span className="zz-hub-card__meta">{C.hub.profileTag(item.profile)}</span>
+        ) : item.scale || item.profile ? (
+          <span className="zz-hub-card__meta">
+            {[
+              item.scale ? C.hub.scaleLabel(item.scale) : "",
+              item.profile ? C.hub.profileTag(item.profile) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         ) : null}
       </div>
       <strong className="zz-hub-card__title">{item.label}</strong>

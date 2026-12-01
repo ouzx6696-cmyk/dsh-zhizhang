@@ -78,10 +78,15 @@ export function useToutiao(rootPath?: string) {
   );
 
   const deliverArticle = useCallback(
-    async (articleDir: string, title: string, body: string) => {
+    async (articleDir: string, title: string, body: string, expectedRevision?: string) => {
       dispatch({ type: "busy", action: "deliver" });
       try {
-        const res = await toutiao.deliverArticle({ articleDir, title, body });
+        const res = await toutiao.deliverArticle({
+          articleDir,
+          title,
+          body,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
         dispatch({ type: "delivered", deliveryPath: res.deliveryPath });
         await refresh();
         return res;

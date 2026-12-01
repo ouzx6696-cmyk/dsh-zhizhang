@@ -46,7 +46,12 @@ async function bootstrap(): Promise<void> {
     if (window && !window.isDestroyed()) window.webContents.send("zhizhang:event", event);
   };
 
-  const updater = app.isPackaged ? await createElectronUpdater(APP_VERSION, emit) : undefined;
+  let installingUpdate = false;
+  const updater = app.isPackaged
+    ? await createElectronUpdater(APP_VERSION, emit, () => {
+        installingUpdate = true;
+      })
+    : undefined;
 
   const host: HostPlatform = {
     kind: "electron",
@@ -102,8 +107,14 @@ async function bootstrap(): Promise<void> {
       await shell.openExternal(url);
     },
     async openPath(resolvedPath) {
-      const failure = await shell.openPath(resolvedPath);
-      if (failure) throw new AppError("input.not_found", failure, { path: resolvedPath });
+      const stat = await fs.stat(resolvedPath).catch(() => undefined);
+      if (!stat) throw new AppError("input.not_found", "路径不存在", { path: resolvedPath });
+      if (stat.isDirectory()) {
+        const failure = await shell.openPath(resolvedPath);
+        if (failure) throw new AppError("input.not_found", failure, { path: resolvedPath });
+      } else {
+        shell.showItemInFolder(resolvedPath);
+      }
     },
     runBackup,
   };
@@ -124,7 +135,11 @@ async function bootstrap(): Promise<void> {
   });
   if (runtime.startupNotice) emit(runtime.startupNotice);
 
-  registerQuitCleanup([["runtime", () => runtime.dispose()]], () => undefined);
+  registerQuitCleanup(
+    [["runtime", () => runtime.dispose()]],
+    () => undefined,
+    () => installingUpdate,
+  );
   app.on("window-all-closed", () => app.quit());
 }
 

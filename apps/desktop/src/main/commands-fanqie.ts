@@ -97,6 +97,20 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     );
     return { status: "final" };
   },
+  async "fanqie.chapter.merge"(input, ctx) {
+    return fanqie.mergeChapters(
+      ctx.inside(input.work),
+      {
+        chapterIds: input.chapterIds.map((id) => safeId(id, "chapterIds")),
+        ...(input.title ? { title: input.title } : {}),
+        ...(input.renumberSubsequent !== undefined
+          ? { renumberSubsequent: input.renumberSubsequent }
+          : {}),
+      },
+      ctx.locks,
+      ctx.clock,
+    );
+  },
   async "fanqie.candidate.list"(input, ctx) {
     return { candidates: await fanqie.listCandidates(ctx.inside(input.work), input.chapter) };
   },
@@ -137,7 +151,12 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const workPath = path.join(root, workDirName(input.title));
     await fanqie.createWork(
       workPath,
-      { id: `w-${ctx.clock.now().toString(36)}`, title: input.title, grade: input.grade },
+      {
+        id: `w-${ctx.clock.now().toString(36)}`,
+        title: input.title,
+        grade: input.grade,
+        ...(input.scale ? { scale: input.scale } : {}),
+      },
       ctx.locks,
     );
     if (input.premise.trim()) {
@@ -164,6 +183,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
         sourcePath,
         sourceKind: input.sourceKind,
         grade: input.grade,
+        ...(input.scale ? { scale: input.scale } : {}),
         ...(input.chapterStatus ? { chapterStatus: input.chapterStatus } : {}),
       },
       ctx.locks,
@@ -183,11 +203,17 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
   async "fanqie.book.export"(input, ctx) {
     const work = ctx.inside(input.work);
     const outPath = assertOutPath(input.outPath, input.format, ctx);
+    const exportOpts = {
+      onlyFinal: input.finalOnly,
+      ...(input.numberFormat ? { numberFormat: input.numberFormat } : {}),
+      ...(input.strict !== undefined ? { strict: input.strict } : {}),
+      ...(input.preview !== undefined ? { preview: input.preview } : {}),
+    };
     if (input.format === "txt") {
-      const result = await fanqie.exportWorkTxt(work, { onlyFinal: input.finalOnly, outPath });
+      const result = await fanqie.exportWorkTxt(work, { ...exportOpts, outPath });
       return { outPath, chapterCount: result.chapterCount };
     }
-    const result = await fanqie.exportWorkTxt(work, { onlyFinal: input.finalOnly });
+    const result = await fanqie.exportWorkTxt(work, exportOpts);
     await atomicWrite(outPath, await wordDocument(result.title, result.content));
     return { outPath, chapterCount: result.chapterCount };
   },

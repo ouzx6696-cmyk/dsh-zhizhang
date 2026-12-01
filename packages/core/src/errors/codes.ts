@@ -1,5 +1,5 @@
 export type ErrorKind = "author" | "transient" | "content" | "infra" | "bug";
-export type PauseReason = "budget" | "balance" | "context" | "lock" | "author-stop" | "interrupted";
+export type PauseReason = "balance" | "context" | "lock" | "author-stop" | "interrupted";
 
 export interface CodeSpec {
   readonly kind: ErrorKind;
@@ -22,8 +22,6 @@ export const CODES = {
   "model.balance": { kind: "author", retry: false, pause: "balance" },
   "model.auth": { kind: "author", retry: false },
   "model.output_invalid": { kind: "content", retry: true },
-  "budget.tokens": { kind: "author", retry: false, pause: "budget" },
-  "budget.money": { kind: "author", retry: false, pause: "budget" },
   "run.stopped": { kind: "author", retry: false, pause: "author-stop" },
   "run.interrupted": { kind: "transient", retry: false, pause: "interrupted" },
   "run.invalid_transition": { kind: "bug", retry: false },

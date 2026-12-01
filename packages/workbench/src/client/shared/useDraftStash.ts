@@ -64,6 +64,12 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
   const latest = useRef({ text, offer, stashed, base });
   latest.current = { text, offer, stashed, base };
 
+  useEffect(() => {
+    if (!latest.current.offer && latest.current.text === initial) {
+      setBase(baseRevision);
+    }
+  }, [baseRevision, initial]);
+
   const store = useCallback(
     (value: string) => {
       if (settled.current) return;

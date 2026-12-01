@@ -36,7 +36,7 @@ const CARD_STRING_FIELDS = [
   "主数字出处",
 ] as const;
 
-function validateCardTypes(card: unknown): Record<string, unknown> {
+export function validateCardTypes(card: unknown): Record<string, unknown> {
   if (!isRecord(card)) throw new QAInputError("立项卡须为对象");
   for (const key of CARD_STRING_FIELDS) {
     if (key in card && typeof card[key] !== "string") {

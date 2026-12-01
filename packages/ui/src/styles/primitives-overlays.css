@@ -195,7 +195,7 @@
   max-width: calc(100vw - var(--zz-space-8));
   max-height: calc(100dvh - var(--zz-space-12));
   margin: auto;
-  padding: var(--zz-space-6);
+  padding: 0;
   overflow: auto;
   border: 1px solid var(--zz-border-strong);
   border-radius: var(--zz-dialog-radius);
@@ -203,6 +203,10 @@
   color: var(--zz-text-1);
   box-shadow: var(--zz-shadow-3);
   font: var(--zz-text-body) / var(--zz-leading-body) var(--zz-font-ui);
+}
+
+.zz-dialog__surface {
+  padding: var(--zz-space-6);
 }
 
 .zz-dialog[open] {

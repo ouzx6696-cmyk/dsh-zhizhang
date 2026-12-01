@@ -42,6 +42,8 @@ export function WorkflowPanel({ target, compact = false }: { target: Target; com
   }, [target]);
 
   const currentId = current?.id ?? "";
+  const currentState = current?.state ?? "";
+  const currentUpdated = current?.updated ?? "";
   useEffect(() => {
     if (!currentId) return setDetail(null);
     let alive = true;
@@ -52,7 +54,7 @@ export function WorkflowPanel({ target, compact = false }: { target: Target; com
     return () => {
       alive = false;
     };
-  }, [currentId, target]);
+  }, [currentId, currentState, currentUpdated, target]);
 
   const act = async (task: () => Promise<RunSummary>) => {
     setBusy(true);

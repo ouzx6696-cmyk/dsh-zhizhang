@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { openPipeline, openSettings, select, startCreate } from "../../state/controller";
+import { isImeEvent } from "../../app/useShortcuts";
+import {
+  openPipeline,
+  openSettings,
+  select,
+  startCreate,
+  switchView,
+} from "../../state/controller";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
 
@@ -40,13 +47,13 @@ export function CommandPalette() {
         id: "view-hub",
         group: C.palette.groupViews,
         label: C.topbar.viewHub,
-        action: () => desktopStore.set({ view: "hub" }),
+        action: () => run(() => switchView("hub")),
       },
       {
         id: "view-warehouse",
         group: C.palette.groupViews,
         label: C.topbar.viewWarehouse,
-        action: () => desktopStore.set({ view: "warehouse" }),
+        action: () => run(() => switchView("warehouse")),
       },
     ];
     if (selected) {
@@ -55,13 +62,13 @@ export function CommandPalette() {
           id: "view-writing",
           group: C.palette.groupViews,
           label: C.topbar.viewWriting,
-          action: () => desktopStore.set({ view: "writing" }),
+          action: () => run(() => switchView("writing")),
         },
         {
           id: "view-board",
           group: C.palette.groupViews,
           label: selected.target.mode === "toutiao" ? C.topbar.viewLedger : C.topbar.viewBoard,
-          action: () => desktopStore.set({ view: "board" }),
+          action: () => run(() => switchView("board")),
         },
       );
       if (selected.target.mode === "fanqie") {
@@ -69,7 +76,7 @@ export function CommandPalette() {
           id: "view-bible",
           group: C.palette.groupViews,
           label: C.topbar.viewBible,
-          action: () => desktopStore.set({ view: "bible" }),
+          action: () => run(() => switchView("bible")),
         });
       }
     }
@@ -79,7 +86,7 @@ export function CommandPalette() {
         group: C.palette.groupChapters,
         label: ch.title || ch.id,
         detail: ch.id,
-        action: () => desktopStore.set({ view: "writing", jumpChapterId: ch.id }),
+        action: () => run(() => switchView("writing", { jumpChapterId: ch.id })),
       });
     }
     for (const t of targets) {
@@ -144,6 +151,9 @@ export function CommandPalette() {
   if (!open) return null;
 
   const safeIndex = Math.min(activeIndex, Math.max(0, items.length - 1));
+  if (activeIndex !== safeIndex) {
+    queueMicrotask(() => setActiveIndex(safeIndex));
+  }
   const execute = (item: PaletteItem | undefined) => {
     if (!item) return;
     close();
@@ -177,6 +187,7 @@ export function CommandPalette() {
               setActiveIndex(0);
             }}
             onKeyDown={(event) => {
+              if (isImeEvent(event)) return;
               if (event.key === "Escape") {
                 event.preventDefault();
                 close();

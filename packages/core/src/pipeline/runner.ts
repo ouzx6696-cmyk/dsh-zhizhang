@@ -3,10 +3,10 @@ import { AppError, isAppError } from "../errors/app-error.js";
 import { createLockService } from "../lock/index.js";
 import { loadProfile, methodFor, type Profile } from "../methods/index.js";
 import { renderContextPacket, type ContextPacket } from "./context-packet.js";
-import { createBudgetGuard } from "./budget.js";
 import { addUsage, emptyUsage, type RunRecord, type StepRecord } from "./record.js";
 import type {
   ExecutePipelineOptions,
+  FanOutBranch,
   PipelineDefinition,
   PipelineEvent,
   RunCtx,
@@ -22,9 +22,9 @@ export interface GatewayLike {
     opts: {
       runId: string;
       stage: string;
-      budget: ReturnType<typeof createBudgetGuard>;
       signal: AbortSignal;
       onDelta?: (delta: string) => void;
+      onReset?: () => void;
     },
   ): Promise<{
     text: string;
@@ -39,6 +39,25 @@ function normalizeOptions(
   if (!opts) return {};
   if (typeof opts === "function") return { onPersist: opts };
   return opts;
+}
+
+function isAcceptedWithNotes<O>(
+  accepted: O | { value: O; notes: string[] },
+): accepted is { value: O; notes: string[] } {
+  if (typeof accepted !== "object" || accepted === null) return false;
+  if (!Object.hasOwn(accepted, "value") || !Object.hasOwn(accepted, "notes")) return false;
+  if (Object.keys(accepted).length !== 2) return false;
+  return Array.isArray(Reflect.get(accepted, "notes"));
+}
+
+function isFatalBranchError(err: unknown): boolean {
+  if (!isAppError(err)) return false;
+  return (
+    err.code === "run.stopped" ||
+    err.code === "model.auth" ||
+    err.code === "model.balance" ||
+    err.spec.kind === "bug"
+  );
 }
 
 export async function executePipeline<
@@ -56,17 +75,14 @@ export async function executePipeline<
 ): Promise<RunRecord> {
   const { onPersist, onEvent } = normalizeOptions(onPersistOrOpts);
   let current = record;
-  const budget = createBudgetGuard(current.budget, current.usage);
   const completedMap = new Map<string, StepRecord>(
     current.steps.filter((s) => s.status === "done").map((s) => [s.id, s]),
   );
 
-  // 确保上下文具备注入的 clock / lock / budget，避免业务层私自依赖系统时钟或锁
   const boundCtx: RunCtx<Req, State> = {
     ...ctx,
     clock: ctx.clock ?? clock,
     lock: ctx.lock ?? createLockService(clock),
-    budget: ctx.budget ?? current.budget,
   };
 
   let profilePromise: Promise<Profile | undefined> | undefined;
@@ -83,12 +99,12 @@ export async function executePipeline<
     return profilePromise;
   }
 
-  // 串行化运行记录更新与磁盘落盘，根治 fanOut 并发竞态导致的步骤/用量丢更新
   let persistChain: Promise<void> = Promise.resolve();
   const commit = (mutate: (rec: RunRecord) => RunRecord): Promise<void> => {
     const task = persistChain.then(async () => {
-      current = mutate(current);
-      if (onPersist) await onPersist(current);
+      const next = mutate(current);
+      if (onPersist) await onPersist(next);
+      current = next;
     });
     persistChain = task.catch(() => {});
     return task;
@@ -99,14 +115,22 @@ export async function executePipeline<
     onEvent({ ...event, runId: current.id, at: clock.iso() });
   };
 
+  const assertNotAborted = () => {
+    if (signal.aborted) {
+      throw new AppError("run.stopped", "任务已中止");
+    }
+  };
+
   async function runSingleStage<I, O>(
     stepId: string,
     spec: StageSpec<I, O, Req, State>,
     packet: ContextPacket,
     branchIndex?: number,
+    stageSignal: AbortSignal = signal,
   ): Promise<O> {
+    if (stageSignal.aborted) throw new AppError("run.stopped", "任务已中止");
     const prev = completedMap.get(stepId);
-    if (prev && prev.output !== undefined) {
+    if (prev && prev.status === "done") {
       return prev.output as O;
     }
 
@@ -137,6 +161,7 @@ export async function executePipeline<
     let lastErr: unknown;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (stageSignal.aborted) throw new AppError("run.stopped", "任务已中止");
       try {
         const answer = await gateway.run(
           spec.role,
@@ -144,8 +169,7 @@ export async function executePipeline<
           {
             runId: current.id,
             stage: stepId,
-            budget,
-            signal,
+            signal: stageSignal,
             onDelta: onEvent
               ? (delta) =>
                   emit({
@@ -154,6 +178,17 @@ export async function executePipeline<
                     title: spec.title,
                     role: spec.role,
                     delta,
+                  })
+              : undefined,
+            onReset: onEvent
+              ? () =>
+                  emit({
+                    type: "stage.delta",
+                    stageId: stepId,
+                    title: spec.title,
+                    role: spec.role,
+                    delta: "",
+                    reset: true,
                   })
               : undefined,
           },
@@ -179,12 +214,7 @@ export async function executePipeline<
 
         if (spec.accept) {
           const accepted = await spec.accept(parsed, boundCtx);
-          if (
-            typeof accepted === "object" &&
-            accepted !== null &&
-            "value" in accepted &&
-            "notes" in accepted
-          ) {
+          if (isAcceptedWithNotes(accepted)) {
             finalValue = accepted.value;
             notes = accepted.notes;
           } else {
@@ -209,7 +239,12 @@ export async function executePipeline<
         return finalValue;
       } catch (err) {
         lastErr = err;
-        if (isAppError(err) && err.code === "model.output_invalid" && attempt < maxRetries) {
+        if (
+          !stageSignal.aborted &&
+          isAppError(err) &&
+          err.code === "model.output_invalid" &&
+          attempt < maxRetries
+        ) {
           continue;
         }
         emit({ type: "stage.failed", stageId: stepId, title: spec.title, role: spec.role });
@@ -219,39 +254,74 @@ export async function executePipeline<
     throw lastErr;
   }
 
-  const runner: StageRunner<Req, State> = {
-    signal,
-    stage: (spec, packet) => runSingleStage(spec.id, spec, packet),
-    fanOut: async (spec, packet) => {
-      const count = spec.fanOut ? spec.fanOut.count(boundCtx) : 1;
-      const tasks = Array.from({ length: count }, (_, idx) =>
-        runSingleStage(`${spec.id}-${idx}`, spec, packet, idx),
-      );
+  async function runFanOutEntries<I, O>(
+    spec: StageSpec<I, O, Req, State>,
+    packet: ContextPacket,
+  ): Promise<FanOutBranch<O>[]> {
+    assertNotAborted();
+    const count = spec.fanOut ? spec.fanOut.count(boundCtx) : 1;
+    const allowPartial = Boolean(spec.fanOut?.allowPartial);
+    const branchController = allowPartial ? undefined : new AbortController();
+    const onParentAbort = () => branchController?.abort(signal.reason);
+    if (branchController) {
+      if (signal.aborted) branchController.abort(signal.reason);
+      else signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+    const branchSignal = branchController ? branchController.signal : signal;
+
+    try {
+      const tasks = Array.from({ length: count }, async (_, idx) => {
+        try {
+          const value = await runSingleStage(`${spec.id}-${idx}`, spec, packet, idx, branchSignal);
+          return { branchIndex: idx, value };
+        } catch (err) {
+          if (branchController && !branchController.signal.aborted) {
+            branchController.abort(err);
+          }
+          throw err;
+        }
+      });
+
       const results = await Promise.allSettled(tasks);
       await persistChain;
-      if (spec.fanOut?.allowPartial && !signal.aborted) {
-        const fulfilled: Awaited<(typeof tasks)[number]>[] = [];
-        let firstError: unknown;
-        let hasError = false;
-        for (const result of results) {
-          if (result.status === "fulfilled") {
-            fulfilled.push(result.value);
-          } else if (!hasError) {
+
+      const fulfilled: FanOutBranch<O>[] = [];
+      let firstError: unknown;
+      let hasError = false;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          fulfilled.push(result.value);
+        } else {
+          if (allowPartial && isFatalBranchError(result.reason)) {
+            throw result.reason;
+          }
+          if (!hasError) {
             hasError = true;
             firstError = result.reason;
           }
         }
-        if (fulfilled.length > 0) return fulfilled;
-        if (hasError) throw firstError;
       }
-      return results.map((result) => {
-        if (result.status === "rejected") throw result.reason;
-        return result.value;
-      });
-    },
+      if (allowPartial && !signal.aborted && fulfilled.length > 0) {
+        return fulfilled;
+      }
+      if (hasError) throw firstError;
+      return fulfilled;
+    } finally {
+      if (branchController) {
+        signal.removeEventListener("abort", onParentAbort);
+      }
+    }
+  }
+
+  const runner: StageRunner<Req, State> = {
+    signal,
+    stage: (spec, packet) => runSingleStage(spec.id, spec, packet),
+    fanOut: async (spec, packet) => (await runFanOutEntries(spec, packet)).map((b) => b.value),
+    fanOutEntries: (spec, packet) => runFanOutEntries(spec, packet),
     local: async (id, fn) => {
+      assertNotAborted();
       const prev = completedMap.get(id);
-      if (prev && prev.output !== undefined) return prev.output as Awaited<ReturnType<typeof fn>>;
+      if (prev && prev.status === "done") return prev.output as Awaited<ReturnType<typeof fn>>;
       const startedAt = clock.iso();
       emit({ type: "stage.start", stageId: id, role: "local" });
       try {
@@ -282,13 +352,27 @@ export async function executePipeline<
 
   try {
     const res = await def.run(runner, boundCtx);
-    await def.deliver(res, boundCtx);
-    await commit((rec) => transition(rec, "awaiting-author", "deliver", clock.iso()));
+    assertNotAborted();
+    const delivery = await def.deliver(res, boundCtx);
+    await commit((rec) => ({
+      ...transition(rec, "awaiting-author", "deliver", clock.iso()),
+      delivery,
+    }));
     return current;
   } catch (err) {
+    if (
+      current.state === "awaiting-author" ||
+      current.state === "applied" ||
+      current.state === "discarded" ||
+      current.state === "cancelled"
+    ) {
+      if (isAppError(err)) throw err;
+      throw new AppError("internal", err instanceof Error ? err.message : String(err));
+    }
     if (signal.aborted) {
       const targetState = signal.reason === "cancelled" ? "cancelled" : "paused";
-      await commit((rec) => transition(rec, targetState, "author-stop", clock.iso()));
+      const reason = targetState === "cancelled" ? "cancel" : "author-stop";
+      await commit((rec) => transition(rec, targetState, reason, clock.iso()));
       return current;
     }
     if (isAppError(err) && err.spec.pause) {

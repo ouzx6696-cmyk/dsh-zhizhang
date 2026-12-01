@@ -13,6 +13,14 @@ import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import {
+  BUILTIN_TECHNIQUE_SOURCE_ID,
+  BUILTIN_TECHNIQUE_SOURCE_TITLE,
+  buildBuiltinTechniqueReport,
+  buildSymptomIndexMap,
+  isBuiltinLibrarySource,
+  listBuiltinTechniqueCards,
+} from "../domain/builtin-techniques.js";
+import {
   auditTechniqueCards,
   TechniqueCardSchema,
   type TechniqueCard,
@@ -50,6 +58,18 @@ export interface LibrarySourceSummary {
   importedAt: string;
   hasReport: boolean;
   cardCount: number;
+  builtin?: boolean;
+}
+
+function builtinSourceSummary(): LibrarySourceSummary {
+  return {
+    id: BUILTIN_TECHNIQUE_SOURCE_ID,
+    title: BUILTIN_TECHNIQUE_SOURCE_TITLE,
+    importedAt: "2026-11-13T00:00:00.000Z",
+    hasReport: true,
+    cardCount: listBuiltinTechniqueCards().length,
+    builtin: true,
+  };
 }
 
 export async function importLibrarySource(
@@ -57,6 +77,11 @@ export async function importLibrarySource(
   input: { id: string; title: string; content: string },
   lock: LockService = createLockService(systemClock),
 ): Promise<LibrarySourceMeta> {
+  if (isBuiltinLibrarySource(input.id)) {
+    throw new AppError("gate.denied", "内置技法库为只读资源，不可覆写导入", {
+      sourceId: input.id,
+    });
+  }
   return lock.write({ kind: "library", path: libraryRoot }, async () => {
     const sourcesDir = path.join(libraryRoot, "sources");
     await fs.mkdir(sourcesDir, { recursive: true });
@@ -79,12 +104,14 @@ export async function importLibrarySource(
 }
 
 export async function listLibrarySources(libraryRoot: string): Promise<LibrarySourceSummary[]> {
+  const builtin = builtinSourceSummary();
+  if (!libraryRoot.trim()) return [builtin];
   const sourcesDir = path.join(libraryRoot, "sources");
   let files: string[];
   try {
     files = await fs.readdir(sourcesDir);
   } catch (err) {
-    if (isEnoent(err)) return [];
+    if (isEnoent(err)) return [builtin];
     throw new AppError("storage.io", `无法读取拆书库目录：${sourcesDir}`, { sourcesDir });
   }
 
@@ -94,7 +121,7 @@ export async function listLibrarySources(libraryRoot: string): Promise<LibrarySo
     const meta = await readJson(path.join(sourcesDir, file), LibrarySourceMetaSchema).catch(
       () => undefined,
     );
-    if (!meta) continue;
+    if (!meta || isBuiltinLibrarySource(meta.id)) continue;
     const analysisDir = resolveResourcePath(libraryRoot, "analyses", meta.id);
     const report = await readTextIfExists(path.join(analysisDir, "report.md"));
     const cards = await readJson(
@@ -109,13 +136,24 @@ export async function listLibrarySources(libraryRoot: string): Promise<LibrarySo
       cardCount: cards?.length ?? 0,
     });
   }
-  return out.sort((a, b) => a.importedAt.localeCompare(b.importedAt));
+  return [builtin, ...out.sort((a, b) => a.importedAt.localeCompare(b.importedAt))];
 }
 
 export async function readLibraryCards(
   libraryRoot: string,
   sourceId: string,
-): Promise<{ cards: TechniqueCard[]; report?: string }> {
+): Promise<{
+  cards: TechniqueCard[];
+  report?: string;
+  symptomIndex?: Record<string, readonly string[]>;
+}> {
+  if (isBuiltinLibrarySource(sourceId)) {
+    return {
+      cards: listBuiltinTechniqueCards(),
+      report: buildBuiltinTechniqueReport(),
+      symptomIndex: buildSymptomIndexMap(),
+    };
+  }
   const analysisDir = resolveResourcePath(libraryRoot, "analyses", sourceId);
   const cards =
     (await readJson(path.join(analysisDir, "cards.json"), TechniqueCardListSchema).catch(
@@ -132,6 +170,9 @@ export async function saveLibraryCards(
   cards: unknown,
   lock: LockService = createLockService(systemClock),
 ): Promise<{ cards: TechniqueCard[] }> {
+  if (isBuiltinLibrarySource(sourceId)) {
+    throw new AppError("gate.denied", "内置技法库为只读资源，不可直接修改", { sourceId });
+  }
   const validated = TechniqueCardListSchema(cards, "cards");
   return lock.write({ kind: "library", path: libraryRoot }, async () => {
     const analysisDir = resolveResourcePath(libraryRoot, "analyses", sourceId);

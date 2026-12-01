@@ -9,6 +9,7 @@ export { createUpdaterAdapter } from "../../apps/desktop/src/main/updater.js";
 export { createWorkflowService } from "../../apps/desktop/src/main/workflow.js";
 export { createRunStore } from "../../apps/desktop/src/main/services/runs.js";
 export { createConfigService } from "../../apps/desktop/src/main/services/config.js";
+export { createDiagnostics } from "../../apps/desktop/src/main/services/diagnostics.js";
 export { createStorageHealth } from "../../apps/desktop/src/main/services/storage-health.js";
 export { createSessionManager, toChatMessages } from "../../apps/desktop/src/session/manager.js";
 export { createConversationStore } from "../../apps/desktop/src/session/history.js";
@@ -27,6 +28,7 @@ export { startWebPreviewServer } from "../../apps/desktop/src/server/web-server.
 export {
   DEFAULT_SETTINGS,
   mergeSettingsPatch,
+  parseSettings,
   parseSettingsPatch,
 } from "../../apps/desktop/src/shared/settings.js";
 export { AppError, isAppError } from "@zhizhang/core/errors";

@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
-import { createLockService } from "@zhizhang/core/lock";
+import { createLockService, createSerialRunner } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import { APP_VERSION } from "@zhizhang/core/version";
 import { commands as fanqie, createLearningStore } from "@zhizhang/fanqie";
@@ -23,13 +23,14 @@ import { createConversationStore } from "../session/history.js";
 import { createSessionManager } from "../session/manager.js";
 import { formatRunDebrief } from "../session/prompt.js";
 import type { CommandCtx } from "./commands.js";
+import { readActiveProfile } from "./commands-profiles.js";
 import type { MainServices } from "./ipc/handlers.js";
 import { createModelServices } from "./models.js";
 import { ModeRegistry } from "./modes.js";
 import type { HostPlatform } from "./platform.js";
 import { loadTargetCreativeProfile } from "./services/book-profile.js";
 import { createConfigService } from "./services/config.js";
-import { createDiagnostics } from "./services/diagnostics.js";
+import { createDiagnostics, toDiagnosticFields } from "./services/diagnostics.js";
 import { createRunStore } from "./services/runs.js";
 import { createStorageHealth } from "./services/storage-health.js";
 import { createWorkspaceService } from "./services/workspace.js";
@@ -110,20 +111,14 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     locks,
     runs,
     gateway: () => models.gateway(),
-    budget: () => {
-      const engine = config.settings().engine;
-      return {
-        inputBudget: engine.inputBudget,
-        runBudget: engine.runBudget,
-        moneyCap: engine.moneyCap ?? null,
-      };
-    },
     profileRoots,
     libraryRoot: () => workspace.status().roots.library,
     async profileId(target) {
-      if (target.mode !== "fanqie") return "default";
-      const meta = await fanqie.getWork(target.path).catch(() => undefined);
-      return meta?.profile ?? "default";
+      if (target.mode === "fanqie") {
+        const meta = await fanqie.getWork(target.path).catch(() => undefined);
+        if (meta?.profile) return meta.profile;
+      }
+      return readActiveProfile(profileDirs, target.mode);
     },
     emit(event) {
       opts.emit(event);
@@ -135,6 +130,11 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
         sessionsRef?.injectDebrief(event.target, debrief).catch(() => undefined);
       }
     },
+    onRunningChange: () =>
+      opts.emit({
+        kind: "running",
+        rows: [...workflow.running(), ...(sessionsRef?.running() ?? [])],
+      }),
     prepareRequest(kind, request) {
       if (kind !== "toutiao.article" || !isRecord(request)) return request;
       const { profileDir: _ignoredProfile, ...safeRequest } = request;
@@ -158,7 +158,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     roots: () => workspace.status().roots,
     profiles: profileDirs,
     workflow,
-    log: (event, data) => diagnostics.write(event, { message: String(data.message ?? "") }),
+    log: (event, data) => diagnostics.write(event, toDiagnosticFields(data)),
   };
 
   const sessions = createSessionManager({
@@ -172,6 +172,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       workspaceRoot: workspace.status().root,
       readonly: workspace.status().readonly,
       profileRoots: profileRoots(target.mode),
+      libraryRoot: workspace.status().roots.library,
       lock: locks,
       clock,
       host: {
@@ -206,13 +207,31 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   });
 
   let backupController: AbortController | undefined;
+  const workspaceSerial = createSerialRunner();
+  const isContained = (parentDir: string, childPath: string) => {
+    const p =
+      process.platform === "win32"
+        ? path.resolve(parentDir).toLowerCase()
+        : path.resolve(parentDir);
+    const c =
+      process.platform === "win32"
+        ? path.resolve(childPath).toLowerCase()
+        : path.resolve(childPath);
+    const rel = path.relative(p, c);
+    return (
+      rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+    );
+  };
   const backup = {
     async start(output: string) {
       if (backupController) throw new AppError("gate.denied", "已有备份正在进行");
       const root = workspace.status().root;
-      const rel = path.relative(root, path.resolve(output));
-      if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
-        throw new AppError("input.invalid", "备份位置不能在写作文件夹内", { field: "output" });
+      const realRoot = await fs.realpath(root).catch(() => path.resolve(root));
+      const realOut = await fs.realpath(output).catch(() => path.resolve(output));
+      if (isContained(realRoot, realOut) || isContained(realOut, realRoot)) {
+        throw new AppError("input.invalid", "备份位置不能与写作文件夹互相包含", {
+          field: "output",
+        });
       }
       const stamp = clock.iso().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
       const dir = path.join(output, `zhizhang-backup-${stamp}`);
@@ -241,21 +260,23 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   };
 
   async function openWorkspace(root: string): Promise<WorkspaceStatus> {
-    await workflow.stopAll();
-    await sessions.dispose();
-    const status = await workspace.open(root);
-    if (!config.issue() && config.settings().workspaceRoot !== status.root) {
-      await config.setWorkspaceRoot(status.root);
-    }
-    opts.emit({ kind: "workspace.status", status });
-    if (status.readonly) {
-      opts.emit({
-        kind: "notice",
-        code: "storage.locked",
-        data: { readonly: true, ...(status.owner ? { owner: status.owner } : {}) },
-      });
-    }
-    return status;
+    return workspaceSerial("workspace-open", async () => {
+      await workflow.stopAll();
+      await sessions.dispose();
+      const status = await workspace.open(root);
+      if (!config.issue() && config.settings().workspaceRoot !== status.root) {
+        await config.setWorkspaceRoot(status.root);
+      }
+      opts.emit({ kind: "workspace.status", status });
+      if (status.readonly) {
+        opts.emit({
+          kind: "notice",
+          code: "storage.locked",
+          data: { readonly: true, ...(status.owner ? { owner: status.owner } : {}) },
+        });
+      }
+      return status;
+    });
   }
 
   const updates = (action: UpdateAction): Promise<UpdateStatus> | UpdateStatus => {

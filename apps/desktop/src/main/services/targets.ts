@@ -28,13 +28,17 @@ async function enrichWork(
     finalCount,
     pendingBible: bible?.pending.length ?? 0,
     profile: work.profile,
+    ...(work.scale ? { scale: work.scale } : {}),
     ...(work.tags ? { tags: work.tags } : {}),
     ...(work.pinned !== undefined ? { pinned: work.pinned } : {}),
     ...(work.archived !== undefined ? { archived: work.archived } : {}),
   };
 }
 
-export async function listTargets(roots: WorkspaceRoots): Promise<TargetItem[]> {
+export async function listTargets(
+  roots: WorkspaceRoots,
+  options?: { readonly?: boolean },
+): Promise<TargetItem[]> {
   if (!roots.fanqie) return [];
   const [works, { rows }] = await Promise.all([
     fanqie.listWorks(roots.fanqie),
@@ -54,11 +58,13 @@ export async function listTargets(roots: WorkspaceRoots): Promise<TargetItem[]> 
     })),
   ];
 
-  const workspaceRoot = path.dirname(roots.fanqie);
-  await atomicWrite(
-    path.join(workspaceRoot, WORKSPACE_META_DIR, "index.json"),
-    JSON.stringify({ format: FORMAT_VERSION, items }, null, 2),
-  ).catch(() => undefined);
+  if (!options?.readonly) {
+    const workspaceRoot = path.dirname(roots.fanqie);
+    await atomicWrite(
+      path.join(workspaceRoot, WORKSPACE_META_DIR, "index.json"),
+      JSON.stringify({ format: FORMAT_VERSION, items }, null, 2),
+    ).catch(() => undefined);
+  }
 
   return items;
 }
@@ -75,6 +81,7 @@ export async function describeTarget(target: Target, roots: WorkspaceRoots): Pro
       workPath: target.path,
       grade: meta.grade,
       profile: meta.profile,
+      scale: meta.scale,
       tags: meta.tags,
       pinned: meta.pinned,
       archived: meta.archived,
@@ -97,8 +104,23 @@ export async function describeTarget(target: Target, roots: WorkspaceRoots): Pro
   };
 }
 
+function isInsideWorkspace(workspaceRoot: string, entryPath: string): boolean {
+  const base =
+    process.platform === "win32"
+      ? path.resolve(workspaceRoot).toLowerCase()
+      : path.resolve(workspaceRoot);
+  const target =
+    process.platform === "win32" ? path.resolve(entryPath).toLowerCase() : path.resolve(entryPath);
+  const rel = path.relative(base, target);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
 export async function recentTargets(roots: WorkspaceRoots): Promise<TargetItem[]> {
-  const entries = await loadRecentTargets().catch(() => []);
+  if (!roots.fanqie) return [];
+  const workspaceRoot = path.dirname(roots.fanqie);
+  const entries = (await loadRecentTargets().catch(() => [])).filter((entry) =>
+    isInsideWorkspace(workspaceRoot, entry.path),
+  );
   const resolved = await Promise.all(
     entries.map((entry) =>
       isMode(entry.mode)

@@ -101,18 +101,23 @@ export const bool: Parser<boolean> = attach(
 export function lit<const L extends readonly string[]>(...values: L): Parser<L[number]> {
   return attach(
     (v, path = "$") => {
-      if (typeof v !== "string" || !values.includes(v)) {
+      const matched = typeof v === "string" ? values.find((item) => item === v) : undefined;
+      if (matched === undefined) {
         fail(path, `expected one of ${values.join("|")}`);
       }
-      return v as L[number];
+      return matched;
     },
     { schema: { type: "string", enum: [...values] } },
   );
 }
 
-/** 先按 parser 校验，再把结果映射为新值；JSON Schema 沿用原 parser。 */
+/** 先按 parser 校验，再把结果映射为新值；JSON Schema 与 optional 元数据沿用原 parser。 */
 export function map<T, U>(parser: Parser<T>, fn: (value: T) => U): Parser<U> {
-  return attach((v, path = "$") => fn(parser(v, path)), { schema: toJsonSchema(parser) });
+  const prev = parser[SCHEMA_META];
+  return attach((v, path = "$") => fn(parser(v, path)), {
+    optional: prev?.optional,
+    schema: prev?.schema ?? {},
+  });
 }
 
 export function arr<T>(item: Parser<T>, opts?: { max?: number }): Parser<T[]> {
@@ -169,21 +174,28 @@ export function obj<S extends Record<string, Parser<unknown>>>(
   };
   return attach(
     (v, path = "$") => {
-      if (typeof v !== "object" || v === null || Array.isArray(v)) {
+      if (!isRecord(v)) {
         fail(path, "expected object");
       }
-      const raw = v as Record<string, unknown>;
       if (opts.strict !== false) {
-        for (const key of Object.keys(raw)) {
-          if (!(key in shape)) {
+        for (const key of Object.keys(v)) {
+          if (!Object.hasOwn(shape, key)) {
             fail(`${path}.${key}`, `unknown key "${key}"`);
           }
         }
       }
       const out: Record<string, unknown> = {};
       for (const [key, parser] of Object.entries(shape)) {
-        const parsed = parser(raw[key], `${path}.${key}`);
-        if (parsed !== undefined) out[key] = parsed;
+        const rawVal = Object.hasOwn(v, key) ? v[key] : undefined;
+        const parsed = parser(rawVal, `${path}.${key}`);
+        if (parsed !== undefined) {
+          Object.defineProperty(out, key, {
+            value: parsed,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
       }
       return out as ObjResult<S>;
     },
@@ -209,12 +221,17 @@ export function nullable<T>(parser: Parser<T>): Parser<T | null> {
 export function record<T>(valParser: Parser<T>): Parser<Record<string, T>> {
   return attach(
     (v, path = "$") => {
-      if (typeof v !== "object" || v === null || Array.isArray(v)) {
+      if (!isRecord(v)) {
         fail(path, "expected record");
       }
       const out: Record<string, T> = {};
-      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-        out[k] = valParser(val, `${path}.${k}`);
+      for (const [k, val] of Object.entries(v)) {
+        Object.defineProperty(out, k, {
+          value: valParser(val, `${path}.${k}`),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
       }
       return out;
     },

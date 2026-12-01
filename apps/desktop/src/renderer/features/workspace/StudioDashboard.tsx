@@ -71,7 +71,7 @@ export function StudioDashboard({ item }: { item: TargetItem }) {
       .workbench("library.list", { libraryRoot })
       .then((res) => {
         if (!alive) return;
-        const sources = res.sources;
+        const sources = res.sources.filter((s) => !s.builtin);
         setLibraryStats({
           totalSources: sources.length,
           dissectedSources: sources.filter((s) => s.hasReport || s.cardCount > 0).length,

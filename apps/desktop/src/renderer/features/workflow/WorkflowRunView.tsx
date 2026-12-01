@@ -55,7 +55,8 @@ export function WorkflowRunView({
   const running = run.state === "running";
   const chapterAt = chapters.findIndex((c) => c.id === chapter);
   const chapterTitle = chapterAt >= 0 ? chapters[chapterAt].title : undefined;
-  const candidate = hasCandidate(run.kind) && Boolean(chapter);
+  const candidateKind = hasCandidate(run.kind);
+  const candidate = candidateKind && Boolean(chapter);
   const comparing = compare?.runId === run.id;
   const actions = runActions(run.state);
   const groups = progressGroups(run.kind);
@@ -172,15 +173,15 @@ export function WorkflowRunView({
               ? comparing
                 ? C.workflow.compareOpened
                 : C.workflow.decideCandidate
-              : C.workflow.decideGeneric}
+              : detail?.delivery?.summary || C.workflow.decideGeneric}
           </p>
           <div className="zz-row">
-            {candidate ? (
+            {candidateKind ? (
               <Button
                 variant="decide"
                 size="sm"
                 data-testid="workflow-compare"
-                disabled={comparing}
+                disabled={comparing || !detail || !candidate}
                 onClick={() =>
                   desktopStore.set({
                     compare: { target: run.target, runId: run.id, chapter },

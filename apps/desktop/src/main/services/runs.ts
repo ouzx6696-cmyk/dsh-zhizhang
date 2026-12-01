@@ -7,7 +7,7 @@ import path from "node:path";
 import { AppError, classify, type ErrorCode } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
-import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
+import { isReadableFormat } from "@zhizhang/core/paths";
 import type { RunRecord } from "@zhizhang/core/pipeline";
 import { isRecord } from "@zhizhang/core/schema";
 import type { RunDetail, RunSummary, Target } from "../../shared/views.js";

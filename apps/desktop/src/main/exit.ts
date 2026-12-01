@@ -27,6 +27,7 @@ export function guardUnload(window: BrowserWindow): void {
 export function registerQuitCleanup(
   steps: Array<[string, () => Promise<void> | void]>,
   onFailure: (step: string, error: unknown) => void,
+  shouldSkipForceExit?: () => boolean,
 ): void {
   let cleaned = false;
   app.on("will-quit", (event) => {
@@ -42,8 +43,12 @@ export function registerQuitCleanup(
       }
     })().finally(() => {
       cleaned = true;
-      // 窗口均已同意关闭、清理已完成；再走 app.quit() 时 Electron 不会再次结束进程（实测挂起），直接退出。
-      app.exit(0);
+      // 更新安装重启动作需由 Electron/updater 完成；正常退出时走 app.exit(0) 避免挂起。
+      if (shouldSkipForceExit?.()) {
+        app.quit();
+      } else {
+        app.exit(0);
+      }
     });
   });
 }

@@ -4,6 +4,7 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson, sha256 } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { arr, bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { StyleContractSchema } from "../bible/schemas.js";
 import type { StyleContract } from "../bible/types.js";
 import type { ClassifiedEdit, EditCategory } from "./classify.js";
 
@@ -52,18 +53,27 @@ const LearningStateSchema = obj({
   patterns: arr(LearningPatternSchema),
 });
 
-const StyleContractSchema = obj({
-  contract: str(),
-  rules: arr(
-    obj({
-      id: str({ min: 1 }),
-      condition: str(),
-      change: str(),
-      why: str(),
-    }),
-  ),
-  voiceSamples: arr(str()),
-});
+const BibleIndexSchema = obj(
+  {
+    format: str(),
+    hashes: obj({}, { strict: false }),
+  },
+  { strict: false },
+);
+
+async function updateStyleIndexHash(workPath: string, nextStyle: StyleContract): Promise<void> {
+  const indexPath = path.join(workPath, "bible", "index.json");
+  const existing = await readJson(indexPath, BibleIndexSchema).catch(() => undefined);
+  if (!existing) return;
+  const nextIndex = {
+    ...existing,
+    hashes: {
+      ...existing.hashes,
+      style: sha256(JSON.stringify(nextStyle)),
+    },
+  };
+  await atomicWrite(indexPath, JSON.stringify(nextIndex, null, 2));
+}
 
 const EMPTY_LEARNING: LearningState = { patterns: [] };
 const EMPTY_STYLE: StyleContract = { contract: "", rules: [], voiceSamples: [] };
@@ -124,7 +134,8 @@ export function createLearningStore(lock: LockService) {
             { before: edit.before, after: edit.after, chapter: meta.chapter },
           ];
           const reached = nextCount >= PROMOTE_THRESHOLD;
-          const shouldPromote = !meta.proposeOnly && !prev.promoted && reached;
+          const shouldPromote =
+            !meta.proposeOnly && prev.status !== "dismissed" && !prev.promoted && reached;
           const nextStatus: LearningStatus =
             prev.status === "dismissed"
               ? "dismissed"
@@ -170,6 +181,7 @@ export function createLearningStore(lock: LockService) {
         }
         const nextStyle: StyleContract = { ...style, rules };
         await atomicWrite(stylePath(workPath), JSON.stringify(nextStyle, null, 2));
+        await updateStyleIndexHash(workPath, nextStyle);
       }
 
       return { state: nextState, promotedRules };
@@ -211,7 +223,9 @@ export function createLearningStore(lock: LockService) {
                 { id, condition: target.condition, change: target.change, why: target.why },
               ]
           : style.rules.filter((r) => r.id !== id);
-      await atomicWrite(stylePath(workPath), JSON.stringify({ ...style, rules }, null, 2));
+      const nextStyle: StyleContract = { ...style, rules };
+      await atomicWrite(stylePath(workPath), JSON.stringify(nextStyle, null, 2));
+      await updateStyleIndexHash(workPath, nextStyle);
       return { state: nextState, rules };
     });
   }

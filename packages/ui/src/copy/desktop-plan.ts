@@ -33,8 +33,6 @@ export const DESKTOP_PLAN_COPY = {
     conflictLabel: "冲突",
     hookLabel: "钩子",
     emotionLabel: "情绪",
-    entitiesLabel: "出场",
-    threadsLabel: "伏笔",
     fieldVolumeNum: "卷号",
     fieldTitle: "名称",
     fieldSummary: "核心梗概",

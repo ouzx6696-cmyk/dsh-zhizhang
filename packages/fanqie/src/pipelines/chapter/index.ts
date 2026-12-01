@@ -12,8 +12,15 @@ import {
   type PipelineDefinition,
 } from "@zhizhang/core/pipeline";
 import { createBibleStore } from "../../bible/store.js";
+import { formatInspectHintsForReview, inspectChapterText } from "../../domain/inspect.js";
 import { prepareChapterContext, stitchContinuation, verifyLockedPrefix } from "./prepare.js";
-import { beatsFromBrief, draftCountForGrade, gateDraft, routeForBranch } from "./rules.js";
+import {
+  beatsFromBrief,
+  countChineseWords,
+  draftCountForGrade,
+  gateDraft,
+  routeForBranch,
+} from "./rules.js";
 import {
   ChapterPipelineReq,
   type ChapterPipelineState,
@@ -53,7 +60,7 @@ export const chapterPipeline: PipelineDefinition<
       state: {},
       clock,
       lock,
-      budget: env.budget,
+      contextTokens: env.contextTokens,
       profileId: env.profileId,
       profile: env.profile,
       profileRoots: env.profileRoots,
@@ -88,26 +95,39 @@ export const chapterPipeline: PipelineDefinition<
       ctx.request.grade ?? prepared.grade,
       ctx.request.golden === "true",
     );
-    const rawDrafts = await runner.fanOut(draftStage, packet);
-    const drafts = prepared.existingPrefix
-      ? rawDrafts.map((draft) =>
-          stitchContinuation(
+    const baselineWords = prepared.existingPrefix
+      ? countChineseWords(prepared.existingPrefix)
+      : undefined;
+    const rawDraftEntries = runner.fanOutEntries
+      ? await runner.fanOutEntries(draftStage, packet)
+      : (await runner.fanOut(draftStage, packet)).map((value, branchIndex) => ({
+          branchIndex,
+          value,
+        }));
+    const draftEntries = prepared.existingPrefix
+      ? rawDraftEntries.map((entry) => ({
+          branchIndex: entry.branchIndex,
+          value: stitchContinuation(
             prepared.existingPrefix ?? "",
-            draft,
+            entry.value,
             prepared.existingTitle ?? ctx.request.chapterId,
           ),
-        )
-      : rawDrafts;
+        }))
+      : rawDraftEntries;
 
-    // 3. gate（篇幅 / 占位符 / 禁区项）
+    // 3. gate（篇幅 / 占位符 / 禁区项 / 续写增量）
     const gateResults = await runner.local("gate", async () => {
-      const reports = drafts.map((draft, idx) => {
-        const route = routeForBranch(idx, totalBranches);
+      const reports = draftEntries.map((entry) => {
+        const route = routeForBranch(entry.branchIndex, totalBranches);
         return {
-          idx,
-          draft,
+          idx: entry.branchIndex,
+          draft: entry.value,
           routeLabel: route?.label ?? "标准直出",
-          report: gateDraft(draft, { targetWords: prepared.targetWords }),
+          report: gateDraft(entry.value, {
+            targetWords: prepared.targetWords,
+            baselineWords,
+            pace: prepared.pace,
+          }),
         };
       });
       const passing = reports.filter((r) => r.report.passed);
@@ -147,7 +167,7 @@ export const chapterPipeline: PipelineDefinition<
       gateResults.length > 1
         ? gateResults
             .filter((_, i) => i !== primaryIdx)
-            .map((entry, _altPos) => {
+            .map((entry) => {
               const origPos = gateResults.indexOf(entry);
               return {
                 title: entry.draft.title,
@@ -162,6 +182,9 @@ export const chapterPipeline: PipelineDefinition<
         : [];
 
     ctx.state.currentDraft = chosen;
+    ctx.state.mechanicalHints = formatInspectHintsForReview(
+      inspectChapterText(chosen.body, { pace: prepared.pace }),
+    );
 
     // 5. 一次合并审读（连续性 + 读者体验）+ 最多 1 轮精准修稿与复审
     let editorPass = false;
@@ -191,7 +214,11 @@ export const chapterPipeline: PipelineDefinition<
         };
       } else {
         const revisedGate = await runner.local("gate-revise-1", async () =>
-          gateDraft(revised, { targetWords: prepared.targetWords }),
+          gateDraft(revised, {
+            targetWords: prepared.targetWords,
+            baselineWords,
+            pace: prepared.pace,
+          }),
         );
         if (!revisedGate.passed) {
           latestReview = {
@@ -211,6 +238,9 @@ export const chapterPipeline: PipelineDefinition<
           chosen = revised;
           chosenGate = revisedGate;
           ctx.state.currentDraft = chosen;
+          ctx.state.mechanicalHints = formatInspectHintsForReview(
+            inspectChapterText(chosen.body, { pace: prepared.pace }),
+          );
           latestReview = await runner.stage(makeReviewStage(2), packet);
           if (latestReview.verdict === "pass" && latestReview.issues.length === 0) {
             editorPass = true;

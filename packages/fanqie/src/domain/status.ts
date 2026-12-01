@@ -18,11 +18,15 @@ export function assertCanFinalize(opts: {
   requireEditorPass: boolean;
   editorPass?: boolean;
   editorRejections?: number;
+  reviewVerdict?: "pass" | "revise" | "reject";
 }): void {
   if (opts.status !== "reviewed") {
     throw new AppError("gate.denied", "章节需先完成审读并处于已审状态才能定稿", {
       status: opts.status,
     });
+  }
+  if (opts.reviewVerdict === "reject") {
+    throw new AppError("gate.denied", "当前章节审读结论为退回重写，无法直接定稿");
   }
   if (opts.requireEditorPass && !opts.editorPass) {
     throw new AppError("gate.denied", "当前作品要求编辑通过后才能定稿");

@@ -12,34 +12,71 @@ import zlib from "node:zlib";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_TEXT_CHARS = 80_000;
 
-function publicAddress(address: string): boolean {
-  const ip = address.toLowerCase().replace(/^::ffff:/, "");
-  if (isIP(ip) === 4) {
-    const [a, b, c] = ip.split(".").map(Number);
-    return !(
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      a >= 224 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && (b === 168 || b === 0)) ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-      (a === 203 && b === 0 && c === 113)
-    );
+function expandIpv6(raw: string): string | null {
+  let addr = raw.toLowerCase();
+  const v4Tail = addr.lastIndexOf(":");
+  if (v4Tail !== -1 && addr.includes(".")) {
+    const v4 = addr.slice(v4Tail + 1);
+    if (isIP(v4) !== 4) return null;
+    const nums = v4.split(".").map(Number);
+    const hi = ((nums[0] << 8) | nums[1]).toString(16).padStart(4, "0");
+    const lo = ((nums[2] << 8) | nums[3]).toString(16).padStart(4, "0");
+    addr = `${addr.slice(0, v4Tail)}:${hi}:${lo}`;
   }
-  return (
-    isIP(ip) === 6 &&
-    /^[23]/.test(ip) &&
-    !ip.startsWith("2001:db8:") &&
-    !ip.startsWith("2001:0:") &&
-    !ip.startsWith("2002:")
+  const halves = addr.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+  const right = halves[1] ? halves[1].split(":").filter(Boolean) : [];
+  const fill = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (fill < 0 || (halves.length === 1 && left.length !== 8)) return null;
+  const groups = [...left, ...Array<string>(fill).fill("0"), ...right].map((g) =>
+    g.padStart(4, "0"),
+  );
+  return groups.length === 8 ? groups.join(":") : null;
+}
+
+function publicIpv4(ip: string): boolean {
+  const [a, b, c] = ip.split(".").map(Number);
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113)
   );
 }
 
+function publicAddress(address: string): boolean {
+  const ip = address.toLowerCase().replace(/^::ffff:/, "");
+  if (isIP(ip) === 4) return publicIpv4(ip);
+  if (isIP(ip) !== 6) return false;
+  const expanded = expandIpv6(ip);
+  if (!expanded) return false;
+  if (expanded.startsWith("0000:0000:0000:0000:0000:")) {
+    const v4Part = expanded.slice(25);
+    const [hi, lo] = v4Part.split(":").map((h) => Number.parseInt(h, 16));
+    const v4 = `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+    return v4 !== "0.0.0.0" && v4 !== "0.0.0.1" && publicIpv4(v4);
+  }
+  const firstGroup = expanded.slice(0, 4);
+  const firstByte = Number.parseInt(firstGroup.slice(0, 2), 16);
+  // 2000::/3 Global Unicast only, excluding 2001:0000::/32 (Teredo), 2001:0db8::/32 (Docs),
+  // 2001:0010::/28 & 2001:0020::/28 (ORCHID), and 2002::/16 (6to4).
+  if ((firstByte & 0xe0) !== 0x20) return false;
+  if (expanded.startsWith("2001:0000:")) return false;
+  if (expanded.startsWith("2001:0db8:")) return false;
+  if (expanded.startsWith("2001:001") || expanded.startsWith("2001:002")) return false;
+  if (expanded.startsWith("2002:")) return false;
+  return true;
+}
+
 /** 校验接口地址仅解析到公网 IP，阻止云端或共享部署访问本机、内网或云元数据地址。 */
-export async function assertPublicEndpoint(baseUrl: string): Promise<void> {
+export async function assertPublicEndpoint(baseUrl: string): Promise<LookupAddress> {
   let url: URL;
   try {
     url = new URL(baseUrl);
@@ -52,7 +89,7 @@ export async function assertPublicEndpoint(baseUrl: string): Promise<void> {
     });
   }
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = isIP(hostname)
+  const addresses: LookupAddress[] = isIP(hostname)
     ? [{ address: hostname, family: isIP(hostname) }]
     : await lookup(hostname, { all: true }).catch(() => []);
   if (addresses.length === 0 || addresses.some((item) => !publicAddress(item.address))) {
@@ -60,6 +97,7 @@ export async function assertPublicEndpoint(baseUrl: string): Promise<void> {
       field: "baseUrl",
     });
   }
+  return addresses[0];
 }
 
 function normalizeCharset(raw: string): string {
@@ -146,7 +184,12 @@ export async function readSource(
   signal?: AbortSignal,
   clock: Clock = systemClock,
 ): Promise<{ url: string; date: string; text: string }> {
-  let url = new URL(input);
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    throw new AppError("input.invalid", "资料链接格式无效", { field: "url" });
+  }
   for (let redirects = 0; redirects < 6; redirects++) {
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
       throw new AppError("input.invalid", "资料链接须为不含登录信息的 HTTP(S) 地址", {
@@ -189,7 +232,11 @@ export async function readSource(
           const location = status >= 300 && status < 400 ? response.headers.location : undefined;
           if (location !== undefined) {
             response.destroy();
-            resolve({ location: new URL(location, url).href });
+            try {
+              resolve({ location: new URL(location, url).href });
+            } catch {
+              reject(new AppError("input.invalid", "资料网站重定向地址无效", { field: "url" }));
+            }
             return;
           }
           if (status < 200 || status >= 300) {

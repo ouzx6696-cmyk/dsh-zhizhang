@@ -27,14 +27,23 @@ console.log(
   `运行自动化测试：单元测试 ${unitTests.length} 份，引擎集成测试 ${engineTests.length} 份`,
 );
 
-const res = spawnSync(process.execPath, ["--test", ...allTests], {
-  cwd: ROOT,
-  stdio: "inherit",
-  env: process.env,
-});
-
-if (res.error) {
-  console.error(`执行失败 (${process.execPath}): ${res.error.message}`);
-  process.exit(1);
+const cacheParent = path.join(ROOT, "apps", "desktop", "node_modules", ".cache");
+fs.mkdirSync(cacheParent, { recursive: true });
+const sharedCacheDir = fs.mkdtempSync(path.join(cacheParent, "run-"));
+let exitCode;
+try {
+  const res = spawnSync(process.execPath, ["--test", ...allTests], {
+    cwd: ROOT,
+    stdio: "inherit",
+    env: { ...process.env, ZHIZHANG_TEST_CACHE: sharedCacheDir },
+  });
+  if (res.error) {
+    console.error(`执行失败 (${process.execPath}): ${res.error.message}`);
+    exitCode = 1;
+  } else {
+    exitCode = res.status ?? 1;
+  }
+} finally {
+  fs.rmSync(sharedCacheDir, { recursive: true, force: true });
 }
-process.exit(res.status ?? 1);
+process.exit(exitCode);

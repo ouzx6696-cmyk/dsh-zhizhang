@@ -1,13 +1,14 @@
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock } from "@zhizhang/core/pipeline";
 import type { ChapterRecord, EntityHit, MemoryRollup, StateEntry } from "../bible/types.js";
+import type { BookPace } from "../domain/pace.js";
 
 export type PreviousTextMode = { kind: "full"; maxChars: number } | { kind: "tail"; chars: number };
 
 export interface BookPlanContext {
   title?: string;
   genre?: string;
-  pace?: "fast" | "steady" | "slow";
+  pace?: BookPace;
   readerPromise?: string;
   coreConflict?: string;
   currentVolume?: {

@@ -3,7 +3,7 @@ import { Download, Maximize2, Minimize2, PanelRight, RotateCcw } from "lucide-re
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton, Menu } from "@zhizhang/ui/primitives";
-import type { ExportFormat, TargetItem } from "../../../shared/views";
+import type { ExportRequest, TargetItem } from "../../../shared/views";
 import { desktop } from "../../state/desktop";
 import { desktopStore, sameTarget, useDesktop } from "../../state/store";
 import { triggerWebDownload } from "../../state/web-bridge";
@@ -12,15 +12,18 @@ import { hasCandidate, requestField } from "../workflow/workflow-model";
 
 const set = desktopStore.set;
 
-async function exportAs(format: ExportFormat) {
+async function exportAs(request: ExportRequest) {
   const target = desktopStore.get().selected?.target;
   if (!target) return;
-  const result = await desktop.exportFile(target, { format });
+  const result = await desktop.exportFile(target, request);
   if (!result) return;
   if ("copied" in result) {
     if (result.content !== undefined) {
+      if (!navigator.clipboard?.writeText) {
+        notify({ tone: "warning", text: C.topbar.copyFailed });
+        return;
+      }
       try {
-        if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
         await navigator.clipboard.writeText(result.content);
       } catch {
         notify({ tone: "warning", text: C.topbar.copyFailed });
@@ -40,7 +43,7 @@ async function exportAs(format: ExportFormat) {
 }
 
 /**
- * 中栏极简顶条：面包屑 + 单稿/对照 切换（存在待裁决候选稿时显示）+ 采纳撤销条 + 专注模式（Ctrl .）+ 导出 + 右栏开关。
+ * 中栏极简顶条：面包屑 + 单稿/对照 切换（存在待裁决候选稿时显示）+ 采纳撤销条 + 专注模式（Ctrl+\）+ 导出 + 右栏开关。
  */
 export function CenterBar({ item }: { item: TargetItem }) {
   const focus = useDesktop((s) => s.focus);
@@ -58,8 +61,38 @@ export function CenterBar({ item }: { item: TargetItem }) {
       sameTarget(r.target, item.target) && r.state === "awaiting-author" && hasCandidate(r.kind),
   );
   const comparing = Boolean(compare && sameTarget(compare.target, item.target));
-  const formats: ExportFormat[] =
-    item.target.mode === "toutiao" ? ["md", "txt", "copy"] : ["txt", "docx", "copy"];
+  const exportOptions: Array<{ id: string; label: string; request: ExportRequest }> =
+    item.target.mode === "toutiao"
+      ? [
+          { id: "md", label: C.topbar.exportFormat.md, request: { format: "md" } },
+          {
+            id: "md-delivery",
+            label: C.topbar.exportFormat.mdDelivery,
+            request: { format: "md", includeDelivery: true },
+          },
+          { id: "txt", label: C.topbar.exportFormat.txt, request: { format: "txt" } },
+          { id: "copy", label: C.topbar.exportFormat.copy, request: { format: "copy" } },
+        ]
+      : [
+          { id: "txt", label: C.topbar.exportFormat.txt, request: { format: "txt" } },
+          {
+            id: "txt-chinese",
+            label: C.topbar.exportFormat.txtChinese,
+            request: { format: "txt", numberFormat: "chinese" },
+          },
+          {
+            id: "txt-preview",
+            label: C.topbar.exportFormat.txtPreview,
+            request: { format: "txt", finalOnly: false, preview: true },
+          },
+          { id: "docx", label: C.topbar.exportFormat.docx, request: { format: "docx" } },
+          {
+            id: "docx-chinese",
+            label: C.topbar.exportFormat.docxChinese,
+            request: { format: "docx", numberFormat: "chinese" },
+          },
+          { id: "copy", label: C.topbar.exportFormat.copy, request: { format: "copy" } },
+        ];
 
   const openCompareMode = () => {
     if (!awaitingRun) return;
@@ -176,7 +209,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
           </div>
         ) : null}
 
-        {view === "writing" ? (
+        {view === "writing" || zenMode ? (
           <Button
             size="xs"
             variant="ghost"
@@ -209,10 +242,10 @@ export function CenterBar({ item }: { item: TargetItem }) {
             <Menu
               label={C.topbar.export}
               className="zz-menu--end"
-              items={formats.map((format) => ({
-                id: format,
-                label: C.topbar.exportFormat[format],
-                onSelect: () => exportAs(format).catch(notifyError),
+              items={exportOptions.map((opt) => ({
+                id: opt.id,
+                label: opt.label,
+                onSelect: () => exportAs(opt.request).catch(notifyError),
               }))}
               onClose={() => setExportOpen(false)}
             />

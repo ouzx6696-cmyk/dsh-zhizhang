@@ -9,6 +9,7 @@ import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
 import {
   deleteUserAssetFile,
   forkBuiltinProfile,
+  invalidateProfileCache,
   listUserProfiles,
   readUserAssetFile,
   saveUserAssetFile,
@@ -62,7 +63,7 @@ async function builtinIds(dirs: ProfileDirs, m: Mode): Promise<string[]> {
     .sort();
 }
 
-async function activeProfile(dirs: ProfileDirs, m: Mode): Promise<string> {
+export async function readActiveProfile(dirs: ProfileDirs, m: Mode): Promise<string> {
   const raw = await readTextIfExists(path.join(dirs.userDir, m, "active.json"));
   if (raw === undefined) return "default";
   try {
@@ -72,6 +73,8 @@ async function activeProfile(dirs: ProfileDirs, m: Mode): Promise<string> {
     return "default";
   }
 }
+
+const activeProfile = readActiveProfile;
 
 /** 解析方案所在目录：作者方案优先，其次内置。 */
 async function locate(
@@ -189,6 +192,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
       path.join(dirs.userDir, input.mode, "active.json"),
       JSON.stringify({ profile: input.profile }),
     );
+    invalidateProfileCache();
     return { profile: input.profile };
   },
 
@@ -211,6 +215,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
     for (const file of input.files ?? []) {
       await saveUserAssetFile(dirs.userDir, input.mode, id, safeSegment(file.id, "id"), file.text);
     }
+    invalidateProfileCache();
     return { profile: id };
   },
 
@@ -226,6 +231,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
       safeSegment(input.id, "id"),
       input.text,
     );
+    invalidateProfileCache();
     return { saved: true };
   },
 
@@ -235,9 +241,12 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
     const file = safeSegment(input.id, "id");
     const original = await baseText(dirs, input.mode, dir, file);
     if (original === undefined) {
-      return { reset: await deleteUserAssetFile(dirs.userDir, input.mode, input.profile, file) };
+      const reset = await deleteUserAssetFile(dirs.userDir, input.mode, input.profile, file);
+      invalidateProfileCache();
+      return { reset };
     }
     await saveUserAssetFile(dirs.userDir, input.mode, input.profile, file, original);
+    invalidateProfileCache();
     return { reset: true };
   },
 
@@ -251,6 +260,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
       name: input.name,
       ...(input.note !== undefined ? { note: input.note } : {}),
     });
+    invalidateProfileCache();
     return { profile: input.profile };
   },
 
@@ -266,6 +276,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
         JSON.stringify({ profile: "default" }),
       );
     }
+    invalidateProfileCache();
     return { deleted: true };
   },
 };

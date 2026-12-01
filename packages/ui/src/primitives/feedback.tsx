@@ -3,18 +3,14 @@ import {
   cx,
   dialogClasses,
   emptyClasses,
-  kbdClasses,
   noticeClasses,
-  progressRailClasses,
   skeletonClasses,
   spinnerClasses,
   statusChipClasses,
   tagClasses,
   type DialogProps,
   type EmptyProps,
-  type KbdProps,
   type NoticeProps,
-  type ProgressRailProps,
   type SkeletonProps,
   type SpinnerProps,
   type StatusChipProps,
@@ -71,29 +67,31 @@ export function Dialog({
         }
       }}
     >
-      {closeLabel ? (
-        <header className="zz-dialog__header">
-          <h2 className="zz-dialog__title">{title}</h2>
-          <button
-            type="button"
-            className="zz-icon-btn zz-btn--ghost zz-icon-btn--sm zz-dialog__close"
-            aria-label={closeLabel}
-            onClick={onClose}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M6 6l12 12M18 6L6 18"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </header>
-      ) : null}
-      {description ? <p className="zz-dialog__desc">{description}</p> : null}
-      {children}
-      {footer ? <footer className="zz-dialog__footer">{footer}</footer> : null}
+      <div className="zz-dialog__surface">
+        {closeLabel ? (
+          <header className="zz-dialog__header">
+            <h2 className="zz-dialog__title">{title}</h2>
+            <button
+              type="button"
+              className="zz-icon-btn zz-btn--ghost zz-icon-btn--sm zz-dialog__close"
+              aria-label={closeLabel}
+              onClick={onClose}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M6 6l12 12M18 6L6 18"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </header>
+        ) : null}
+        {description ? <p className="zz-dialog__desc">{description}</p> : null}
+        {children}
+        {footer ? <footer className="zz-dialog__footer">{footer}</footer> : null}
+      </div>
     </dialog>
   );
 }
@@ -207,36 +205,4 @@ export function Skeleton({ variant = "text", width, height, lines = 1, className
 
 export function Spinner({ size = "md", label = "加载中", className }: SpinnerProps) {
   return <span role="status" aria-label={label} className={spinnerClasses({ size, className })} />;
-}
-
-export function ProgressRail({ steps, current, label, className }: ProgressRailProps) {
-  const total = Math.max(steps.length, 1);
-  const clamped = Math.min(Math.max(current + 1, 0), total);
-  const percent = Math.round((clamped / total) * 100);
-
-  return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={total}
-      aria-valuenow={clamped}
-      className={progressRailClasses({ className })}
-    >
-      <div className="zz-progress-rail__fill" style={{ width: `${percent}%` }} />
-    </div>
-  );
-}
-
-export function Kbd({ keys, className }: KbdProps) {
-  const list = Array.isArray(keys) ? keys : [keys];
-  return (
-    <span className={cx("zz-kbd-group", className)}>
-      {list.map((key, index) => (
-        <kbd key={`${index}-${key}`} className={kbdClasses()}>
-          {key}
-        </kbd>
-      ))}
-    </span>
-  );
 }

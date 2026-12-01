@@ -1,1 +1,8 @@
-export { createWorkLayout, readWorkMeta, WorkMetaSchema, type WorkMeta } from "./work.js";
+export {
+  createWorkLayout,
+  readWorkMeta,
+  WORK_SCALES,
+  WorkMetaSchema,
+  type WorkMeta,
+  type WorkScale,
+} from "./work.js";

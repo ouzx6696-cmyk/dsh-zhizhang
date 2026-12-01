@@ -10,10 +10,13 @@ export const CONTENT_SECURITY_POLICY = [
   "font-src 'self' data:", // Vite inlines small woff2 subsets as data: URLs
   "img-src 'self' data:",
   "connect-src 'self'",
+  "form-action 'none'",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-src 'none'",
 ].join("; ");
+
+export const WEB_CONTENT_SECURITY_POLICY = `${CONTENT_SECURITY_POLICY}; frame-ancestors 'none'`;
 
 export const DEV_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
   "connect-src 'self'",

@@ -1,14 +1,14 @@
 {
   "fanqie.book.concept": {
     "take": [
-      { "file": "overview.md", "maxChars": 2400 },
-      { "file": "genres.md", "maxChars": 4400 },
-      { "file": "plan-foundation.md", "maxChars": 3000 }
+      { "file": "overview.md", "maxChars": 2600 },
+      { "file": "genres.md", "maxChars": 4800 },
+      { "file": "plan-foundation.md", "maxChars": 3800 }
     ]
   },
   "fanqie.book.structure": {
     "take": [
-      { "file": "plan-structure.md", "maxChars": 3800 },
+      { "file": "plan-structure.md", "maxChars": 4500 },
       {
         "file": "platform.md",
         "sections": ["二、开篇与前段要交出什么"],
@@ -16,16 +16,16 @@
       }
     ]
   },
-  "fanqie.book.outline": { "take": [{ "file": "plan-outline.md", "maxChars": 2800 }] },
+  "fanqie.book.outline": { "take": [{ "file": "plan-outline.md", "maxChars": 3400 }] },
   "fanqie.chapter.beats": {
     "take": [
-      { "file": "scene.md", "maxChars": 2200 },
-      { "file": "rhythm.md", "maxChars": 2000 }
+      { "file": "scene.md", "maxChars": 2800 },
+      { "file": "rhythm.md", "maxChars": 2800 }
     ]
   },
   "fanqie.chapter.draft": {
     "take": [
-      { "file": "write-chapter.md", "maxChars": 2200 },
+      { "file": "write-chapter.md", "maxChars": 2600 },
       {
         "file": "prose.md",
         "sections": ["一、写前：三条习惯", "四、一阶与二阶 AI 腔双层诊断对照"],
@@ -34,8 +34,8 @@
       {
         "file": "examples-write.md",
         "sections": ["附：番茄快爽核心手艺片段走读与移动端自检"],
-        "maxChars": 1600,
-        "when": { "pace": "fast" }
+        "maxChars": 2800,
+        "when": { "pace": ["fast", "layered"] }
       },
       {
         "file": "examples-write.md",
@@ -44,7 +44,7 @@
           "四、高潮有结果，读者没收到",
           "五、安静章保留心理，不硬加戏"
         ],
-        "maxChars": 1600,
+        "maxChars": 1800,
         "when": { "pace": ["steady", "slow"] }
       }
     ]
@@ -58,7 +58,7 @@
           "一、四类硬伤（对应 `kind: \"continuity\"`）",
           "二、L1–L3：按阅读损失定位（对应 `kind: \"reader\"`）"
         ],
-        "maxChars": 2400
+        "maxChars": 3200
       }
     ]
   },
@@ -71,20 +71,20 @@
           "二、L1–L3：按阅读损失定位（对应 `kind: \"reader\"`）",
           "三、统一 JSON 回报口径"
         ],
-        "maxChars": 2400
+        "maxChars": 3200
       },
       {
         "file": "edit.md",
         "sections": ["四、番茄快爽与打脸文五项专属审改"],
-        "maxChars": 800,
-        "when": { "pace": "fast" }
+        "maxChars": 1000,
+        "when": { "pace": ["fast", "layered"] }
       },
       { "file": "continuity.md", "maxChars": 1400 }
     ]
   },
   "fanqie.chapter.revise": {
     "take": [
-      { "file": "revise.md", "maxChars": 1800 },
+      { "file": "revise.md", "maxChars": 2200 },
       {
         "file": "prose.md",
         "sections": ["四、一阶与二阶 AI 腔双层诊断对照", "三、误杀防护：这些不改"],
@@ -93,5 +93,11 @@
     ]
   },
   "fanqie.ledger.extract": { "take": [{ "file": "continuity.md", "maxChars": 2200 }] },
+  "fanqie.health": {
+    "take": [
+      { "file": "continuity.md", "maxChars": 2200 },
+      { "file": "platform.md", "maxChars": 3800 }
+    ]
+  },
   "library.dissect": { "take": [{ "file": "library.md", "maxChars": 2600 }] }
 }

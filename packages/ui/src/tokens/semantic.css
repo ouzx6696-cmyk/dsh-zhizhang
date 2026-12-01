@@ -38,6 +38,7 @@
   --zz-accent-hover: var(--zz-raw-accent-night-hover);
   --zz-accent-2: var(--zz-raw-accent-night-2);
   --zz-on-accent: var(--zz-raw-accent-ink-night);
+  --zz-highlight: var(--zz-raw-highlight-night);
   --zz-glass: var(--zz-raw-glass-night);
   --zz-focus: var(--zz-accent);
   --zz-soft-mix: 14%;
@@ -90,6 +91,7 @@
   --zz-accent-hover: var(--zz-raw-accent-day-hover);
   --zz-accent-2: var(--zz-raw-accent-day-2);
   --zz-on-accent: var(--zz-raw-accent-ink);
+  --zz-highlight: var(--zz-raw-highlight-day);
   --zz-glass: var(--zz-raw-glass-day);
   --zz-focus: var(--zz-accent);
   --zz-soft-mix: 11%;
@@ -121,8 +123,6 @@
   --zz-accent-line: color-mix(in srgb, var(--zz-accent) 32%, transparent);
   --zz-accent-grad: linear-gradient(var(--zz-accent), var(--zz-accent-2));
   --zz-accent-glow: 0 1px 2px var(--zz-hover);
-  /* 点睛色：当前章序号、当前导航图标等极少量强调 */
-  --zz-highlight: var(--zz-decide);
   --zz-decide-glow:
     0 1px 0 var(--zz-decide-inset) inset,
     0 6px 14px -4px color-mix(in srgb, var(--zz-decide) 45%, transparent);
@@ -249,6 +249,7 @@
     --zz-decide-fill: Highlight;
     --zz-on-decide: HighlightText;
     --zz-run: LinkText;
+    --zz-highlight: LinkText;
     --zz-ok: CanvasText;
     --zz-warn: CanvasText;
     --zz-bad: CanvasText;

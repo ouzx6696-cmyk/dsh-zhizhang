@@ -8,7 +8,9 @@ export interface Hunk {
 export function splitSentences(paragraph: string): string[] {
   const trimmed = paragraph.trim();
   if (!trimmed) return [];
-  const matches = trimmed.match(/[^。！？!?；;…]+[。！？!?；;…]*[”」\x22\x27]?/g);
+  const matches = trimmed.match(
+    /(?:…+(?!\s|$|[”’」\x22\x27])|[^。！？!?；;…])+(?:[。！？!?；;]|…+)*[”’」\x22\x27]*/g,
+  );
   if (!matches) return [trimmed];
   return matches.map((s) => s.trim()).filter(Boolean);
 }
@@ -38,7 +40,7 @@ function jaccardSimilarity(a: string, b: string): number {
 }
 
 function hasDialogue(text: string): boolean {
-  return /[“”「」]/.test(text);
+  return /[“”「」]|["'][^"'\n]{2,}["']/.test(text);
 }
 
 function inferPairedKind(before: string, after: string): Hunk["kind"] {

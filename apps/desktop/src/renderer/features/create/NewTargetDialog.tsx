@@ -13,12 +13,18 @@ import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
 
 type Grade = EngineSettings["grade"];
+type WorkScale = "short" | "medium" | "long";
 type FanqieCreateMode = "new" | "import";
 type LegacySourceKind = "single_txt" | "folder";
 type LegacyChapterStatus = "drafted" | "final";
 type LegacyPreview = NonNullable<Awaited<ReturnType<typeof previewLegacyWork>>>;
 
 const GRADES: readonly Grade[] = ["economy", "standard", "premium"];
+const SCALES: ReadonlyArray<{ value: WorkScale; label: string }> = [
+  { value: "short", label: C.create.scaleShort },
+  { value: "medium", label: C.create.scaleMedium },
+  { value: "long", label: C.create.scaleLong },
+];
 
 /** 新作品 / 导入旧书接管 / 新文章：本地建目录，不经模型。 */
 export function NewTargetDialog({ kind }: { kind: CreateKind }) {
@@ -26,6 +32,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const [mode, setMode] = useState<FanqieCreateMode>("new");
   const [title, setTitle] = useState("");
   const [premise, setPremise] = useState("");
+  const [scale, setScale] = useState<WorkScale>("long");
   const [sourceKind, setSourceKind] = useState<LegacySourceKind>("single_txt");
   const [sourcePath, setSourcePath] = useState("");
   const [chapterStatus, setChapterStatus] = useState<LegacyChapterStatus>("drafted");
@@ -67,7 +74,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
           chapterStatus,
         });
       } else if (fanqie) {
-        await createWork({ title: title.trim(), premise, grade });
+        await createWork({ title: title.trim(), premise, grade, scale });
       } else {
         await createArticle({ genre: genre.trim(), driver: driver.trim() });
       }
@@ -204,14 +211,23 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
               ) : null}
             </>
           ) : (
-            <TextField
-              label={C.create.premise}
-              value={premise}
-              onChange={setPremise}
-              testId="new-work-premise"
-              multiline
-              placeholder={C.create.premiseHint}
-            />
+            <>
+              <TextField
+                label={C.create.premise}
+                value={premise}
+                onChange={setPremise}
+                testId="new-work-premise"
+                multiline
+                placeholder={C.create.premiseHint}
+              />
+              <Segmented<WorkScale>
+                label={C.create.scale}
+                testId="new-work-scale"
+                value={scale}
+                options={[...SCALES]}
+                onChange={setScale}
+              />
+            </>
           )}
           <Segmented<Grade>
             label={C.create.grade}

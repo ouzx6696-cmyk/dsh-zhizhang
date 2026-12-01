@@ -16,7 +16,11 @@ export interface LockService {
   write<T>(resource: ResourceKey, fn: () => Promise<T>, opts?: { wait?: number }): Promise<T>;
   serial<T>(key: string, fn: () => Promise<T>): Promise<T>;
   inspectStale(root: string, opts?: InspectStaleLocksOptions): Promise<StaleLock[]>;
-  clearStale(lock: StaleLock, confirm: AuthorConfirmation): Promise<void>;
+  clearStale(
+    lock: StaleLock,
+    confirm: AuthorConfirmation,
+    allowedRoots?: readonly string[],
+  ): Promise<void>;
 }
 
 export function createLockService(clock: Clock): LockService {

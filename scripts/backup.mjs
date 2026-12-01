@@ -12,7 +12,6 @@ import {
   readlink,
   realpath,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -70,7 +69,8 @@ async function makeBackup(sources, output) {
     await realpath(path.dirname(path.resolve(output))),
     path.basename(path.resolve(output)),
   );
-  if (roots.some((root) => inside(root, dest))) fail("备份目标不能在来源目录中。");
+  if (roots.some((root) => inside(root, dest) || inside(dest, root)))
+    fail("备份目标不能在来源目录中，也不能包含来源目录。");
   await mkdir(dest, { mode: 0o700 }); // requires a new directory
   await writeFile(path.join(dest, INCOMPLETE), "备份尚未完成，不能用于恢复。\n", {
     flag: "wx",
@@ -87,14 +87,14 @@ async function makeBackup(sources, output) {
       const from = path.join(root, entry.path),
         to = path.join(target, entry.path);
       if (entry.type === "directory") await mkdir(to, { mode: 0o700 });
-      else if (entry.type === "symlink") await symlink(entry.target, to);
-      else await copyFile(from, to, constants.COPYFILE_EXCL);
+      else if (entry.type === "file") await copyFile(from, to, constants.COPYFILE_EXCL);
     }
     const after = await scan(root),
-      copied = await scan(target);
+      copied = await scan(target),
+      expectedCopied = before.filter((entry) => entry.type !== "symlink");
     if (
       JSON.stringify(before) !== JSON.stringify(after) ||
-      JSON.stringify(before) !== JSON.stringify(copied)
+      JSON.stringify(expectedCopied) !== JSON.stringify(copied)
     )
       fail(`来源 ${root} 在备份期间变化或校验失败；保留未完成标记，请检查后重新备份。`);
     manifest.roots.push({ name, source: root, entries: before });
@@ -106,7 +106,7 @@ async function makeBackup(sources, output) {
   await rm(path.join(dest, INCOMPLETE));
   const links = manifest.roots.flatMap((r) => r.entries.filter((e) => e.type === "symlink"));
   console.log(
-    `备份完成：${dest}；${roots.length} 个根目录。符号链接 ${links.length} 个仅保存链接本身，不包含链接目标。`,
+    `备份完成：${dest}；${roots.length} 个根目录。符号链接 ${links.length} 个仅在清单中记录元数据，未在备份目录中创建。`,
   );
 }
 async function verifyBackup(output) {
@@ -126,10 +126,11 @@ async function verifyBackup(output) {
     if (root.name !== `root-${i + 1}` || !Array.isArray(root.entries)) fail("备份清单内容无效。");
     const dir = path.join(dest, root.name);
     if (!(await lstat(dir)).isDirectory()) fail(`备份目录缺失：${root.name}`);
-    if (JSON.stringify(await scan(dir)) !== JSON.stringify(root.entries))
-      fail(`校验失败：${root.name} 的文件、链接或内容发生变化。`);
+    const expectedCopied = root.entries.filter((entry) => entry.type !== "symlink");
+    if (JSON.stringify(await scan(dir)) !== JSON.stringify(expectedCopied))
+      fail(`校验失败：${root.name} 的文件或目录内容发生变化。`);
   }
-  console.log(`备份校验通过：${dest}；符号链接只校验链接本身。`);
+  console.log(`备份校验通过：${dest}；符号链接仅核对清单元数据。`);
 }
 try {
   const args = process.argv.slice(2),

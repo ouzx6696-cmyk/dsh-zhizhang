@@ -3,7 +3,14 @@
     "take": [
       { "file": "s2-selection.md", "maxChars": 2200 },
       { "file": "s3-headline.md", "maxChars": 2200 },
-      { "file": "s4-common.md", "sections": ["一、长图文与短图文骨架"], "maxChars": 1200 }
+      {
+        "file": "s4-common.md",
+        "sections": ["一、长图文与短图文骨架"],
+        "maxChars": 1200,
+        "when": { "draftTrack": ["news", "story"] }
+      },
+      { "file": "s4-micro.md", "maxChars": 1500, "when": { "draftTrack": "micro" } },
+      { "file": "corpus-story-motifs.md", "maxChars": 2800, "when": { "draftTrack": "story" } }
     ]
   },
   "toutiao.article.draft": {

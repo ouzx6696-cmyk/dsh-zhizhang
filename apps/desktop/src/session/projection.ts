@@ -114,7 +114,10 @@ export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
 
 export function messageTokens(msg: AgentMessage): number {
   if (msg.role === "assistant") {
-    return estimateTokensRaw(msg.text) + estimateTokensRaw(JSON.stringify(msg.toolCalls));
+    return (
+      estimateTokensRaw(msg.text) +
+      (msg.toolCalls ? estimateTokensRaw(JSON.stringify(msg.toolCalls)) : 0)
+    );
   }
   return estimateTokensRaw(msg.text);
 }

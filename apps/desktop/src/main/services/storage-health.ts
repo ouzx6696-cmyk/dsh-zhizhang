@@ -92,7 +92,19 @@ export function createStorageHealth(deps: {
         const lock = health.staleLocks.find((l) => l.lockDir === action.lockDir);
         if (!lock)
           throw new AppError("input.not_found", "该写锁已不是遗留锁", { lockDir: action.lockDir });
-        await deps.locks.clearStale(lock, { confirmedByAuthor: true, at: deps.clock.iso() });
+        const status = deps.workspace();
+        const resolvedRoot = path.resolve(status.root);
+        const allowedRoots = [
+          resolvedRoot,
+          status.roots.fanqie,
+          status.roots.toutiao,
+          path.dirname(resolvedRoot),
+        ].filter(Boolean);
+        await deps.locks.clearStale(
+          lock,
+          { confirmedByAuthor: true, at: deps.clock.iso() },
+          allowedRoots,
+        );
       } else if (action.kind === "replay-intents") {
         if (!health.pendingIntents.some((i) => i.dir === action.dir)) {
           throw new AppError("input.not_found", "没有待恢复的写入意图", { dir: action.dir });

@@ -5,6 +5,10 @@
  *  - 连接测试、PI 内置模型目录与配置变更后的运行时缓存失效。
  * PI 的类型不出本文件；SDK 自带重试一律关闭（maxRetries: 0），由 ModelGateway / SessionManager 统一退避。
  */
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   getSupportedThinkingLevels,
@@ -236,11 +240,18 @@ const TEST_CONNECTION_TIMEOUT_MS = 15_000;
 export async function testPiConnection(
   conn: ResolvedConnection,
   modelId: string,
-  authPath: string,
+  _authPath: string,
   clock: { now(): number },
-  validateEndpoint?: (baseUrl: string) => Promise<void>,
+  validateEndpoint?: (baseUrl: string) => Promise<unknown>,
 ): Promise<ModelTestResult> {
-  const ports = createPiPorts({ authPath, clock, resolve: () => conn, validateEndpoint });
+  const tempAuthDir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-pitest-"));
+  const tempAuthPath = path.join(tempAuthDir, `${randomUUID()}.json`);
+  const ports = createPiPorts({
+    authPath: tempAuthPath,
+    clock,
+    resolve: () => conn,
+    validateEndpoint,
+  });
   const started = clock.now();
   const timeoutSignal = AbortSignal.timeout(TEST_CONNECTION_TIMEOUT_MS);
   try {
@@ -254,6 +265,9 @@ export async function testPiConnection(
       throw new AppError("network.proxy", "模型连接测试超时（15 秒），请检查网络或接口地址");
     }
     throw err;
+  } finally {
+    invalidatePiRuntime(tempAuthPath);
+    await fs.rm(tempAuthDir, { recursive: true, force: true }).catch(() => undefined);
   }
   return { latencyMs: clock.now() - started, model: modelId };
 }

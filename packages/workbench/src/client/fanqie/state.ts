@@ -1,20 +1,10 @@
 import type { ChapterRowView, FanqieSnapshotDelta } from "@zhizhang/fanqie/view";
-import { PREF, oneOf, readPref } from "../shared/prefs.js";
+import { PREF, readPref } from "../shared/prefs.js";
 import {
   applySnapshotDelta,
   createRowSnapshotState,
   type RowSnapshotState,
 } from "../shared/snapshotState.js";
-
-const VIEWS = ["chapters", "overview"] as const;
-const TABS = ["overview", "library", "inspiration", "writing", "ledger"] as const;
-const READER_VIEWS = ["official", "candidate", "split"] as const;
-export const FONT_STEPS = [-2, -1, 0, 1, 2, 3] as const;
-
-export type FanqieView = (typeof VIEWS)[number];
-export type PipelineTab = (typeof TABS)[number];
-export type ReaderViewMode = (typeof READER_VIEWS)[number];
-export type DiagnosticKind = "chapter" | "candidate";
 
 export interface BodySlotState {
   status: "idle" | "loading" | "ready" | "error";
@@ -27,9 +17,8 @@ export interface BodySlotState {
 }
 
 export interface FanqieDialogState {
-  kind: "accept" | "finalize";
+  kind: "finalize";
   chapterId: string;
-  candidateId?: string;
 }
 
 export interface FanqieState {
@@ -40,16 +29,10 @@ export interface FanqieState {
   loading: boolean;
   error: string | null;
   lastRefresh: string | null;
-  view: FanqieView;
-  tab: PipelineTab;
   chapterId: string;
-  candidateId: string;
-  readerView: ReaderViewMode;
-  fontStep: number;
   chapter: BodySlotState;
   bodyEpoch: number;
   edit: boolean;
-  diagnosticKind: DiagnosticKind;
   dialog: FanqieDialogState | null;
   busyAction: string;
 }
@@ -69,13 +52,7 @@ export type FanqieAction =
   | { type: "snapshot"; selection: number; delta: FanqieSnapshotDelta; work: string }
   | { type: "snapshotError"; selection: number; error: string }
   | { type: "selectWork"; work: string }
-  | { type: "view"; view: FanqieView }
-  | { type: "tab"; tab: PipelineTab }
-  | { type: "fontStep"; step: number }
   | { type: "selectChapter"; id: string }
-  | { type: "selectCandidate"; chapterId: string; id: string }
-  | { type: "readerView"; view: ReaderViewMode }
-  | { type: "diagnosticKind"; kind: DiagnosticKind }
   | { type: "edit"; value: boolean }
   | { type: "body"; value: Partial<BodySlotState> & { key: string } }
   | { type: "reloadBodies" }
@@ -84,7 +61,6 @@ export type FanqieAction =
   | { type: "busy"; action: string };
 
 export function initialState(initialWork?: string): FanqieState {
-  const fontStep = Number(readPref(PREF.fontStep, "0"));
   return {
     phase: "boot",
     selection: 0,
@@ -93,16 +69,10 @@ export function initialState(initialWork?: string): FanqieState {
     loading: false,
     error: null,
     lastRefresh: null,
-    view: oneOf(readPref(PREF.view, "chapters"), VIEWS, "chapters"),
-    tab: oneOf(readPref(PREF.tab, "overview"), TABS, "overview"),
     chapterId: readPref(PREF.chapter, ""),
-    candidateId: readPref(PREF.candidate, ""),
-    readerView: oneOf(readPref(PREF.readerView, "official"), READER_VIEWS, "official"),
-    fontStep: FONT_STEPS.some((step) => step === fontStep) ? fontStep : 0,
     chapter: idleBody,
     bodyEpoch: 0,
     edit: false,
-    diagnosticKind: "chapter",
     dialog: null,
     busyAction: "",
   };
@@ -154,59 +124,20 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         selection: state.selection + 1,
         rowSnapshot: createRowSnapshotState<ChapterRowView>(),
         chapterId: "",
-        candidateId: "",
         chapter: idleBody,
         dialog: null,
         edit: false,
         phase: "boot",
       };
-    case "view":
-      return { ...state, view: action.view };
-    case "tab":
-      return { ...state, tab: action.tab };
-    case "fontStep":
-      return { ...state, fontStep: action.step };
     case "selectChapter":
-      if (action.id === state.chapterId) {
-        return {
-          ...state,
-          diagnosticKind: "chapter",
-          readerView: state.readerView === "split" ? "split" : "official",
-        };
-      }
+      if (action.id === state.chapterId) return state;
       return {
         ...state,
         chapterId: action.id,
-        diagnosticKind: "chapter",
         dialog: null,
-        candidateId: "",
-        readerView: state.readerView === "split" ? "split" : "official",
         chapter: idleBody,
         edit: false,
       };
-    case "selectCandidate":
-      return {
-        ...state,
-        chapterId: action.chapterId,
-        candidateId: action.id,
-        diagnosticKind: "candidate",
-        dialog: null,
-        readerView: state.readerView === "split" ? "split" : "candidate",
-        chapter: action.chapterId === state.chapterId ? state.chapter : idleBody,
-      };
-    case "readerView":
-      return {
-        ...state,
-        readerView: action.view,
-        diagnosticKind:
-          action.view === "official"
-            ? "chapter"
-            : action.view === "candidate"
-              ? "candidate"
-              : state.diagnosticKind,
-      };
-    case "diagnosticKind":
-      return { ...state, diagnosticKind: action.kind };
     case "edit":
       return { ...state, edit: action.value };
     case "body":
@@ -244,7 +175,7 @@ export function derive(state: FanqieState): FanqieDerived {
 }
 
 export function bodyKey(state: FanqieState): string {
-  if (state.view !== "chapters" || !state.work || !state.chapterId) return "";
+  if (!state.work || !state.chapterId) return "";
   // 编辑中正文键冻结：后台刷新带来的当前章 revision 变化不重读正文、不把作者踢出编辑器；
   // 退出编辑后键随最新 revision 重算，再按需重读（D3）。保存时的基线冲突由编辑器自己的 base 校验兜住。
   if (state.edit && state.chapter.status === "ready" && state.chapter.key) return state.chapter.key;

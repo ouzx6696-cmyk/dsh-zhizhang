@@ -116,9 +116,11 @@ export function createWorkspaceService(deps: {
       if (lease && lease.root === root) return state;
       const previous = lease;
       await fs.mkdir(root, { recursive: true });
-      await ensureLayout(root);
       const next = await claim(root);
       await previous?.release();
+      if (!next.readonly) {
+        await ensureLayout(root);
+      }
       return next;
     },
     async takeOver(owner) {
@@ -147,11 +149,14 @@ export function createWorkspaceService(deps: {
       if (!state.root)
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });
       const resolved = path.resolve(target);
-      const rel = path.relative(state.root, resolved);
-      if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      const base = process.platform === "win32" ? state.root.toLowerCase() : state.root;
+      const check = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+      const rel = path.relative(base, check);
+      if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
         throw new AppError("input.invalid", "目标不在写作文件夹内", { path: resolved });
       }
-      return rel ? resolveInside(state.root, rel) : resolved;
+      const rawRel = path.relative(state.root, resolved);
+      return rawRel ? resolveInside(state.root, rawRel) : resolved;
     },
     async release() {
       await lease?.release();

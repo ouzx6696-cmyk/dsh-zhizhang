@@ -26,8 +26,12 @@ export * from "./view/index.js";
 export * as commands from "./commands/index.js";
 export type {
   CandidateView,
+  ExportPreflightIssue,
+  ExportPreflightReport,
   LibrarySourceMeta,
   LibrarySourceSummary,
+  MergeChaptersInput,
+  MergeChaptersResult,
   PreviewLegacyWorkResult,
   StaleDownstreamCandidate,
   WorkSummary,

@@ -3,6 +3,7 @@
  * kind 从 ModeModule.pipelines 查表；模型调用全部经 ModelGateway（GatewayLike）。
  */
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { createSerialRunner, type LockService } from "@zhizhang/core/lock";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
@@ -10,7 +11,6 @@ import type { ProfileRoots } from "@zhizhang/core/methods";
 import {
   executePipeline,
   transition,
-  type BudgetConfig,
   type GatewayLike,
   type PipelineDefinition,
   type RunCtx,
@@ -37,7 +37,6 @@ export interface WorkflowDeps {
   locks?: LockService;
   runs: RunStore;
   gateway(): GatewayLike;
-  budget(): BudgetConfig;
   profileRoots(mode: Mode): ProfileRoots;
   profileId(target: Target): Promise<string>;
   libraryRoot?(): string;
@@ -59,6 +58,7 @@ interface ActiveRun {
 
 const SCOPE_BY_KIND: Record<string, ChangeScope> = {
   "fanqie.book": "rows",
+  "fanqie.outline": "rows",
   "fanqie.chapter": "chapter",
   "fanqie.review": "chapter",
   "fanqie.revise": "chapter",
@@ -68,7 +68,7 @@ const SCOPE_BY_KIND: Record<string, ChangeScope> = {
   "toutiao.article": "article",
 };
 
-const keyOf = (target: { path: string }) => target.path;
+const keyOf = (target: { path: string }) => path.resolve(target.path);
 
 export function createWorkflowService(deps: WorkflowDeps) {
   const active = new Map<string, ActiveRun>();
@@ -82,14 +82,12 @@ export function createWorkflowService(deps: WorkflowDeps) {
   ): Promise<RunCtx> {
     const profileId = await deps.profileId(target);
     const profileRoots = deps.profileRoots(target.mode);
-    const budget = deps.budget();
     const ctx = await def.context(target, request, {
       workspaceRoot: target.path,
       profileId,
       profileRoots,
       clock: deps.clock,
       lock: deps.locks,
-      budget,
     });
     return {
       ...ctx,
@@ -99,7 +97,6 @@ export function createWorkflowService(deps: WorkflowDeps) {
       libraryRoot: deps.libraryRoot?.(),
       clock: ctx.clock ?? deps.clock,
       lock: ctx.lock ?? deps.locks,
-      budget: ctx.budget ?? budget,
     };
   }
 
@@ -108,8 +105,11 @@ export function createWorkflowService(deps: WorkflowDeps) {
   }
 
   function emitRunning(): void {
+    if (deps.onRunningChange) {
+      deps.onRunningChange();
+      return;
+    }
     deps.emit({ kind: "running", rows: rows() });
-    deps.onRunningChange?.();
   }
 
   function rows(): RunningRow[] {
@@ -121,6 +121,18 @@ export function createWorkflowService(deps: WorkflowDeps) {
       ...(run.stage ? { stage: run.stage } : {}),
       since: run.since,
     }));
+  }
+
+  function cancel(ref: RunRef): Promise<RunSummary> {
+    return serial(keyOf(ref.target), async () => {
+      assertIdle(ref.target);
+      const detail = await load(ref);
+      const { error: _error, ...record } = detail;
+      const next = withError(transition(record, "cancelled", "cancel", deps.clock.iso()));
+      await deps.runs.save(next);
+      emitRun(next);
+      return summarizeRun(next);
+    });
   }
 
   function launch(
@@ -162,8 +174,9 @@ export function createWorkflowService(deps: WorkflowDeps) {
                 run.stage = event.stageId;
                 streamer.startStage(event.stageId);
                 emitRunning();
-              } else if (event.type === "stage.delta" && event.delta) {
-                streamer.pushDelta(event.stageId, event.delta);
+              } else if (event.type === "stage.delta") {
+                if (event.reset) streamer.startStage(event.stageId);
+                if (event.delta) streamer.pushDelta(event.stageId, event.delta);
               }
             },
           },
@@ -183,7 +196,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
       } catch (err) {
         const appErr = classify(err);
         const failed =
-          latest.state === "failed"
+          latest.state === "failed" || latest.state === "cancelled" || latest.state === "paused"
             ? latest
             : transition(latest, "failed", "error", deps.clock.iso());
         const detail = withError(failed, { code: appErr.code, message: appErr.message });
@@ -238,7 +251,6 @@ export function createWorkflowService(deps: WorkflowDeps) {
         stateHistory: [{ to: "running", reason: "start", at: now }],
         steps: [],
         usage: { input: 0, cachedInput: 0, output: 0, cost: 0 },
-        budget: deps.budget(),
         created: now,
         updated: now,
       };
@@ -267,7 +279,11 @@ export function createWorkflowService(deps: WorkflowDeps) {
           running.controller.abort(action === "stop" ? "cancelled" : "paused");
           return summarizeRun(await running.promise);
         }
-        return summarizeRun(await load(ref));
+        const detail = await load(ref);
+        if (action === "stop" && (detail.state === "paused" || detail.state === "failed")) {
+          return cancel(ref);
+        }
+        return summarizeRun(detail);
       }
       return serial(keyOf(ref.target), async () => {
         assertIdle(ref.target);
@@ -290,10 +306,10 @@ export function createWorkflowService(deps: WorkflowDeps) {
           action === "retry" ? "retry" : "resume",
           deps.clock.iso(),
         );
-        const next: RunRecord = { ...resumed, budget: deps.budget() };
+        const next: RunRecord = { ...resumed };
         await deps.runs.save(withError(next));
         emitRun(withError(next));
-        launch(def, next, ctx, ref.target);
+        launch(def, next, ctx, ref.target).promise.catch(() => undefined);
         return summarizeRun(withError(next));
       });
     },
@@ -369,17 +385,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
     },
 
     /** 中断的运行由作者放弃：标记为 cancelled。 */
-    async cancel(ref: RunRef): Promise<RunSummary> {
-      return serial(keyOf(ref.target), async () => {
-        assertIdle(ref.target);
-        const detail = await load(ref);
-        const { error: _error, ...record } = detail;
-        const next = withError(transition(record, "cancelled", "cancel", deps.clock.iso()));
-        await deps.runs.save(next);
-        emitRun(next);
-        return summarizeRun(next);
-      });
-    },
+    cancel,
 
     async stopAll(): Promise<void> {
       const runs = [...active.values()];

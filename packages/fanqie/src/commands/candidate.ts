@@ -226,7 +226,10 @@ export async function acceptCandidate(
     const doc: ChapterDocument = {
       meta: {
         id: input.chapterId,
-        title: cand.title || prev?.meta.title || input.chapterId,
+        title:
+          input.mode === "append"
+            ? prev?.meta.title || cand.title || input.chapterId
+            : cand.title || prev?.meta.title || input.chapterId,
         status: nextStatus,
         revision: contentRevision(nextBody, { prefix: "rev-", length: 8 }),
         outline: prev?.meta.outline,
@@ -282,6 +285,13 @@ export async function acceptCandidate(
       lock,
       { kind: "work", path: workPath },
     );
+    const rejectedPath = resolveResourcePath(
+      workPath,
+      "candidates",
+      input.chapterId,
+      `${input.candidateId}.rejected.json`,
+    );
+    await fs.rm(rejectedPath, { force: true });
     const staleDownstreamCandidates = await reconcileDownstreamCandidates(
       workPath,
       input.chapterId,
@@ -309,6 +319,15 @@ export async function rejectCandidate(
         `${input.candidateId}.rejected.json`,
       ),
       JSON.stringify({ rejectedAt, reason: input.reason ?? "" }, null, 2),
+    );
+    await fs.rm(
+      resolveResourcePath(
+        workPath,
+        "candidates",
+        input.chapterId,
+        `${input.candidateId}.accepted.json`,
+      ),
+      { force: true },
     );
     return { candidateId: input.candidateId, rejectedAt };
   });

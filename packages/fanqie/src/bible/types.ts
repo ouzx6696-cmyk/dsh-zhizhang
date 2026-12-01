@@ -50,6 +50,7 @@ export interface Thread {
   kind: "foreshadow" | "mystery" | "promise" | "debt";
   opened: number;
   plannedPayoff?: number;
+  closedAt?: number;
   beats: ThreadBeat[];
   status: "open" | "paid" | "dropped";
 }

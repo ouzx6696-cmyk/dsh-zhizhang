@@ -7,6 +7,7 @@ export interface CommandPolicy {
   readonly access: CommandAccess;
   /** 写命令成功后广播给渲染层的刷新范围。 */
   readonly refresh?: CommandRefreshScope;
+  readonly extraRefresh?: readonly CommandRefreshScope[];
 }
 
 export interface CommandSpec<
@@ -17,6 +18,7 @@ export interface CommandSpec<
   readonly input: Parser<Input>;
   readonly access: Access;
   readonly refresh?: CommandRefreshScope;
+  readonly extraRefresh?: readonly CommandRefreshScope[];
   readonly _result?: Result;
 }
 
@@ -28,7 +30,9 @@ export function defineCommand<Result>() {
     readonly input: Parser<Input>;
     readonly access: Access;
     readonly refresh?: CommandRefreshScope;
+    readonly extraRefresh?: readonly CommandRefreshScope[];
   }): CommandSpec<Input, Result, Access> => spec;
 }
 
 export const idField = str({ min: 1, max: 200 });
+export const pathField = str({ min: 1, max: 1000 });

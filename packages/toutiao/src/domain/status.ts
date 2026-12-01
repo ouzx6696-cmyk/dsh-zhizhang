@@ -8,7 +8,7 @@ export const ARTICLE_TRANSITIONS: Record<ArticleStatus, readonly ArticleStatus[]
   初稿待改: ["待验收"],
   待验收: ["已验收", "验收退回", "初稿待改"],
   验收退回: ["初稿待改", "待验收"],
-  已验收: ["已交稿"],
+  已验收: ["已交稿", "初稿待改", "待验收"],
   已交稿: [],
 };
 

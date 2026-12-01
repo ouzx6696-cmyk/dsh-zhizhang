@@ -157,9 +157,9 @@ export function buildStudioDashboardModel(
         )
       : 0;
 
-  let fillPercent = 0;
-  let fillHint = "";
-  let fillCount = "";
+  let fillPercent: number;
+  let fillHint: string;
+  let fillCount: string;
 
   if (fill.mode === "fanqie") {
     const chapterTotal = Math.max(0, fill.chapterCount);

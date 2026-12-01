@@ -5,13 +5,27 @@ import { AppError } from "../errors/app-error.js";
 
 const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
+function isReservedSegment(seg: string): boolean {
+  const trimmed = seg.replace(/[\s.]+$/g, "");
+  return !trimmed || WIN_RESERVED.test(trimmed);
+}
+
+function hasControlChars(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) < 0x20) return true;
+  }
+  return false;
+}
+
 function validateResourceSegments(segments: readonly string[]): string {
   for (const segment of segments) {
     if (
       !segment ||
       segment === "." ||
       segment === ".." ||
-      /[\\/:*?"<>|\u0000-\u001f]/.test(segment)
+      /[\\/:*?"<>|]/.test(segment) ||
+      hasControlChars(segment) ||
+      isReservedSegment(segment)
     ) {
       throw new AppError("input.invalid", `Invalid resource name: ${segment}`);
     }
@@ -33,11 +47,12 @@ function validateInsidePaths(
   const base = path.resolve(root);
   const target = path.resolve(base, rel);
   const relBack = path.relative(base, target);
-  if (relBack.startsWith("..") || path.isAbsolute(relBack)) {
+  if (relBack === ".." || relBack.startsWith(`..${path.sep}`) || path.isAbsolute(relBack)) {
     throw new AppError("input.invalid", `Path escapes root: ${rel}`, { rel });
   }
   for (const seg of rel.split(/[\\/]+/)) {
-    if (WIN_RESERVED.test(seg)) {
+    if (!seg) continue;
+    if (/[:*?"<>|]/.test(seg) || hasControlChars(seg) || isReservedSegment(seg)) {
       throw new AppError("input.invalid", `Reserved filename segment: ${seg}`, { seg });
     }
   }
@@ -60,7 +75,8 @@ export function resolveInside(root: string, rel: string): string {
   let cur = base;
   for (const seg of segments) {
     cur = path.join(cur, seg);
-    if (fs.existsSync(cur) && fs.lstatSync(cur).isSymbolicLink()) {
+    const stat = fs.lstatSync(cur, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) {
       throw new AppError("input.invalid", `Symlink not allowed inside root: ${cur}`, { cur });
     }
   }

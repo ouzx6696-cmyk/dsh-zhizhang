@@ -1,30 +1,46 @@
 /**
  * Web 预览可选口令鉴权：
- * - 未配置口令（ZHIZHANG_WEB_PASSCODE 为空）时自动放行，保持本地零门槛；
- * - 配置口令后采用常量时间摘要校验，仅在服务端内存签发短期 Bearer 会话令牌。
+ * - 监听非本机地址时默认强制口令（除非显式设置 ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN=1）；
+ * - 校验通过后签发内存会话令牌，优先通过 HttpOnly; SameSite=Strict Cookie 传递，兼容 Bearer 请求头。
  */
 import crypto from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+export const SESSION_COOKIE_NAME = "zhizhang_session";
+export const SESSION_TTL_SECONDS = 24 * 60 * 60;
+const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const MAX_SESSIONS = 64;
 
 function sha256Digest(value: string): Buffer {
   return crypto.createHash("sha256").update(value, "utf8").digest();
 }
 
-function extractToken(req: IncomingMessage, url: URL): string {
+function parseCookie(header: string | undefined, name: string): string {
+  if (!header) return "";
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === name) return part.slice(eq + 1).trim();
+  }
+  return "";
+}
+
+function extractToken(req: IncomingMessage): string {
+  const cookieToken = parseCookie(req.headers.cookie, SESSION_COOKIE_NAME);
+  if (cookieToken) return cookieToken;
   const header = req.headers.authorization;
   if (typeof header === "string" && header.startsWith("Bearer ")) {
     return header.slice(7).trim();
   }
-  return url.searchParams.get("token")?.trim() ?? "";
+  return "";
 }
 
 export interface WebAuth {
   readonly required: boolean;
   verifyPasscode(candidate: string): string | null;
-  isAuthorized(req: IncomingMessage, url: URL): boolean;
+  isAuthorized(req: IncomingMessage, _url?: URL): boolean;
+  revoke(req: IncomingMessage): void;
 }
 
 export function createWebAuth(passcode?: string): WebAuth {
@@ -58,9 +74,9 @@ export function createWebAuth(passcode?: string): WebAuth {
       sessions.set(token, now + SESSION_TTL_MS);
       return token;
     },
-    isAuthorized(req: IncomingMessage, url: URL): boolean {
+    isAuthorized(req: IncomingMessage, _url?: URL): boolean {
       if (!required) return true;
-      const token = extractToken(req, url);
+      const token = extractToken(req);
       if (!token) return false;
       const expiresAt = sessions.get(token);
       if (expiresAt === undefined) return false;
@@ -70,6 +86,10 @@ export function createWebAuth(passcode?: string): WebAuth {
         return false;
       }
       return true;
+    },
+    revoke(req: IncomingMessage): void {
+      const token = extractToken(req);
+      if (token) sessions.delete(token);
     },
   };
 }

@@ -1,12 +1,8 @@
 import { AppError, isAppError } from "./app-error.js";
 import type { ErrorCode } from "./codes.js";
 
-interface NodeErrnoLike {
-  code?: unknown;
-  status?: unknown;
-  statusCode?: unknown;
-  name?: unknown;
-  message?: unknown;
+function getProp(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 }
 
 const ERRNO_MAP: Record<string, ErrorCode> = {
@@ -41,25 +37,30 @@ const HTTP_STATUS_MAP: Record<number, ErrorCode> = {
 export function classify(err: unknown, hint?: { provider?: boolean }): AppError {
   if (isAppError(err)) return err;
 
-  const obj = (typeof err === "object" && err !== null ? err : {}) as NodeErrnoLike;
-  const msg = typeof obj.message === "string" ? obj.message : String(err);
+  const rawMsg = getProp(err, "message");
+  const msg = typeof rawMsg === "string" ? rawMsg : String(err);
 
-  if (obj.name === "AbortError") {
+  if (getProp(err, "name") === "AbortError") {
     return new AppError("run.stopped", msg);
   }
 
-  const errno = typeof obj.code === "string" ? obj.code : undefined;
-  if (errno && errno in ERRNO_MAP) {
+  const code = getProp(err, "code");
+  const causeCode = getProp(getProp(err, "cause"), "code");
+  const errno =
+    typeof code === "string" ? code : typeof causeCode === "string" ? causeCode : undefined;
+  if (errno && Object.hasOwn(ERRNO_MAP, errno)) {
     return new AppError(ERRNO_MAP[errno], msg, { errno });
   }
 
+  const rawStatus = getProp(err, "status");
+  const rawStatusCode = getProp(err, "statusCode");
   const status =
-    typeof obj.status === "number"
-      ? obj.status
-      : typeof obj.statusCode === "number"
-        ? obj.statusCode
+    typeof rawStatus === "number"
+      ? rawStatus
+      : typeof rawStatusCode === "number"
+        ? rawStatusCode
         : undefined;
-  if (status !== undefined && status in HTTP_STATUS_MAP) {
+  if (status !== undefined && Object.hasOwn(HTTP_STATUS_MAP, status)) {
     return new AppError(HTTP_STATUS_MAP[status], msg, { status });
   }
 

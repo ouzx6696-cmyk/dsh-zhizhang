@@ -1,4 +1,17 @@
-import type { ChapterStatus } from "./status.js";
+import { AppError } from "@zhizhang/core/errors";
+import {
+  arr,
+  bool,
+  int,
+  lit,
+  obj,
+  opt,
+  parseJson,
+  record,
+  str,
+  type Parser,
+} from "@zhizhang/core/schema";
+import { CHAPTER_STATUSES, type ChapterStatus } from "./status.js";
 
 export interface ChapterFrontMatter {
   id: string;
@@ -18,6 +31,32 @@ export interface ChapterFrontMatter {
   finalizedAt?: string;
 }
 
+const ChapterFrontMatterSchema: Parser<ChapterFrontMatter> = obj(
+  {
+    id: str(),
+    title: str(),
+    status: lit(...CHAPTER_STATUSES),
+    revision: str(),
+    outline: opt(record(str())),
+    scenes: opt(arr(str())),
+    review: opt(
+      obj(
+        {
+          round: int({ min: 0 }),
+          verdict: lit("pass", "revise", "reject"),
+          quotes: arr(str()),
+          at: str(),
+        },
+        { strict: false },
+      ),
+    ),
+    editorPass: opt(bool),
+    editorRejections: opt(int({ min: 0 })),
+    finalizedAt: opt(str()),
+  },
+  { strict: false },
+);
+
 export interface ChapterDocument {
   meta: ChapterFrontMatter;
   body: string;
@@ -31,8 +70,14 @@ export function parseChapterMarkdown(raw: string): ChapterDocument {
       body: raw,
     };
   }
-  const meta = JSON.parse(match[1]) as ChapterFrontMatter;
-  return { meta, body: match[2] };
+  try {
+    const meta = parseJson(match[1], ChapterFrontMatterSchema, "chapter.frontmatter");
+    return { meta, body: match[2] };
+  } catch (err) {
+    throw new AppError("storage.format_unsupported", "章节前置元数据格式无效", {
+      cause: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 export function serializeChapterMarkdown(doc: ChapterDocument): string {
@@ -41,4 +86,9 @@ export function serializeChapterMarkdown(doc: ChapterDocument): string {
 
 export function countChineseWords(text: string): number {
   return text.replace(/\s+/g, "").length;
+}
+
+export function chapterPositionFromId(id: string): number {
+  const m = /(\d+)/.exec(id);
+  return m ? Number.parseInt(m[1], 10) : 0;
 }

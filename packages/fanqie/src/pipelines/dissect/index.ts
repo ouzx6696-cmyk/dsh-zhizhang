@@ -8,6 +8,8 @@ import {
   readTextIfExists,
   sha256,
 } from "@zhizhang/core/fs";
+import { createLockService } from "@zhizhang/core/lock";
+import { estimateTokensRaw } from "@zhizhang/core/model";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import type {
   ContextPacket,
@@ -17,6 +19,7 @@ import type {
 } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
 import { parseJson } from "@zhizhang/core/schema";
+import { isBuiltinLibrarySource } from "../../domain/builtin-techniques.js";
 import {
   auditTechniqueCards,
   stratifiedSampleSource,
@@ -138,14 +141,15 @@ export const dissectPipeline: PipelineDefinition<
   request: DissectReq,
   async context(target, req, env) {
     const clock = env?.clock ?? systemClock;
+    const lock = env?.lock ?? createLockService(clock);
     return {
       runId: `dissect-${clock.now()}`,
       target,
       request: req,
       state: {},
       clock,
-      lock: env?.lock,
-      budget: env?.budget,
+      lock,
+      contextTokens: env?.contextTokens,
       profileId: env?.profileId,
       profile: env?.profile,
       profileRoots: env?.profileRoots,
@@ -153,6 +157,11 @@ export const dissectPipeline: PipelineDefinition<
   },
   async run(runner, ctx) {
     const req = ctx.request;
+    if (isBuiltinLibrarySource(req.sourceId)) {
+      throw new AppError("gate.denied", "内置技法库无需拆解且不可覆盖", {
+        sourceId: req.sourceId,
+      });
+    }
 
     // 1. import + 分层章节测绘抽样
     const imported = await runner.local("import", async () => {
@@ -190,21 +199,23 @@ export const dissectPipeline: PipelineDefinition<
         ? `全文已读（${imported.sampling.totalChars} 字，${imported.sampling.chapterCount || 1} 段/章）`
         : `分层抽样（全书 ${imported.sampling.totalChars} 字 / ${imported.sampling.chapterCount} 章，抽样 ${imported.sampling.sampledCount} 块，结论仅限已读范围）`;
 
+    const sampleBlockText = `拆书作品：《${req.title}》\n阅读范围：${scopeNote}\n章末特征：${imported.sampling.hookSummary}\n\n${imported.sampling.sample}`;
+    const sampleTokens = estimateTokensRaw(sampleBlockText);
     const packet: ContextPacket = {
       prefix: [
         {
           id: "dissect-sample",
           layer: 0,
-          text: `拆书作品：《${req.title}》\n阅读范围：${scopeNote}\n章末特征：${imported.sampling.hookSummary}\n\n${imported.sampling.sample}`,
+          text: sampleBlockText,
           required: true,
-          tokens: Math.ceil(imported.sampling.sample.length / 2),
+          tokens: sampleTokens,
           reason: "拆书样本导入与量化测绘",
           source: { kind: "library", ref: req.sourceId },
         },
       ],
       suffix: [],
       omitted: [],
-      estimate: Math.ceil(imported.sampling.sample.length / 2),
+      estimate: sampleTokens,
     };
 
     const isShortFull =
@@ -258,84 +269,93 @@ export const dissectPipeline: PipelineDefinition<
     };
   },
   async deliver(res, ctx): Promise<DeliveryReceipt> {
-    const outDir = resolveResourcePath(ctx.target.path, "analyses", res.sourceId);
-    const marker = path.join(outDir, `${ctx.runId}.marker.json`);
-    const cardsJson = JSON.stringify(res.cards, null, 2);
+    if (isBuiltinLibrarySource(res.sourceId)) {
+      throw new AppError("gate.denied", "内置技法库不可作为拆解写入目标", {
+        sourceId: res.sourceId,
+      });
+    }
+    const clock = ctx.clock ?? systemClock;
+    const lock = ctx.lock ?? createLockService(clock);
+    return lock.write({ kind: "library", path: ctx.target.path }, async () => {
+      const outDir = resolveResourcePath(ctx.target.path, "analyses", res.sourceId);
+      const marker = path.join(outDir, `${ctx.runId}.marker.json`);
+      const cardsJson = JSON.stringify(res.cards, null, 2);
 
-    if (await isAlreadyDelivered(marker, ctx.runId)) {
+      if (await isAlreadyDelivered(marker, ctx.runId)) {
+        return {
+          runId: ctx.runId,
+          deliveredPaths: [],
+          contentHash: sha256(cardsJson),
+          summary: "已幂等交付拆书结果",
+        };
+      }
+
+      const reportPath = path.join(outDir, "report.md");
+      const cardsPath = path.join(outDir, "cards.json");
+      const manifestPath = path.join(outDir, "manifest.json");
+      const scopeLabel = res.sampling.readScope === "full" ? "全文已读" : "分层抽样";
+      const reportText = [
+        `# ${res.title} 拆书报告`,
+        "",
+        `> ${res.summary}`,
+        "",
+        `## 测绘与证据底座`,
+        `- 阅读范围：${scopeLabel}（共 ${res.sampling.totalChars} 字，识别 ${res.sampling.chapterCount} 章，抽样 ${res.sampling.sampledCount} 块）`,
+        `- 章末钩子分布：${res.sampling.hookSummary}`,
+        `- 引文核验：逐字命中 ${res.quoteAudit.verified} / 部分命中 ${res.quoteAudit.partial} / 未核验 ${res.quoteAudit.unverified}`,
+        "",
+        `## 拆解维度`,
+        ...res.plan.dimensions.map((d) => `- ${d}`),
+        "",
+        `## 节奏总评`,
+        res.analysis.pacingNotes,
+        "",
+        `## 技法卡（${res.cardCount} 张）`,
+        ...res.cards.map((c) => {
+          const meta = [c.layer, c.dimension, c.category].filter(Boolean).join(" / ");
+          const lines = [
+            `### ${c.title}（${meta}）`,
+            `- 模式：${c.pattern}`,
+            ...(c.readerWant ? [`- 读者期待：${c.readerWant}`] : []),
+            ...(c.emotionArc ? [`- 情绪曲线：${c.emotionArc}`] : []),
+            ...(c.steps?.length ? [`- 实操步骤：${c.steps.join(" → ")}`] : []),
+            ...(c.transfer ? [`- 迁移重造：${c.transfer}`] : []),
+            ...(c.mustNotCopy?.length ? [`- 严禁照搬：${c.mustNotCopy.join("；")}`] : []),
+            ...(c.failWhen ? [`- 失效边界：${c.failWhen}`] : []),
+            `- 例证：${c.example}［${formatQuoteStatus(c.quoteStatus, c.quoteLine)}］`,
+            `- 用法：${c.usage}`,
+          ];
+          return lines.join("\n");
+        }),
+        "",
+      ].join("\n");
+
+      const manifestJson = JSON.stringify(
+        {
+          format: FORMAT_VERSION,
+          sourceId: res.sourceId,
+          title: res.title,
+          runId: ctx.runId,
+          cardCount: res.cardCount,
+          sampling: res.sampling,
+          quoteAudit: res.quoteAudit,
+        },
+        null,
+        2,
+      );
+
+      await atomicWrite(cardsPath, cardsJson);
+      await atomicWrite(reportPath, reportText);
+      await atomicWrite(manifestPath, manifestJson);
+      await atomicWrite(marker, buildDeliveryMarker(ctx.runId, cardsJson));
+
       return {
         runId: ctx.runId,
-        deliveredPaths: [],
+        deliveredPaths: [reportPath, cardsPath, manifestPath],
         contentHash: sha256(cardsJson),
-        summary: "已幂等交付拆书结果",
+        summary: `拆书完成，生成技法卡 ${res.cardCount} 张（引文逐字命中 ${res.quoteAudit.verified}）`,
       };
-    }
-
-    const reportPath = path.join(outDir, "report.md");
-    const cardsPath = path.join(outDir, "cards.json");
-    const manifestPath = path.join(outDir, "manifest.json");
-    const scopeLabel = res.sampling.readScope === "full" ? "全文已读" : "分层抽样";
-    const reportText = [
-      `# ${res.title} 拆书报告`,
-      "",
-      `> ${res.summary}`,
-      "",
-      `## 测绘与证据底座`,
-      `- 阅读范围：${scopeLabel}（共 ${res.sampling.totalChars} 字，识别 ${res.sampling.chapterCount} 章，抽样 ${res.sampling.sampledCount} 块）`,
-      `- 章末钩子分布：${res.sampling.hookSummary}`,
-      `- 引文核验：逐字命中 ${res.quoteAudit.verified} / 部分命中 ${res.quoteAudit.partial} / 未核验 ${res.quoteAudit.unverified}`,
-      "",
-      `## 拆解维度`,
-      ...res.plan.dimensions.map((d) => `- ${d}`),
-      "",
-      `## 节奏总评`,
-      res.analysis.pacingNotes,
-      "",
-      `## 技法卡（${res.cardCount} 张）`,
-      ...res.cards.map((c) => {
-        const meta = [c.layer, c.dimension, c.category].filter(Boolean).join(" / ");
-        const lines = [
-          `### ${c.title}（${meta}）`,
-          `- 模式：${c.pattern}`,
-          ...(c.readerWant ? [`- 读者期待：${c.readerWant}`] : []),
-          ...(c.emotionArc ? [`- 情绪曲线：${c.emotionArc}`] : []),
-          ...(c.steps?.length ? [`- 实操步骤：${c.steps.join(" → ")}`] : []),
-          ...(c.transfer ? [`- 迁移重造：${c.transfer}`] : []),
-          ...(c.mustNotCopy?.length ? [`- 严禁照搬：${c.mustNotCopy.join("；")}`] : []),
-          ...(c.failWhen ? [`- 失效边界：${c.failWhen}`] : []),
-          `- 例证：${c.example}［${formatQuoteStatus(c.quoteStatus, c.quoteLine)}］`,
-          `- 用法：${c.usage}`,
-        ];
-        return lines.join("\n");
-      }),
-      "",
-    ].join("\n");
-
-    const manifestJson = JSON.stringify(
-      {
-        format: FORMAT_VERSION,
-        sourceId: res.sourceId,
-        title: res.title,
-        runId: ctx.runId,
-        cardCount: res.cardCount,
-        sampling: res.sampling,
-        quoteAudit: res.quoteAudit,
-      },
-      null,
-      2,
-    );
-
-    await atomicWrite(cardsPath, cardsJson);
-    await atomicWrite(reportPath, reportText);
-    await atomicWrite(manifestPath, manifestJson);
-    await atomicWrite(marker, buildDeliveryMarker(ctx.runId, cardsJson));
-
-    return {
-      runId: ctx.runId,
-      deliveredPaths: [reportPath, cardsPath, manifestPath],
-      contentHash: sha256(cardsJson),
-      summary: `拆书完成，生成技法卡 ${res.cardCount} 张（引文逐字命中 ${res.quoteAudit.verified}）`,
-    };
+    });
   },
   async recover(record, ctx) {
     const req = ctx.request;

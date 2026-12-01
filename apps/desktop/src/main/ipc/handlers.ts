@@ -98,13 +98,20 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
             : "";
         const targetPath =
           pathOf("work") || pathOf("articleDir") || pathOf("root") || pathOf("libraryRoot");
-        const mode = call.command.startsWith("toutiao.") ? "toutiao" : "fanqie";
-        s.emit({
-          kind: "workspace.changed",
-          target: { mode, path: targetPath },
-          revision: `${call.command}:${s.clock.now()}`,
-          scope: policy.refresh,
-        });
+        const mode =
+          call.command.startsWith("toutiao.") || pathOf("mode") === "toutiao"
+            ? "toutiao"
+            : "fanqie";
+        const revision = `${call.command}:${s.clock.now()}`;
+        const scopes = [policy.refresh, ...(policy.extraRefresh ?? [])];
+        for (const scope of scopes) {
+          s.emit({
+            kind: "workspace.changed",
+            target: { mode, path: targetPath },
+            revision,
+            scope,
+          });
+        }
       }
       return result;
     },
@@ -124,20 +131,44 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       s.workspace.assertWritable();
       return s.workflow.decide(ref, decision);
     },
-    "workflow.get": (ref) => s.workflow.get(ref),
-    "workflow.history": (target) => s.workflow.history(target),
+    "workflow.get"(ref) {
+      s.workspace.assertInside(ref.target.path);
+      return s.workflow.get(ref);
+    },
+    "workflow.history"(target) {
+      s.workspace.assertInside(target.path);
+      return s.workflow.history(target);
+    },
     "workflow.running": () => [...s.workflow.running(), ...s.sessions.running()],
 
-    "session.view": (target, options) => s.sessions.view(target, options),
+    "session.view"(target, options) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.view(target, options);
+    },
     "session.send"(target, message) {
       s.workspace.assertInside(target.path);
       return s.sessions.send(target, message);
     },
-    "session.stop": (target) => s.sessions.stop(target),
-    "session.list": (target) => s.sessions.list(target),
-    "session.new": (target) => s.sessions.newConversation(target),
-    "session.usage": (target) => s.sessions.usage(target),
-    "session.compact": (target, options) => s.sessions.compact(target, options.instructions),
+    "session.stop"(target) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.stop(target);
+    },
+    "session.list"(target) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.list(target);
+    },
+    "session.new"(target) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.newConversation(target);
+    },
+    "session.usage"(target) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.usage(target);
+    },
+    "session.compact"(target, options) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.compact(target, options.instructions);
+    },
 
     "settings.get": () => s.config.publicSettings(),
     "settings.save": (patch) => s.config.savePatch(patch),
@@ -176,7 +207,8 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       return status;
     },
 
-    "targets.list": () => listTargets(s.workspace.status().roots),
+    "targets.list": () =>
+      listTargets(s.workspace.status().roots, { readonly: s.workspace.status().readonly }),
     async "targets.select"(target) {
       s.workspace.assertInside(target.path);
       const item = await describeTarget(target, s.workspace.status().roots);
@@ -184,12 +216,14 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       return item;
     },
 
-    "export.save": (target, request) =>
-      exportTarget(target, request, s.commands, {
+    "export.save"(target, request) {
+      s.workspace.assertInside(target.path);
+      return exportTarget(target, request, s.commands, {
         kind: s.host.kind,
         pickSave: (defaultName, extension) => s.host.pickSave(defaultName, extension),
         copy: (text) => s.host.copyText(text),
-      }),
+      });
+    },
     async "backup.start"() {
       if (!s.workspace.status().root)
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });

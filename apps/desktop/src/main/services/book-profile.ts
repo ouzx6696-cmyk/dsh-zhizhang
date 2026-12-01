@@ -7,20 +7,14 @@ import { systemClock } from "@zhizhang/core/clock";
 import { readJson } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { arr, lit, obj, opt, str } from "@zhizhang/core/schema";
-import { createBibleStore } from "@zhizhang/fanqie";
+import { BOOK_PACES, createBibleStore, inferPaceFromGenre, PACE_LABELS } from "@zhizhang/fanqie";
 import { commands } from "@zhizhang/toutiao";
 import type { Target } from "../../shared/views.js";
-
-const PACE_LABELS = {
-  fast: "快爽",
-  steady: "稳推",
-  slow: "慢燃",
-} as const;
 
 const CardSummarySchema = obj(
   {
     genre: opt(str()),
-    pace: opt(lit("fast", "steady", "slow")),
+    pace: opt(lit(...BOOK_PACES)),
     hook: opt(str()),
     readerPromise: opt(str()),
   },
@@ -35,11 +29,8 @@ const FoundationSummarySchema = obj(
   { strict: false },
 );
 
-function inferPaceLabel(pace?: "fast" | "steady" | "slow", genre?: string): string {
-  if (pace) return PACE_LABELS[pace];
-  if (genre && /悬疑|灵异|刑侦|温情|群像|文艺|慢热/.test(genre)) return PACE_LABELS.slow;
-  if (genre && /权谋|经营|种田|都市日常|言情|历史|谍战|职场/.test(genre)) return PACE_LABELS.steady;
-  return PACE_LABELS.fast;
+function inferPaceLabel(pace?: (typeof BOOK_PACES)[number], genre?: string): string {
+  return PACE_LABELS[pace ?? inferPaceFromGenre(genre)];
 }
 
 export async function loadTargetCreativeProfile(

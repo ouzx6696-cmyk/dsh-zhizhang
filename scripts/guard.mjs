@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 const ROOT = process.cwd();
 const errors = [];
@@ -21,11 +22,22 @@ function toPosix(p) {
   return p.split(path.sep).join("/");
 }
 
-function stripCommentsAndStrings(src) {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/.*$/gm, "")
-    .replace(/(["'`])(?:\\.|(?!\1)[^\\\r\n])*\1/g, '""');
+function countRealAsAssertions(file, src) {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, false, kind);
+  let count = 0;
+  function visit(node) {
+    if (ts.isAsExpression(node)) {
+      const isConst =
+        ts.isTypeReferenceNode(node.type) &&
+        ts.isIdentifier(node.type.typeName) &&
+        node.type.typeName.text === "const";
+      if (!isConst) count += 1;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return count;
 }
 
 function stripCommentsOnly(src) {
@@ -60,7 +72,7 @@ for (const file of allTs) {
   const txt = fs.readFileSync(file, "utf8");
   const rel = toPosix(path.relative(ROOT, file));
   const noComments = stripCommentsOnly(txt);
-  const codeOnly = stripCommentsAndStrings(txt);
+  const codeOnly = noComments.replace(/(["'`])(?:\\.|(?!\1)[^\\\r\n])*\1/g, '""');
 
   if (/packages\/[^/]+\/src\//.test(noComments)) {
     errors.push(`[G-facade] Deep src import in ${rel}`);
@@ -127,11 +139,11 @@ for (const file of allTs) {
     errors.push(`[G-copy] Duplicate status/ending definition in ${rel}`);
   }
 
-  // G-type: count any, !, !:, and as assertions
+  // G-type: count any, !, !:, and real non-const `as` type assertions via TS AST
   anyCount += (codeOnly.match(/:\s*any\b|<any>|as\s+any\b|\bany\[\]/g) || []).length;
   defAssignCount += (codeOnly.match(/\w+!\s*:/g) || []).length;
   nonNullCount += (codeOnly.match(/[\w)\]]!\s*(?:[.;,)\]]|\?\.)/g) || []).length;
-  asCount += (codeOnly.match(/\bas\s+(?!const\b)[A-Za-z_({\[]/g) || []).length;
+  asCount += countRealAsAssertions(file, txt);
 
   // G-size: >400 lines hint
   const lines = txt.split(/\r?\n/).length;
@@ -270,7 +282,7 @@ for (const file of brandFiles) {
   const txt =
     rel === "apps/desktop/electron-builder.yml"
       ? manifest.replace(
-          /^publish:\r?\n  provider: github\r?\n  owner: ouzx6696-cmyk\r?\n  repo: dsh-zhizhang$/m,
+          /^publish:\r?\n {2}provider: github\r?\n {2}owner: ouzx6696-cmyk\r?\n {2}repo: dsh-zhizhang$/m,
           "",
         )
       : manifest;

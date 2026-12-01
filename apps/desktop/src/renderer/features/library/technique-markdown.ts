@@ -152,3 +152,27 @@ export function techniqueCardToMarkdown(
 
   return lines.join("\n");
 }
+
+function cleanOptionalList(items: readonly string[] | undefined): string[] | undefined {
+  const cleaned = (items ?? []).map((s) => s.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+/** 规范化待保存技法卡，清理空白条目并回填默认分类。 */
+export function normalizeTechniqueCard(
+  draft: TechniqueCardView,
+  fallbackCategory: string,
+): TechniqueCardView {
+  return {
+    ...draft,
+    title: draft.title.trim(),
+    category: draft.category.trim() || fallbackCategory,
+    pattern: draft.pattern.trim(),
+    example: draft.example.trim(),
+    usage: draft.usage.trim(),
+    steps: cleanOptionalList(draft.steps),
+    mustNotCopy: cleanOptionalList(draft.mustNotCopy),
+    replaceables: cleanOptionalList(draft.replaceables),
+    bannedDiction: cleanOptionalList(draft.bannedDiction),
+  };
+}

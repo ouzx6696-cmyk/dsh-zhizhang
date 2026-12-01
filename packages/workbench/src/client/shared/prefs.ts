@@ -5,14 +5,8 @@
 const PREFIX = "zhizhang:";
 
 export const PREF = {
-  project: "lastProject",
   work: "lastWork",
   chapter: "lastChapter",
-  candidate: "lastCandidate",
-  view: "fanqieView",
-  tab: "pipelineTab",
-  readerView: "readerView",
-  fontStep: "fontStep",
   ttRoot: "toutiaoRoot",
   ttArticle: "toutiaoArticle",
   agentDraft: "agentDraft:",

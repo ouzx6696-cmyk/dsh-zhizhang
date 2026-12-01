@@ -16,24 +16,49 @@ import {
   STORY_KIN_RE,
   STORY_REPEAT_DAYS,
   lineOf,
+  localTodayYmd,
 } from "./constants.js";
 import { readLedgerFile } from "./ledger-store.js";
-import { asList, asStr, loadCardFile, QAInputError } from "./qa-card-schema.js";
+import { asList, asStr, loadCardFile, QAInputError, validateCardTypes } from "./qa-card-schema.js";
 import { checkHomogeneity, loadHistory } from "./qa-homogeneity.js";
 import {
   loadManuscript,
   markerDensityHints,
   normH,
+  parseManuscriptText,
   splitExt,
   type LoadedManuscript,
 } from "./qa-parse.js";
 import { analyzeManuscript, type QaReport } from "./qa-score.js";
 
-export { loadCardFile, QAInputError };
+export { loadCardFile, QAInputError, validateCardTypes };
 
 const SAMPLE_NAME_SET = new Set<string>(SAMPLE_NAMES);
 const ADAPT_WAY_SET = new Set<string>(ADAPT_WAYS);
 const MOTIF_SET = new Set<string>(MOTIFS);
+
+function stripWrappingPairs(raw: string): string {
+  let s = raw.trim();
+  const pairs: ReadonlyArray<readonly [string, string]> = [
+    ["《", "》"],
+    ["“", "”"],
+    ['"', '"'],
+  ];
+  let changed = true;
+  while (changed && s.length >= 2) {
+    changed = false;
+    for (const [open, close] of pairs) {
+      if (s.startsWith(open) && s.endsWith(close)) {
+        const inner = s.slice(open.length, s.length - close.length);
+        if (open === close ? !inner.includes(open) : !inner.includes(close)) {
+          s = inner.trim();
+          changed = true;
+        }
+      }
+    }
+  }
+  return s;
+}
 
 function daysAgo(dateStr: string | undefined, todayMs: number): number | null {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
@@ -49,6 +74,7 @@ function checkCardAgainstDraft(
   ledgerRows: Array<Record<string, string>>,
   headings: string[],
   hpos: Array<[string, number]>,
+  articleId?: string,
 ): Array<["fail" | "warn", string]> {
   const out: Array<["fail" | "warn", string]> = [];
   const text = paras.join("\n");
@@ -91,7 +117,7 @@ function checkCardAgainstDraft(
     if (asList(ext["出处"]).length === 0) {
       out.push(["warn", "“延伸.出处”为空：延伸节的新事实要单独核实、单独记出处"]);
     }
-    if (startH && hpos.length > 0) {
+    if (startH) {
       const split = splitExt(paras, hpos, startH);
       if (!split) {
         out.push(["fail", `正文里找不到延伸节小标题“${startH}”`]);
@@ -167,11 +193,11 @@ function checkCardAgainstDraft(
     }
     const mt = asStr(card["母题"]).trim();
     if (!mt) {
-      out.push(["warn", "故事线立项卡要写母题（见 corpus/story/motifs.md），台账靠它查撞题"]);
+      out.push(["warn", "故事线立项卡要写母题（见 corpus-story-motifs.md），台账靠它查撞题"]);
     } else if (!MOTIF_SET.has(mt)) {
       out.push([
         "warn",
-        `母题“${mt}”不在母题库里（${MOTIFS.join("/")}）；新母题先补进 rules/constants.ts 和 corpus/story/motifs.md`,
+        `母题“${mt}”不在母题库里（${MOTIFS.join("/")}）；新母题先补进规则表与故事母题语料`,
       ]);
     }
     if (!asStr(card["故事"]).trim()) {
@@ -192,9 +218,11 @@ function checkCardAgainstDraft(
   }
 
   const me = new Set([asStr(card["主标题"]), title].filter(Boolean));
-  const rows = ledgerRows.filter((r) => !me.has(r["主标题"] ?? ""));
+  const rows = ledgerRows.filter(
+    (r) => !me.has(r["主标题"] ?? "") && (!articleId || (r["文章ID"] ?? "").trim() !== articleId),
+  );
   if (rows.length === 0) return out;
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localTodayYmd();
   const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
   const same = rows.filter((r) => lineOf(r) === line);
   if (same.length > 0) {
@@ -249,7 +277,8 @@ function checkCardAgainstDraft(
 }
 
 export async function evaluateDraftFile(args: {
-  file: string;
+  file?: string;
+  text?: string;
   card?: string;
   ledger?: string;
   mode?: string;
@@ -265,19 +294,23 @@ export async function evaluateDraftFile(args: {
   if (driver === "故事型" && !line) line = "故事线";
 
   let doc: LoadedManuscript;
-  try {
-    doc = await loadManuscript(args.file);
-  } catch (err) {
-    throw new QAInputError(`读不到稿件：${err instanceof Error ? err.message : String(err)}`);
+  if (typeof args.text === "string") {
+    doc = parseManuscriptText(args.text);
+  } else if (args.file) {
+    try {
+      doc = await loadManuscript(args.file);
+    } catch (err) {
+      throw new QAInputError(`读不到稿件：${err instanceof Error ? err.message : String(err)}`);
+    }
+  } else {
+    throw new QAInputError("缺少稿件文本或文件路径");
   }
-  const t = (args.titleOverride || doc.title || (card ? asStr(card["主标题"]) : ""))
-    .trim()
-    .replace(/^[《》“”"]+|[《》“”"]+$/g, "");
+  const t = stripWrappingPairs(
+    args.titleOverride || doc.title || (card ? asStr(card["主标题"]) : ""),
+  );
   if (doc.paras.length === 0) throw new QAInputError("稿件没有正文段落");
   if (!t && mode !== "micro") {
-    throw new QAInputError(
-      "缺少标题（--title、文内 # 一级标题或立项卡主标题）；微头条请加 --mode micro",
-    );
+    throw new QAInputError("缺少标题（请在稿件首行写 # 主标题，或在立项卡填写主标题）");
   }
   const extObj = card && isRecord(card["延伸"]) ? card["延伸"] : undefined;
   const extStart = extObj ? asStr(extObj["起始小标题"]) : "";
@@ -311,7 +344,15 @@ export async function evaluateDraftFile(args: {
   }
   if (card) {
     const ledgerRows = args.ledger ? await readLedgerFile(args.ledger).catch(() => []) : [];
-    const cc = checkCardAgainstDraft(card, doc.paras, t, ledgerRows, doc.headings, doc.hpos);
+    const cc = checkCardAgainstDraft(
+      card,
+      doc.paras,
+      t,
+      ledgerRows,
+      doc.headings,
+      doc.hpos,
+      args.articleId,
+    );
     report.card_checks = cc;
     const fails = cc.filter(([lv]) => lv === "fail").map(([, msg]) => msg);
     if (fails.length > 0) {

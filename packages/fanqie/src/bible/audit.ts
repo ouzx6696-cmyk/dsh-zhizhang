@@ -24,6 +24,7 @@ export function extractOpEvidence(op: BibleOp): Evidence | undefined {
 const LOCK_NEGATION_RE = /(?:取消|解除|打破|违背|失去|废除|不再|背叛|消失|清除|放弃|毁坏|损毁)/;
 const LOCK_PROHIBITION_PREFIX_RE = /^(?:从不|绝不|严禁|禁止|不能|不可|不会|永不|不得|切忌)/;
 const VALUE_NEGATION_BEFORE_RE = /(?:未|没|没有|绝不|从不|不再|不会|不可|不能|并未|拒绝)$/;
+const KNOWLEDGE_IGNORANCE_RE = /(?:不知|未知|并不知|毫不知情|未察觉|没察觉|瞒着|未告知|蒙在鼓里)/;
 
 function stateBreaksLock(entity: Entity | undefined, entry: StateEntry): boolean {
   if (!entity || entity.locked.length === 0) return false;
@@ -33,7 +34,13 @@ function stateBreaksLock(entity: Entity | undefined, entry: StateEntry): boolean
     const trimmed = rule.trim();
     if (trimmed.length < 2) return false;
     if (field.length >= 2 && trimmed.includes(field) && !value.includes(trimmed)) {
-      return true;
+      const afterField = trimmed
+        .slice(trimmed.indexOf(field) + field.length)
+        .replace(/^[为是：:\s]+/, "");
+      const lockedAtom = afterField.split(/[，,。；;]/)[0]?.trim() ?? "";
+      if (!lockedAtom || !value.includes(lockedAtom)) {
+        return true;
+      }
     }
     const prohibMatch = LOCK_PROHIBITION_PREFIX_RE.exec(trimmed);
     if (prohibMatch) {
@@ -56,11 +63,24 @@ function stateBreaksLock(entity: Entity | undefined, entry: StateEntry): boolean
   });
 }
 
+function buildEntityLookup(entities: readonly Entity[]): Map<string, Entity> {
+  const map = new Map<string, Entity>();
+  for (const entity of entities) {
+    map.set(entity.id, entity);
+    if (entity.name) map.set(entity.name, entity);
+    for (const alias of entity.aliases) {
+      if (alias && !map.has(alias)) map.set(alias, entity);
+    }
+  }
+  return map;
+}
+
 export function detectOpConflict(bible: Bible, op: BibleOp): string | undefined {
   if (op.type === "state.add") {
-    const targetEntity = bible.entities.find((e) => e.id === op.entry.entity);
+    const entityLookup = buildEntityLookup(bible.entities);
+    const targetEntity = entityLookup.get(op.entry.entity);
     if (stateBreaksLock(targetEntity, op.entry)) {
-      return `lock:${op.entry.entity}`;
+      return `lock:${targetEntity?.id ?? op.entry.entity}`;
     }
     const conflict = bible.states.find(
       (s) =>
@@ -146,24 +166,16 @@ function latestKnowledgeAt(
   return hit === -1 ? undefined : sorted[hit];
 }
 
-function buildEntityLookup(entities: readonly Entity[]): Map<string, Entity> {
-  const map = new Map<string, Entity>();
-  for (const entity of entities) {
-    map.set(entity.id, entity);
-    if (entity.name) map.set(entity.name, entity);
-    for (const alias of entity.aliases) {
-      if (alias && !map.has(alias)) map.set(alias, entity);
-    }
-  }
-  return map;
-}
-
 export function auditBibleData(bible: Bible, upTo: number): AuditFinding[] {
   const findings: AuditFinding[] = [];
   const entityNames = new Map(bible.entities.map((e) => [e.id, e.name]));
 
   for (const thread of bible.threads) {
     if (thread.status !== "open") continue;
+    const lastBeatChapter = thread.beats.reduce(
+      (max, beat) => (beat.chapter <= upTo && beat.chapter > max ? beat.chapter : max),
+      thread.opened,
+    );
     if (thread.plannedPayoff !== undefined && upTo >= thread.plannedPayoff) {
       findings.push({
         kind: "due_unpaid",
@@ -172,12 +184,12 @@ export function auditBibleData(bible: Bible, upTo: number): AuditFinding[] {
         detail: `计划于第 ${thread.plannedPayoff} 章兑现，当前已到第 ${upTo} 章`,
         refId: thread.id,
       });
-    } else if (upTo - thread.opened >= 10 && thread.beats.length <= 1) {
+    } else if (upTo - lastBeatChapter >= 10) {
       findings.push({
         kind: "forgotten_thread",
         severity: "warn",
         title: `遗忘线索：${thread.title}`,
-        detail: `第 ${thread.opened} 章埋设后超过 10 章未推进`,
+        detail: `第 ${lastBeatChapter} 章推进后超过 10 章未再提及`,
         refId: thread.id,
       });
     }
@@ -212,10 +224,12 @@ export function auditBibleData(bible: Bible, upTo: number): AuditFinding[] {
     }
   }
 
+  const entityLookup = buildEntityLookup(bible.entities);
   const knowledgeGroups = new Map<string, KnowledgeRow[]>();
   for (const k of bible.knowledge) {
     if (k.since > upTo) continue;
-    const key = `${k.holder}\0${k.fact}`;
+    const holderKey = entityLookup.get(k.holder)?.id ?? k.holder;
+    const key = `${holderKey}\0${k.fact}`;
     const list = knowledgeGroups.get(key);
     if (list) list.push(k);
     else knowledgeGroups.set(key, [k]);
@@ -223,7 +237,6 @@ export function auditBibleData(bible: Bible, upTo: number): AuditFinding[] {
 
   const reportedLeaks = new Set<string>();
   const sortedGroups: Array<{ sorted: KnowledgeRow[]; holderNames: string[]; fact: string }> = [];
-  const entityLookup = buildEntityLookup(bible.entities);
 
   for (const group of knowledgeGroups.values()) {
     const sorted = [...group].sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));
@@ -262,6 +275,7 @@ export function auditBibleData(bible: Bible, upTo: number): AuditFinding[] {
     const chapterText = `${ch.summary}\n${ch.handoff.ending}`;
     for (const { sorted, holderNames, fact } of sortedGroups) {
       if (!chapterText.includes(fact)) continue;
+      if (KNOWLEDGE_IGNORANCE_RE.test(chapterText)) continue;
       const latest = latestKnowledgeAt(sorted, ch.position);
       if (!latest || (latest.level !== "不知" && latest.level !== "误认")) continue;
       const mentionsHolder = holderNames.some((n) => chapterText.includes(n));

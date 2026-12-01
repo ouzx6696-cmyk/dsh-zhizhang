@@ -14,13 +14,52 @@ const TEXT_KEYS = /^(text|body|content|prompt|system|user|preferences|summary)$/
 
 export type DiagnosticFields = Record<string, string | number | boolean | null | undefined>;
 
+export function toDiagnosticFields(data: Record<string, unknown>): DiagnosticFields {
+  const fields: DiagnosticFields = {};
+  for (const [k, v] of Object.entries(data)) {
+    fields[k] =
+      v === null ||
+      v === undefined ||
+      typeof v === "string" ||
+      typeof v === "number" ||
+      typeof v === "boolean"
+        ? v
+        : String(v);
+  }
+  return fields;
+}
+
+function redactSecretsAndPaths(raw: string): string {
+  return raw
+    .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{8,}\b/g, "<redacted-key>")
+    .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/gi, "Bearer <redacted>")
+    .replace(/[A-Za-z]:\\[^\s"',;)]+/g, "<path>")
+    .replace(/\/(?:Users|home|var|tmp|mnt)\/[^\s"',;)]+/g, "<path>");
+}
+
 function scrub(fields: DiagnosticFields): DiagnosticFields {
   const out: DiagnosticFields = {};
   for (const [key, value] of Object.entries(fields)) {
     if (SECRET_KEYS.test(key) || TEXT_KEYS.test(key)) continue;
-    out[key] = typeof value === "string" ? value.slice(0, 400) : value;
+    out[key] = typeof value === "string" ? redactSecretsAndPaths(value).slice(0, 400) : value;
   }
   return out;
+}
+
+function scrubObject(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (SECRET_KEYS.test(k) || TEXT_KEYS.test(k)) continue;
+    out[k] = scrubUnknown(v);
+  }
+  return out;
+}
+
+function scrubUnknown(value: unknown): unknown {
+  if (typeof value === "string") return redactSecretsAndPaths(value);
+  if (Array.isArray(value)) return value.map((item) => scrubUnknown(item));
+  if (typeof value === "object" && value !== null) return scrubObject({ ...value });
+  return value;
 }
 
 export function createDiagnostics(logDir: string, clock: Clock) {
@@ -41,11 +80,20 @@ export function createDiagnostics(logDir: string, clock: Clock) {
     },
     async export(target: string, summary: Record<string, unknown>): Promise<void> {
       await queue;
-      const tail = ((await readTextIfExists(file)) ?? "").split("\n").filter(Boolean).slice(-400);
+      const tail = ((await readTextIfExists(file)) ?? "")
+        .split("\n")
+        .filter(Boolean)
+        .slice(-400)
+        .map((line) => redactSecretsAndPaths(line));
       await atomicWrite(
         target,
         JSON.stringify(
-          { format: FORMAT_VERSION, exportedAt: clock.iso(), ...summary, log: tail },
+          {
+            format: FORMAT_VERSION,
+            exportedAt: clock.iso(),
+            ...scrubObject(summary),
+            log: tail,
+          },
           null,
           2,
         ),
