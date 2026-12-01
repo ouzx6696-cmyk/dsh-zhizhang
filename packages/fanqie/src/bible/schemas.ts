@@ -40,6 +40,7 @@ const EntitySchema: Parser<Entity> = obj(
     aliases: arr(str()),
     matchCase: opt(bool),
     summary: str(),
+    voiceAnchor: opt(str()),
     locked: arr(str()),
     global: opt(bool),
     related: opt(arr(str())),

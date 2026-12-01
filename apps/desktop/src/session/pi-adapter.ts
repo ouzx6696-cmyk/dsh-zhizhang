@@ -1,26 +1,23 @@
 /**
  * 唯一的 PI SDK 边界：
- *  - ModelPort（流水线阶段调用）：共享 ModelRuntime 的 streamSimple，支持会话亲和与 Prompt Caching；
+ *  - ModelPort（流水线阶段调用）：直接调用 @earendil-works/pi-ai 的 streamSimple，支持会话亲和与 Prompt Caching；
  *  - AssistantPort（助手会话）：流式输出正文 + 思考链，并经 validateToolArguments 纠偏工具参数；
- *  - 连接测试、PI 内置模型目录与配置变更后的运行时缓存失效。
+ *  - 连接测试、PI 内置模型目录与配置变更后的模型缓存失效。
  * PI 的类型不出本文件；SDK 自带重试一律关闭（maxRetries: 0），由 ModelGateway / SessionManager 统一退避。
  */
-import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   getSupportedThinkingLevels,
-  InMemoryModelsStore,
   isContextOverflow,
   isRecoverableLength,
   type Api,
   type AssistantMessage,
   type Context,
   type Model,
+  type MutableModels,
   type Tool,
 } from "@earendil-works/pi-ai";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { AppError, classify } from "@zhizhang/core/errors";
 import type { ModelAnswer, ModelPort, ModelRequest, StreamEvent } from "@zhizhang/core/model";
 import type { ModelCatalogView, ModelTestResult } from "../shared/views.js";
@@ -28,6 +25,7 @@ import {
   configureSystemProxy,
   providerIdFor,
   reasoningOf,
+  shouldEnableReasoning,
   type PiPortOptions,
   type ResolvedConnection,
   type RunParams,
@@ -46,69 +44,52 @@ import type { AssistantPort, AssistantTurnAnswer, AssistantTurnEvent } from "./t
 
 export type { PiPortOptions, ResolvedConnection } from "./pi-helpers.js";
 
-const catalogStore = new InMemoryModelsStore();
+let catalogModels: MutableModels | undefined;
+const resolvedModelCache = new Map<string, Model<Api>>();
 
-const runtimesByAuth = new Map<string, Promise<ModelRuntime>>();
-
-/** 配置变更或密钥轮换后主动失效共享的 PI ModelRuntime，确保新参数立即生效。 */
-export function invalidatePiRuntime(authPath?: string): void {
-  if (authPath) runtimesByAuth.delete(authPath);
-  else runtimesByAuth.clear();
+function getCatalog(): MutableModels {
+  if (!catalogModels) catalogModels = builtinModels();
+  return catalogModels;
 }
 
-function getRuntime(authPath: string): Promise<ModelRuntime> {
-  const hit = runtimesByAuth.get(authPath);
-  if (hit) return hit;
-  const pending = (async () => {
-    await configureSystemProxy();
-    return ModelRuntime.create({
-      authPath,
-      modelsPath: null,
-      modelsStore: catalogStore,
-      refreshOnCreate: false,
-      allowModelNetwork: false,
-    });
-  })();
-  runtimesByAuth.set(authPath, pending);
-  pending.catch(() => {
-    if (runtimesByAuth.get(authPath) === pending) runtimesByAuth.delete(authPath);
-  });
-  return pending;
+/** 配置变更或密钥轮换后主动失效缓存的 PI 模型定义，确保新参数立即生效。 */
+export function invalidatePiRuntime(_authPath?: string): void {
+  resolvedModelCache.clear();
 }
 
-async function resolveRuntimeModel(
+function resolveRuntimeModel(
   conn: ResolvedConnection,
   modelId: string,
-  authPath: string,
-): Promise<{ runtime: ModelRuntime; model: Model<Api> }> {
-  const runtime = await getRuntime(authPath);
-  const providerId = providerIdFor(conn, modelId);
-  const existing = runtime.getModel(providerId, modelId);
-  if (existing) return { runtime, model: existing };
-  const catalog = runtime.getModel(resolvePiProviderId(conn.provider), modelId);
-  runtime.registerProvider(providerId, {
-    baseUrl: conn.baseUrl,
-    apiKey: conn.keyless ? "local" : conn.apiKey,
+  thinking?: RunParams["thinking"],
+): Model<Api> {
+  const baseProvider = resolvePiProviderId(conn.provider);
+  const rawCatalog = getCatalog().getModel(baseProvider, modelId);
+  const reasoningEnabled = shouldEnableReasoning(modelId, rawCatalog?.reasoning, thinking);
+  const providerId = providerIdFor(conn, modelId, reasoningEnabled);
+  const cacheKey = `${providerId}\0${modelId}`;
+  const cached = resolvedModelCache.get(cacheKey);
+  if (cached) return cached;
+
+  const stripCompat =
+    rawCatalog && conn.api === "anthropic-messages" && !conn.baseUrl.includes("anthropic.com");
+  const compat = stripCompat ? undefined : rawCatalog?.compat;
+  const model: Model<Api> = {
+    ...(rawCatalog ?? {}),
+    id: modelId,
+    name: modelId,
     api: conn.api,
-    models: [
-      {
-        ...catalog,
-        id: modelId,
-        name: modelId,
-        api: conn.api,
-        baseUrl: conn.baseUrl,
-        reasoning: catalog?.reasoning ?? false,
-        input: ["text"],
-        cost: catalog?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: conn.contextWindow,
-        maxTokens: conn.maxTokens,
-      },
-    ],
-  });
-  const model = runtime.getModel(providerId, modelId);
-  if (!model)
-    throw new AppError("model.unavailable", `模型配置未生效：${modelId}`, { model: modelId });
-  return { runtime, model };
+    provider: providerId,
+    baseUrl: conn.baseUrl,
+    reasoning: reasoningEnabled,
+    input: ["text"],
+    cost: rawCatalog?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: conn.contextWindow,
+    maxTokens: conn.maxTokens,
+    ...(compat ? { compat } : {}),
+  };
+  if (resolvedModelCache.size > 128) resolvedModelCache.clear();
+  resolvedModelCache.set(cacheKey, model);
+  return model;
 }
 
 export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort {
@@ -127,13 +108,16 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
       throw new AppError("model.auth", `连接 ${conn.id} 尚未填写 API Key`, { connection: conn.id });
     }
     if (options.validateEndpoint) await options.validateEndpoint(conn.baseUrl);
-    const { runtime, model } = await resolveRuntimeModel(conn, modelId, options.authPath);
-    const context = buildContext(model);
+    await configureSystemProxy();
     const preset = options.defaults?.(connectionId, modelId);
+    const effectiveThinking = params.thinking ?? preset?.thinking;
+    const model = resolveRuntimeModel(conn, modelId, effectiveThinking);
+    const context = buildContext(model);
     const temperature = params.temperature ?? preset?.temperature;
-    const reasoning = reasoningOf(params.thinking ?? preset?.thinking);
+    const reasoning = reasoningOf(effectiveThinking);
     try {
-      const stream = runtime.streamSimple(model, context, {
+      const stream = streamSimple(model, context, {
+        apiKey: conn.keyless ? "local" : conn.apiKey,
         signal,
         maxRetries: 0,
         ...(params.maxOutput ? { maxTokens: params.maxOutput } : {}),
@@ -175,23 +159,31 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
       signal: AbortSignal,
       on: (e: StreamEvent) => void,
     ): Promise<ModelAnswer> {
+      // JSON 格式约束追加在 user 尾部，保持 system 前缀在不同阶段间字节稳定以命中 Prompt Cache
+      const needJsonReminder =
+        req.json && !req.system.includes("JSON") && !req.user.includes("JSON");
+      const userContent = needJsonReminder
+        ? `${req.user}\n\n请只输出合法 JSON，不要包含 Markdown 代码围栏或额外说明。`.trim()
+        : req.user;
       const { message, model } = await run(
         req.connection,
         req.model,
         () => ({
           systemPrompt: req.system,
-          messages: [{ role: "user", content: req.user, timestamp: now() }],
+          messages: [{ role: "user", content: userContent, timestamp: now() }],
         }),
         {
           maxOutput: req.maxOutput,
           thinking: req.thinking,
           temperature: req.temperature,
+          json: req.json,
           sessionId: req.sessionId,
           cacheRetention: req.cacheRetention,
         },
         signal,
         (event) => {
           if (event.type === "text_delta") on({ type: "delta", text: event.delta });
+          else if (event.type === "thinking_delta") on({ type: "thinking", text: event.delta });
         },
       );
       on({ type: "done" });
@@ -240,14 +232,12 @@ const TEST_CONNECTION_TIMEOUT_MS = 15_000;
 export async function testPiConnection(
   conn: ResolvedConnection,
   modelId: string,
-  _authPath: string,
+  authPath: string,
   clock: { now(): number },
   validateEndpoint?: (baseUrl: string) => Promise<unknown>,
 ): Promise<ModelTestResult> {
-  const tempAuthDir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-pitest-"));
-  const tempAuthPath = path.join(tempAuthDir, `${randomUUID()}.json`);
   const ports = createPiPorts({
-    authPath: tempAuthPath,
+    authPath,
     clock,
     resolve: () => conn,
     validateEndpoint,
@@ -265,9 +255,6 @@ export async function testPiConnection(
       throw new AppError("network.proxy", "模型连接测试超时（15 秒），请检查网络或接口地址");
     }
     throw err;
-  } finally {
-    invalidatePiRuntime(tempAuthPath);
-    await fs.rm(tempAuthDir, { recursive: true, force: true }).catch(() => undefined);
   }
   return { latencyMs: clock.now() - started, model: modelId };
 }
@@ -275,18 +262,19 @@ export async function testPiConnection(
 export async function piModelCatalog(
   conn: ResolvedConnection,
   _modelId: string,
-  authPath: string,
+  _authPath: string,
 ): Promise<ModelCatalogView> {
-  const runtime = await getRuntime(authPath);
   const provider = resolvePiProviderId(conn.provider);
   return {
     source: "pi",
-    models: runtime.getModels(provider).map((m) => ({
-      id: m.id,
-      name: m.name,
-      contextWindow: m.contextWindow,
-      maxTokens: m.maxTokens,
-      reasoning: m.reasoning && getSupportedThinkingLevels(m).length > 1,
-    })),
+    models: getCatalog()
+      .getModels(provider)
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        contextWindow: m.contextWindow,
+        maxTokens: m.maxTokens,
+        reasoning: m.reasoning && getSupportedThinkingLevels(m).length > 1,
+      })),
   };
 }

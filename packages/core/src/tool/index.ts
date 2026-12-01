@@ -4,6 +4,9 @@ export {
   type ToolCtx,
   type ToolDefinition,
   type ToolHost,
+  type ToolHostBriefDraft,
+  type ToolHostPatchSuggestion,
+  type ToolHostRunView,
   type ToolResult,
   type ToolSpec,
 } from "./define.js";

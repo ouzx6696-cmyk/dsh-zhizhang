@@ -9,7 +9,12 @@ import {
   type ModelGateway,
   type RoleBinding as GatewayBinding,
 } from "@zhizhang/core/model";
-import { bindingFor, MODEL_ROLES, type ConnectionInput } from "../shared/settings.js";
+import {
+  bindingFor,
+  MODEL_ROLES,
+  type ConnectionInput,
+  type ModelRole,
+} from "../shared/settings.js";
 import type { ModelCatalogView, ModelTestInput, ModelTestResult } from "../shared/views.js";
 import type { ModelCatalogRequest } from "../shared/ipc.js";
 import type { AssistantBinding } from "../session/manager.js";
@@ -61,6 +66,7 @@ export interface ModelServices {
   port(): AssistantPort;
   rebuild(): void;
   assistantBinding(): AssistantBinding;
+  contextTokensForRole(role: ModelRole): number | undefined;
   test(input: ModelTestInput): Promise<ModelTestResult>;
   catalog(request: ModelCatalogRequest): Promise<ModelCatalogView>;
 }
@@ -113,6 +119,9 @@ export function createModelServices(deps: {
       {
         globalConcurrency: settings.engine.concurrency.global,
         perRunConcurrency: settings.engine.concurrency.perRun,
+        ...(settings.engine.cacheRetention
+          ? { cacheRetention: settings.engine.cacheRetention }
+          : {}),
         roles,
       },
       deps.clock,
@@ -138,9 +147,21 @@ export function createModelServices(deps: {
         model: binding.model,
         contextWindow: conn.contextWindow,
         maxTokens: conn.maxTokens,
+        ...(settings.engine.cacheRetention
+          ? { cacheRetention: settings.engine.cacheRetention }
+          : {}),
         ...(binding.thinking ? { thinking: binding.thinking } : {}),
         ...(binding.temperature !== undefined ? { temperature: binding.temperature } : {}),
+        ...(conn.price ? { price: conn.price } : {}),
       };
+    },
+    contextTokensForRole(role: ModelRole) {
+      const settings = config.settings();
+      const binding = bindingFor(settings.models.roles, role);
+      if (!binding) return undefined;
+      const conn = settings.models.connections.find((c) => c.id === binding.connection);
+      if (!conn?.contextWindow || conn.contextWindow <= 0) return undefined;
+      return Math.max(12_000, Math.min(48_000, Math.floor(conn.contextWindow * 0.35)));
     },
     async test(input) {
       const conn = resolveConnection(config, input.connectionId, input.draft);

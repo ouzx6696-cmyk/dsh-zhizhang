@@ -16,7 +16,7 @@ export interface ReadMethodToolConfig {
   mode: string;
   stageDescription: string;
   stageAliases?: Readonly<Record<string, string>>;
-  resolveProfileId: () => Promise<string> | string;
+  resolveProfileId: (ctx: ToolCtx) => Promise<string> | string;
   allowPaceParam?: boolean;
   resolvePace?: (
     requested?: MethodPace,
@@ -34,7 +34,7 @@ export function createReadMethodTool(config: ReadMethodToolConfig): ToolDefiniti
     ctx: ToolCtx,
   ) => {
     if (!ctx.profileRoots) throw new AppError("input.not_found", "未配置方法方案目录");
-    const profileId = await config.resolveProfileId();
+    const profileId = await config.resolveProfileId(ctx);
     const profile = await loadProfile(config.mode, profileId, ctx.profileRoots);
     const trimmed = rawStage.trim();
     const stage =

@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/desktop",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "main": "out/main/main.js",
@@ -13,13 +13,9 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
     "@zhizhang/core": "*",
     "@zhizhang/fanqie": "*",
     "@zhizhang/toutiao": "*",
-    "@zhizhang/ui": "*",
-    "@zhizhang/workbench": "*",
-    "docx": "^9.15.3",
     "electron-updater": "^6.8.11",
     "undici": "8.12.3"
   },
@@ -28,7 +24,10 @@
     "@fontsource/noto-serif-sc": "^5.3.1",
     "@playwright/test": "^1.65.0",
     "@types/d3": "^7.4.3",
+    "@zhizhang/ui": "*",
+    "@zhizhang/workbench": "*",
     "d3": "^7.9.2",
+    "docx": "^9.15.3",
     "electron": "45.2.3",
     "electron-builder": "^26.0.0",
     "electron-vite": "^6.0.0",

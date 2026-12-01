@@ -13,7 +13,7 @@ import {
 } from "@zhizhang/core/pipeline";
 import { createBibleStore } from "../../bible/store.js";
 import { formatInspectHintsForReview, inspectChapterText } from "../../domain/inspect.js";
-import { prepareChapterContext, stitchContinuation, verifyLockedPrefix } from "./prepare.js";
+import { prepareChapterContext, verifyLockedPrefix } from "./prepare.js";
 import {
   beatsFromBrief,
   countChineseWords,
@@ -98,22 +98,17 @@ export const chapterPipeline: PipelineDefinition<
     const baselineWords = prepared.existingPrefix
       ? countChineseWords(prepared.existingPrefix)
       : undefined;
+    ctx.state.targetWords = prepared.targetWords;
+    ctx.state.existingPrefix = prepared.existingPrefix;
+    ctx.state.existingTitle = prepared.existingTitle;
+    ctx.state.baselineWords = baselineWords;
     const rawDraftEntries = runner.fanOutEntries
       ? await runner.fanOutEntries(draftStage, packet)
       : (await runner.fanOut(draftStage, packet)).map((value, branchIndex) => ({
           branchIndex,
           value,
         }));
-    const draftEntries = prepared.existingPrefix
-      ? rawDraftEntries.map((entry) => ({
-          branchIndex: entry.branchIndex,
-          value: stitchContinuation(
-            prepared.existingPrefix ?? "",
-            entry.value,
-            prepared.existingTitle ?? ctx.request.chapterId,
-          ),
-        }))
-      : rawDraftEntries;
+    const draftEntries = rawDraftEntries;
 
     // 3. gate（篇幅 / 占位符 / 禁区项 / 续写增量）
     const gateResults = await runner.local("gate", async () => {

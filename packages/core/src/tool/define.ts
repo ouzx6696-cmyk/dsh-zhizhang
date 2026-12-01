@@ -7,13 +7,42 @@ import type { Role } from "./roles.js";
 
 export type { JsonSchema };
 
+export interface ToolHostRunView {
+  id: string;
+  kind: string;
+  state: string;
+  updated: string;
+  stepsCount: number;
+  failedStage?: string;
+  summary?: string;
+  error?: string;
+}
+
+export interface ToolHostBriefDraft {
+  chapterId?: string;
+  goal?: string;
+  beats?: string;
+  keep?: string;
+  avoid?: string;
+}
+
+export interface ToolHostPatchSuggestion {
+  chapterId: string;
+  quote: string;
+  replacement: string;
+  rationale: string;
+}
+
 /**
- * 宿主为助手工具提供的能力：工具只能发起流水线或请求界面跳转，不能直接写正文。
- * 流水线只把产物交付为候选稿/报告，采纳与否始终由作者决定。
+ * 宿主为助手工具提供的能力：工具只能发起流水线、读取运行态、预填任务单、提出行内建议或请求界面跳转，
+ * 严禁直接改写磁盘正文或设定集。流水线与建议均由作者在界面中决定是否采纳。
  */
 export interface ToolHost {
   startPipeline(kind: string, request: unknown): Promise<{ runId: string; kind: string }>;
   navigate(focus: Record<string, string>): void;
+  inspectRuns?(limit?: number, runId?: string): Promise<ToolHostRunView[]>;
+  prefillBrief?(brief: ToolHostBriefDraft): void;
+  suggestPatch?(patch: ToolHostPatchSuggestion): void;
 }
 
 export interface ToolCtx {

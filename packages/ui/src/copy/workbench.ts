@@ -29,6 +29,8 @@ export const WORKBENCH_COPY = {
     editLabel: "编辑正文",
     find: "查找",
     findHint: "Ctrl+F 查找",
+    doubleClickHint: "双击正文即可编辑 · Ctrl+F 查找",
+    emptyClickHint: "双击此处开始写作，或在右侧发起章节流水线",
     loadFailed: "章节加载失败",
     emptyBody: "本章还没有正文",
   },

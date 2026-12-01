@@ -4,7 +4,7 @@
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { readJson, readTextIfExists, resolveResourcePath } from "@zhizhang/core/fs";
+import { readJson, readTextIfExists, resolveResourcePathAsync } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -116,7 +116,7 @@ export async function createChapterFromOutline(
   }
   const chapterId = input.chapterId?.trim() || `ch-${String(input.position).padStart(3, "0")}`;
   const existing = await readTextIfExists(
-    resolveResourcePath(workPath, "chapters", `${chapterId}.md`),
+    await resolveResourcePathAsync(workPath, "chapters", `${chapterId}.md`),
   );
   if (existing !== undefined) {
     throw new AppError("storage.conflict", `章节 ${chapterId} 已存在，请勿从章纲重复覆盖`, {

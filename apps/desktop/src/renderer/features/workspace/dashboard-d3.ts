@@ -1,4 +1,4 @@
-import * as d3 from "d3";
+import { easeCubicOut, linkHorizontal, scaleLinear, scalePoint, select, transition } from "d3";
 import type {
   KernelStageId,
   KernelStageMetric,
@@ -60,7 +60,7 @@ export function renderKernelProgressSvg(
   metrics: readonly KernelStageMetric[],
   onSelect: (id: KernelStageId) => void,
 ): void {
-  const svg = d3.select(svgEl);
+  const svg = select(svgEl);
   const width = 456;
   const height = 58;
   svg.attr("viewBox", `0 0 ${width} ${height}`).attr("preserveAspectRatio", "xMinYMid meet");
@@ -71,7 +71,7 @@ export function renderKernelProgressSvg(
   const barWidth = colWidth;
   const barY = 24;
   const barHeight = 5;
-  const xScale = d3.scaleLinear().domain([0, 100]).range([0, barWidth]);
+  const xScale = scaleLinear().domain([0, 100]).range([0, barWidth]);
 
   const groups = svg
     .selectAll<SVGGElement, KernelStageMetric>("g.zz-d3-metric")
@@ -108,7 +108,7 @@ export function renderKernelProgressSvg(
     .attr("rx", 2.5)
     .attr("fill", "var(--zz-surface-2)");
 
-  const grow = d3.transition().duration(360).ease(d3.easeCubicOut);
+  const grow = transition().duration(360).ease(easeCubicOut);
   groups
     .append("rect")
     .attr("x", 0)
@@ -136,7 +136,7 @@ export function renderPipelineGraphSvg(
   nodeStateLabels: Readonly<Record<PipelineNodeStatus, string>>,
   onClickNode: () => void,
 ): void {
-  const svg = d3.select(svgEl);
+  const svg = select(svgEl);
   const width = 468;
   const height = 58;
   svg.attr("viewBox", `0 0 ${width} ${height}`).attr("preserveAspectRatio", "xMidYMid meet");
@@ -145,8 +145,7 @@ export function renderPipelineGraphSvg(
   if (nodes.length === 0) return;
 
   const padX = nodes.length <= 3 ? 64 : 36;
-  const xScale = d3
-    .scalePoint<string>()
+  const xScale = scalePoint<string>()
     .domain(nodes.map((n) => n.id))
     .range([padX, width - padX]);
   const centerY = 20;
@@ -155,8 +154,10 @@ export function renderPipelineGraphSvg(
     nodeMap.set(node.id, { x: xScale(node.id) ?? padX, y: centerY, node });
   }
 
-  const linkGen = d3
-    .linkHorizontal<{ source: [number, number]; target: [number, number] }, [number, number]>()
+  const linkGen = linkHorizontal<
+    { source: [number, number]; target: [number, number] },
+    [number, number]
+  >()
     .x((d) => d[0])
     .y((d) => d[1]);
 

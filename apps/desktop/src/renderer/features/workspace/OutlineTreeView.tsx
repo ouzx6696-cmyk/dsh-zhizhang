@@ -1,10 +1,11 @@
-import React from "react";
-import { ChevronDown, ChevronRight, Edit3, FilePlus2, Plus, Sparkles } from "lucide-react";
+import React, { useState } from "react";
+import { ChevronDown, ChevronRight, Edit3, Plus, Sparkles } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Button, StatusChip } from "@zhizhang/ui/primitives";
-import { statusChipTone, statusLabel } from "@zhizhang/ui/status";
+import { Button } from "@zhizhang/ui/primitives";
 import type { ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
+import { moveOutlineToAct } from "./outline-reorder";
+import { OutlineChapterCard } from "./OutlineChapterCard";
 import type { OutlineEditTarget } from "./OutlineEditDialog";
 
 const C = DESKTOP_COPY;
@@ -38,6 +39,7 @@ export function OutlineTreeView({
   onOpenChapter,
   onCreateFromOutline,
   onRollAct,
+  onReorderOutlines,
 }: {
   volumes: WorkPlanView["volumes"];
   outlines: readonly ChapterOutlineItem[];
@@ -52,74 +54,47 @@ export function OutlineTreeView({
   onOpenChapter: (id: string) => void;
   onCreateFromOutline: (position: number) => void;
   onRollAct: (volume: number, actId?: string) => void;
+  onReorderOutlines: (nextOutlines: ChapterOutlineItem[]) => void;
 }) {
-  const renderChapterCard = (item: ChapterOutlineItem) => {
-    const existing = chapterByPos.get(item.position);
-    return (
-      <div
-        key={item.position}
-        className="zz-outline-ch"
-        data-testid="outline-chapter-row"
-        data-position={item.position}
-      >
-        <div className="zz-outline-ch__main">
-          <div className="zz-outline-ch__head">
-            <span className="zz-outline-ch__pos zz-tabular">
-              {C.outlineBoard.chapterTag(item.position)}
-            </span>
-            <strong className="zz-outline-ch__title">{item.title}</strong>
-            {existing ? (
-              <StatusChip
-                tone={statusChipTone("fanqie", existing.status)}
-                label={statusLabel("fanqie", existing.status)}
-              />
-            ) : null}
-          </div>
-          <p className="zz-outline-ch__synopsis">{item.synopsis}</p>
-          <div className="zz-outline-ch__meta">
-            <span>
-              <em>{C.outlineBoard.conflictLabel}</em> {item.conflict}
-            </span>
-            <span>
-              <em>{C.outlineBoard.hookLabel}</em> {item.hook}
-            </span>
-            {item.emotionBeat ? (
-              <span>
-                <em>{C.outlineBoard.emotionLabel}</em> {item.emotionBeat}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div className="zz-outline-ch__actions">
-          {existing ? (
-            <Button size="sm" variant="ghost" onClick={() => onOpenChapter(existing.id)}>
-              {C.outlineBoard.openChapter}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={readonly}
-              loading={busy === `create-${item.position}`}
-              data-testid={`create-from-outline-${item.position}`}
-              onClick={() => onCreateFromOutline(item.position)}
-            >
-              <FilePlus2 size={13} aria-hidden="true" />
-              {C.outlineBoard.createAndWrite}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={readonly}
-            onClick={() => onEdit({ kind: "chapter", value: item, isNew: false })}
-          >
-            <Edit3 size={13} aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-    );
+  const [dragPos, setDragPos] = useState<number | null>(null);
+  const [overPos, setOverPos] = useState<number | null>(null);
+  const [overActId, setOverActId] = useState<string | null>(null);
+
+  const canDrag = !readonly && !busy;
+
+  const clearDrag = () => {
+    setDragPos(null);
+    setOverPos(null);
+    setOverActId(null);
   };
+
+  const renderChapterCard = (
+    item: ChapterOutlineItem,
+    list: readonly ChapterOutlineItem[],
+    index: number,
+  ) => (
+    <OutlineChapterCard
+      key={item.position}
+      item={item}
+      prevItem={index > 0 ? list[index - 1] : undefined}
+      nextItem={index < list.length - 1 ? list[index + 1] : undefined}
+      outlines={outlines}
+      existing={chapterByPos.get(item.position)}
+      canDrag={canDrag}
+      dragPos={dragPos}
+      overPos={overPos}
+      readonly={readonly}
+      busy={busy}
+      onSetDragPos={setDragPos}
+      onSetOverPos={setOverPos}
+      onClearActHover={() => setOverActId(null)}
+      onClearDrag={clearDrag}
+      onReorderOutlines={onReorderOutlines}
+      onOpenChapter={onOpenChapter}
+      onCreateFromOutline={onCreateFromOutline}
+      onEdit={onEdit}
+    />
+  );
 
   return (
     <div className="zz-outline-tree" data-testid="outline-tree">
@@ -208,6 +183,23 @@ export function OutlineTreeView({
                         key={act.id}
                         className="zz-outline-act"
                         data-testid={`outline-act-${act.id}`}
+                        data-drag-over={overActId === act.id ? "true" : undefined}
+                        onDragOver={(e) => {
+                          if (dragPos === null) return;
+                          e.preventDefault();
+                          setOverPos(null);
+                          setOverActId(act.id);
+                        }}
+                        onDragLeave={() => {
+                          if (overActId === act.id) setOverActId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (dragPos !== null) {
+                            onReorderOutlines(moveOutlineToAct(outlines, dragPos, vol.volume, act));
+                          }
+                          clearDrag();
+                        }}
                       >
                         <header className="zz-outline-act__head">
                           <button
@@ -264,7 +256,9 @@ export function OutlineTreeView({
                               ) : null}
                             </p>
                             <div className="zz-outline-ch-list">
-                              {actOutlines.map(renderChapterCard)}
+                              {actOutlines.map((item, idx) =>
+                                renderChapterCard(item, actOutlines, idx),
+                              )}
                             </div>
                           </div>
                         ) : null}
@@ -282,7 +276,11 @@ export function OutlineTreeView({
           <header className="zz-outline-vol__head">
             <strong>{C.outlineBoard.unassignedOutlines}</strong>
           </header>
-          <div className="zz-outline-ch-list">{unassignedOutlines.map(renderChapterCard)}</div>
+          <div className="zz-outline-ch-list">
+            {unassignedOutlines.map((item, idx) =>
+              renderChapterCard(item, unassignedOutlines, idx),
+            )}
+          </div>
         </section>
       ) : null}
     </div>

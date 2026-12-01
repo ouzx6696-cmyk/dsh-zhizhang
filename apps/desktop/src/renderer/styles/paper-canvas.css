@@ -1,0 +1,252 @@
+/*
+ * Paper-Minimal 2.0（Wave 3）：
+ * 1. 阅读↔编辑无缝同版式纸面 + 助手行内局部改写浮条
+ * 2. 流水线阶段按步重跑条
+ * 3. 三级纲要拖拽/排序与设定声线展示
+ * 4. 窄屏响应式断点（≤1280px / ≤960px）
+ * 仅使用 --zz-* 令牌。
+ */
+
+/* —— 无缝阅读 ↔ 编辑纸面 —— */
+.wb-editor-paper-head {
+  width: min(calc(100% - 48px), var(--zz-sheet-width));
+  margin: 0 auto;
+  padding: 36px 32px 18px;
+}
+
+.wb-editor-paper-kicker {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.wb-editor-paper-title {
+  font-size: 34px;
+}
+
+.wb-source-field {
+  padding-top: 0;
+  background: var(--zz-bg);
+}
+
+.wb-source-text,
+.wb-source-backdrop {
+  top: 0;
+  height: 100%;
+  padding: 24px 32px 32vh;
+  border: 0;
+  border-radius: 0;
+}
+
+.wb-source-text {
+  caret-color: var(--zz-accent);
+}
+
+.wb-source-backdrop {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* —— 助手行内局部改写建议浮条 —— */
+.zz-patch-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  margin: var(--zz-space-3) var(--zz-space-6) 0;
+  padding: var(--zz-space-3) var(--zz-space-4);
+  border: 1px solid color-mix(in srgb, var(--zz-decide) 28%, transparent);
+  border-left: 3px solid var(--zz-decide);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-shadow-1);
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-patch-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+}
+
+.zz-patch-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--zz-decide);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-patch-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zz-space-2);
+}
+
+.zz-patch-bar__meta {
+  margin: 0;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  line-height: 1.5;
+}
+
+.zz-patch-bar__meta em {
+  font-style: normal;
+  color: var(--zz-text-3);
+  font-weight: var(--zz-weight-medium);
+}
+
+.zz-patch-bar__diff {
+  max-height: 140px;
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-surface);
+  color: var(--zz-ink);
+  font: var(--zz-weight-regular) 14px / 1.7 var(--zz-font-paper);
+  white-space: pre-wrap;
+  overflow-y: auto;
+}
+
+.zz-patch-bar__warn {
+  margin: 0;
+  color: var(--zz-warn);
+  font-size: var(--zz-text-caption);
+}
+
+/* —— 流水线阶段重跑按钮与引导条 —— */
+.zz-stage__rerun {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--zz-radius-xs);
+  background: transparent;
+  color: var(--zz-text-3);
+  cursor: pointer;
+  opacity: 0.72;
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease),
+    opacity var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-stage:hover .zz-stage__rerun,
+.zz-stage__rerun:focus-visible,
+.zz-stage__rerun[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.zz-stage__rerun:hover,
+.zz-stage__rerun[aria-pressed="true"] {
+  background: var(--zz-hover);
+  color: var(--zz-accent);
+}
+
+.zz-rerun-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  padding: var(--zz-space-3);
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-paper);
+}
+
+.zz-rerun-bar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  font-size: var(--zz-text-caption);
+  color: var(--zz-title);
+}
+
+/* —— 设定卡声线 & 纲要拖拽排序 —— */
+.zz-voice-anchor {
+  margin: 0;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  line-height: 1.5;
+}
+
+.zz-voice-anchor em {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-surface-2);
+  color: var(--zz-text-2);
+  font-style: normal;
+  font-weight: var(--zz-weight-medium);
+}
+
+.zz-outline-ch__grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-top: 3px;
+  color: var(--zz-text-3);
+  cursor: grab;
+}
+
+.zz-outline-ch[data-drag-over="true"] {
+  border-color: var(--zz-accent);
+  background: var(--zz-accent-soft);
+}
+
+.zz-outline-act[data-drag-over="true"] {
+  border-color: var(--zz-accent);
+  box-shadow: 0 0 0 1px var(--zz-accent);
+}
+
+/* —— 响应式断点 —— */
+@media (max-width: 1280px) {
+  .zz-desktop {
+    grid-template-columns: 216px minmax(0, 1fr);
+  }
+
+  .zz-desktop[data-zen="on"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .zz-writing-split[data-split="on"] {
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+
+  .zz-centerbar,
+  .wb-bar {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+}
+
+@media (max-width: 960px) {
+  .zz-writing-split[data-split="on"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 240px;
+  }
+
+  .zz-split-ref {
+    border-top: 1px solid var(--zz-border);
+    border-left: 0;
+  }
+
+  .wb-manuscript,
+  .wb-editor-paper-head,
+  .wb-source-text,
+  .wb-source-backdrop {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+
+  .zz-hub__stats,
+  .zz-board__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

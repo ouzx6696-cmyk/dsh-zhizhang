@@ -97,12 +97,13 @@ const READ_ARGS = {
   fanqie_preview_context: { chapterId: "ch-001" },
   fanqie_recommend_techniques: { symptom: "开头不抓人", limit: 3 },
   fanqie_inspect_chapters: { startPosition: 1, endPosition: 5 },
+  fanqie_read_planning: { scope: "outline" },
 };
 
-test("助手工具只读或发起：番茄 10–24 个工具，没有任何写正文/写候选/写设定集的工具", async () => {
+test("助手工具只读或发起：番茄 10–28 个工具，没有任何写正文/写候选/写设定集的工具", async () => {
   const { workPath } = await fanqieWork();
   const tools = desk.fanqieModule.tools("assistant", { mode: "fanqie", path: workPath });
-  assert.ok(tools.length >= 10 && tools.length <= 24, `tool count ${tools.length}`);
+  assert.ok(tools.length >= 10 && tools.length <= 28, `tool count ${tools.length}`);
   const startOrOpen = tools.filter((t) => /_(start|open)_/.test(t.name));
   for (const tool of tools) {
     assert.deepEqual(tool.roles, ["assistant"]);
@@ -241,6 +242,71 @@ test("助手工具只读或发起：番茄 10–24 个工具，没有任何写�
   assert.equal(inspectRes.ok, true);
   assert.equal(inspectRes.count, 1);
   assert.equal(inspectRes.chapters[0].passed, true);
+
+  // Wave 2: fanqie_read_planning (search/runs/pending), fanqie_prefill_brief, fanqie_suggest_patch
+  const hostExt = {
+    ...host,
+    async inspectRuns() {
+      return [
+        {
+          id: "r1",
+          kind: "fanqie.chapter",
+          state: "awaiting-author",
+          updated: "2026-01-01",
+          stepsCount: 3,
+        },
+      ];
+    },
+    prefillBrief(brief) {
+      calls.started.push({ kind: "prefill", request: brief });
+    },
+    suggestPatch(patch) {
+      calls.started.push({ kind: "patch", request: patch });
+    },
+  };
+  const ctxExt = { ...ctx, host: hostExt };
+  const searchRes = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_read_planning"),
+    { scope: "search", query: "推开门" },
+    ctxExt,
+  );
+  assert.equal(searchRes.ok, true);
+  assert.equal(searchRes.hits[0].chapterId, "ch-001");
+
+  const runsRes = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_read_planning"),
+    { scope: "runs" },
+    ctxExt,
+  );
+  assert.equal(runsRes.ok, true);
+  assert.equal(runsRes.runs.length, 1);
+
+  const prefillRes = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_prefill_brief"),
+    { chapterId: "ch-001", goal: "压高冲突", beats: "1. 对峙" },
+    ctxExt,
+  );
+  assert.equal(prefillRes.ok, true);
+
+  const badPatch = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_suggest_patch"),
+    { chapterId: "ch-001", quote: "不存在的原句", replacement: "新句子", rationale: "test" },
+    ctxExt,
+  );
+  assert.deepEqual([badPatch.ok, badPatch.code], [false, "input.not_found"]);
+
+  const goodPatch = await desk.executeTool(
+    tools.find((t) => t.name === "fanqie_suggest_patch"),
+    {
+      chapterId: "ch-001",
+      quote: "林川推开门。",
+      replacement: "林川一把推开木门。",
+      rationale: "补强动作",
+    },
+    ctxExt,
+  );
+  assert.equal(goodPatch.ok, true);
+  assert.equal(await treeHash(workPath), before, "Wave 2 协作与检索工具执行后作品目录逐字节不变");
 });
 
 test("头条助手工具：读状态/草稿/来源，发起文章流水线时带上文章体裁与主驱动，不改任何文件", async () => {

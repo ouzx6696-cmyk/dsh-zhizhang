@@ -2,12 +2,16 @@ import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
 import { isRecord } from "@zhizhang/core/schema";
-import { countChineseWords } from "../domain/chapter.js";
+import { countChineseWords, type ChapterDocument } from "../domain/chapter.js";
 import type { ChapterStatus } from "../domain/status.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
-import { listChapters, readChapter } from "./chapter.js";
-import { preflightBookExport, toChineseChapterNumber } from "./export-preflight.js";
+import { listChapters } from "./chapter.js";
+import {
+  loadChaptersBatch,
+  preflightBookExportInternal,
+  toChineseChapterNumber,
+} from "./export-preflight.js";
 
 export * from "./export-preflight.js";
 
@@ -159,23 +163,36 @@ export async function assembleBookExport(
   workPath: string,
   opts: ExportOptions = {},
 ): Promise<ExportBookPayload> {
+  const finalOnly = opts.finalOnly ?? opts.onlyFinal ?? false;
+  let rows: ChapterRowView[];
+  let cachedDocs: Map<string, ChapterDocument> | undefined;
+
   if (opts.strict && !opts.preview) {
-    const preflight = await preflightBookExport(workPath, opts);
-    if (!preflight.ok) {
-      const summary = preflight.issues
+    const bundle = await preflightBookExportInternal(workPath, opts);
+    if (!bundle.report.ok) {
+      const summary = bundle.report.issues
         .filter((i) => i.severity === "error")
         .slice(0, 6)
         .map((i) => i.detail)
         .join("；");
-      throw new AppError("gate.denied", `导出预检未通过：${summary}`, { preflight });
+      throw new AppError("gate.denied", `导出预检未通过：${summary}`, { preflight: bundle.report });
     }
+    rows = bundle.rows;
+    cachedDocs = bundle.docs;
+  } else {
+    rows = await listChapters(workPath);
   }
+
   const meta = await readWorkMeta(workPath);
-  const rows = await listChapters(workPath);
-  const finalOnly = opts.finalOnly ?? opts.onlyFinal ?? false;
   const filtered = finalOnly ? rows.filter((r) => r.status === "final") : rows;
   const volumesMeta = await readStructureVolumes(workPath);
   const ordered = orderChaptersByStructure(filtered, volumesMeta);
+  const docs =
+    cachedDocs ??
+    (await loadChaptersBatch(
+      workPath,
+      ordered.map((entry) => entry.row),
+    ));
 
   const chapters: ExportChapterSection[] = [];
   const volumeGroups = new Map<string, ExportVolumeSection>();
@@ -183,7 +200,8 @@ export async function assembleBookExport(
 
   for (let i = 0; i < ordered.length; i++) {
     const { row, volume } = ordered[i];
-    const doc = await readChapter(workPath, row.id);
+    const doc = docs.get(row.id);
+    if (!doc) continue;
     const cleaned = stripExportMarkers(doc.body);
     const rawChapterTitle = stripExportMarkers(doc.meta.title || row.title || row.id);
     let num = 0;

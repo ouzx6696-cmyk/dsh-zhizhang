@@ -12,6 +12,7 @@ import { desktopStore, sameTarget, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
 import { ChapterActions } from "./ChapterActions";
+import { InlinePatchBanner } from "./InlinePatchBanner";
 import { OutlineBoard } from "./OutlineBoard";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { FanqieSplitReference } from "./SplitReferencePane";
@@ -137,11 +138,22 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
 
   useEffect(() => {
     if (!jumpChapterId) return;
+    if (jumpChapterId === state.chapterId) {
+      set({ jumpChapterId: "" });
+      return;
+    }
     if (view.chapters.some((c) => c.id === jumpChapterId)) {
-      dispatch({ type: "selectChapter", id: jumpChapterId });
+      let cancelled = false;
+      void canLeave().then((ok) => {
+        if (!cancelled && ok) dispatch({ type: "selectChapter", id: jumpChapterId });
+      });
+      set({ jumpChapterId: "" });
+      return () => {
+        cancelled = true;
+      };
     }
     set({ jumpChapterId: "" });
-  }, [jumpChapterId, view.chapters, dispatch]);
+  }, [jumpChapterId, state.chapterId, view.chapters, dispatch]);
 
   const currentChapterId = view.current?.id;
   const currentChapterTitle = view.current?.title;
@@ -198,10 +210,13 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
 
   const awaitingIds = useMemo(() => {
     const ids = new Set<string>();
-    const hasAwaiting = runs.some(
-      (r) => sameTarget(r.target, target) && r.state === "awaiting-author",
-    );
-    if (hasAwaiting && current?.id) ids.add(current.id);
+    let hasUnscopedAwaitingChapter = false;
+    for (const r of runs) {
+      if (!sameTarget(r.target, target) || r.state !== "awaiting-author") continue;
+      if (r.chapterId) ids.add(r.chapterId);
+      else if (r.kind === "fanqie.chapter") hasUnscopedAwaitingChapter = true;
+    }
+    if (hasUnscopedAwaitingChapter && current?.id) ids.add(current.id);
     if (comparing?.chapter) ids.add(comparing.chapter);
     return ids;
   }, [runs, target, current?.id, comparing?.chapter]);
@@ -266,6 +281,20 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
         ) : (
           <div className="zz-writing-split" data-split={splitRefOpen ? "on" : "off"}>
             <div className="zz-writing-split__main">
+              {current ? (
+                <InlinePatchBanner
+                  target={target}
+                  chapterId={current.id}
+                  chapterTitle={state.chapter.title || current.title}
+                  chapterBody={state.chapter.body}
+                  chapterRevision={state.chapter.revision || current.revision}
+                  chapterReady={state.chapter.status === "ready"}
+                  editing={state.edit}
+                  readonly={readonly}
+                  onSelectChapter={(id) => void selectChapter(id)}
+                  onSaveChapter={(body, base) => fanqie.saveChapter(body, base)}
+                />
+              ) : null}
               <Reader
                 state={state}
                 view={view}

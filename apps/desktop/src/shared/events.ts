@@ -18,6 +18,7 @@ export type SessionEvent =
   | { type: "busy"; busy: boolean }
   | { type: "text_delta"; delta: string }
   | { type: "thinking_delta"; delta: string }
+  | { type: "stream_reset" }
   | { type: "message_end"; message: ChatMessage }
   | { type: "tool"; name: string; phase: "start" | "end"; isError?: boolean }
   | { type: "task"; task: TaskState }
@@ -44,5 +45,15 @@ export type DesktopEvent =
   | { kind: "workspace.changed"; target: Target; revision: string; scope: ChangeScope }
   | { kind: "workspace.status"; status: WorkspaceStatus }
   | { kind: "navigate"; target: Target; focus?: Focus }
+  | {
+      kind: "assistant.brief";
+      target: Target;
+      brief: { chapterId?: string; goal?: string; beats?: string; keep?: string; avoid?: string };
+    }
+  | {
+      kind: "assistant.patch";
+      target: Target;
+      patch: { chapterId: string; quote: string; replacement: string; rationale: string };
+    }
   | { kind: "updates"; status: UpdateStatus }
   | { kind: "notice"; code: NoticeCode; message?: string; data?: Record<string, unknown> };

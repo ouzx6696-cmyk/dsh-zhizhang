@@ -126,6 +126,12 @@ export const DESKTOP_WORKSPACE_COPY = {
       return `${no ? `第 ${Number(no[1])} 章` : chapter} · 正式稿与候选稿`;
     },
     closeCompare: "关闭对照",
+    rerunFrom: "从此阶段重跑",
+    rerunFailed: (stage: string) => `带附言重跑失败阶段（${stage}）`,
+    rerunTitle: (stage: string) => `从「${stage}」重新执行`,
+    rerunNotePlaceholder: "可选：补充本轮重跑的修正要求或方向微调…",
+    rerunConfirm: "确认重跑",
+    rerunStarted: (stage: string) => `已从「${stage}」发起重跑，前序已完成阶段将自动复用`,
     wordsDelta: (delta: number) =>
       delta === 0 ? "字数持平" : delta > 0 ? `多 ${delta} 字` : `少 ${-delta} 字`,
     state: {

@@ -12,13 +12,17 @@ export default defineConfig({
           "@zhizhang/fanqie",
           "@zhizhang/toutiao",
           "@zhizhang/workbench",
+          "docx",
         ],
       }),
     ],
     build: {
       rollupOptions: {
-        input: path.resolve("src/main/index.ts"),
-        output: { entryFileNames: "main.js" },
+        input: {
+          main: path.resolve("src/main/index.ts"),
+          "docx-worker": path.resolve("src/docx-worker.ts"),
+        },
+        output: { entryFileNames: "[name].js" },
       },
     },
   },

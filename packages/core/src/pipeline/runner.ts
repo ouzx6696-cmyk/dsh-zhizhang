@@ -2,7 +2,7 @@ import type { Clock } from "../clock.js";
 import { AppError, isAppError } from "../errors/app-error.js";
 import { createLockService } from "../lock/index.js";
 import { loadProfile, methodFor, type Profile } from "../methods/index.js";
-import { renderContextPacket, type ContextPacket } from "./context-packet.js";
+import { renderContextPacket, workCacheSessionId, type ContextPacket } from "./context-packet.js";
 import { addUsage, emptyUsage, type RunRecord, type StepRecord } from "./record.js";
 import type {
   ExecutePipelineOptions,
@@ -23,12 +23,14 @@ export interface GatewayLike {
       runId: string;
       stage: string;
       signal: AbortSignal;
+      sessionId?: string;
+      cacheRetention?: "none" | "short" | "long";
       onDelta?: (delta: string) => void;
       onReset?: () => void;
     },
   ): Promise<{
     text: string;
-    usage: { input: number; cachedInput: number; output: number };
+    usage: { input: number; cachedInput: number; output: number; cacheWrite?: number };
     cost: number | null;
   }>;
 }
@@ -147,9 +149,13 @@ export async function executePipeline<
       }
     }
 
-    const systemPrompt = [rendered.system, method?.text].filter(Boolean).join("\n\n");
+    const hasStaticSystem = Boolean(rendered.system.trim());
+    const systemPrompt = hasStaticSystem ? rendered.system : (method?.text ?? "");
     const inputVal = await spec.input(boundCtx, branchIndex);
+    const stageMethodBlock =
+      hasStaticSystem && method?.text ? `【当前阶段方法与约束】\n${method.text}` : "";
     const userPrompt = [
+      stageMethodBlock,
       rendered.user,
       typeof inputVal === "string" ? inputVal : JSON.stringify(inputVal),
       spec.shape,
@@ -159,16 +165,22 @@ export async function executePipeline<
 
     const maxRetries = spec.retries ?? 1;
     let lastErr: unknown;
+    let retryFeedback = "";
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (stageSignal.aborted) throw new AppError("run.stopped", "任务已中止");
       try {
         const answer = await gateway.run(
           spec.role,
-          { system: systemPrompt, user: userPrompt, json: spec.format === "json" },
+          {
+            system: systemPrompt,
+            user: retryFeedback ? `${userPrompt}\n\n${retryFeedback}` : userPrompt,
+            json: spec.format === "json",
+          },
           {
             runId: current.id,
             stage: stepId,
+            sessionId: workCacheSessionId(boundCtx.target),
             signal: stageSignal,
             onDelta: onEvent
               ? (delta) =>
@@ -245,6 +257,7 @@ export async function executePipeline<
           err.code === "model.output_invalid" &&
           attempt < maxRetries
         ) {
+          retryFeedback = `【上一次输出校验失败，请修正以下问题并重新完整输出】\n${err.message.slice(0, 600)}`;
           continue;
         }
         emit({ type: "stage.failed", stageId: stepId, title: spec.title, role: spec.role });

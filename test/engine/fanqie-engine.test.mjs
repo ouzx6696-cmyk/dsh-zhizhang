@@ -1285,3 +1285,93 @@ test("exportWorkTxt 保留楔子与剔除围栏、preflight 拦重号、mergeCha
     );
   });
 });
+
+test("BibleStore 跨实例共享缓存、decideMany 单事务批采纳且 mergeChapters 同步重映射 references 与 candidates", async () => {
+  await withTempDir("zz-bible-merge-", async (dir) => {
+    const clock = createFakeClock(1_700_000_000_000);
+    const lock = createLockService(clock);
+    const workPath = path.join(dir, "work-bible");
+    await createWork(workPath, { id: "w-bm", title: "设定重排", grade: "economy" }, lock, clock);
+    await saveChapter(workPath, { chapterId: "ch-001", title: "一", body: "一" }, lock);
+    await saveChapter(workPath, { chapterId: "ch-002", title: "二", body: "二" }, lock);
+    await saveChapter(workPath, { chapterId: "ch-003", title: "三", body: "三" }, lock);
+
+    const storeA = createBibleStore(lock, clock);
+    const storeB = createBibleStore(lock, clock);
+    const pending = await storeA.propose(
+      workPath,
+      [
+        {
+          type: "entity.upsert",
+          entity: {
+            id: "e-hero",
+            kind: "character",
+            name: "顾青",
+            aliases: [],
+            summary: "主角",
+            locked: [],
+            provenance: { source: "author", at: clock.iso() },
+          },
+        },
+        {
+          type: "state.add",
+          entry: {
+            id: "s-realm",
+            entity: "e-hero",
+            field: "境界",
+            value: "筑基",
+            mode: "replace",
+            since: 1,
+            status: "confirmed",
+            provenance: { source: "author", at: clock.iso() },
+          },
+        },
+      ],
+      { source: "author", at: clock.iso() },
+    );
+    await storeB.decideMany(
+      workPath,
+      pending.map((p) => p.id),
+      "accept",
+    );
+    const afterA = await storeA.read(workPath);
+    assert.equal(afterA.pending.length, 0);
+    assert.equal(afterA.entities.length, 1);
+    assert.equal(afterA.states.length, 1);
+    await assert.rejects(() => fs.stat(path.join(workPath, "bible", "index.json")));
+
+    // references.json + candidates/ 随合章重排迁移
+    await fs.mkdir(path.join(workPath, "plan"), { recursive: true });
+    await fs.writeFile(
+      path.join(workPath, "plan", "references.json"),
+      JSON.stringify({
+        format: "zhizhang/3.0",
+        bindings: [
+          {
+            sourceId: "src-1",
+            cardIds: ["c1"],
+            scope: "chapter",
+            chapterId: "ch-003",
+            boundAt: clock.iso(),
+          },
+        ],
+      }),
+      "utf8",
+    );
+    await fs.mkdir(path.join(workPath, "candidates", "ch-003"), { recursive: true });
+    await fs.writeFile(
+      path.join(workPath, "candidates", "ch-003", "cand-1.md"),
+      "# 第3章候选\n\n候选正文",
+      "utf8",
+    );
+    await mergeChapters(
+      workPath,
+      { chapterIds: ["ch-001", "ch-002"], renumberSubsequent: true },
+      lock,
+      clock,
+    );
+    const refs = await commands.readWorkReferenceBindings(workPath);
+    assert.equal(refs[0].chapterId, "ch-002");
+    assert.ok(await fs.stat(path.join(workPath, "candidates", "ch-002", "cand-1.md")));
+  });
+});

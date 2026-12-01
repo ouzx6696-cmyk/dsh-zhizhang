@@ -55,7 +55,7 @@ export const TOUTIAO_COMMAND_SPECS = {
       revision: opt(str()),
     }),
     access: "write",
-    refresh: "article",
+    refresh: "draft",
   }),
   "toutiao.source.register": defineCommand<{ sourceId: string }>()({
     input: obj({

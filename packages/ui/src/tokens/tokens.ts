@@ -7,12 +7,12 @@ export const ZZ_TOKEN_PREFIX = "--zz-" as const;
 
 export const ZZ_TOKENS = {
   bg: "var(--zz-bg)",
-  bgGlow: "var(--zz-bg-glow)",
+  bgGlow: "var(--zz-bg)",
   surface1: "var(--zz-surface-1)",
   surface2: "var(--zz-surface-2)",
-  panel: "var(--zz-panel)",
+  panel: "var(--zz-surface-1)",
   paper: "var(--zz-paper)",
-  paper2: "var(--zz-paper-2)",
+  paper2: "var(--zz-surface-2)",
   border: "var(--zz-border)",
   borderStrong: "var(--zz-border-strong)",
   text1: "var(--zz-text-1)",
@@ -37,7 +37,7 @@ export const SEMANTIC_TONE_TOKENS: Record<SemanticTone, { fg: string; bg: string
   ok: { fg: "var(--zz-ok)", bg: "color-mix(in srgb, var(--zz-ok) 14%, transparent)" },
   warn: { fg: "var(--zz-warn)", bg: "color-mix(in srgb, var(--zz-warn) 14%, transparent)" },
   bad: { fg: "var(--zz-bad)", bg: "color-mix(in srgb, var(--zz-bad) 14%, transparent)" },
-  neutral: { fg: "var(--zz-text-2)", bg: "var(--zz-fill-strong)" },
+  neutral: { fg: "var(--zz-text-2)", bg: "var(--zz-surface-2)" },
 };
 
 export function cssVar(token: string): string {

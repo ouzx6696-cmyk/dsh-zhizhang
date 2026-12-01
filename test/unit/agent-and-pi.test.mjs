@@ -472,4 +472,207 @@ describe("PI 内核适配与会话集成", () => {
       await manager.dispose();
     });
   });
+
+  it("shouldEnableReasoning 为非目录推理模型开启思考，createRunDeltaBroadcaster 隔离并行 fanOut 分支", async () => {
+    const { shouldEnableReasoning, createRunDeltaBroadcaster } = await desktop();
+    assert.equal(shouldEnableReasoning("deepseek-reasoner", undefined, undefined), true);
+    assert.equal(shouldEnableReasoning("qwen-max", false, "low"), true);
+    assert.equal(shouldEnableReasoning("qwen-max", false, "off"), false);
+    assert.equal(shouldEnableReasoning("plain-chat", undefined, undefined), false);
+
+    const emitted = [];
+    const target = { mode: "fanqie", path: "/tmp/w" };
+    const broadcaster = createRunDeltaBroadcaster((ev) => emitted.push(ev), target, "run-fanout");
+    broadcaster.startStage("draft-0");
+    broadcaster.startStage("draft-1");
+    broadcaster.pushDelta("draft-0", "A".repeat(3990));
+    broadcaster.pushDelta("draft-1", "B".repeat(20));
+    broadcaster.pushDelta("draft-0", "C".repeat(30));
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    broadcaster.dispose();
+
+    const resets = emitted.filter((e) => e.reset);
+    assert.equal(resets.length, 2);
+    const d0 = emitted
+      .filter((e) => e.stageId === "draft-0")
+      .map((e) => e.delta)
+      .join("");
+    const d1 = emitted
+      .filter((e) => e.stageId === "draft-1")
+      .map((e) => e.delta)
+      .join("");
+    assert.equal(d0.length, 4000);
+    assert.equal(d1, "B".repeat(20));
+  });
+
+  it("compactConversation 保护当前活跃用户轮不被清空，injectDebrief 在 busy 时排队延后注入", async () => {
+    const { createConversationStore, createModelGateway, createSessionManager } = await desktop();
+    const clock = createFakeClock(3000);
+    await withTempDir("zhizhang-compact-active-", async (dir) => {
+      const store = createConversationStore(dir, clock);
+      const gw = createModelGateway(
+        {
+          async stream() {
+            return { text: "s", usage: { input: 1, cachedInput: 0, output: 1 }, cost: 0 };
+          },
+        },
+        { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
+        clock,
+      );
+      const conv = await store.create(TARGET, "活跃轮保护");
+      conv.messages.push(
+        { id: "u0", role: "user", text: "第一轮", at: 1 },
+        { id: "a0", role: "assistant", text: "好的", toolCalls: [], at: 2 },
+        { id: "u1", role: "user", text: "当前问题", at: 3 },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "",
+          toolCalls: [{ id: "tc1", name: "read", args: {} }],
+          at: 4,
+        },
+        {
+          id: "r1",
+          role: "tool",
+          callId: "tc1",
+          name: "read",
+          text: "正".repeat(25_000),
+          isError: false,
+          at: 5,
+        },
+      );
+      await store.save(conv);
+      let compactPrompt = "";
+      await compactConversation(
+        {
+          clock,
+          store,
+          gateway: () => gw,
+          port: () => ({
+            async turn(req) {
+              compactPrompt = req.messages[0].text;
+              return {
+                text: "此前摘要",
+                toolCalls: [],
+                usage: { input: 10, cachedInput: 0, output: 5 },
+                cost: 0,
+              };
+            },
+          }),
+          binding: () => ({ connection: "c", model: "m", maxTokens: 4096 }),
+          context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 1000 }),
+          nextId: (p) => `${p}-n`,
+          emit: () => undefined,
+        },
+        conv,
+        "fanqie:test",
+        "system",
+      );
+      assert.ok(!compactPrompt.includes("当前问题"));
+      assert.ok(conv.messages.some((m) => m.role === "user" && m.text === "当前问题"));
+      assert.ok(conv.messages.some((m) => m.role === "tool" && m.callId === "tc1"));
+
+      let releaseRound;
+      const roundBlocked = new Promise((resolve) => {
+        releaseRound = resolve;
+      });
+      let markEntered;
+      const roundEntered = new Promise((resolve) => {
+        markEntered = resolve;
+      });
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => ({
+          async turn() {
+            markEntered();
+            await roundBlocked;
+            return {
+              text: "已回复",
+              toolCalls: [],
+              usage: { input: 5, cachedInput: 0, output: 5 },
+              cost: 0,
+            };
+          },
+        }),
+        binding: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        tools: () => [],
+        toolCtx: () => ({}),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "",
+        readonly: () => false,
+        title: async () => "测试长篇",
+        emit: () => undefined,
+      });
+
+      const sendTarget = { mode: "fanqie", path: dir };
+      await manager.send(sendTarget, { text: "触发提问" });
+      await roundEntered;
+      await manager.injectDebrief(sendTarget, "流水线已完成");
+      const midView = await manager.view(sendTarget);
+      assert.equal(
+        midView.messages.some((m) => m.text.includes("流水线已完成")),
+        false,
+      );
+      releaseRound();
+      await manager.idle(sendTarget);
+      const endView = await manager.view(sendTarget);
+      const lastMsg = endView.messages[endView.messages.length - 1];
+      assert.equal(lastMsg.role, "system");
+      assert.ok(lastMsg.text.includes("流水线已完成"));
+      await manager.dispose();
+    });
+  });
+
+  it("piModelCatalog 直接读取 @earendil-works/pi-ai 内置目录且 createSseHub 主动断开通路拥堵慢客户端", async () => {
+    const { piModelCatalog, createSseHub } = await desktop();
+    const catalog = await piModelCatalog(
+      {
+        id: "anthropic",
+        provider: "anthropic",
+        api: "anthropic-messages",
+        baseUrl: "https://api.anthropic.com",
+        apiKey: "k",
+        keyless: false,
+        contextWindow: 200_000,
+        maxTokens: 8192,
+      },
+      "claude-sonnet-4-5",
+      "",
+    );
+    assert.equal(catalog.source, "pi");
+    assert.ok(catalog.models.length > 0);
+
+    const hub = createSseHub(4);
+    let destroyed = false;
+    const listeners = new Map();
+    const mockReq = { on: () => mockReq };
+    const mockRes = {
+      writableEnded: false,
+      destroyed: false,
+      writableLength: 0,
+      writeHead: () => {},
+      write: () => true,
+      destroy: () => {
+        destroyed = true;
+        mockRes.destroyed = true;
+      },
+      on: (ev, fn) => {
+        listeners.set(ev, fn);
+        return mockRes;
+      },
+    };
+    hub.add(mockReq, mockRes);
+    assert.equal(hub.size(), 1);
+    mockRes.writableLength = 300_000;
+    hub.broadcast({ kind: "running", rows: [] });
+    assert.equal(destroyed, true);
+    assert.equal(hub.size(), 0);
+  });
 });

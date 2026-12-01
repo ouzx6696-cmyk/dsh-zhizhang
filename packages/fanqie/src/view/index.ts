@@ -1,3 +1,4 @@
+export { asOfBible } from "../bible/view.js";
 export {
   computeSerialBuffer,
   type ChapterRowView,

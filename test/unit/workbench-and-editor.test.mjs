@@ -21,6 +21,12 @@ const { bodyKey, initialState, reducer } = await importTs(
 );
 const { buildInlineDiff, buildParagraphDiff, computeDiffStats, mergeParagraphChoices } =
   await importTs("apps/desktop/src/renderer/features/workflow/compare-diff.ts");
+const { applySuggestedPatch } = await importTs(
+  "apps/desktop/src/renderer/features/workspace/patch-apply.ts",
+);
+const { moveOutlineToAct, reorderChapterOutline, swapChapterOutlines } = await importTs(
+  "apps/desktop/src/renderer/features/workspace/outline-reorder.ts",
+);
 const { buildPipelineGraph, buildStudioDashboardModel } = await importTs(
   "apps/desktop/src/renderer/features/workspace/dashboard-model.ts",
 );
@@ -259,6 +265,59 @@ test("compare-diff preserves non-crossing paragraph order, inline diff, and cher
   );
 });
 
+test("Wave 3 patch-apply and outline-reorder pure helpers preserve grounding and unique positions", () => {
+  const okPatch = applySuggestedPatch(
+    "夜雨敲窗。\r\n他推开门。\r\n风灯微晃。",
+    "他推开门。",
+    "他猛地拉开木门。",
+  );
+  assert.equal(okPatch.ok, true);
+  if (okPatch.ok) {
+    assert.equal(okPatch.nextBody, "夜雨敲窗。\r\n他猛地拉开木门。\r\n风灯微晃。");
+  }
+  assert.deepEqual(applySuggestedPatch("甲\n甲", "甲", "乙"), {
+    ok: false,
+    reason: "ambiguous",
+    occurrences: 2,
+  });
+  assert.deepEqual(applySuggestedPatch("甲", "丙", "乙"), {
+    ok: false,
+    reason: "not_found",
+    occurrences: 0,
+  });
+  assert.deepEqual(applySuggestedPatch("甲", "   ", "乙"), {
+    ok: false,
+    reason: "empty",
+    occurrences: 0,
+  });
+
+  const outlines = [
+    { position: 1, volume: 1, actId: "a1", title: "一", synopsis: "", conflict: "", hook: "" },
+    { position: 2, volume: 1, actId: "a1", title: "二", synopsis: "", conflict: "", hook: "" },
+    { position: 3, volume: 1, actId: "a1", title: "三", synopsis: "", conflict: "", hook: "" },
+    { position: 4, volume: 1, actId: "a2", title: "四", synopsis: "", conflict: "", hook: "" },
+  ];
+  const swapped = swapChapterOutlines(outlines, 1, 2);
+  assert.deepEqual(
+    swapped.map((o) => `${o.position}:${o.title}`),
+    ["1:二", "2:一", "3:三", "4:四"],
+  );
+  const dragged = reorderChapterOutline(outlines, 1, 3);
+  assert.deepEqual(
+    dragged.map((o) => `${o.position}:${o.title}`),
+    ["1:二", "2:三", "3:一", "4:四"],
+  );
+  const movedAct = moveOutlineToAct(outlines, 2, 1, {
+    id: "a2",
+    startChapter: 4,
+    endChapter: 6,
+  });
+  const movedTarget = movedAct.find((o) => o.title === "二");
+  assert.equal(movedTarget?.actId, "a2");
+  assert.equal(movedTarget?.position, 5);
+  assert.equal(new Set(movedAct.map((o) => o.position)).size, 4);
+});
+
 test("useShortcuts ignores IME composition and removes Ctrl+. zen binding", () => {
   assert.equal(isImeEvent({ isComposing: true, key: "a", keyCode: 65 }), true);
   assert.equal(isImeEvent({ nativeEvent: { isComposing: true }, key: "a", keyCode: 65 }), true);
@@ -478,5 +537,20 @@ describe("Studio D3 仪表盘模型与交互式技法编辑器", () => {
       );
       assert.ok(profileText?.includes("叠档"));
     });
+
+    for (const packId of ["urban-fast", "mystery-noir", "ancient-female"]) {
+      const packProfile = await loadProfile("fanqie", packId, {
+        builtinDir: BUILTIN_FANQIE_PROFILES,
+      });
+      for (const stage of Object.keys(packProfile.stageMap)) {
+        for (const pace of ["fast", "steady", "slow", "layered"]) {
+          const res = methodFor(packProfile, stage, { pace });
+          assert.deepEqual(res.omitted, [], `${packId}/${stage}/${pace} had omitted sections`);
+        }
+      }
+      const draftFast = methodFor(packProfile, "fanqie.chapter.draft", { pace: "fast" });
+      assert.ok(draftFast.text.includes("写前"), `${packId} missing inherited default prose`);
+      assert.ok(draftFast.text.length > 500, `${packId} missing overlay draft instructions`);
+    }
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/core",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,6 +15,7 @@
     "./pipeline": "./src/pipeline/index.ts",
     "./model": "./src/model/index.ts",
     "./methods": "./src/methods/index.ts",
+    "./index-db": "./src/index-db/index.ts",
     "./clock": "./src/clock.ts",
     "./paths": "./src/paths.ts",
     "./version": "./src/version.ts"

@@ -197,17 +197,18 @@
 .zz-compare-sheets {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--zz-space-4);
-  align-items: start;
+  column-gap: var(--zz-space-4);
+  row-gap: 0.45em;
+  align-items: stretch;
 }
 
 .zz-compare-sheet {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: subgrid;
+  padding: 16px 30px 28px 46px;
   border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
   box-shadow: var(--zz-paper-shadow);
-  overflow: hidden;
 }
 
 .zz-compare-sheet__head {
@@ -215,7 +216,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--zz-space-2);
-  padding: 16px 28px 0;
+  padding: 0 0 8px;
 }
 
 .zz-compare-sheet__label {
@@ -231,20 +232,14 @@
 }
 
 .zz-compare-sheet__title {
-  margin: 14px 28px 0;
+  margin: 4px 0 10px;
   color: var(--zz-title);
   font: var(--zz-weight-strong) 22px / 1.35 var(--zz-font-paper);
   letter-spacing: 0.08em;
 }
 
 .zz-compare-sheet__prose {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45em;
-  padding: 18px 34px 30px 48px;
-  color: var(--zz-ink);
-  font: var(--zz-weight-regular) 17px / 2 var(--zz-font-paper);
-  text-align: justify;
+  display: contents;
 }
 
 /* —— 逐处改动块 + 左边距 18px 圆形编号 —— */
@@ -252,6 +247,9 @@
   position: relative;
   padding: 4px 8px;
   border-radius: var(--zz-radius-sm);
+  color: var(--zz-ink);
+  font: var(--zz-weight-regular) 17px / 2 var(--zz-font-paper);
+  text-align: justify;
   transition: background-color var(--zz-dur-1) var(--zz-ease);
 }
 
@@ -378,6 +376,13 @@
 
 @media (max-width: 1100px) {
   .zz-compare-sheets {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    gap: var(--zz-space-4);
+  }
+
+  .zz-compare-sheet {
+    display: flex;
+    flex-direction: column;
   }
 }

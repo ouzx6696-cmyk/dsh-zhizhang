@@ -33,6 +33,7 @@ export const PROFILE_COMMAND_SPECS = {
       name: opt(str({ min: 1, max: 60 })),
       base: opt(str({ min: 1 })),
       note: opt(str({ max: 400 })),
+      overlay: opt(bool),
       files: opt(arr(obj({ id: fileId, text: str({ max: 400_000 }) }), { max: 80 })),
     }),
     access: "write",

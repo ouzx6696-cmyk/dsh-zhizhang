@@ -12,23 +12,23 @@
 
 ```text
 L3   apps/desktop (@zhizhang/desktop)
-       ├── main/       宿主无关组合根（app-runtime）、宿主抽象（platform）、57 条命令实现、IPC/RPC 与后台服务
-       ├── server/     Web 预览宿主（127.0.0.1 HTTP RPC + SSE + Cookie 鉴权 + 示例工作区初始化）
-       ├── session/    PI 只读会话引擎（仅 pi-adapter.ts / pi-messages.ts 导入 @earendil-works/pi-*）
-       └── renderer/   纸感极简 React 渲染层（Electron IPC / Web HTTP-SSE 自动桥接）
+       ├── main/       宿主无关组合根（app-runtime）、宿主抽象（platform）、58 条命令实现、IPC/RPC 与后台服务
+       ├── server/     Web 预览宿主（127.0.0.1 HTTP RPC + SSE 背压 + gzip/ETag + Cookie 鉴权）
+       ├── session/    PI 只读会话引擎（仅 pi-adapter.ts / pi-messages.ts 导入 @earendil-works/pi-ai）
+       └── renderer/   纸感极简 2.0 React 渲染层（Electron IPC / Web HTTP-SSE 自动桥接）
           │
 L2.5 packages/workbench (@zhizhang/workbench)
-       └── 57 条单源命令注册表（COMMAND_SPECS 自动派生类型、校验与策略）、稿纸阅读器、源码编辑器与原子草稿暂存
+       └── 58 条单源命令注册表（COMMAND_SPECS 自动派生类型、校验与策略）、无缝稿纸阅读与源码编辑器、原子草稿暂存
           │
 L2   packages/fanqie (@zhizhang/fanqie)     packages/toutiao (@zhizhang/toutiao)
-       └── 番茄长篇领域与方法引擎                 └── 头条图文领域与纯 TS 规则引擎
-       （两业务模式严格隔离、禁止互相依赖；唯一内置资产真源分别为各自 profiles/default/）
+       └── 番茄长篇领域、方法引擎与只读 MCP      └── 头条图文领域与纯 TS 规则引擎
+       （两业务模式严格隔离、禁止互相依赖；内置资产真源位于各自 profiles/ 目录）
           │                                        │
 L1   packages/ui (@zhizhang/ui)
        └── 三层 CSS 令牌（palette / semantic / component）、无障碍原语、状态语义与唯一中文文案门面（@zhizhang/ui/copy）
           │
 L0   packages/core (@zhizhang/core)
-       └── 零外部依赖纯机制层（仅 node:* 与包内相对导入，禁止任何 fanqie/toutiao 业务词）
+       └── 零外部依赖纯机制层（含基于 node:sqlite 的 index-db 侧车索引，禁止任何 fanqie/toutiao 业务词）
 ```
 
 ---
@@ -39,17 +39,18 @@ L0   packages/core (@zhizhang/core)
 - **`@zhizhang/core/schema`**：提供严格类型推导的 `Parser` 组合子（`obj()` 自动区分必填与 `opt()` 可选字段并裁剪 `undefined` 键）、单源 `toJsonSchema()` 及 `isRecord(value)` 守卫，彻底消除裸 `JSON.parse(...) as T`。
 - **`@zhizhang/core/fs`**：提供 `atomicWrite`（临时文件写 → 刷盘 → 原子重命名）、`readJson`、`readTextIfExists`、`resolveInsideAsync`、`sha256`、`shortHash`、`isEnoent(err)` 与跨模式共享乐观锁 `contentRevision` / `assertRevisionMatch`。
 - **`@zhizhang/core/text`**：提供 `clipText`、`extractCjkCore`、`normalizeQuoteWhitespace`、`hasNormalizedQuote` 与 `locateQuote`，统一驱动拆书引文验证、番茄审读定位过滤与头条原文证据核验。
-- **`@zhizhang/core/methods`**：提供 `loadProfile()` 并行读取与签名缓存、`methodFor()` 段落边界裁剪器，以及双模式共享 `createReadMethodTool()` 工厂。
+- **`@zhizhang/core/methods`**：提供 `loadProfile()` 多级 `extends` 叠加与 `append` 阶段合并（`MAX_EXTENDS_DEPTH = 4`）、签名 LRU 缓存、`validateStageMapJson()`、`methodFor()` 段落边界裁剪器，以及双模式共享 `createReadMethodTool()` 工厂。
+- **`@zhizhang/core/index-db`**：基于 Node `22.13+` 原生 `node:sqlite` 与 CJK 2-gram FTS5 提供工作区章节侧车（`.zhizhang/index.sqlite`）与状态元数据索引（`runs/index.sqlite`）；短期事务即开即关防 Windows 文件锁、损库自动重建、只读目录自动回退全量扫描。
 - **`@zhizhang/core/journal` & `@zhizhang/core/lock`**：提供 `makeIntentWrite`、`commitIntent`（写锁内校验 `beforeHash`）、`replayIntents`（沙箱回放）、`createLockService`（可重入 + 租约）、`createSerialRunner` 与唯一进程探测 `isPidAlive`。
-- **57 条单源命令注册表（`@zhizhang/workbench/contract`）**：在 `contract/{fanqie,toutiao,library,profiles}.ts` 中以 `defineCommand<Result>()({ input, access, refresh, extraRefresh })` 声明全部 57 条命令（`fanqie: 31`、`toutiao: 12`、`profiles: 9`、`library: 5`），自动派生 `WorkbenchCommand`、`CommandInput<K>`、`CommandResult<K>`、`COMMAND_POLICY` 与 `parseCommandInput()`；主进程 `ipc/parsers.ts` 对参数个数执行严格校验（拒绝多余尾参）。
+- **58 条单源命令注册表（`@zhizhang/workbench/contract`）**：在 `contract/{fanqie,toutiao,library,profiles}.ts` 中以 `defineCommand<Result>()({ input, access, refresh, extraRefresh })` 声明全部 58 条命令（`fanqie: 32`、`toutiao: 12`、`profiles: 9`、`library: 5`），自动派生 `WorkbenchCommand`、`CommandInput<K>`、`CommandResult<K>`、`COMMAND_POLICY` 与 `parseCommandInput()`；主进程 `ipc/parsers.ts` 对参数个数执行严格校验（拒绝多余尾参）。
 
-### 2.2 错误规范与流水线机制
+### 2.2 错误规范、流水线与双宿主传输机制
 - **结构化 `AppError`**：全仓统一通过 `AppError`（`packages/core/src/errors/codes.ts`）与 `classify()`（基于错误属性/Errno/HTTP 状态码，禁匹配中文文案）传播错误；`packages/` 与 `apps/desktop/src/{main,server}/` 禁止裸 `throw new Error(`。
-- **阶段隔离、差异化扇出与实时流式预览**：`StageRunner` 按阶段装配上下文、`fanOut` / `fanOutEntries` 透传 `branchIndex` 并发起稿并串行合并，完整落盘检查点、精确 `RunRecord.usage` 与交付回执 `RunRecord.delivery`；桌面端 `workflow-stream.ts` 以 120ms 节流将 `stage.delta` / `reset` 聚合为 `run.delta`（精确扣除已发射字符不重复扣减预览上限）。
+- **阶段隔离、多阶段重跑与非阻塞打包**：`StageRunner` 按阶段装配上下文、`fanOut` / `fanOutEntries` 透传 `branchIndex` 并发起稿并串行合并，完整落盘检查点、精确 `RunRecord.usage`（含真实 `contextTokens`）与交付回执 `RunRecord.delivery`；新增 `workflow.rerunFrom` 支持从任意阶段切分复用前序已完成步骤并发起带附言重跑；桌面端 `workflow-stream.ts` 以 120ms 节流聚合 `run.delta`；DOCX 导出优先走 `worker_threads` 并在 `.asar` 打包态或 worker 异常时回退主线程打包（`apps/desktop/src/exports.ts`）；Web 预览具备 SSE 256KB 背压断连与静态资源 gzip / `W/` ETag `304` 协商。
 
-### 2.3 缓存与并行 I/O 基线
-- **方法与设定缓存**：`loadProfile()` 使用目录全部文件的 `mtimeMs + size` 签名维护 LRU 缓存（上限 32，写操作后 `invalidateProfileCache()` 主动失效）；`bible.read()` 基于同样签名缓存（含 `rollups.json`）；L5 检索缓存 2-gram BM25 token；`RunStore.listAll()` 与 `recentTargets()` 采用并行读取，终态历史裁剪具备短路快路径。
-- **PI 只读会话内核**：SDK 隔离在 `apps/desktop/src/session/pi-{adapter,messages}.ts`；`SessionManager` 按目标串行化操作并对连续 `readonly: true` 工具并发执行；`book-profile.ts` 每轮自动注入作品画像（支持 `layered` 叠档）。
+### 2.3 缓存与只读交互内核
+- **方法与设定缓存**：`loadProfile()` 维护 LRU 缓存（上限 32，写操作后 `invalidateProfileCache()` 主动失效）；`bible.read()` 基于目录签名维护共享 LRU 缓存；L5 检索结合 SQLite FTS5 与关联伏笔按需拉取早章正文；`RunStore.listAll()` 与 `recentTargets()` 由 `index-db` 增量加速。
+- **PI 只读会话内核与只读 MCP**：SDK 严格收敛至 `@earendil-works/pi-ai`（移除未使用的 `pi-coding-agent`）并隔离于 `apps/desktop/src/session/pi-{adapter,messages}.ts`；`SessionManager` 对 `readonly: true` 工具并发执行并支持 `fanqie_read_planning`/`fanqie_prefill_brief`/`fanqie_suggest_patch` 非破坏性协同；`@zhizhang/fanqie/mcp` 提供零外部依赖 stdio 只读 MCP Server（17 工具 + `zhizhang://work/*` 资源）。
 
 ---
 
@@ -82,8 +83,8 @@ L0   packages/core (@zhizhang/core)
 
 | 层级 | 文件组织 | 校验范围 |
 | --- | --- | --- |
-| **单元测试** | `test/unit/*.test.mjs`（7 份） | `core`（错误/Schema/基元/流水线/门禁）、`fanqie`（上下文引擎/设定集/写章/机械质检/合章）、`toutiao`（状态机/CSV/纯 TS 规则/事实核验）、`workbench-and-editor`（契约/状态/编辑器/快捷键/diff/仪表盘/技法编辑器）、`ui-and-tokens`（令牌/原语/文案）、`network-and-drafts`（编码/可读抽取/SSRF/草稿暂存/离线备份）、`agent-and-pi`（助手提示词/PI 会话与压缩） |
-| **引擎集成测试** | `test/engine/*.test.mjs`（6 份） | `core-storage-and-locks`（原子意图/写锁/RPC/并发）、`fanqie-engine`（规划/写章/接缝体检/合并/导出/旧书导入/时间线）、`toutiao-engine`（规则桥/四阶段流水线/台账/交稿幂等）、`assistant-tools`（双模式只读工具边界与推荐/巡检工具）、`desktop-app`（设置迁移/去敏/57 条命令/端到端流水线）、`web-and-security`（Web 预览鉴权/CSRF/CORS/导出/备份与更新器状态机） |
+| **单元测试** | `test/unit/*.test.mjs`（8 份） | `core`（错误/Schema/基元/流水线/门禁）、`index-db`（`node:sqlite`/CJK 2-gram FTS5/损库重建/状态索引）、`fanqie`（上下文引擎/设定集/L5 检索/L3 排序/MCP/机械质检/合章）、`toutiao`（状态机/CSV/纯 TS 规则/事实核验）、`workbench-and-editor`（契约/状态/编辑器/快捷键/diff/仪表盘/技法编辑器）、`ui-and-tokens`（令牌/原语/文案）、`network-and-drafts`（编码/可读抽取/SSRF/草稿暂存/离线备份）、`agent-and-pi`（助手提示词/PI 会话与压缩） |
+| **引擎集成测试** | `test/engine/*.test.mjs`（6 份） | `core-storage-and-locks`（原子意图/写锁/RPC/并发）、`fanqie-engine`（规划/写章/接缝体检/合并/导出/旧书导入/时间线）、`toutiao-engine`（规则桥/四阶段流水线/台账/交稿幂等）、`assistant-tools`（双模式只读工具边界、`read_planning`/`prefill_brief`/`suggest_patch` 与推荐/巡检工具）、`desktop-app`（设置迁移/去敏/58 条命令/风格包继承/端到端流水线）、`web-and-security`（Web 预览鉴权/CSRF/CORS/gzip-ETag/SSE 背压/导出/备份与更新器状态机） |
 | **桌面端 E2E** | `test/desktop/ui.spec.mjs` | Electron 冷启动引导、番茄建书写章、流水线对照采纳、助手对话与打断、头条新建与流转，以及 `@axe-core/playwright` 主工作区无障碍审计（零 critical/serious 违规） |
 
 ---

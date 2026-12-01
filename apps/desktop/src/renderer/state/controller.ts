@@ -112,7 +112,19 @@ export async function chooseWorkspace(): Promise<boolean> {
   if (!(await canLeave())) return false;
   const status = await desktop.chooseWorkspace();
   if (!status) return false;
-  set({ workspace: status, selected: null, focus: {}, chapters: [] });
+  set({
+    workspace: status,
+    selected: null,
+    focus: {},
+    chapters: [],
+    compare: null,
+    pendingPatch: null,
+    pendingBrief: null,
+    adoptedUndo: null,
+    runStream: null,
+    pipelineChapter: "",
+    pipelineKind: "",
+  });
   chatStore.set(emptyChat);
   await refreshTargets();
   return true;
@@ -187,7 +199,19 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
   if (seq !== selectSeq) return;
   const item = await desktop.select(target);
   if (seq !== selectSeq) return;
-  set({ selected: item, focus, view: "writing", compare: null, chapters: [] });
+  set({
+    selected: item,
+    focus,
+    view: "writing",
+    compare: null,
+    chapters: [],
+    pendingPatch: null,
+    pendingBrief: null,
+    adoptedUndo: null,
+    runStream: null,
+    pipelineChapter: "",
+    pipelineKind: "",
+  });
   const emptyHistory: RunSummary[] = [];
   const [, history] = await Promise.all([
     loadChat(item.target),

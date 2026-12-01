@@ -16,7 +16,6 @@ import {
   type RunCtx,
   type RunRecord,
 } from "@zhizhang/core/pipeline";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import type { ChangeScope, DesktopEvent } from "../shared/events.js";
 import type {
   Mode,
@@ -27,9 +26,17 @@ import type {
   Target,
   WorkflowAction,
   WorkflowDecision,
+  WorkflowRerunOptions,
 } from "../shared/views.js";
 import { ModeRegistry } from "./modes.js";
 import { summarizeRun, targetOfRun, withError, type RunStore } from "./services/runs.js";
+import {
+  applyRecoveredDelivery,
+  buildRerunRecord,
+  changeScopeOfKind,
+  createInitialRunRecord,
+  saveRunWithRetry,
+} from "./services/workflow-control.js";
 import { createRunDeltaBroadcaster } from "./services/workflow-stream.js";
 
 export interface WorkflowDeps {
@@ -39,6 +46,7 @@ export interface WorkflowDeps {
   gateway(): GatewayLike;
   profileRoots(mode: Mode): ProfileRoots;
   profileId(target: Target): Promise<string>;
+  contextTokens?(kind: string): number | undefined;
   libraryRoot?(): string;
   emit(event: DesktopEvent): void;
   onRunningChange?(): void;
@@ -56,19 +64,8 @@ interface ActiveRun {
   promise: Promise<RunDetail>;
 }
 
-const SCOPE_BY_KIND: Record<string, ChangeScope> = {
-  "fanqie.book": "rows",
-  "fanqie.outline": "rows",
-  "fanqie.chapter": "chapter",
-  "fanqie.review": "chapter",
-  "fanqie.revise": "chapter",
-  "fanqie.ledger": "bible",
-  "fanqie.health": "bible",
-  "library.dissect": "library",
-  "toutiao.article": "article",
-};
-
-const keyOf = (target: { path: string }) => path.resolve(target.path);
+const keyOf = (t: { path: string }) =>
+  process.platform === "win32" ? path.resolve(t.path).toLowerCase() : path.resolve(t.path);
 
 export function createWorkflowService(deps: WorkflowDeps) {
   const active = new Map<string, ActiveRun>();
@@ -82,12 +79,14 @@ export function createWorkflowService(deps: WorkflowDeps) {
   ): Promise<RunCtx> {
     const profileId = await deps.profileId(target);
     const profileRoots = deps.profileRoots(target.mode);
+    const resolvedContextTokens = deps.contextTokens?.(def.kind);
     const ctx = await def.context(target, request, {
       workspaceRoot: target.path,
       profileId,
       profileRoots,
       clock: deps.clock,
       lock: deps.locks,
+      ...(resolvedContextTokens !== undefined ? { contextTokens: resolvedContextTokens } : {}),
     });
     return {
       ...ctx,
@@ -97,6 +96,9 @@ export function createWorkflowService(deps: WorkflowDeps) {
       libraryRoot: deps.libraryRoot?.(),
       clock: ctx.clock ?? deps.clock,
       lock: ctx.lock ?? deps.locks,
+      ...(ctx.contextTokens !== undefined || resolvedContextTokens !== undefined
+        ? { contextTokens: ctx.contextTokens ?? resolvedContextTokens }
+        : {}),
     };
   }
 
@@ -104,12 +106,14 @@ export function createWorkflowService(deps: WorkflowDeps) {
     deps.emit({ kind: "run", target: targetOfRun(detail), run: summarizeRun(detail) });
   }
 
+  function emitChanged(target: Target, kind: string, id: string, updated: string): void {
+    const scope: ChangeScope = changeScopeOfKind(kind);
+    deps.emit({ kind: "workspace.changed", target, revision: `${id}:${updated}`, scope });
+  }
+
   function emitRunning(): void {
-    if (deps.onRunningChange) {
-      deps.onRunningChange();
-      return;
-    }
-    deps.emit({ kind: "running", rows: rows() });
+    if (deps.onRunningChange) deps.onRunningChange();
+    else deps.emit({ kind: "running", rows: rows() });
   }
 
   function rows(): RunningRow[] {
@@ -152,6 +156,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
     };
     run.promise = (async (): Promise<RunDetail> => {
       let latest: RunRecord = record;
+      let lastPersisted: RunRecord | undefined;
       const streamer = createRunDeltaBroadcaster(deps.emit, target, record.id);
       try {
         latest = await executePipeline(
@@ -165,6 +170,8 @@ export function createWorkflowService(deps: WorkflowDeps) {
             onPersist: async (rec) => {
               latest = rec;
               run.stage = rec.steps[rec.steps.length - 1]?.id;
+              if (rec.state === "failed") return;
+              lastPersisted = rec;
               const detail = withError(rec);
               await deps.runs.save(detail);
               emitRun(detail);
@@ -182,15 +189,12 @@ export function createWorkflowService(deps: WorkflowDeps) {
           },
         );
         const detail = withError(latest);
-        await deps.runs.save(detail);
-        emitRun(detail);
+        if (latest !== lastPersisted) {
+          await deps.runs.save(detail);
+          emitRun(detail);
+        }
         if (latest.state === "awaiting-author") {
-          deps.emit({
-            kind: "workspace.changed",
-            target,
-            revision: `${latest.id}:${latest.updated}`,
-            scope: SCOPE_BY_KIND[latest.kind] ?? "rows",
-          });
+          emitChanged(target, latest.kind, latest.id, latest.updated);
         }
         return detail;
       } catch (err) {
@@ -214,21 +218,21 @@ export function createWorkflowService(deps: WorkflowDeps) {
     return run;
   }
 
-  async function load(ref: RunRef): Promise<RunDetail> {
-    const detail = await deps.runs.get(ref.target, ref.runId);
-    if (!detail)
-      throw new AppError("input.not_found", `未找到运行记录：${ref.runId}`, { runId: ref.runId });
-    return detail;
+  function load(ref: RunRef): Promise<RunDetail> {
+    return deps.runs.get(ref.target, ref.runId).then((detail) => {
+      if (!detail)
+        throw new AppError("input.not_found", `未找到运行记录：${ref.runId}`, { runId: ref.runId });
+      return detail;
+    });
   }
 
   function assertIdle(target: Target): void {
     const busy = active.get(keyOf(target));
-    if (busy) {
+    if (busy)
       throw new AppError("gate.denied", "当前作品已有运行中的流水线", {
         runId: busy.runId,
         kind: busy.kind,
       });
-    }
   }
 
   async function startRun(target: Target, kind: string, rawRequest: unknown): Promise<ActiveRun> {
@@ -240,20 +244,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
         "$request",
       );
       const ctx = await contextFor(def, target, request);
-      const now = deps.clock.iso();
-      const record: RunRecord = {
-        format: FORMAT_VERSION,
-        id: ctx.runId,
-        kind,
-        target,
-        request,
-        state: "running",
-        stateHistory: [{ to: "running", reason: "start", at: now }],
-        steps: [],
-        usage: { input: 0, cachedInput: 0, output: 0, cost: 0 },
-        created: now,
-        updated: now,
-      };
+      const record = createInitialRunRecord(ctx.runId, kind, target, request, deps.clock.iso());
       await deps.runs.save(withError(record));
       emitRun(withError(record));
       return launch(def, record, ctx, target);
@@ -292,25 +283,45 @@ export function createWorkflowService(deps: WorkflowDeps) {
           throw new AppError(
             "run.invalid_transition",
             `运行处于 ${detail.state}，不能${action === "retry" ? "重试" : "恢复"}`,
-            {
-              state: detail.state,
-            },
+            { state: detail.state },
           );
         }
         const def = ModeRegistry.pipeline(ref.target.mode, detail.kind);
         const ctx = await contextFor(def, ref.target, detail.request, detail.id);
         const { error: _error, ...record } = detail;
-        const resumed = transition(
-          record,
-          "running",
-          action === "retry" ? "retry" : "resume",
-          deps.clock.iso(),
-        );
-        const next: RunRecord = { ...resumed };
+        if (def.recover && (await def.recover(record, ctx)) === "delivered") {
+          const recovered = withError(applyRecoveredDelivery(record, action, deps.clock.iso()));
+          await deps.runs.save(recovered);
+          emitRun(recovered);
+          emitChanged(ref.target, recovered.kind, recovered.id, recovered.updated);
+          return summarizeRun(recovered);
+        }
+        const next: RunRecord = {
+          ...transition(
+            record,
+            "running",
+            action === "retry" ? "retry" : "resume",
+            deps.clock.iso(),
+          ),
+        };
         await deps.runs.save(withError(next));
         emitRun(withError(next));
         launch(def, next, ctx, ref.target).promise.catch(() => undefined);
         return summarizeRun(withError(next));
+      });
+    },
+
+    async rerunFrom(ref: RunRef, opts: WorkflowRerunOptions): Promise<RunRef> {
+      return serial(keyOf(ref.target), async () => {
+        assertIdle(ref.target);
+        const detail = await load(ref);
+        const next = buildRerunRecord(detail, opts, deps.clock.iso(), randomUUID());
+        const def = ModeRegistry.pipeline(ref.target.mode, detail.kind);
+        const ctx = await contextFor(def, ref.target, next.request, next.id);
+        await deps.runs.save(withError(next));
+        emitRun(withError(next));
+        launch(def, next, ctx, ref.target).promise.catch(() => undefined);
+        return { runId: next.id, target: ref.target };
       });
     },
 
@@ -330,33 +341,15 @@ export function createWorkflowService(deps: WorkflowDeps) {
           if (def.apply) {
             const ctx = await contextFor(def, ref.target, detail.request, detail.id);
             ctx.state = Object.fromEntries(
-              record.steps
-                .filter((step) => step.status === "done")
-                .map((step) => [step.id, step.output]),
+              record.steps.filter((s) => s.status === "done").map((s) => [s.id, s.output]),
             );
             await def.apply(record, decision, ctx);
           }
         }
         const saved = withError(next);
-        let saveErr: unknown;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await deps.runs.save(saved);
-            saveErr = undefined;
-            break;
-          } catch (err) {
-            saveErr = err;
-            if (attempt < 2) await deps.clock.sleep((attempt + 1) * 50);
-          }
-        }
-        if (saveErr) throw saveErr;
+        await saveRunWithRetry(deps.runs, deps.clock, saved);
         emitRun(saved);
-        deps.emit({
-          kind: "workspace.changed",
-          target: ref.target,
-          revision: `${next.id}:${next.updated}`,
-          scope: SCOPE_BY_KIND[next.kind] ?? "rows",
-        });
+        emitChanged(ref.target, next.kind, next.id, next.updated);
         return summarizeRun(saved);
       });
     },
@@ -366,15 +359,18 @@ export function createWorkflowService(deps: WorkflowDeps) {
     },
 
     async history(target: Target): Promise<RunSummary[]> {
-      return (await deps.runs.list(target)).map(summarizeRun);
+      return deps.runs.listSummaries
+        ? deps.runs.listSummaries(target)
+        : (await deps.runs.list(target)).map(summarizeRun);
     },
-
     running: rows,
-
     /** 启动时把上次进程遗留的 running 记录标记为中断（可恢复）。 */
     async recoverInterrupted(): Promise<RunSummary[]> {
       const out: RunSummary[] = [];
-      for (const detail of await deps.runs.listAll()) {
+      const candidates = deps.runs.listRunning
+        ? await deps.runs.listRunning()
+        : await deps.runs.listAll();
+      for (const detail of candidates) {
         if (detail.state !== "running" || active.has(keyOf(detail.target))) continue;
         const { error: _error, ...record } = detail;
         const paused = withError(transition(record, "paused", "interrupted", deps.clock.iso()));

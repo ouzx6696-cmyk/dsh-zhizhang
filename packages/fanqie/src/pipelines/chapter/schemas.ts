@@ -62,6 +62,7 @@ export interface ReviewIssue {
   quote: string;
   issue: string;
   fix: string;
+  omission?: boolean;
 }
 
 export interface ReviewResult {
@@ -126,6 +127,10 @@ export interface ChapterPipelineState extends Record<string, unknown> {
   pendingIssues?: ReviewIssue[];
   appliedCardIds?: string[];
   derivedFrom?: DerivedFrom;
+  targetWords?: number;
+  existingPrefix?: string;
+  existingTitle?: string;
+  baselineWords?: number;
 }
 
 export const BeatsSchema = obj({
@@ -145,6 +150,7 @@ export const ReviewIssueSchema = obj({
   quote: str(),
   issue: str({ min: 1 }),
   fix: str({ min: 1 }),
+  omission: opt(bool),
 });
 
 export const ReviewResultSchema = obj({

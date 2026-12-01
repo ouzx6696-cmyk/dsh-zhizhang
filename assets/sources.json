@@ -17,6 +17,30 @@
       "kind": "profile",
       "dest": "packages/fanqie/profiles/default",
       "tool": "fanqie_read_method"
+    },
+    {
+      "id": "fanqie-urban-fast-profile",
+      "title": "番茄·都市快爽风格包（继承默认方案并叠加高密度爽点与移动端短段）",
+      "mode": "fanqie",
+      "kind": "profile",
+      "dest": "packages/fanqie/profiles/urban-fast",
+      "tool": "fanqie_read_method"
+    },
+    {
+      "id": "fanqie-mystery-noir-profile",
+      "title": "番茄·悬疑诡秘风格包（继承默认方案并叠加公平线索与冷峻压迫句面）",
+      "mode": "fanqie",
+      "kind": "profile",
+      "dest": "packages/fanqie/profiles/mystery-noir",
+      "tool": "fanqie_read_method"
+    },
+    {
+      "id": "fanqie-ancient-female-profile",
+      "title": "番茄·古言大女主风格包（继承默认方案并叠加礼法博弈与阶层声线）",
+      "mode": "fanqie",
+      "kind": "profile",
+      "dest": "packages/fanqie/profiles/ancient-female",
+      "tool": "fanqie_read_method"
     }
   ],
   "user": {

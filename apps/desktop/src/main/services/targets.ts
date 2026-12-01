@@ -1,13 +1,25 @@
-/** 作品/文章列表、聚合元数据索引（.zhizhang/index.json）与最近目标（recent.json）。 */
+/** 作品/文章列表与最近目标（recent.json）。 */
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, loadRecentTargets, recordRecentTarget } from "@zhizhang/core/fs";
-import { FORMAT_VERSION, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
+import { loadRecentTargets, recordRecentTarget } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import { commands as toutiao } from "@zhizhang/toutiao";
+import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import type { Target, TargetItem, WorkspaceRoots } from "../../shared/views.js";
 import { isMode } from "../modes.js";
+
+function articleRowToTargetItem(target: Target, row: ArticleRowView): TargetItem {
+  return {
+    target,
+    label: row.title,
+    kind: "article",
+    status: row.status,
+    updated: row.updatedAt,
+    genre: row.genre,
+    ...(row.qaScore !== undefined ? { qaScore: row.qaScore } : {}),
+  };
+}
 
 async function enrichWork(
   work: Awaited<ReturnType<typeof fanqie.listWorks>>[number],
@@ -37,7 +49,7 @@ async function enrichWork(
 
 export async function listTargets(
   roots: WorkspaceRoots,
-  options?: { readonly?: boolean },
+  _options?: { readonly?: boolean },
 ): Promise<TargetItem[]> {
   if (!roots.fanqie) return [];
   const [works, { rows }] = await Promise.all([
@@ -45,28 +57,12 @@ export async function listTargets(
     toutiao.listArticleRowsCommand(roots.toutiao),
   ]);
   const enrichedWorks = await Promise.all(works.map(enrichWork));
-  const items: TargetItem[] = [
+  return [
     ...enrichedWorks,
-    ...rows.map((row): TargetItem => ({
-      target: { mode: "toutiao", path: path.join(roots.toutiao, row.id) },
-      label: row.title,
-      kind: "article",
-      status: row.status,
-      updated: row.updatedAt,
-      genre: row.genre,
-      ...(row.qaScore !== undefined ? { qaScore: row.qaScore } : {}),
-    })),
+    ...rows.map((row) =>
+      articleRowToTargetItem({ mode: "toutiao", path: path.join(roots.toutiao, row.id) }, row),
+    ),
   ];
-
-  if (!options?.readonly) {
-    const workspaceRoot = path.dirname(roots.fanqie);
-    await atomicWrite(
-      path.join(workspaceRoot, WORKSPACE_META_DIR, "index.json"),
-      JSON.stringify({ format: FORMAT_VERSION, items }, null, 2),
-    ).catch(() => undefined);
-  }
-
-  return items;
 }
 
 export async function describeTarget(target: Target, roots: WorkspaceRoots): Promise<TargetItem> {
@@ -93,15 +89,7 @@ export async function describeTarget(target: Target, roots: WorkspaceRoots): Pro
   const row = rows.find((r) => r.id === path.basename(target.path));
   if (!row)
     throw new AppError("input.not_found", `未找到文章：${target.path}`, { path: target.path });
-  return {
-    target,
-    label: row.title,
-    kind: "article",
-    status: row.status,
-    updated: row.updatedAt,
-    genre: row.genre,
-    ...(row.qaScore !== undefined ? { qaScore: row.qaScore } : {}),
-  };
+  return articleRowToTargetItem(target, row);
 }
 
 function isInsideWorkspace(workspaceRoot: string, entryPath: string): boolean {
@@ -121,12 +109,24 @@ export async function recentTargets(roots: WorkspaceRoots): Promise<TargetItem[]
   const entries = (await loadRecentTargets().catch(() => [])).filter((entry) =>
     isInsideWorkspace(workspaceRoot, entry.path),
   );
+  const hasToutiao = entries.some((entry) => entry.mode === "toutiao");
+  const toutiaoById = hasToutiao
+    ? new Map(
+        (await toutiao.listArticleRowsCommand(roots.toutiao).catch(() => ({ rows: [] }))).rows.map(
+          (row) => [row.id, row],
+        ),
+      )
+    : undefined;
   const resolved = await Promise.all(
-    entries.map((entry) =>
-      isMode(entry.mode)
-        ? describeTarget({ mode: entry.mode, path: entry.path }, roots).catch(() => undefined)
-        : Promise.resolve(undefined),
-    ),
+    entries.map(async (entry): Promise<TargetItem | undefined> => {
+      if (!isMode(entry.mode)) return undefined;
+      if (entry.mode === "toutiao" && toutiaoById) {
+        const row = toutiaoById.get(path.basename(entry.path));
+        if (!row) return undefined;
+        return articleRowToTargetItem({ mode: "toutiao", path: entry.path }, row);
+      }
+      return describeTarget({ mode: entry.mode, path: entry.path }, roots).catch(() => undefined);
+    }),
   );
   return resolved.filter((item): item is TargetItem => item !== undefined);
 }

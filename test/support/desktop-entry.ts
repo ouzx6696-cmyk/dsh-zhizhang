@@ -13,6 +13,10 @@ export { createDiagnostics } from "../../apps/desktop/src/main/services/diagnost
 export { createStorageHealth } from "../../apps/desktop/src/main/services/storage-health.js";
 export { createSessionManager, toChatMessages } from "../../apps/desktop/src/session/manager.js";
 export { createConversationStore } from "../../apps/desktop/src/session/history.js";
+export { piModelCatalog } from "../../apps/desktop/src/session/pi-adapter.js";
+export { shouldEnableReasoning } from "../../apps/desktop/src/session/pi-helpers.js";
+export { createRunDeltaBroadcaster } from "../../apps/desktop/src/main/services/workflow-stream.js";
+export { createSseHub } from "../../apps/desktop/src/server/sse.js";
 export {
   repairOrphanedToolCalls,
   resolvePiProviderId,

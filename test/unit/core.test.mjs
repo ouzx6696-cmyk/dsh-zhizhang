@@ -19,14 +19,34 @@ const { makeIntentWrite } = await importTs("packages/core/src/journal/index.ts")
 const { clearStaleLock, createLockService, inspectStaleLocks } = await importTs(
   "packages/core/src/lock/index.ts",
 );
-const { createReadMethodTool, invalidateProfileCache, loadProfile, methodFor } = await importTs(
-  "packages/core/src/methods/index.ts",
+const {
+  createReadMethodTool,
+  invalidateProfileCache,
+  loadProfile,
+  methodFor,
+  validateStageMapJson,
+} = await importTs("packages/core/src/methods/index.ts");
+const { calculateCost, createModelGateway, estimateTokensRaw } = await importTs(
+  "packages/core/src/model/index.ts",
 );
-const { createModelGateway } = await importTs("packages/core/src/model/index.ts");
 const corePipeline = await importTs("packages/core/src/pipeline/index.ts");
 const { emptyUsage, executePipeline } = corePipeline;
-const { arr, bool, desc, int, isRecord, lit, num, nullable, obj, opt, record, str, toJsonSchema } =
-  await importTs("packages/core/src/schema/index.ts");
+const {
+  arr,
+  bool,
+  desc,
+  int,
+  isRecord,
+  lit,
+  num,
+  nullable,
+  obj,
+  opt,
+  parseModelJson,
+  record,
+  str,
+  toJsonSchema,
+} = await importTs("packages/core/src/schema/index.ts");
 const { clipText, extractCjkCore, hasNormalizedQuote, locateQuote, normalizeQuoteWhitespace } =
   await importTs("packages/core/src/text/index.ts");
 const { defineTool } = await importTs("packages/core/src/tool/index.ts");
@@ -193,7 +213,7 @@ test("core/methods createReadMethodTool resolves aliases, pace variants, and err
 
 test("workbench/contract single-source COMMAND_POLICY and parseCommandInput stay synchronized", () => {
   const commands = Object.keys(COMMAND_POLICY);
-  assert.equal(commands.length, 57);
+  assert.equal(commands.length, 58);
 
   const parsed = parseCommandInput("fanqie.chapter.save", {
     work: "/tmp/work",
@@ -631,5 +651,298 @@ test("assertWorkspaceWritable and assertInsideWorkspace enforce readonly and con
         );
       }
     });
+  });
+});
+
+test("parseModelJson 剥离代码围栏、裁剪严格对象多余字段并把异常统一转为 model.output_invalid", () => {
+  const Schema = obj({
+    name: str({ min: 1 }),
+    meta: record(str()),
+    items: arr(obj({ id: int({ min: 1 }) })),
+  });
+  const parsed = parseModelJson(
+    '分析如下：\n```json\n{"name":"青崖","extraRoot":123,"meta":{"k":"v","keepExtra":"ok"},"items":[{"id":1,"noise":true}]}\n```\n结束。',
+    Schema,
+    "test.stage",
+  );
+  assert.deepEqual(parsed, { name: "青崖", meta: { k: "v", keepExtra: "ok" }, items: [{ id: 1 }] });
+
+  assert.throws(
+    () => parseModelJson("not json at all", Schema, "test.stage"),
+    (err) => isAppError(err, "model.output_invalid"),
+  );
+  assert.throws(
+    () => parseModelJson('{"name":"","meta":{},"items":[]}', Schema, "test.stage"),
+    (err) => isAppError(err, "model.output_invalid"),
+  );
+});
+
+test("executePipeline 在 model.output_invalid 重试时把上次错误附带到纠错提示中", async () => {
+  const clock = createFakeClock(2000);
+  const prompts = [];
+  let attempt = 0;
+  const gw = createModelGateway(
+    {
+      async stream(req) {
+        prompts.push(req.user);
+        attempt += 1;
+        return {
+          text: attempt === 1 ? "bad output" : '{"ok":true}',
+          usage: { input: 20, cachedInput: 0, output: 10 },
+          cost: 0,
+        };
+      },
+    },
+    { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
+    clock,
+  );
+  const Schema = obj({ ok: bool });
+  const def = {
+    kind: "test.retry",
+    request: obj({}),
+    async context(target, req) {
+      return { runId: "r1", target, request: req, state: {} };
+    },
+    async run(runner) {
+      return runner.stage(
+        {
+          id: "s1",
+          title: "s1",
+          role: "planner",
+          input: () => ({ x: 1 }),
+          shape: '{"ok":true}',
+          format: "json",
+          parse: (raw) => parseModelJson(raw, Schema, "s1"),
+          retries: 1,
+        },
+        { prefix: [], suffix: [], omitted: [], estimate: 0 },
+      );
+    },
+    async deliver(res) {
+      return {
+        runId: "r1",
+        deliveredPaths: [],
+        contentHash: sha256(JSON.stringify(res)),
+        summary: "ok",
+      };
+    },
+  };
+  const rec = await executePipeline(
+    def,
+    makeRunRecord("r1", "test.retry"),
+    { runId: "r1", target: { mode: "fanqie", path: "/tmp/w" }, request: {}, state: {} },
+    gw,
+    clock,
+    new AbortController().signal,
+  );
+  assert.equal(rec.state, "awaiting-author");
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /上一次输出校验失败/);
+});
+
+test("calculateCost 不对 uncached input 二次扣减 cachedInput，并计入 cacheWrite 成本", () => {
+  const cost = calculateCost(
+    { input: 500_000, cachedInput: 1_000_000, cacheWrite: 200_000, output: 100_000 },
+    { inputPer1M: 3, cachedInputPer1M: 0.3, cacheWritePer1M: 3.75, outputPer1M: 15 },
+  );
+  assert.ok(cost !== null);
+  assert.ok(Math.abs(cost - (1.5 + 0.3 + 0.75 + 1.5)) < 1e-9);
+});
+
+test("executePipeline 保持 L6 静态 system 不变、将阶段方法放入 user 并传递作品级稳定 sessionId", async () => {
+  const clock = createFakeClock(3000);
+  await withTempDir("zz-cache-split-", async (dir) => {
+    const profileDir = path.join(dir, "profiles", "default");
+    await fs.mkdir(profileDir, { recursive: true });
+    await fs.writeFile(path.join(profileDir, "profile.json"), JSON.stringify({ name: "默认" }));
+    await fs.writeFile(
+      path.join(profileDir, "stage-map.json"),
+      JSON.stringify({
+        s1: { take: [{ file: "m1.md" }] },
+        s2: { take: [{ file: "m2.md" }] },
+      }),
+    );
+    await fs.writeFile(path.join(profileDir, "m1.md"), "STAGE_ONE_METHOD");
+    await fs.writeFile(path.join(profileDir, "m2.md"), "STAGE_TWO_METHOD");
+
+    const seen = [];
+    const workPath = path.join(dir, "work-1");
+    const gw = createModelGateway(
+      {
+        async stream(req) {
+          seen.push(req);
+          return { text: "ok", usage: { input: 10, cachedInput: 5, output: 5 }, cost: 0 };
+        },
+      },
+      { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
+      clock,
+    );
+    const staticPacket = {
+      prefix: [
+        {
+          id: "l6",
+          layer: 6,
+          text: "STATIC_WORK_PREFIX",
+          required: true,
+          tokens: 10,
+          reason: "foundation",
+          source: { kind: "plan", ref: "foundation.json" },
+        },
+      ],
+      suffix: [],
+      omitted: [],
+      estimate: 10,
+    };
+    const stageSpec = (id) => ({
+      id,
+      title: id,
+      role: "writer",
+      method: { stage: id },
+      input: () => `INPUT_${id}`,
+      shape: "",
+      format: "text",
+      parse: (raw) => raw,
+    });
+    const target = { mode: "fanqie", path: workPath };
+    await executePipeline(
+      {
+        kind: "test.cache",
+        request: obj({}),
+        async context(t, r) {
+          return {
+            runId: "r-cache-1",
+            target: t,
+            request: r,
+            state: {},
+            profileId: "default",
+            profileRoots: { builtinDir: path.join(dir, "profiles") },
+          };
+        },
+        async run(runner) {
+          await runner.stage(stageSpec("s1"), staticPacket);
+          await runner.stage(stageSpec("s2"), staticPacket);
+          return "done";
+        },
+        async deliver() {
+          return { runId: "r-cache-1", deliveredPaths: [], contentHash: "h", summary: "ok" };
+        },
+      },
+      { ...makeRunRecord("r-cache-1", "test.cache"), target },
+      {
+        runId: "r-cache-1",
+        target,
+        request: {},
+        state: {},
+        profileId: "default",
+        profileRoots: { builtinDir: path.join(dir, "profiles") },
+      },
+      gw,
+      clock,
+      new AbortController().signal,
+    );
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0].system, "STATIC_WORK_PREFIX");
+    assert.equal(seen[1].system, "STATIC_WORK_PREFIX");
+    assert.ok(seen[0].user.includes("STAGE_ONE_METHOD"));
+    assert.ok(seen[1].user.includes("STAGE_TWO_METHOD"));
+    assert.equal(seen[0].sessionId, seen[1].sessionId);
+    assert.ok(seen[0].sessionId.startsWith("work:fanqie:"));
+    assert.ok(seen[0].sessionId.length <= 64);
+  });
+
+  test("Wave 2: overlay profiles inherit parent files/stageMap, reject cycles, validate stage-map.json, and calibrate model tokens", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zz-overlay-"));
+    try {
+      const builtinDir = path.join(dir, "builtin");
+      const userDir = path.join(dir, "user");
+      await fs.mkdir(path.join(builtinDir, "default"), { recursive: true });
+      await fs.mkdir(path.join(userDir, "fanqie", "custom-ov"), { recursive: true });
+      await fs.mkdir(path.join(userDir, "fanqie", "cyc-a"), { recursive: true });
+      await fs.mkdir(path.join(userDir, "fanqie", "cyc-b"), { recursive: true });
+
+      await fs.writeFile(
+        path.join(builtinDir, "default", "profile.json"),
+        JSON.stringify({ name: "默认" }),
+      );
+      await fs.writeFile(
+        path.join(builtinDir, "default", "base.md"),
+        "# 基石\n\n## 一、基节\n原文内容\n",
+      );
+      await fs.writeFile(
+        path.join(builtinDir, "default", "extra.md"),
+        "# 扩展\n\n## 唯一\n未修改保留\n",
+      );
+      await fs.writeFile(
+        path.join(builtinDir, "default", "stage-map.json"),
+        JSON.stringify({
+          s1: { take: [{ file: "base.md", sections: ["一、基节"] }, { file: "extra.md" }] },
+        }),
+      );
+      await fs.writeFile(
+        path.join(userDir, "fanqie", "custom-ov", "profile.json"),
+        JSON.stringify({ name: "轻覆盖", extends: "default" }),
+      );
+      await fs.writeFile(
+        path.join(userDir, "fanqie", "custom-ov", "base.md"),
+        "# 基石\n\n## 一、基节\n覆盖内容\n",
+      );
+
+      invalidateProfileCache();
+      const prof = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
+      const resolved = methodFor(prof, "s1");
+      assert.ok(resolved.text.includes("覆盖内容"));
+      assert.ok(resolved.text.includes("未修改保留"));
+
+      const badMap = validateStageMapJson(
+        JSON.stringify({ s1: { take: [{ file: "base.md", sections: ["不存在标题"] }] } }),
+        prof.files,
+      );
+      assert.equal(badMap.ok, false);
+      assert.equal(validateStageMapJson(JSON.stringify(prof.stageMap), prof.files).ok, true);
+
+      // Wave 4: stage-map.json append inheritance merges onto parent take
+      await fs.writeFile(
+        path.join(userDir, "fanqie", "custom-ov", "addon.md"),
+        "# 叠加\n\n## 一、附加细则\n风格叠加细则内容\n",
+      );
+      await fs.writeFile(
+        path.join(userDir, "fanqie", "custom-ov", "stage-map.json"),
+        JSON.stringify({
+          s1: { append: [{ file: "addon.md", sections: ["一、附加细则"], maxChars: 600 }] },
+        }),
+      );
+      invalidateProfileCache();
+      const profAppend = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
+      const resolvedAppend = methodFor(profAppend, "s1");
+      assert.ok(resolvedAppend.text.includes("覆盖内容"));
+      assert.ok(resolvedAppend.text.includes("风格叠加细则内容"));
+      assert.equal(
+        validateStageMapJson(
+          JSON.stringify({ s1: { append: [{ file: "addon.md", sections: ["一、附加细则"] }] } }),
+          profAppend.files,
+        ).ok,
+        true,
+      );
+      assert.equal(validateStageMapJson(JSON.stringify({ s1: {} }), profAppend.files).ok, false);
+
+      await fs.writeFile(
+        path.join(userDir, "fanqie", "cyc-a", "profile.json"),
+        JSON.stringify({ extends: "cyc-b" }),
+      );
+      await fs.writeFile(
+        path.join(userDir, "fanqie", "cyc-b", "profile.json"),
+        JSON.stringify({ extends: "cyc-a" }),
+      );
+      await assert.rejects(
+        () => loadProfile("fanqie", "cyc-a", { builtinDir, userDir }),
+        (e) => isAppError(e, "storage.format_unsupported"),
+      );
+
+      const sampleCjk = "沈砚推开账房铁门核对昨夜票据。".repeat(4);
+      assert.ok(estimateTokensRaw(sampleCjk, "deepseek-chat") < estimateTokensRaw(sampleCjk));
+      assert.ok(estimateTokensRaw(sampleCjk, "claude-3-7-sonnet") > estimateTokensRaw(sampleCjk));
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

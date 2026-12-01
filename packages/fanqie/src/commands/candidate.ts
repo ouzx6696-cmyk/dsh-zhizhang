@@ -7,11 +7,12 @@ import {
   atomicWrite,
   contentRevision,
   isEnoent,
-  resolveResourcePath,
+  resolveResourcePathAsync,
   readJson,
   readTextIfExists,
   sha256,
 } from "@zhizhang/core/fs";
+import { upsertChapterIndexEntry } from "@zhizhang/core/index-db";
 import { commitIntent } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -33,7 +34,7 @@ import {
   reconcileDownstreamCandidates,
   type StaleDownstreamCandidate,
 } from "./candidate-lineage.js";
-import { readChapter } from "./chapter.js";
+import { chapterDocToRow, readChapter } from "./chapter.js";
 
 export type { StaleDownstreamCandidate };
 
@@ -91,7 +92,7 @@ export async function listCandidates(
 
   const out: CandidateView[] = [];
   for (const cid of chapterDirs) {
-    const dir = resolveResourcePath(workPath, "candidates", cid);
+    const dir = await resolveResourcePathAsync(workPath, "candidates", cid);
     let files: string[];
     try {
       files = await fs.readdir(dir);
@@ -102,19 +103,21 @@ export async function listCandidates(
     for (const file of files) {
       if (!file.endsWith(".md")) continue;
       const candId = file.slice(0, -3);
-      const raw = await readTextIfExists(resolveResourcePath(workPath, "candidates", cid, file));
+      const raw = await readTextIfExists(
+        await resolveResourcePathAsync(workPath, "candidates", cid, file),
+      );
       if (!raw) continue;
       const parsed = parsePlainDraft(`${raw.trim()}\n<<<END>>>`);
       const accepted =
         (await readTextIfExists(
-          resolveResourcePath(workPath, "candidates", cid, `${candId}.accepted.json`),
+          await resolveResourcePathAsync(workPath, "candidates", cid, `${candId}.accepted.json`),
         )) !== undefined;
       const rejected =
         (await readTextIfExists(
-          resolveResourcePath(workPath, "candidates", cid, `${candId}.rejected.json`),
+          await resolveResourcePathAsync(workPath, "candidates", cid, `${candId}.rejected.json`),
         )) !== undefined;
       const meta = await readJson(
-        resolveResourcePath(workPath, "candidates", cid, `${candId}.meta.json`),
+        await resolveResourcePathAsync(workPath, "candidates", cid, `${candId}.meta.json`),
         DerivedFromMetaSchema,
       ).catch(() => undefined);
       const normalizedDerived = meta?.derivedFrom
@@ -149,7 +152,12 @@ export async function readCandidate(
   chapterId: string,
   candidateId: string,
 ): Promise<{ id: string; chapterId: string; title: string; body: string; wordCount: number }> {
-  const filePath = resolveResourcePath(workPath, "candidates", chapterId, `${candidateId}.md`);
+  const filePath = await resolveResourcePathAsync(
+    workPath,
+    "candidates",
+    chapterId,
+    `${candidateId}.md`,
+  );
   const raw = await readTextIfExists(filePath);
   if (raw === undefined) {
     throw new AppError("input.not_found", `未找到候选稿：${chapterId}/${candidateId}`, {
@@ -179,7 +187,11 @@ export async function acceptCandidate(
 ): Promise<AcceptCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const cand = await readCandidate(workPath, input.chapterId, input.candidateId);
-    const chapterPath = resolveResourcePath(workPath, "chapters", `${input.chapterId}.md`);
+    const chapterPath = await resolveResourcePathAsync(
+      workPath,
+      "chapters",
+      `${input.chapterId}.md`,
+    );
     const prevRaw = await readTextIfExists(chapterPath);
     const prev = await readChapter(workPath, input.chapterId).catch(() => undefined);
     assertRevisionMatch(
@@ -189,7 +201,7 @@ export async function acceptCandidate(
       { allowEmptyExpected: true },
     );
     const reviewed = await readJson(
-      resolveResourcePath(
+      await resolveResourcePathAsync(
         workPath,
         "candidates",
         input.chapterId,
@@ -248,7 +260,7 @@ export async function acceptCandidate(
       body: nextBody,
     };
 
-    const acceptedPath = resolveResourcePath(
+    const acceptedPath = await resolveResourcePathAsync(
       workPath,
       "candidates",
       input.chapterId,
@@ -285,7 +297,11 @@ export async function acceptCandidate(
       lock,
       { kind: "work", path: workPath },
     );
-    const rejectedPath = resolveResourcePath(
+    await upsertChapterIndexEntry(workPath, chapterPath, {
+      ...chapterDocToRow(doc, input.chapterId),
+      body: doc.body,
+    });
+    const rejectedPath = await resolveResourcePathAsync(
       workPath,
       "candidates",
       input.chapterId,
@@ -312,7 +328,7 @@ export async function rejectCandidate(
     await readCandidate(workPath, input.chapterId, input.candidateId);
     const rejectedAt = systemClock.iso();
     await atomicWrite(
-      resolveResourcePath(
+      await resolveResourcePathAsync(
         workPath,
         "candidates",
         input.chapterId,
@@ -321,7 +337,7 @@ export async function rejectCandidate(
       JSON.stringify({ rejectedAt, reason: input.reason ?? "" }, null, 2),
     );
     await fs.rm(
-      resolveResourcePath(
+      await resolveResourcePathAsync(
         workPath,
         "candidates",
         input.chapterId,

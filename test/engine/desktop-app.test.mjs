@@ -467,6 +467,36 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
       }),
       { ok: true },
     );
+    const { asOfBible } = await importBundle("packages/fanqie/src/view/index.ts");
+    const viewAfter = await run(ctx, "fanqie.bible.view", { work, position: 1 });
+    assert.deepEqual(asOfBible(await run(ctx, "fanqie.bible.get", { work }), 1), viewAfter);
+    const batchProposed = await run(ctx, "fanqie.bible.propose", {
+      work,
+      ops: [
+        {
+          type: "state.add",
+          entry: {
+            id: "s-injury",
+            entity: "e-linchuan",
+            field: "伤势",
+            value: "轻微擦伤",
+            mode: "replace",
+            since: 1,
+            status: "confirmed",
+            provenance: { source: "author", at },
+          },
+        },
+      ],
+      from: { source: "author", at },
+    });
+    assert.deepEqual(
+      await run(ctx, mark("fanqie.bible.decideMany"), {
+        work,
+        ids: batchProposed.items.map((item) => item.id),
+        decision: "accept",
+      }),
+      { applied: 1 },
+    );
     assert.equal((await run(ctx, "fanqie.bible.get", { work })).entities.length, 1);
     assert.ok(
       Array.isArray((await run(ctx, mark("fanqie.bible.audit"), { work, upTo: 1 })).findings),
@@ -843,6 +873,48 @@ test("头条、方案与拆书库命令分派覆盖全部 56 条契约命令", a
       "input.not_found",
     );
 
+    // 轻量增量方案：继承内置风格包并按需读写/重置覆盖文件
+    const { profile: overlayId } = await run(ctx, "profiles.create", {
+      mode: "fanqie",
+      name: "都市微调",
+      base: "urban-fast",
+      overlay: true,
+    });
+    const overlayDetail = await run(ctx, "profiles.detail", {
+      mode: "fanqie",
+      profile: overlayId,
+    });
+    assert.ok(overlayDetail.files.some((f) => f.id === "style-pack.md"));
+    assert.ok(overlayDetail.files.some((f) => f.id === "write-chapter.md" && !f.modified));
+    const inheritedMethod = await run(ctx, "profiles.method", {
+      mode: "fanqie",
+      profile: overlayId,
+      id: "style-pack.md",
+    });
+    assert.equal(inheritedMethod.method.from, "builtin");
+    await run(ctx, "profiles.save", {
+      mode: "fanqie",
+      profile: overlayId,
+      id: "style-pack.md",
+      text: "# 覆盖版风格包\n\n## 一、节拍与冲突密度\n自定义节拍\n",
+    });
+    const overriddenDetail = await run(ctx, "profiles.detail", {
+      mode: "fanqie",
+      profile: overlayId,
+    });
+    assert.equal(overriddenDetail.files.find((f) => f.id === "style-pack.md")?.modified, true);
+    await run(ctx, "profiles.reset", {
+      mode: "fanqie",
+      profile: overlayId,
+      id: "style-pack.md",
+    });
+    const resetDetail = await run(ctx, "profiles.detail", {
+      mode: "fanqie",
+      profile: overlayId,
+    });
+    assert.equal(resetDetail.files.find((f) => f.id === "style-pack.md")?.modified, false);
+    await run(ctx, "profiles.delete", { mode: "fanqie", profile: overlayId, confirm: true });
+
     // 拆书库命令
     const meta = await run(ctx, mark("library.import"), {
       libraryRoot: roots.library,
@@ -927,9 +999,9 @@ test("头条、方案与拆书库命令分派覆盖全部 56 条契约命令", a
     );
     assert.equal(dissectCalls[0].kind, "library.dissect");
 
-    // 覆盖契约中全部 57 条命令并拦截未知/非法参数
+    // 覆盖契约中全部 58 条命令并拦截未知/非法参数
     const all = Object.keys(desk.COMMAND_POLICY);
-    assert.equal(all.length, 57);
+    assert.equal(all.length, 58);
     for (const command of all) assert.equal(desk.isWorkbenchCommand(command), true, command);
     assert.deepEqual(
       all.filter((c) => !covered.has(c)),
@@ -1197,5 +1269,128 @@ test("流水线端到端：番茄章节、中断恢复与头条文章双切角�
     assert.equal(qaReport.overall, qa.overall);
     const after = JSON.parse(await fs.readFile(path.join(articleDir, "meta.json"), "utf8"));
     assert.equal(after.status, "待验收");
+
+    // Wave 2: overlay profile creation, stage-map validation, def.recover, and workflow.rerunFrom
+    const overlayCreated = await desk.dispatchWorkbenchCommand(
+      {
+        command: "profiles.create",
+        input: { mode: "fanqie", name: "轻量覆盖方案", overlay: true },
+      },
+      ctx,
+    );
+    await assert.rejects(
+      () =>
+        desk.dispatchWorkbenchCommand(
+          {
+            command: "profiles.save",
+            input: {
+              mode: "fanqie",
+              profile: overlayCreated.profile,
+              id: "stage-map.json",
+              text: JSON.stringify({
+                "fanqie.chapter.draft": { take: [{ file: "missing-file.md" }] },
+              }),
+            },
+          },
+          ctx,
+        ),
+      (err) => desk.isAppError(err, "input.invalid"),
+    );
+
+    await fs.mkdir(path.join(base, "长篇"), { recursive: true });
+    const { workPath: fanqieWorkDir } = await desk.dispatchWorkbenchCommand(
+      {
+        command: "fanqie.work.create",
+        input: {
+          root: path.join(base, "长篇"),
+          title: "测试作品",
+          premise: "雨夜疑云",
+          grade: "economy",
+        },
+      },
+      ctx,
+    );
+    const seenDraftNotes = [];
+    let rerunStageCalls = 0;
+    const rerunPort = createFakeModelPort(
+      [
+        (req) => {
+          rerunStageCalls += 1;
+          const tail = req.user.slice(-180);
+          if (tail.includes("<<<END>>>")) {
+            seenDraftNotes.push(req.user);
+            return {
+              text:
+                "# 雨夜查账\n\n" +
+                "林川推开账房铁门，“这笔旧账今天必须算清。”他核对昨夜遗留票据。\n\n".repeat(16) +
+                "<<<END>>>",
+            };
+          }
+          if (tail.includes('"scenes"')) {
+            return {
+              text: JSON.stringify({
+                scenes: [{ title: "雨夜", goal: "查账", conflict: "阻拦" }],
+              }),
+            };
+          }
+          if (tail.includes('"verdict"')) {
+            return { text: JSON.stringify({ verdict: "pass", issues: [], summary: "通过" }) };
+          }
+          return { text: "" };
+        },
+      ],
+      { repeatLast: true },
+    );
+    const rerunSvc = pipelineServices(base, rerunPort, clock);
+    const firstRef = await rerunSvc.workflow.startAndWait(
+      { mode: "fanqie", path: fanqieWorkDir },
+      "fanqie.chapter",
+      { chapterId: "ch-001", note: "初始要求", targetWords: 500 },
+    );
+    assert.equal(firstRef.state, "awaiting-author", JSON.stringify(firstRef.error ?? {}));
+    const callsAfterFirst = rerunStageCalls;
+    const rerunRef = await rerunSvc.workflow.rerunFrom(
+      { runId: firstRef.id, target: { mode: "fanqie", path: fanqieWorkDir } },
+      { fromStageId: "draft", steeringNote: "补充压迫感" },
+    );
+    for (let i = 0; i < 40; i++) {
+      const cur = await rerunSvc.workflow.get(rerunRef);
+      if (cur && cur.state !== "running") break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const rerunDetail = await rerunSvc.workflow.get(rerunRef);
+    assert.equal(rerunDetail.state, "awaiting-author", JSON.stringify(rerunDetail.error ?? {}));
+    assert.ok(seenDraftNotes.at(-1).includes("补充压迫感"));
+    assert.ok(
+      rerunStageCalls - callsAfterFirst < callsAfterFirst,
+      "rerunFrom should skip prior beats LLM call",
+    );
+
+    // def.recover() fast-path on already-delivered paused run
+    const markerDir = path.join(fanqieWorkDir, "candidates", "ch-001");
+    const savedDetail = await rerunSvc.runs.get(
+      { mode: "fanqie", path: fanqieWorkDir },
+      firstRef.id,
+    );
+    await rerunSvc.runs.save({
+      ...savedDetail,
+      state: "paused",
+      stateHistory: [
+        ...savedDetail.stateHistory,
+        { to: "paused", reason: "author-stop", at: clock.iso() },
+      ],
+    });
+    const beforeRecoverCalls = rerunStageCalls;
+    const resumedSummary = await rerunSvc.workflow.control(
+      { runId: firstRef.id, target: { mode: "fanqie", path: fanqieWorkDir } },
+      "resume",
+    );
+    assert.equal(resumedSummary.state, "awaiting-author");
+    assert.equal(
+      rerunStageCalls,
+      beforeRecoverCalls,
+      "recover()==='delivered' must not re-invoke model",
+    );
+    assert.ok((await fs.stat(path.join(markerDir, `${firstRef.id}.marker.json`))).isFile());
   });
 });

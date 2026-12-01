@@ -2,14 +2,19 @@
  * Web 预览 HTTP 边界工具：同源校验、JSON 请求体限制、安全响应头、沙箱静态资源与导出下载、备份进程包装。
  */
 import { spawn } from "node:child_process";
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
 import { AppError } from "@zhizhang/core/errors";
 import { resolveInsideAsync } from "@zhizhang/core/fs";
 import { WEB_CONTENT_SECURITY_POLICY } from "../main/csp.js";
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const COMPRESSIBLE_EXTS = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt", ".md"]);
+const MIN_GZIP_BYTES = 1024;
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -131,9 +136,25 @@ export function sendJson(
   res.end(body);
 }
 
+async function sendFileStream(filePath: string, res: ServerResponse): Promise<void> {
+  const src = createReadStream(filePath);
+  const cleanup = () => {
+    if (!src.destroyed) src.destroy();
+  };
+  res.once("close", cleanup);
+  try {
+    await pipeline(src, res);
+  } catch {
+    // 客户端中途断开或响应已销毁
+  } finally {
+    res.off("close", cleanup);
+  }
+}
+
 export async function serveStatic(
   staticDir: string,
   pathname: string,
+  req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
   let decoded: string;
@@ -147,15 +168,18 @@ export async function serveStatic(
   const rel = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
   const fallbackIndex = path.join(staticDir, "index.html");
   let filePath = fallbackIndex;
+  let stat = await fs.stat(filePath).catch(() => undefined);
   try {
     const candidate = await resolveInsideAsync(staticDir, rel);
-    const stat = await fs.stat(candidate).catch(() => undefined);
-    if (stat?.isFile()) filePath = candidate;
+    const candidateStat = await fs.stat(candidate).catch(() => undefined);
+    if (candidateStat?.isFile()) {
+      filePath = candidate;
+      stat = candidateStat;
+    }
   } catch {
     filePath = fallbackIndex;
   }
-  const data = await fs.readFile(filePath).catch(() => undefined);
-  if (!data) {
+  if (!stat?.isFile()) {
     res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not Found");
     return;
@@ -164,12 +188,47 @@ export async function serveStatic(
   const isHashedAsset =
     filePath !== fallbackIndex &&
     (rel.startsWith("assets/") || /\.[a-f0-9]{8,}\./i.test(path.basename(filePath)));
+  const cacheControl = isHashedAsset ? "public, max-age=31536000, immutable" : "no-cache";
+  const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+  if (req.headers["if-none-match"] === etag) {
+    res.writeHead(304, {
+      ...SECURITY_HEADERS,
+      ETag: etag,
+      "Cache-Control": cacheControl,
+    });
+    res.end();
+    return;
+  }
+  const acceptEncoding = String(req.headers["accept-encoding"] ?? "").toLowerCase();
+  const useGzip =
+    stat.size >= MIN_GZIP_BYTES && COMPRESSIBLE_EXTS.has(ext) && acceptEncoding.includes("gzip");
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
-    "Cache-Control": isHashedAsset ? "public, max-age=31536000, immutable" : "no-cache",
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    ...(useGzip
+      ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" }
+      : { "Content-Length": String(stat.size) }),
   });
-  res.end(data);
+  if (!useGzip) {
+    await sendFileStream(filePath, res);
+    return;
+  }
+  const src = createReadStream(filePath);
+  const gzip = createGzip();
+  const cleanup = () => {
+    if (!src.destroyed) src.destroy();
+    if (!gzip.destroyed) gzip.destroy();
+  };
+  res.once("close", cleanup);
+  try {
+    await pipeline(src, gzip, res);
+  } catch {
+    // 客户端断开或流关闭
+  } finally {
+    res.off("close", cleanup);
+  }
 }
 
 export async function serveExport(
@@ -198,8 +257,8 @@ export async function serveExport(
     res.end("Forbidden");
     return;
   }
-  const data = await fs.readFile(target).catch(() => undefined);
-  if (!data) {
+  const stat = await fs.stat(target).catch(() => undefined);
+  if (!stat?.isFile()) {
     res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not Found");
     return;
@@ -209,8 +268,26 @@ export async function serveExport(
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
+    "Content-Length": String(stat.size),
     "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(safeFile)}`,
     "Cache-Control": "no-store",
   });
-  res.end(data);
+  await sendFileStream(target, res);
+}
+
+/** 删除过期临时导出文件，避免 Web 预览长期积累导出大文件。 */
+export async function cleanupExpiredExports(
+  exportDir: string,
+  maxAgeMs: number,
+  now = Date.now(),
+): Promise<void> {
+  const names = await fs.readdir(exportDir).catch(() => []);
+  const cutoff = now - maxAgeMs;
+  for (const name of names) {
+    const file = path.join(exportDir, name);
+    const stat = await fs.stat(file).catch(() => undefined);
+    if (stat?.isFile() && stat.mtimeMs < cutoff) {
+      await fs.rm(file, { force: true }).catch(() => undefined);
+    }
+  }
 }

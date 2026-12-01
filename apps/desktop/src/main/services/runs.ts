@@ -6,6 +6,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError, classify, type ErrorCode } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
+import {
+  deleteRunMeta,
+  syncAllRunsAndFindRunning,
+  syncRunsInDir,
+  upsertRunMeta,
+  type IndexedRunMeta,
+} from "@zhizhang/core/index-db";
 import { createSerialRunner } from "@zhizhang/core/lock";
 import { isReadableFormat } from "@zhizhang/core/paths";
 import type { RunRecord } from "@zhizhang/core/pipeline";
@@ -17,6 +24,8 @@ export interface RunStore {
   save(detail: RunDetail): Promise<void>;
   get(target: Target, runId: string): Promise<RunDetail | undefined>;
   list(target: Target): Promise<RunDetail[]>;
+  listSummaries?(target: Target): Promise<RunSummary[]>;
+  listRunning?(): Promise<RunDetail[]>;
   listAll(): Promise<RunDetail[]>;
 }
 
@@ -67,10 +76,15 @@ export function targetOfRun(record: RunRecord): Target {
 
 export function summarizeRun(detail: RunDetail): RunSummary {
   const last = detail.stateHistory[detail.stateHistory.length - 1];
+  const chapterId =
+    isRecord(detail.request) && typeof detail.request.chapterId === "string"
+      ? detail.request.chapterId
+      : undefined;
   return {
     id: detail.id,
     kind: detail.kind,
     target: targetOfRun(detail),
+    ...(chapterId ? { chapterId } : {}),
     state: detail.state,
     ...(last ? { reason: last.reason } : {}),
     stages: detail.steps.filter((s) => s.status === "done").map((s) => s.id),
@@ -88,19 +102,162 @@ export function withError(
   return error ? { ...record, error } : { ...record };
 }
 
+const RUN_STATE_MAP: Record<string, RunSummary["state"]> = {
+  running: "running",
+  paused: "paused",
+  failed: "failed",
+  "awaiting-author": "awaiting-author",
+  applied: "applied",
+  discarded: "discarded",
+  cancelled: "cancelled",
+};
+
 const TERMINAL_STATES = new Set(["applied", "discarded", "cancelled", "failed"]);
 const DEFAULT_MAX_TERMINAL_RUNS = 200;
 
+function normalizeErrorCode(raw: string): ErrorCode {
+  switch (raw) {
+    case "input.invalid":
+    case "input.not_found":
+    case "storage.locked":
+    case "storage.conflict":
+    case "storage.format_unsupported":
+    case "storage.io":
+    case "gate.denied":
+    case "model.rate_limited":
+    case "model.unavailable":
+    case "model.stalled":
+    case "model.context_overflow":
+    case "model.balance":
+    case "model.auth":
+    case "model.output_invalid":
+    case "run.stopped":
+    case "run.interrupted":
+    case "run.invalid_transition":
+    case "network.proxy":
+    case "ipc.invalid_args":
+    case "internal":
+      return raw;
+    default:
+      return "internal";
+  }
+}
+
+function parseUsageJson(raw: string): RunSummary["usage"] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isRecord(parsed)) {
+      const n = (key: string) => (typeof parsed[key] === "number" ? parsed[key] : 0);
+      const cost = parsed.cost === null ? null : typeof parsed.cost === "number" ? parsed.cost : 0;
+      return {
+        input: n("input"),
+        cachedInput: n("cachedInput"),
+        output: n("output"),
+        ...(typeof parsed.cacheWrite === "number" ? { cacheWrite: parsed.cacheWrite } : {}),
+        cost,
+      };
+    }
+  } catch {
+    // ignore malformed usage json in index
+  }
+  return { input: 0, cachedInput: 0, output: 0, cost: 0 };
+}
+
+function parseIndexedError(raw?: string): RunSummary["error"] | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isRecord(parsed) && typeof parsed.code === "string" && typeof parsed.message === "string") {
+      return { code: normalizeErrorCode(parsed.code), message: parsed.message };
+    }
+  } catch {
+    // ignore malformed error json
+  }
+  return undefined;
+}
+
+function toIndexedRunMeta(
+  detail: RunDetail,
+  targetDir: string,
+  filePath: string,
+  mtimeMs: number,
+  size: number,
+): IndexedRunMeta {
+  const summary = summarizeRun(detail);
+  return {
+    id: detail.id,
+    targetDir,
+    mode: detail.target.mode,
+    targetPath: detail.target.path,
+    ...(detail.target.subId ? { subId: detail.target.subId } : {}),
+    kind: detail.kind,
+    state: detail.state,
+    ...(summary.chapterId ? { chapterId: summary.chapterId } : {}),
+    ...(summary.reason ? { reason: summary.reason } : {}),
+    stages: summary.stages,
+    usageJson: JSON.stringify(detail.usage),
+    ...(detail.error ? { errorJson: JSON.stringify(detail.error) } : {}),
+    created: detail.created,
+    updated: detail.updated,
+    filePath,
+    mtimeMs,
+    size,
+  };
+}
+
+function metaToSummary(meta: IndexedRunMeta): RunSummary {
+  const state = RUN_STATE_MAP[meta.state] ?? "failed";
+  const err = parseIndexedError(meta.errorJson);
+  return {
+    id: meta.id,
+    kind: meta.kind,
+    target: {
+      mode: isMode(meta.mode) ? meta.mode : "fanqie",
+      path: meta.targetPath,
+      ...(meta.subId ? { subId: meta.subId } : {}),
+    },
+    ...(meta.chapterId ? { chapterId: meta.chapterId } : {}),
+    state,
+    ...(meta.reason ? { reason: meta.reason } : {}),
+    stages: meta.stages,
+    usage: parseUsageJson(meta.usageJson),
+    ...(err ? { error: err } : {}),
+    created: meta.created,
+    updated: meta.updated,
+  };
+}
+
 export interface RunStoreOptions {
   maxTerminalRuns?: number;
+  stateDbPath?: string;
   onCorrupt?(file: string, err: AppError): void;
 }
 
 export function createRunStore(root: string, options: RunStoreOptions = {}): RunStore {
   const maxTerminalRuns = options.maxTerminalRuns ?? DEFAULT_MAX_TERMINAL_RUNS;
+  const stateDbPath = options.stateDbPath ?? path.join(path.dirname(root), "state.sqlite");
   const serial = createSerialRunner();
-  const dirOf = (target: { mode: string; path: string }) =>
-    path.join(root, `${target.mode}-${shortHash(path.resolve(target.path))}`);
+  const dirOf = (target: { mode: string; path: string }) => {
+    const resolved = path.resolve(target.path);
+    const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    return path.join(root, `${target.mode}-${shortHash(norm)}`);
+  };
+
+  async function parseIndexedFile(
+    file: string,
+    mtimeMs: number,
+    size: number,
+  ): Promise<IndexedRunMeta | undefined> {
+    const raw = await readTextIfExists(file);
+    if (raw === undefined) return undefined;
+    try {
+      const detail = parseRun(raw, file);
+      return toIndexedRunMeta(detail, path.dirname(file), file, mtimeMs, size);
+    } catch (err) {
+      options.onCorrupt?.(file, classify(err));
+      return undefined;
+    }
+  }
 
   async function readDir(dir: string): Promise<RunDetail[]> {
     const names = (await fs.readdir(dir).catch(() => [])).filter((name) => name.endsWith(".json"));
@@ -124,6 +281,22 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
 
   async function pruneTerminal(dir: string): Promise<void> {
     if (maxTerminalRuns <= 0) return;
+    const metas = await syncRunsInDir(stateDbPath, dir, parseIndexedFile).catch(() => undefined);
+    if (metas) {
+      const terminal = metas.filter((run) => TERMINAL_STATES.has(run.state));
+      if (terminal.length <= maxTerminalRuns) return;
+      const stale = terminal.slice(maxTerminalRuns);
+      await Promise.all(stale.map((run) => fs.unlink(run.filePath).catch(() => undefined)));
+      try {
+        deleteRunMeta(
+          stateDbPath,
+          stale.map((run) => run.id),
+        );
+      } catch {
+        // best-effort index cleanup
+      }
+      return;
+    }
     const names = (await fs.readdir(dir).catch(() => [])).filter((name) => name.endsWith(".json"));
     if (names.length <= maxTerminalRuns) return;
     const all = await readDir(dir);
@@ -140,8 +313,20 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
       if (!/^[\w.-]+$/.test(detail.id))
         throw new AppError("input.invalid", `运行 id 无效：${detail.id}`);
       const dir = dirOf(detail.target);
+      const filePath = path.join(dir, `${detail.id}.json`);
       await serial(dir, async () => {
-        await atomicWrite(path.join(dir, `${detail.id}.json`), JSON.stringify(detail, null, 2));
+        await atomicWrite(filePath, JSON.stringify(detail, null, 2));
+        const st = await fs.stat(filePath).catch(() => undefined);
+        if (st) {
+          try {
+            upsertRunMeta(
+              stateDbPath,
+              toIndexedRunMeta(detail, dir, filePath, st.mtimeMs, st.size),
+            );
+          } catch {
+            // best-effort index write
+          }
+        }
         if (TERMINAL_STATES.has(detail.state)) {
           await pruneTerminal(dir);
         }
@@ -154,6 +339,36 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
       return raw === undefined ? undefined : parseRun(raw, file);
     },
     list: (target) => readDir(dirOf(target)),
+    async listSummaries(target) {
+      const dir = dirOf(target);
+      try {
+        const metas = await syncRunsInDir(stateDbPath, dir, parseIndexedFile);
+        return metas.map(metaToSummary);
+      } catch {
+        return (await readDir(dir)).map(summarizeRun);
+      }
+    },
+    async listRunning() {
+      try {
+        const runningMetas = await syncAllRunsAndFindRunning(stateDbPath, root, parseIndexedFile);
+        const loaded = await Promise.all(
+          runningMetas.map(async (meta): Promise<RunDetail | undefined> => {
+            const raw = await readTextIfExists(meta.filePath);
+            if (raw === undefined) return undefined;
+            try {
+              return parseRun(raw, meta.filePath);
+            } catch (err) {
+              options.onCorrupt?.(meta.filePath, classify(err));
+              return undefined;
+            }
+          }),
+        );
+        return loaded.filter((item): item is RunDetail => item !== undefined);
+      } catch {
+        const all = await this.listAll();
+        return all.filter((item) => item.state === "running");
+      }
+    },
     async listAll() {
       const dirs = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) =>
         d.isDirectory(),

@@ -85,6 +85,10 @@ function handleSession(
     case "thinking_delta":
       stream.pushThinking(scope, event.delta);
       return;
+    case "stream_reset":
+      stream.clear();
+      chatStore.set({ stream: "", thinkingStream: "" });
+      return;
     case "message_end":
       stream.clear();
       chatStore.set((current) => {
@@ -220,6 +224,20 @@ export function subscribeDesktopEvents(): () => void {
             if (event.focus?.candidate) set({ dockTab: "pipeline", dockOpen: true });
           })
           .catch(notifyError);
+        return;
+      case "assistant.brief":
+        if (!selected || scopeKey(selected) !== scopeKey(event.target)) return;
+        set((state) => ({
+          pendingBrief: event.brief,
+          ...(event.brief.chapterId ? { pipelineChapter: event.brief.chapterId } : {}),
+          dockTab: "pipeline",
+          dockOpen: true,
+          revisions: state.revisions,
+        }));
+        return;
+      case "assistant.patch":
+        if (!selected || scopeKey(selected) !== scopeKey(event.target)) return;
+        set({ pendingPatch: event.patch });
         return;
       case "updates":
         set((state) => ({ app: state.app ? { ...state.app, updates: event.status } : null }));

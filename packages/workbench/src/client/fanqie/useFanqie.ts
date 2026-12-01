@@ -93,20 +93,23 @@ export function useFanqie(workPath?: string) {
       if (!work || !current.chapterId) return;
       dispatch({ type: "busy", action: "save" });
       try {
-        await fanqie.saveChapter({
+        const saved = await fanqie.saveChapter({
           work,
           chapter: current.chapterId,
           base,
           body,
         });
-        dispatch({ type: "edit", value: false });
-        dispatch({ type: "reloadBodies" });
-        await refresh();
+        dispatch({
+          type: "chapterSaved",
+          body,
+          revision: saved.revision,
+          row: saved.row,
+        });
       } finally {
         dispatch({ type: "busy", action: "" });
       }
     },
-    [workPath, refresh],
+    [workPath],
   );
 
   const finalizeChapter = useCallback(

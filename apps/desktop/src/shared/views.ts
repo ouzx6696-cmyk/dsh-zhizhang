@@ -117,6 +117,7 @@ export interface RunSummary {
   id: string;
   kind: string;
   target: Target;
+  chapterId?: string;
   state: RunState;
   /** 最近一次状态转移原因（例如 author-stop、error）。 */
   reason?: string;
@@ -141,6 +142,11 @@ export interface RunningRow {
 
 export type WorkflowAction = "pause" | "resume" | "stop" | "retry";
 export type WorkflowDecision = "apply" | "discard";
+
+export interface WorkflowRerunOptions {
+  fromStageId: string;
+  steeringNote?: string;
+}
 
 export interface WorkflowStart {
   kind: string;

@@ -298,24 +298,6 @@ export async function importLegacyWork(
     for (const [name, content] of bibleEmptyFiles) {
       writes.push(await makeIntentWrite(path.join(workPath, "bible", name), content));
     }
-    const indexJson = JSON.stringify(
-      {
-        format: FORMAT_VERSION,
-        hashes: {
-          entities: sha256("[]"),
-          states: sha256("[]"),
-          threads: sha256("[]"),
-          knowledge: sha256("[]"),
-          chapters: sha256("[]"),
-          rollups: sha256("[]"),
-          style: sha256(JSON.stringify(emptyStyle)),
-          pending: sha256("[]"),
-        },
-      },
-      null,
-      2,
-    );
-    writes.push(await makeIntentWrite(path.join(workPath, "bible", "index.json"), indexJson));
 
     const manifestChapters: Array<Record<string, unknown>> = [];
     let chapSeq = 0;

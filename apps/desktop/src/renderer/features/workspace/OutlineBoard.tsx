@@ -8,6 +8,7 @@ import type { BookVolume, ChapterOutlineItem, WorkPlanView } from "@zhizhang/fan
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
 import { openDock } from "../../state/controller";
+import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
@@ -299,6 +300,7 @@ export function OutlineBoard({
           onOpenChapter={onOpen}
           onCreateFromOutline={(pos) => void createFromOutline(pos)}
           onRollAct={(vol, actId) => void rollActOutline(vol, actId)}
+          onReorderOutlines={(nextOutlines) => void persistPlan({ outlines: nextOutlines })}
         />
       )}
 
@@ -308,10 +310,19 @@ export function OutlineBoard({
           busy={busy === "save"}
           onClose={() => setEditing(null)}
           onSaveVolume={(nextVol) => {
-            const exists = plan.volumes.some((v) => v.volume === nextVol.volume);
-            const nextVolumes = exists
-              ? plan.volumes.map((v) => (v.volume === nextVol.volume ? nextVol : v))
-              : [...plan.volumes, nextVol];
+            const origVol = editing.kind === "volume" ? editing.value.volume : undefined;
+            if (
+              origVol !== nextVol.volume &&
+              plan.volumes.some((v) => v.volume === nextVol.volume)
+            ) {
+              notify({ tone: "warning", text: C.outlineBoard.positionConflict });
+              return;
+            }
+            const nextVolumes = (
+              origVol !== undefined && plan.volumes.some((v) => v.volume === origVol)
+                ? plan.volumes.map((v) => (v.volume === origVol ? nextVol : v))
+                : [...plan.volumes, nextVol]
+            ).sort((a, b) => a.volume - b.volume);
             void persistPlan({ volumes: nextVolumes });
           }}
           onSaveAct={(volumeNum, nextAct) => {
@@ -328,24 +339,40 @@ export function OutlineBoard({
             void persistPlan({ volumes: nextVolumes });
           }}
           onSaveChapter={(nextChapter) => {
-            const exists = plan.outlines.some((o) => o.position === nextChapter.position);
-            const nextOutlines = exists
-              ? plan.outlines.map((o) => (o.position === nextChapter.position ? nextChapter : o))
-              : [...plan.outlines, nextChapter];
+            const origPos = editing.kind === "chapter" ? editing.value.position : undefined;
+            if (
+              origPos !== nextChapter.position &&
+              plan.outlines.some((o) => o.position === nextChapter.position)
+            ) {
+              notify({ tone: "warning", text: C.outlineBoard.positionConflict });
+              return;
+            }
+            const nextOutlines = (
+              origPos !== undefined && plan.outlines.some((o) => o.position === origPos)
+                ? plan.outlines.map((o) => (o.position === origPos ? nextChapter : o))
+                : [...plan.outlines, nextChapter]
+            ).sort((a, b) => a.position - b.position);
             void persistPlan({ outlines: nextOutlines });
           }}
           onDelete={() => {
             if (editing.kind === "volume") {
-              void persistPlan({
-                volumes: plan.volumes.filter((v) => v.volume !== editing.value.volume),
+              const volNum = editing.value.volume;
+              void askConfirm(C.outlineBoard.deleteConfirm).then((ok) => {
+                if (!ok) return;
+                void persistPlan({
+                  volumes: plan.volumes.filter((v) => v.volume !== volNum),
+                });
               });
             } else if (editing.kind === "act") {
-              void persistPlan({
-                volumes: plan.volumes.map((v) =>
-                  v.volume === editing.volume
-                    ? { ...v, acts: v.acts.filter((a) => a.id !== editing.value.id) }
-                    : v,
-                ),
+              const volNum = editing.volume;
+              const actId = editing.value.id;
+              void askConfirm(C.outlineBoard.deleteConfirm).then((ok) => {
+                if (!ok) return;
+                void persistPlan({
+                  volumes: plan.volumes.map((v) =>
+                    v.volume === volNum ? { ...v, acts: v.acts.filter((a) => a.id !== actId) } : v,
+                  ),
+                });
               });
             } else {
               void persistPlan({

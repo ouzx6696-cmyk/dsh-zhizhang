@@ -1,5 +1,27 @@
 /* 编辑态稿纸（柔和纸面 C2）：浮起圆角纸面内的源码框、高亮背衬、提示条与查找栏。 */
 
+.wb-editor-paper-head {
+  flex: none;
+  width: min(calc(100% - 48px), var(--zz-sheet-width));
+  margin: var(--zz-space-4) auto 0;
+  padding: 20px 32px 14px;
+  border-bottom: 1px solid var(--zz-border);
+}
+
+.wb-editor-paper-kicker {
+  margin: 0 0 6px;
+  color: var(--zz-text-3);
+  font: var(--zz-weight-medium) 11px / 1.4 var(--zz-font-ui);
+  letter-spacing: 0.3em;
+}
+
+.wb-editor-paper-title {
+  margin: 0;
+  color: var(--zz-title);
+  font: var(--zz-weight-strong) 28px / 1.3 var(--zz-font-paper);
+  letter-spacing: 0.03em;
+}
+
 .wb-source-field {
   position: relative;
   flex: 1;
@@ -12,7 +34,7 @@
 .wb-source-backdrop {
   position: absolute;
   inset: var(--zz-space-6) auto 0 50%;
-  width: min(calc(100% - 48px), 740px);
+  width: min(calc(100% - 48px), var(--zz-sheet-width));
   height: calc(100% - var(--zz-space-6));
   margin: 0;
   padding: 48px 56px 32vh;

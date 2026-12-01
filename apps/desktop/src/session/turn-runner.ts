@@ -3,7 +3,13 @@
  */
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify, isAppError } from "@zhizhang/core/errors";
-import { createWatchdog, withRetry, type ModelGateway } from "@zhizhang/core/model";
+import {
+  calculateCost,
+  createWatchdog,
+  withRetry,
+  type ModelGateway,
+  type ModelPrice,
+} from "@zhizhang/core/model";
 import type { ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import type { DesktopEvent, SessionEvent } from "../shared/events.js";
 import type { ContextSettings, ThinkingLevel } from "../shared/settings.js";
@@ -21,8 +27,10 @@ export interface AssistantBinding {
   model: string;
   contextWindow: number;
   maxTokens: number;
+  cacheRetention?: "none" | "short" | "long";
   thinking?: ThinkingLevel;
   temperature?: number;
+  price?: ModelPrice;
 }
 
 export interface SessionDeps {
@@ -54,6 +62,7 @@ export interface TargetState {
   task?: TaskState;
   controller?: AbortController;
   pending?: Promise<void>;
+  pendingDebriefs?: string[];
 }
 
 export interface TurnRunnerHost {
@@ -70,6 +79,7 @@ export interface TurnRunnerHost {
     instructions?: string,
     signal?: AbortSignal,
   ): Promise<CompactResult>;
+  flushDebriefs?(state: TargetState): Promise<void>;
 }
 
 async function invokeRound(
@@ -105,7 +115,7 @@ async function invokeRound(
                     ? { temperature: binding.temperature }
                     : {}),
                   sessionId: state.conversation.id,
-                  cacheRetention: "short",
+                  cacheRetention: binding.cacheRetention ?? "short",
                 },
                 watchdog.signal,
                 (event) => {
@@ -135,6 +145,12 @@ async function invokeRound(
       },
       deps.clock,
       signal,
+      0.2,
+      () => {
+        state.stream = "";
+        state.thinkingStream = "";
+        host.emit(state, { type: "stream_reset" });
+      },
     );
 
   try {
@@ -184,11 +200,14 @@ export async function runSessionTurn(
     ) {
       await host.runCompact(state, system, undefined, signal);
     }
+    let completedNormally = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const answer = await invokeRound(host, state, binding, system, specs, signal);
+      const turnCost =
+        answer.cost !== null ? answer.cost : calculateCost(answer.usage, binding.price);
       task.tokens += answer.usage.input + answer.usage.output;
       task.cachedTokens = (task.cachedTokens ?? 0) + answer.usage.cachedInput;
-      task.cost = task.cost === null || answer.cost === null ? null : task.cost + answer.cost;
+      task.cost = task.cost === null || turnCost === null ? null : task.cost + turnCost;
       conv.messages.push({
         role: "assistant",
         id: host.nextId("a"),
@@ -201,7 +220,10 @@ export async function runSessionTurn(
       });
       state.stream = "";
       state.thinkingStream = "";
-      if (answer.toolCalls.length === 0) break;
+      if (answer.toolCalls.length === 0) {
+        completedNormally = true;
+        break;
+      }
       await executeToolBatch(tools, answer.toolCalls, ctx, {
         onBatchStart(names) {
           task.current = names.join(" / ");
@@ -234,6 +256,26 @@ export async function runSessionTurn(
       await deps.store.save(conv);
       signal.throwIfAborted();
     }
+    if (!completedNormally && !signal.aborted) {
+      const finalAnswer = await invokeRound(host, state, binding, system, [], signal);
+      const turnCost =
+        finalAnswer.cost !== null
+          ? finalAnswer.cost
+          : calculateCost(finalAnswer.usage, binding.price);
+      task.tokens += finalAnswer.usage.input + finalAnswer.usage.output;
+      task.cachedTokens = (task.cachedTokens ?? 0) + finalAnswer.usage.cachedInput;
+      task.cost = task.cost === null || turnCost === null ? null : task.cost + turnCost;
+      conv.messages.push({
+        role: "assistant",
+        id: host.nextId("a"),
+        text: finalAnswer.text,
+        ...(finalAnswer.thinking ? { thinking: finalAnswer.thinking } : {}),
+        toolCalls: [],
+        at: deps.clock.now(),
+        origin: { connection: binding.connection, model: binding.model },
+        ...(finalAnswer.raw !== undefined ? { raw: finalAnswer.raw } : {}),
+      });
+    }
     task.endedAt = deps.clock.now();
     conv.updated = deps.clock.iso();
     await deps.store.save(conv);
@@ -259,6 +301,9 @@ export async function runSessionTurn(
       });
     }
   } finally {
+    if (state.pendingDebriefs?.length) {
+      await host.flushDebriefs?.(state).catch(() => undefined);
+    }
     state.stream = "";
     state.thinkingStream = "";
     state.controller = undefined;

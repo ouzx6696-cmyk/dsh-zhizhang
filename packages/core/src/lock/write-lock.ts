@@ -9,6 +9,7 @@ import { classify } from "../errors/classify.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { resolveInsideAsync } from "../fs/sandbox.js";
 import { int, obj, opt, str } from "../schema/parse.js";
+import { createSerialRunner } from "./serial.js";
 
 export interface ResourceKey {
   kind: "work" | "article" | "library" | "ledger";
@@ -39,8 +40,12 @@ interface HeldLockToken {
 }
 
 const activeLocks = new AsyncLocalStorage<Map<string, HeldLockToken>>();
+const inProcessSerial = createSerialRunner();
+const activeLockDirs = new Set<string>();
 const LOCK_DIR_NAME = ".zhizhang-lock";
 const DEFAULT_ORPHAN_GRACE_MS = 15_000;
+const LOCK_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const LOCK_RM_DELAYS_MS = [25, 50, 100, 200, 400];
 
 const LockOwnerSchema = obj(
   {
@@ -79,63 +84,68 @@ export async function withWriteLock<T>(
   const key = normalizeLockKey(resource.kind, resolved);
   if (held.get(key)?.active) return fn();
 
-  const parent = path.dirname(resolved);
-  const baseName = path.basename(resolved) || "root";
-  const lockDir = path.join(parent, `${LOCK_DIR_NAME}-${resource.kind}-${baseName}`);
-  const ownerFile = path.join(lockDir, "owner.json");
-  const deadline = clock.now() + waitMs;
-  const retryCodes =
-    process.platform === "win32" ? new Set(["EEXIST", "EPERM", "EACCES"]) : new Set(["EEXIST"]);
+  return inProcessSerial(key, async () => {
+    const parent = path.dirname(resolved);
+    const baseName = path.basename(resolved) || "root";
+    const lockDir = path.join(parent, `${LOCK_DIR_NAME}-${resource.kind}-${baseName}`);
+    const resolvedLockDir = path.resolve(lockDir);
+    const ownerFile = path.join(lockDir, "owner.json");
+    const deadline = clock.now() + waitMs;
+    const retryCodes =
+      process.platform === "win32" ? new Set(["EEXIST", "EPERM", "EACCES"]) : new Set(["EEXIST"]);
 
-  while (true) {
-    try {
-      await fs.mkdir(lockDir);
-      break;
-    } catch (err) {
-      const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
-      if (typeof code !== "string" || !retryCodes.has(code)) throw classify(err);
-      if (clock.now() >= deadline) {
-        throw new AppError("storage.locked", "另一处正在写入该资源，请稍后重试", {
-          resource: key,
-          lockDir,
-        });
-      }
-      await clock.sleep(50);
-    }
-  }
-
-  const token = randomUUID();
-  const leaseToken: HeldLockToken = { active: true };
-  try {
-    await atomicWrite(
-      ownerFile,
-      JSON.stringify({
-        owner: `${os.hostname()}:${process.pid}`,
-        token,
-        pid: process.pid,
-        host: os.hostname(),
-        acquiredAt: clock.iso(),
-      }),
-    );
-    const next = new Map(held);
-    next.set(key, leaseToken);
-    return await activeLocks.run(next, fn);
-  } finally {
-    leaseToken.active = false;
-    const raw = await fs.readFile(ownerFile, "utf8").catch(() => undefined);
-    let ownedBySelf = raw === undefined;
-    if (raw !== undefined) {
+    while (true) {
       try {
-        const parsed = LockOwnerSchema(JSON.parse(raw), ownerFile);
-        ownedBySelf = parsed.token === token;
-      } catch {
-        ownedBySelf = false;
+        await fs.mkdir(lockDir);
+        break;
+      } catch (err) {
+        const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
+        if (typeof code !== "string" || !retryCodes.has(code)) throw classify(err);
+        if (clock.now() >= deadline) {
+          throw new AppError("storage.locked", "另一处正在写入该资源，请稍后重试", {
+            resource: key,
+            lockDir,
+          });
+        }
+        await clock.sleep(50);
       }
     }
-    if (ownedBySelf) {
-      await fs.rm(lockDir, { recursive: true, force: true }).catch(() => undefined);
+
+    const token = randomUUID();
+    const leaseToken: HeldLockToken = { active: true };
+    activeLockDirs.add(resolvedLockDir);
+    try {
+      await atomicWrite(
+        ownerFile,
+        JSON.stringify({
+          owner: `${os.hostname()}:${process.pid}`,
+          token,
+          pid: process.pid,
+          host: os.hostname(),
+          acquiredAt: clock.iso(),
+        }),
+      );
+      const next = new Map(held);
+      next.set(key, leaseToken);
+      return await activeLocks.run(next, fn);
+    } finally {
+      leaseToken.active = false;
+      activeLockDirs.delete(resolvedLockDir);
+      const raw = await fs.readFile(ownerFile, "utf8").catch(() => undefined);
+      let ownedBySelf = raw === undefined;
+      if (raw !== undefined) {
+        try {
+          const parsed = LockOwnerSchema(JSON.parse(raw), ownerFile);
+          ownedBySelf = parsed.token === token;
+        } catch {
+          ownedBySelf = false;
+        }
+      }
+      if (ownedBySelf) {
+        await removeLockWithRetry(lockDir, clock);
+      }
     }
-  }
+  });
 }
 
 async function inspectOrphanLock(
@@ -177,13 +187,18 @@ export async function inspectStaleLocks(
     }
     try {
       const parsed = LockOwnerSchema(JSON.parse(raw), ownerFileLabel(lockDir));
-      if (parsed.host === host && !isPidAlive(parsed.pid)) {
+      const samePidLeaked =
+        parsed.pid === process.pid &&
+        !activeLockDirs.has(path.resolve(lockDir)) &&
+        ((await fs.stat(lockDir).catch(() => undefined))?.mtimeMs ?? nowMs) <= nowMs - graceMs;
+      if (parsed.host === host && (!isPidAlive(parsed.pid) || samePidLeaked)) {
         results.push({
           lockDir,
           owner: parsed.owner ?? `${host}:${parsed.pid}`,
           pid: parsed.pid,
           host: parsed.host,
           acquiredAt: parsed.acquiredAt ?? "",
+          ...(samePidLeaked ? { orphan: true } : {}),
         });
       }
     } catch {
@@ -196,6 +211,24 @@ export async function inspectStaleLocks(
 
 function ownerFileLabel(lockDir: string): string {
   return path.join(lockDir, "owner.json");
+}
+
+async function removeLockWithRetry(lockDir: string, clock: Clock): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rm(lockDir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
+      const delay = LOCK_RM_DELAYS_MS[attempt];
+      if (typeof code === "string" && LOCK_RETRY_CODES.has(code) && delay !== undefined) {
+        await clock.sleep(delay);
+        continue;
+      }
+      await removeLockDirSafely(lockDir).catch(() => undefined);
+      return;
+    }
+  }
 }
 
 async function removeLockDirSafely(lockDir: string): Promise<void> {

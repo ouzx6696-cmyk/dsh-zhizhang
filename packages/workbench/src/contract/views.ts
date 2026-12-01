@@ -2,6 +2,7 @@ export interface ProfileSummaryView {
   id: string;
   name: string;
   base?: string;
+  extends?: string;
   note?: string;
   builtin: boolean;
 }

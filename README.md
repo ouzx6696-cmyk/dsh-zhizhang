@@ -1,6 +1,6 @@
 # 织章（Zhizhang）
 
-> 本地优先的中文长篇小说与资讯图文写作工作台 · 当前版本：`3.2.0` · 磁盘格式：`zhizhang/3.0`
+> 本地优先的中文长篇小说与资讯图文写作工作台 · 当前版本：`3.3.0` · 磁盘格式：`zhizhang/3.0`
 
 织章坚持**「AI 起草，作者裁决」**与**「轻快单轨为主，关键节点开启差异化多方案」**。拆书提炼、三级纲要规划、单轨/多路线起稿、红笔审改、双层记忆守护与纯 TypeScript 规则质检交给可暂停、可恢复、可追溯用量的流水线；**正文采纳、逐处合并、章节定稿、设定铁律落盘、全书规划晋升与头条交稿确认始终由作者显式拍板**。
 
@@ -10,9 +10,9 @@
 
 | 模块 | 工作区包 | 核心能力摘要 |
 | --- | --- | --- |
-| **番茄长篇** | `@zhizhang/fanqie` | 内置 **9 类 70 张只读技法库** + 轻/深拆书与防抄袭红线；按体量（`short`/`medium`/`long`）与四档节奏（`fast`/`steady`/`slow`/`layered`）驱动全书三阶段规划与「卷 → 幕 → 章」滚动章纲；正文机械质检（`inspectChapterText`）+ 单轨/多路线起稿、自动半章续写与 `deai`/`polish` 精修；动静分层上下文引擎 + 零调用透视；双层记忆（`locked` 铁律、`asOf` 时间片、`rollups`、实体时间线回查）、连载存稿 KPI、跨章接缝体检、安全合章（`fanqie.chapter.merge`）与旧书零模型接管 |
+| **番茄长篇** | `@zhizhang/fanqie` | 内置 **9 类 70 张只读技法库**、**3 套内置垂直风格包**（`urban-fast` 都市快爽 / `mystery-noir` 悬疑诡秘 / `ancient-female` 古言大女主，基于 `extends`/`append` 继承）与拆书防抄袭红线；按体量与四档节奏（`fast`/`steady`/`slow`/`layered`）驱动全书三阶段规划与「卷 → 幕 → 章」滚动拖拽章纲；正文机械质检（`inspectChapterText`）+ 单轨/多路线起稿、半章续写与 `deai`/`polish` 精修；动静分层上下文引擎 + SQLite/FTS5 L5 远期章节检索 + 零调用透视；双层记忆（`locked` 铁律、`voiceAnchor` 声线锚点、`asOf` 只读历史时间片、`rollups` 自动阶段摘要、时间线回查）、连载存稿 KPI、跨章接缝体检、事务安全合章（`fanqie.chapter.merge`）、旧书接管与零依赖只读 MCP（`@zhizhang/fanqie/mcp`） |
 | **今日头条图文** | `@zhizhang/toutiao` | 本地来源登记与网页正文抽取；`plan` 单步合并立项卡、≤ 34 字标题矩阵与轮换结构蓝图；按资讯（`news`）/故事（`story`）/微头条（`micro`）动态路由起稿（默认单轨，可选双切角对比）；原文逐字证据核验与来源哈希失效；纯 TypeScript 规则引擎纯内存质检（`≥ 84` 分且零硬闸，无 `.tmp/` 临时文件）与反刷分定向精修；验收修订锁、`交稿单.md` 固定末句与 `ledger.csv` 发稿台账 |
-| **纸感极简工作台** | `@zhizhang/ui`<br>`@zhizhang/workbench`<br>`apps/desktop` (`@zhizhang/desktop`) | 平铺三栏无顶栏布局（纸灰左栏 240px + 居中暖白/暖炭稿纸 + 右侧流水线与只读助手双浮卡）；晨纸/暗纸双主题与墨色主操作，赭橙严格表「当前选中/需要作者裁决」；可折叠 D3 内核仪表盘与存稿缓冲条、发稿前上下文透视器、三级大纲树、多路线切换与逐段局部采纳；Electron 原生桌面端（离线思源宋体、`safeStorage`）与同源 Web 本地预览共享 57 条单源命令内核 |
+| **纸感极简工作台 2.0** | `@zhizhang/ui`<br>`@zhizhang/workbench`<br>`apps/desktop` (`@zhizhang/desktop`) | 平铺三栏无顶栏布局与窄屏响应式断点（`<=1280px` / `<=960px`）；无缝双击阅读 ↔ 编辑同版式稿纸、行内红删绿增建议浮条与精确撤回；CSS Subgrid 行对齐并排双稿纸、D3 创作内核仪表盘与存稿缓冲条；右栏「发起流水线 / 任意阶段重跑 / 只读助手任务单预填」闭环；Electron 原生桌面端（离线思源宋体、`safeStorage`、`worker_threads` DOCX 打包）与同源 Web 本地预览（gzip/ETag + SSE 背压防护）共享 58 条单源命令内核 |
 
 ---
 
@@ -20,8 +20,8 @@
 
 ### 环境要求
 
-- **Node.js**：`≥ 22.0.0`（远端 CI 使用 Node `24`）
-- **零外部运行时依赖**：全文检校、规则评分与桌面打包均使用纯 TypeScript，无需 Python 运行时
+- **Node.js**：`≥ 22.13.0`（支持原生 `node:sqlite`，远端 CI 使用 Node `24`）
+- **零外部运行时依赖**：全文检校、规则评分、本地 FTS5 检索与桌面打包均使用纯 TypeScript + Node 原生模块，无需 Python 运行时
 
 ### 常用命令
 
@@ -41,7 +41,7 @@ npm run check
 # 校验内置方法论清单与 stage-map.json 切片完整性
 npm run assets -- check
 
-# 运行全部自动化测试（7 份单元测试 + 6 份引擎集成测试）
+# 运行全部自动化测试（8 份单元测试 + 6 份引擎集成测试）
 npm test
 
 # 构建全部 workspace 与 Web 预览产物
@@ -49,19 +49,22 @@ npm run build
 
 # 构建 Electron 桌面端并暂存离线字体与写作资源
 npm run desktop:build
+
+# 启动番茄长篇只读本地 MCP Server（stdio JSON-RPC 2.0）
+npm run mcp -- --work <番茄作品目录>
 ```
 
 ---
 
 ## 数据目录与隐私边界
 
-- **应用状态目录**：`~/.zhizhang/`（可用环境变量 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（`0600` 权限）、运行记录（含 `RunRecord.delivery` 与被动用量）、只读助手会话、自定义方法论覆盖（`profiles/`）与去敏日志；不随写作文件夹备份或同步。
+- **应用状态目录**：`~/.zhizhang/`（可用环境变量 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（`0600` 权限）、运行记录与元数据索引（`runs/index.sqlite`）、只读助手会话、自定义方法论覆盖（`profiles/`）与去敏日志；不随写作文件夹备份或同步。
 - **本地写作文件夹**：统一采用 `zhizhang/3.0` 磁盘格式（可平滑读取 `zhizhang/2.0` 并在下次写入时升级）：
-  - `.zhizhang/`：跨进程租约（`lease.json`）、写锁目录（`.zhizhang-lock/`）、原子意图日志（`intents/`）、未保存草稿暂存（`drafts/`）与回收站（`trash/`）。
+  - `.zhizhang/`：跨进程租约（`lease.json`）、写锁目录（`.zhizhang-lock/`）、原子意图日志（`intents/`）、可自动重建的 SQLite/FTS5 章节检索侧车（`index.sqlite`）、未保存草稿暂存（`drafts/`）与回收站（`trash/`）。
   - `长篇/`：番茄作品目录（`work.json`、`plan/`、`bible/`、`chapters/`、`candidates/`、`history/`、`sources/legacy-import/`）。
   - `头条/`：头条文章目录（`meta.json`、`sources/`、`drafts/`、`qa-report.json`、`交稿单.md`）与发稿台账 `ledger.csv`。
   - `拆书库/`：自定义拆书来源与技法参考卡（内置 70 张精选技法卡随引擎只读提供，不混入用户目录）。
-- **内置方法论唯一真源**：位于 `packages/fanqie/profiles/default/` 与 `packages/toutiao/profiles/default/`，由 `assets/sources.json`（`schemaVersion: 3`）与 `assets/manifest.json` 校验哈希完整性。
+- **内置方法论唯一真源**：位于 `packages/fanqie/profiles/{default,urban-fast,mystery-noir,ancient-female}/` 与 `packages/toutiao/profiles/default/`，由 `assets/sources.json`（`schemaVersion: 3`，5 源）与 `assets/manifest.json`（60 份资产）校验哈希完整性。
 
 ---
 

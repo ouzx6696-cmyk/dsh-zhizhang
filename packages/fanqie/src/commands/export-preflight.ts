@@ -1,5 +1,7 @@
+import type { ChapterDocument } from "../domain/chapter.js";
 import { inspectChapterText } from "../domain/inspect.js";
 import { resolveWorkPace } from "../pipelines/chapter/review-context.js";
+import type { ChapterRowView } from "../view/snapshot.js";
 import { listChapters, readChapter } from "./chapter.js";
 
 const CN_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"] as const;
@@ -48,11 +50,36 @@ export function toChineseChapterNumber(n: number): string {
   return out || String(n);
 }
 
-/** 导出前机械预检：检查缺章、空稿、施工残留以及审读软线索。 */
-export async function preflightBookExport(
+export interface InternalPreflightBundle {
+  report: ExportPreflightReport;
+  rows: ChapterRowView[];
+  docs: Map<string, ChapterDocument>;
+}
+
+const EXPORT_READ_BATCH = 32;
+
+export async function loadChaptersBatch(
+  workPath: string,
+  rows: readonly ChapterRowView[],
+): Promise<Map<string, ChapterDocument>> {
+  const docs = new Map<string, ChapterDocument>();
+  for (let i = 0; i < rows.length; i += EXPORT_READ_BATCH) {
+    const batch = rows.slice(i, i + EXPORT_READ_BATCH);
+    const loaded = await Promise.all(
+      batch.map(async (row) => [row.id, await readChapter(workPath, row.id)] as const),
+    );
+    for (const [id, doc] of loaded) {
+      docs.set(id, doc);
+    }
+  }
+  return docs;
+}
+
+/** 导出前机械预检（同时返回已读章节，供严格导出复用免重复读盘）。 */
+export async function preflightBookExportInternal(
   workPath: string,
   opts: { finalOnly?: boolean; onlyFinal?: boolean } = {},
-): Promise<ExportPreflightReport> {
+): Promise<InternalPreflightBundle> {
   const [rows, pace] = await Promise.all([
     listChapters(workPath),
     resolveWorkPace(workPath).catch(() => undefined),
@@ -66,6 +93,7 @@ export async function preflightBookExport(
   const missingPositions: number[] = [];
   const emptyChapterIds: string[] = [];
   const residueChapterIds: string[] = [];
+  const docs = new Map<string, ChapterDocument>();
 
   if (targetRows.length === 0) {
     issues.push({
@@ -74,12 +102,16 @@ export async function preflightBookExport(
       detail: finalOnly ? "当前没有已定稿章节可导出" : "当前没有章节可导出",
     });
     return {
-      ok: false,
-      chapterCount: 0,
-      missingPositions,
-      emptyChapterIds,
-      residueChapterIds,
-      issues,
+      report: {
+        ok: false,
+        chapterCount: 0,
+        missingPositions,
+        emptyChapterIds,
+        residueChapterIds,
+        issues,
+      },
+      rows,
+      docs,
     };
   }
 
@@ -113,8 +145,11 @@ export async function preflightBookExport(
     }
   }
 
+  const loaded = await loadChaptersBatch(workPath, targetRows);
   for (const row of targetRows) {
-    const doc = await readChapter(workPath, row.id);
+    const doc = loaded.get(row.id);
+    if (!doc) continue;
+    docs.set(row.id, doc);
     const inspected = inspectChapterText(doc.body, { pace });
     const hasEmpty = inspected.hardIssues.some((i) => i.code === "empty");
     if (hasEmpty) {
@@ -149,11 +184,23 @@ export async function preflightBookExport(
   }
 
   return {
-    ok: !issues.some((item) => item.severity === "error"),
-    chapterCount: targetRows.length,
-    missingPositions,
-    emptyChapterIds,
-    residueChapterIds,
-    issues,
+    report: {
+      ok: !issues.some((item) => item.severity === "error"),
+      chapterCount: targetRows.length,
+      missingPositions,
+      emptyChapterIds,
+      residueChapterIds,
+      issues,
+    },
+    rows,
+    docs,
   };
+}
+
+/** 导出前机械预检：检查缺章、空稿、施工残留以及审读软线索。 */
+export async function preflightBookExport(
+  workPath: string,
+  opts: { finalOnly?: boolean; onlyFinal?: boolean } = {},
+): Promise<ExportPreflightReport> {
+  return (await preflightBookExportInternal(workPath, opts)).report;
 }

@@ -1,6 +1,6 @@
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock } from "@zhizhang/core/pipeline";
-import type { Bible, BibleView, EntityHit, Thread } from "../bible/types.js";
+import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import type { BookPace } from "../domain/pace.js";
 import {
   fitItemsByBudget,
@@ -12,6 +12,7 @@ import {
   type PreviousTextMode,
   type ReferenceCardContext,
 } from "./format.js";
+import { selectL3Knowledge, selectL3Threads } from "./l3-rank.js";
 import type { EarlyChapterDoc } from "./retrieval.js";
 
 export interface ChapterContextInput {
@@ -51,16 +52,20 @@ const PACE_LABELS: Record<BookPace, string> = {
   layered: "叠档节奏",
 };
 
-function sortThreadsDueFirst(threads: readonly Thread[], position: number): Thread[] {
-  return [...threads].sort((a, b) => {
-    const aDue = a.plannedPayoff !== undefined && a.plannedPayoff <= position ? 0 : 1;
-    const bDue = b.plannedPayoff !== undefined && b.plannedPayoff <= position ? 0 : 1;
-    if (aDue !== bDue) return aDue - bDue;
-    const aPay = a.plannedPayoff ?? Number.MAX_SAFE_INTEGER;
-    const bPay = b.plannedPayoff ?? Number.MAX_SAFE_INTEGER;
-    if (aPay !== bPay) return aPay - bPay;
-    return a.opened - b.opened;
-  });
+function snapTailStartToSentence(text: string): string {
+  const limit = Math.min(text.length, 120);
+  const para = text.indexOf("\n\n");
+  if (para >= 0 && para + 2 < limit && text.length - (para + 2) >= Math.floor(text.length * 0.6)) {
+    return text.slice(para + 2).trimStart();
+  }
+  const match = /[。！？…」”\n]/.exec(text.slice(0, limit));
+  if (match && match.index >= 0) {
+    const nextIdx = match.index + 1;
+    if (nextIdx < text.length && text.length - nextIdx >= Math.floor(text.length * 0.6)) {
+      return text.slice(nextIdx).trimStart();
+    }
+  }
+  return text;
 }
 
 export function buildStaticCoreText(input: ChapterContextInput): string {
@@ -145,9 +150,20 @@ export function buildPlanArcBlock(
   if (rollups.length > 0) {
     const used = parts.length > 0 ? estimateTokensRaw(parts[0]) + 4 : 0;
     const header = "【已完成阶段记忆摘要】";
-    const fitted = fitItemsByBudget(header, rollups, formatRollupLine, Math.max(0, budget - used));
-    if (fitted.lines.length > 0) {
-      parts.push(`${header}\n${fitted.lines.join("\n")}`);
+    const newestFirst = [...rollups].sort(
+      (a, b) => b.endChapter - a.endChapter || b.startChapter - a.startChapter,
+    );
+    const fitted = fitItemsByBudget(
+      header,
+      newestFirst,
+      formatRollupLine,
+      Math.max(0, budget - used),
+    );
+    if (fitted.kept.length > 0) {
+      const chronological = [...fitted.kept]
+        .sort((a, b) => a.startChapter - b.startChapter || a.endChapter - b.endChapter)
+        .map(formatRollupLine);
+      parts.push(`${header}\n${chronological.join("\n")}`);
       rollupCount = fitted.kept.length;
     }
     droppedRollups = fitted.dropped;
@@ -204,17 +220,18 @@ export function buildL0TaskBlock(input: ChapterContextInput): ContextBlock {
 
 export function buildL3Block(input: ChapterContextInput): ContextBlock | undefined {
   const l3Parts: string[] = [];
-  if (input.view.knowledge.length > 0) {
+  const knowledge = selectL3Knowledge(input);
+  if (knowledge.length > 0) {
     l3Parts.push(
       "【知情边界（严禁角色说出不知情事实）】\n" +
-        input.view.knowledge.map((k) => `- ${k.holder} 对「${k.fact}」：${k.level}`).join("\n"),
+        knowledge.map((k) => `- ${k.holder} 对「${k.fact}」：${k.level}`).join("\n"),
     );
   }
-  if (input.view.threads.length > 0) {
-    const sorted = sortThreadsDueFirst(input.view.threads, input.position);
+  const threads = selectL3Threads(input);
+  if (threads.length > 0) {
     l3Parts.push(
       "【有效伏笔/线索（到期项优先推进或回收）】\n" +
-        sorted
+        threads
           .map((t) => {
             const dueTag =
               t.plannedPayoff !== undefined && t.plannedPayoff <= input.position
@@ -244,7 +261,9 @@ export function buildL1BlockWithQuota(
     input.previousTextMode.kind === "full"
       ? input.previousTextMode.maxChars
       : input.previousTextMode.chars;
-  let prevText = input.previousBody ? input.previousBody.slice(-maxPrevChars) : "";
+  const slicedInitial = Boolean(input.previousBody && input.previousBody.length > maxPrevChars);
+  const rawPrev = input.previousBody ? input.previousBody.slice(-maxPrevChars) : "";
+  const prevText = slicedInitial ? snapTailStartToSentence(rawPrev) : rawPrev;
 
   const makeL1 = (text: string) => {
     const parts = [
@@ -288,7 +307,8 @@ export function buildL1BlockWithQuota(
           mid = origLen - startIdx;
         }
       }
-      const candidateTail = mid > 0 ? prevText.slice(origLen - mid) : "";
+      const rawTail = mid > 0 ? prevText.slice(origLen - mid) : "";
+      const candidateTail = rawTail ? snapTailStartToSentence(rawTail) : "";
       const candidateBlock = makeL1(candidateTail);
       if (!candidateBlock || candidateBlock.tokens <= targetL1Budget) {
         bestTail = candidateTail;

@@ -22,6 +22,7 @@ export interface Revisions {
   chapter: number;
   bible: number;
   article: number;
+  draft: number;
   profiles: number;
   library: number;
 }
@@ -70,6 +71,8 @@ export interface DesktopState {
   adoptedUndo: AdoptedUndo | null;
   /** 助手任务单同步到流水线表单的待填充草稿（消费后清空）。 */
   pendingBrief: PendingBrief | null;
+  /** 助手提出的行内局部改写建议（非破坏性，供编辑器对照/采纳）。 */
+  pendingPatch: PendingPatch | null;
   /** 当前运行中流水线阶段的实时输出尾段预览。 */
   runStream: RunStreamState | null;
 }
@@ -86,6 +89,13 @@ export interface PendingBrief {
   beats?: string;
   keep?: string;
   avoid?: string;
+}
+
+export interface PendingPatch {
+  chapterId: string;
+  quote: string;
+  replacement: string;
+  rationale: string;
 }
 
 export interface AdoptedUndo {
@@ -106,6 +116,7 @@ export const initialRevisions: Revisions = {
   chapter: 0,
   bible: 0,
   article: 0,
+  draft: 0,
   profiles: 0,
   library: 0,
 };
@@ -141,6 +152,7 @@ export const desktopStore = createStore<DesktopState>({
   lastSavedAt: "",
   adoptedUndo: null,
   pendingBrief: null,
+  pendingPatch: null,
   runStream: null,
 });
 

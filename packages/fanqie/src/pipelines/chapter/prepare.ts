@@ -19,6 +19,7 @@ import { chapterPositionFromId, parseChapterMarkdown } from "../../domain/chapte
 import { resolveChapterPlan, type ResolvedChapterPlan } from "../../domain/plan.js";
 import { WorkMetaSchema } from "../../storage/work.js";
 import type { BookPace } from "../book/schemas.js";
+import { loadEarlyChaptersForContext } from "./early-retrieval.js";
 import { loadChapterReferenceCards } from "./prepare-refs.js";
 import { resolveWorkPace } from "./review-context.js";
 import { resolvePreviousTextMode } from "./rules.js";
@@ -271,6 +272,17 @@ async function assembleChapterContext(
   const contextBudget = Math.max(800, contextTokens - continueTokens);
   let appliedCardIds: string[] = [];
 
+  const extraRetrievalTerms = [...resolvedPlan.involvedEntities, ...resolvedPlan.payoffThreads];
+  const earlyChapters = await loadEarlyChaptersForContext({
+    workPath,
+    position,
+    bible,
+    view,
+    hits,
+    extraTerms: extraRetrievalTerms,
+    outlineText,
+  });
+
   const { packet, diagnostics } = buildChapterContextWithDiagnostics({
     chapterId: req.chapterId,
     position,
@@ -291,7 +303,8 @@ async function assembleChapterContext(
       .sort((a, b) => a.position - b.position)
       .slice(-10)
       .map((c) => ({ position: c.position, summary: c.summary })),
-    extraRetrievalTerms: [...resolvedPlan.involvedEntities, ...resolvedPlan.payoffThreads],
+    earlyChapters,
+    extraRetrievalTerms,
     budget: contextBudget,
     previousTextMode: resolvePreviousTextMode(prevModeSetting, grade),
     onIncludedCards: (ids) => {

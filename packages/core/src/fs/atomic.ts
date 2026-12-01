@@ -58,27 +58,29 @@ export async function atomicWrite(
       await fs.chmod(tmp, opts.mode).catch(() => undefined);
     }
     await renameWithRetry(tmp, file);
-    try {
-      const dfd = await fs.open(dir, "r");
+    if (process.platform !== "win32") {
       try {
-        await dfd.sync();
-      } finally {
-        await dfd.close();
-      }
-    } catch (err) {
-      const code = errCode(err);
-      if (
-        code === "EINVAL" ||
-        code === "ENOTSUP" ||
-        code === "EPERM" ||
-        code === "EBADF" ||
-        code === "EISDIR" ||
-        code === "EACCES" ||
-        code === "EROFS"
-      ) {
-        opts?.onEinval?.(dir);
-      } else {
-        throw err;
+        const dfd = await fs.open(dir, "r");
+        try {
+          await dfd.sync();
+        } finally {
+          await dfd.close();
+        }
+      } catch (err) {
+        const code = errCode(err);
+        if (
+          code === "EINVAL" ||
+          code === "ENOTSUP" ||
+          code === "EPERM" ||
+          code === "EBADF" ||
+          code === "EISDIR" ||
+          code === "EACCES" ||
+          code === "EROFS"
+        ) {
+          opts?.onEinval?.(dir);
+        } else {
+          throw err;
+        }
       }
     }
   } catch (err) {

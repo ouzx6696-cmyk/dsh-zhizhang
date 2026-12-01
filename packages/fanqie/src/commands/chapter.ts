@@ -1,15 +1,17 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   assertRevisionMatch,
   atomicWrite,
   contentRevision,
-  isEnoent,
-  resolveResourcePath,
+  resolveResourcePathAsync,
   readTextIfExists,
 } from "@zhizhang/core/fs";
+import {
+  syncChapterIndex,
+  upsertChapterIndexEntry,
+  type ParsedChapterIndexInput,
+} from "@zhizhang/core/index-db";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import {
   chapterPositionFromId,
@@ -19,10 +21,26 @@ import {
   type ChapterDocument,
   type ChapterFrontMatter,
 } from "../domain/chapter.js";
-import { assertCanFinalize, downgradeOnEdit, type ChapterStatus } from "../domain/status.js";
+import {
+  assertCanFinalize,
+  CHAPTER_STATUSES,
+  downgradeOnEdit,
+  type ChapterStatus,
+} from "../domain/status.js";
 import { alignTwoLevel, classifyHunks, createLearningStore } from "../learning/index.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
+
+const CHAPTER_STATUS_SET = new Set<string>(CHAPTER_STATUSES);
+
+function normalizeChapterStatus(raw: string): ChapterStatus {
+  if (CHAPTER_STATUS_SET.has(raw)) {
+    for (const candidate of CHAPTER_STATUSES) {
+      if (candidate === raw) return candidate;
+    }
+  }
+  return "drafted";
+}
 
 export function chapterDocToRow(doc: ChapterDocument, fallbackId = doc.meta.id): ChapterRowView {
   const id = doc.meta.id || fallbackId;
@@ -36,29 +54,25 @@ export function chapterDocToRow(doc: ChapterDocument, fallbackId = doc.meta.id):
   };
 }
 
-export async function listChapters(workPath: string): Promise<ChapterRowView[]> {
-  const dir = path.join(workPath, "chapters");
-  let files: string[];
-  try {
-    files = await fs.readdir(dir);
-  } catch (err) {
-    if (isEnoent(err)) return [];
-    throw new AppError("storage.io", `无法读取章节目录：${dir}`, { dir });
-  }
+export function parseChapterForIndex(id: string, raw: string): ParsedChapterIndexInput {
+  const doc = parseChapterMarkdown(raw);
+  return { ...chapterDocToRow(doc, id), body: doc.body };
+}
 
-  const rows: ChapterRowView[] = [];
-  for (const file of files) {
-    if (!file.endsWith(".md")) continue;
-    const id = file.slice(0, -3);
-    const raw = await readTextIfExists(path.join(dir, file));
-    if (raw === undefined) continue;
-    rows.push(chapterDocToRow(parseChapterMarkdown(raw), id));
-  }
-  return rows.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+export async function listChapters(workPath: string): Promise<ChapterRowView[]> {
+  const indexed = await syncChapterIndex(workPath, parseChapterForIndex);
+  return indexed.map((row) => ({
+    id: row.id,
+    title: row.title,
+    position: row.position,
+    status: normalizeChapterStatus(row.status),
+    wordCount: row.wordCount,
+    revision: row.revision,
+  }));
 }
 
 export async function readChapter(workPath: string, chapterId: string): Promise<ChapterDocument> {
-  const filePath = resolveResourcePath(workPath, "chapters", `${chapterId}.md`);
+  const filePath = await resolveResourcePathAsync(workPath, "chapters", `${chapterId}.md`);
   const raw = await readTextIfExists(filePath);
   if (raw === undefined) {
     throw new AppError("input.not_found", `未找到章节：${chapterId}`, { chapterId });
@@ -81,7 +95,7 @@ export async function saveChapter(
   lock: LockService = createLockService(systemClock),
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
-    const filePath = resolveResourcePath(workPath, "chapters", `${input.chapterId}.md`);
+    const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
     const existingRaw = await readTextIfExists(filePath);
     const prev = existingRaw ? parseChapterMarkdown(existingRaw) : undefined;
 
@@ -121,6 +135,10 @@ export async function saveChapter(
 
     const doc: ChapterDocument = { meta, body: input.body };
     await atomicWrite(filePath, serializeChapterMarkdown(doc));
+    await upsertChapterIndexEntry(workPath, filePath, {
+      ...chapterDocToRow(doc, input.chapterId),
+      body: doc.body,
+    });
     return doc;
   });
 }
@@ -155,10 +173,12 @@ export async function reviewChapter(
       body: doc.body,
     };
 
-    await atomicWrite(
-      resolveResourcePath(workPath, "chapters", `${input.chapterId}.md`),
-      serializeChapterMarkdown(updated),
-    );
+    const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
+    await atomicWrite(filePath, serializeChapterMarkdown(updated));
+    await upsertChapterIndexEntry(workPath, filePath, {
+      ...chapterDocToRow(updated, input.chapterId),
+      body: updated.body,
+    });
     return updated;
   });
 }
@@ -190,17 +210,25 @@ export async function finalizeChapter(
       body: doc.body,
     };
 
-    await atomicWrite(
-      resolveResourcePath(workPath, "chapters", `${input.chapterId}.md`),
-      serializeChapterMarkdown(updated),
-    );
+    const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
+    await atomicWrite(filePath, serializeChapterMarkdown(updated));
+    await upsertChapterIndexEntry(workPath, filePath, {
+      ...chapterDocToRow(updated, input.chapterId),
+      body: updated.body,
+    });
     return updated;
   });
 }
 
 export async function recordChapterEditLearning(
   workPath: string,
-  input: { chapterId: string; beforeBody: string; afterBody: string; nowIso?: string },
+  input: {
+    chapterId: string;
+    beforeBody: string;
+    afterBody: string;
+    nowIso?: string;
+    proposeOnly?: boolean;
+  },
   lock: LockService = createLockService(systemClock),
 ): Promise<{ recorded: number }> {
   const edits = classifyHunks(alignTwoLevel(input.beforeBody, input.afterBody));
@@ -208,6 +236,7 @@ export async function recordChapterEditLearning(
   await createLearningStore(lock).record(workPath, edits, {
     chapter: input.chapterId,
     nowIso: input.nowIso ?? systemClock.iso(),
+    proposeOnly: input.proposeOnly ?? true,
   });
   return { recorded: edits.length };
 }

@@ -52,6 +52,15 @@ export async function decideBiblePending(
   return createBibleStore(lock).decide(workPath, id, decision);
 }
 
+export async function decideManyBiblePending(
+  workPath: string,
+  ids: readonly string[],
+  decision: "accept" | "reject",
+  lock: LockService = createLockService(systemClock),
+): Promise<{ applied: number }> {
+  return createBibleStore(lock).decideMany(workPath, ids, decision);
+}
+
 export async function updateEntityLockedRules(
   workPath: string,
   entityId: string,

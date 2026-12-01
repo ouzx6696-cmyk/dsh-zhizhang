@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Copy, RotateCcw, Save, Trash2 } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import { DESKTOP_COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Skeleton } from "@zhizhang/ui/primitives";
@@ -8,10 +8,9 @@ import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
-import { MarkdownPreview } from "./MarkdownPreview";
+import { ProfileForkSection, ProfileMethodEditor, type MethodViewMode } from "./ProfileForkSection";
 
 const C = DESKTOP_COPY;
-type MethodViewMode = "edit" | "split" | "preview";
 
 export function ProfilesPanel() {
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
@@ -27,6 +26,7 @@ export function ProfilesPanel() {
   const [savedText, setSavedText] = useState("");
   const [baseText, setBaseText] = useState<string | undefined>(undefined);
   const [forkName, setForkName] = useState("");
+  const [forkOverlay, setForkOverlay] = useState(true);
   const [viewMode, setViewMode] = useState<MethodViewMode>("split");
   const [busy, setBusy] = useState("");
 
@@ -109,12 +109,16 @@ export function ProfilesPanel() {
 
   const fork = async () => {
     if (!forkName.trim() || !selectedId) return;
+    const forkBase = currentProfile?.builtin
+      ? currentProfile.id
+      : (currentProfile?.base ?? currentProfile?.extends ?? "default");
     setBusy("fork");
     try {
       const res = await desktop.workbench("profiles.create", {
         mode,
         name: forkName.trim(),
-        base: selectedId,
+        base: forkBase,
+        overlay: forkOverlay,
       });
       setForkName("");
       setSelectedId(res.profile);
@@ -223,7 +227,9 @@ export function ProfilesPanel() {
                       {p.id === activeProfile
                         ? C.warehouse.activeBadge
                         : p.builtin
-                          ? C.warehouse.builtinBadge
+                          ? p.extends
+                            ? C.warehouse.stylePackBadge
+                            : C.warehouse.builtinBadge
                           : C.warehouse.userBadge}
                     </span>
                   </button>
@@ -233,26 +239,16 @@ export function ProfilesPanel() {
           )}
         </section>
 
-        <section className="zz-panel-box">
-          <h3>{C.warehouse.forkProfile}</h3>
-          <input
-            type="text"
-            className="zz-input"
-            value={forkName}
-            disabled={readonly || busy !== ""}
-            placeholder={C.warehouse.forkNamePlaceholder}
-            onChange={(e) => setForkName(e.target.value)}
-          />
-          <Button
-            size="sm"
-            loading={busy === "fork"}
-            disabled={readonly || !forkName.trim() || !selectedId}
-            onClick={() => void fork()}
-          >
-            <Copy size={13} aria-hidden="true" />
-            {C.warehouse.forkSubmit}
-          </Button>
-        </section>
+        <ProfileForkSection
+          forkName={forkName}
+          overlay={forkOverlay}
+          readonly={readonly}
+          busy={busy}
+          selectedId={selectedId}
+          onChangeName={setForkName}
+          onChangeOverlay={setForkOverlay}
+          onFork={() => void fork()}
+        />
       </aside>
 
       <div className="zz-warehouse-main">
@@ -261,9 +257,19 @@ export function ProfilesPanel() {
             <header className="zz-warehouse-bar">
               <div>
                 <h2>{currentProfile.name || currentProfile.id}</h2>
-                <span className="zz-muted">
-                  {currentProfile.builtin ? C.warehouse.builtinBadge : C.warehouse.userBadge}
-                </span>
+                <div className="zz-row">
+                  <span className="zz-muted">
+                    {currentProfile.builtin ? C.warehouse.builtinBadge : C.warehouse.userBadge}
+                  </span>
+                  {currentProfile.extends ? (
+                    <span className="zz-meta-tag">
+                      {C.warehouse.overlayBadge(currentProfile.extends)}
+                    </span>
+                  ) : null}
+                  {currentProfile.note ? (
+                    <span className="zz-muted">{currentProfile.note}</span>
+                  ) : null}
+                </div>
               </div>
               <div className="zz-row">
                 {currentProfile.id !== activeProfile ? (
@@ -314,78 +320,19 @@ export function ProfilesPanel() {
                 ))}
               </ul>
 
-              <div className="zz-method-editor">
-                <header className="zz-method-editor__bar">
-                  <strong>{selectedFile}</strong>
-                  {isDiffFromBase ? (
-                    <span className="zz-muted">{C.warehouse.baseDiffHint}</span>
-                  ) : null}
-                  <div className="zz-row">
-                    <div className="zz-filter-bar" role="group">
-                      {(
-                        [
-                          ["edit", C.warehouse.modeEdit],
-                          ["split", C.warehouse.modeSplit],
-                          ["preview", C.warehouse.modePreview],
-                        ] as const
-                      ).map(([modeId, label]) => (
-                        <button
-                          key={modeId}
-                          type="button"
-                          className="zz-filter-btn"
-                          aria-pressed={viewMode === modeId}
-                          onClick={() => setViewMode(modeId)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    {!isBuiltin ? (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={busy === "reset"}
-                          disabled={readonly}
-                          onClick={() => void resetMethod()}
-                        >
-                          <RotateCcw size={13} aria-hidden="true" />
-                          {C.warehouse.resetMethod}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          loading={busy === "save"}
-                          disabled={readonly}
-                          onClick={() => void saveMethod()}
-                        >
-                          <Save size={13} aria-hidden="true" />
-                          {C.warehouse.saveMethod}
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
-                </header>
-                <div className="zz-method-editor__body" data-mode={viewMode}>
-                  {viewMode !== "preview" ? (
-                    <textarea
-                      className="zz-method-textarea"
-                      value={text}
-                      readOnly={isBuiltin || readonly}
-                      onChange={(e) => setText(e.target.value)}
-                    />
-                  ) : null}
-                  {viewMode !== "edit" ? (
-                    <div className="zz-method-editor__preview">
-                      <MarkdownPreview
-                        content={
-                          selectedFile.endsWith(".json") ? `\`\`\`json\n${text}\n\`\`\`` : text
-                        }
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
+              <ProfileMethodEditor
+                selectedFile={selectedFile}
+                isDiffFromBase={isDiffFromBase}
+                viewMode={viewMode}
+                isBuiltin={isBuiltin}
+                readonly={readonly}
+                busy={busy}
+                text={text}
+                onChangeViewMode={setViewMode}
+                onChangeText={setText}
+                onReset={() => void resetMethod()}
+                onSave={() => void saveMethod()}
+              />
             </div>
           </>
         ) : (

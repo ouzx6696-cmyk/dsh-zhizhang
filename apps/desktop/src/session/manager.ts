@@ -32,7 +32,11 @@ export type { AssistantBinding, SessionDeps } from "./turn-runner.js";
 const DEFAULT_VIEW_LIMIT = 80;
 const MAX_CACHED_STATES = 16;
 
-const keyOf = (target: Target) => `${target.mode}:${path.resolve(target.path)}`;
+const keyOf = (target: Target) => {
+  const resolved = path.resolve(target.path);
+  const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  return `${target.mode}:${norm}`;
+};
 
 export function createSessionManager(deps: SessionDeps) {
   const states = new Map<string, TargetState>();
@@ -136,6 +140,23 @@ export function createSessionManager(deps: SessionDeps) {
     );
   }
 
+  async function appendDebriefUnlocked(state: TargetState, body: string): Promise<void> {
+    const msg = {
+      role: "summary" as const,
+      id: nextId("d"),
+      text: body,
+      at: deps.clock.now(),
+      replaced: 0,
+    };
+    state.conversation.messages.push(msg);
+    state.conversation.updated = deps.clock.iso();
+    await deps.store.save(state.conversation);
+    emit(state, {
+      type: "message_end",
+      message: { id: msg.id, role: "system", text: msg.text, at: msg.at },
+    });
+  }
+
   const runnerHost: TurnRunnerHost = {
     deps,
     keyOf,
@@ -145,7 +166,27 @@ export function createSessionManager(deps: SessionDeps) {
     compactThreshold,
     buildSystem,
     runCompact,
+    async flushDebriefs(state) {
+      const queued = state.pendingDebriefs?.splice(0) ?? [];
+      for (const body of queued) {
+        await appendDebriefUnlocked(state, body);
+      }
+    },
   };
+
+  async function injectDebriefImpl(target: Target, text: string): Promise<void> {
+    const body = text.trim();
+    if (!body) return;
+    return serial(keyOf(target), async () => {
+      const state = await stateFor(target);
+      if (state.busy) {
+        state.pendingDebriefs ??= [];
+        state.pendingDebriefs.push(body);
+        return;
+      }
+      await appendDebriefUnlocked(state, body);
+    });
+  }
 
   const runTurn = (state: TargetState, send: SessionSend, signal: AbortSignal) =>
     runSessionTurn(runnerHost, state, send, signal);
@@ -273,27 +314,7 @@ export function createSessionManager(deps: SessionDeps) {
         .map((s) => ({ target: s.target, source: "assistant" as const, since: s.since }));
     },
 
-    async injectDebrief(target: Target, text: string): Promise<void> {
-      const body = text.trim();
-      if (!body) return;
-      return serial(keyOf(target), async () => {
-        const state = await stateFor(target);
-        const msg = {
-          role: "summary" as const,
-          id: nextId("d"),
-          text: body,
-          at: deps.clock.now(),
-          replaced: 0,
-        };
-        state.conversation.messages.push(msg);
-        state.conversation.updated = deps.clock.iso();
-        await deps.store.save(state.conversation);
-        emit(state, {
-          type: "message_end",
-          message: { id: msg.id, role: "system", text: msg.text, at: msg.at },
-        });
-      });
-    },
+    injectDebrief: injectDebriefImpl,
 
     async idle(target: Target): Promise<void> {
       await states.get(keyOf(target))?.pending;
@@ -302,6 +323,7 @@ export function createSessionManager(deps: SessionDeps) {
     async dispose(): Promise<void> {
       for (const state of states.values()) state.controller?.abort();
       await Promise.all([...states.values()].map((s) => s.pending));
+      states.clear();
     },
   };
 }

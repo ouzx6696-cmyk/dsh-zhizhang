@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/fanqie",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,8 @@
     "./domain": "./src/domain/index.ts",
     "./status": "./src/domain/status.ts",
     "./storage": "./src/storage/index.ts",
-    "./view": "./src/view/index.ts"
+    "./view": "./src/view/index.ts",
+    "./mcp": "./src/mcp/index.ts"
   },
   "dependencies": {
     "@zhizhang/core": "*"

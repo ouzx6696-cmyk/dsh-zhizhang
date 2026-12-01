@@ -220,6 +220,21 @@ export function applyBibleOp(
     const idx = bible.entities.findIndex((e) => e.id === op.entity.id);
     if (idx === -1) {
       bible.entities.push(op.entity);
+    } else if (op.entity.provenance.source === "author" && settlement === undefined) {
+      const prev = bible.entities[idx];
+      const voiceAnchor = op.entity.voiceAnchor?.trim();
+      const nextEntity: Entity = {
+        ...prev,
+        ...op.entity,
+        aliases: mergeUniqueStrings([], op.entity.aliases),
+        locked: mergeUniqueStrings([], op.entity.locked),
+        related: mergeUniqueStrings([], op.entity.related ?? []),
+        summary: op.entity.summary.trim(),
+        provenance: op.entity.provenance,
+      };
+      if (voiceAnchor) nextEntity.voiceAnchor = voiceAnchor;
+      else delete nextEntity.voiceAnchor;
+      bible.entities[idx] = nextEntity;
     } else {
       const prev = bible.entities[idx];
       const keepPrevProvenance =
@@ -231,6 +246,7 @@ export function applyBibleOp(
         settlement === "update_profile"
           ? mergeEntitySummary(prev.summary, op.entity.summary)
           : op.entity.summary || prev.summary;
+      const voiceAnchor = op.entity.voiceAnchor?.trim() || prev.voiceAnchor;
       bible.entities[idx] = {
         ...prev,
         ...op.entity,
@@ -238,6 +254,7 @@ export function applyBibleOp(
         locked: mergeUniqueStrings(prev.locked, op.entity.locked),
         related: mergeUniqueStrings(prev.related ?? [], op.entity.related ?? []),
         summary,
+        ...(voiceAnchor ? { voiceAnchor } : {}),
         provenance: keepPrevProvenance ? prev.provenance : op.entity.provenance,
       };
     }
@@ -287,11 +304,15 @@ export function applyBibleOp(
       bible.threads.push(closedAt !== undefined ? { ...baseThread, closedAt } : baseThread);
     } else {
       const prev = bible.threads[idx];
-      const existingBeatKeys = new Set(prev.beats.map((b) => `${b.chapter}:${b.kind}:${b.note}`));
+      const reopening = prev.status !== "open" && resolvedStatus === "open";
+      const prevBeats = reopening ? prev.beats.filter((b) => b.kind !== "pay") : prev.beats;
+      const existingBeatKeys = new Set(prevBeats.map((b) => `${b.chapter}:${b.kind}:${b.note}`));
       const extraBeats = baseThread.beats.filter(
-        (b) => !existingBeatKeys.has(`${b.chapter}:${b.kind}:${b.note}`),
+        (b) =>
+          (!reopening || b.kind !== "pay") &&
+          !existingBeatKeys.has(`${b.chapter}:${b.kind}:${b.note}`),
       );
-      const mergedBeats = [...prev.beats, ...extraBeats];
+      const mergedBeats = [...prevBeats, ...extraBeats];
       const hasPayBeat = mergedBeats.some((b) => b.kind === "pay");
       const closedAt =
         resolvedStatus !== "open" && !hasPayBeat

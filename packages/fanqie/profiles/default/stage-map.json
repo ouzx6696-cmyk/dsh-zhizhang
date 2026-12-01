@@ -28,13 +28,17 @@
       { "file": "write-chapter.md", "maxChars": 2600 },
       {
         "file": "prose.md",
-        "sections": ["一、写前：三条习惯", "四、一阶与二阶 AI 腔双层诊断对照"],
-        "maxChars": 2400
+        "sections": ["一、写前：三条习惯", "二、声线锚定", "四、一阶与二阶 AI 腔双层诊断对照"],
+        "maxChars": 2600
       },
       {
         "file": "examples-write.md",
-        "sections": ["附：番茄快爽核心手艺片段走读与移动端自检"],
-        "maxChars": 2800,
+        "sections": [
+          "一、卖点过程被跳过（L2 加 L3）",
+          "三、对手知道规则，却亲手递出解法（L2）",
+          "附：番茄快爽核心手艺片段走读与移动端自检"
+        ],
+        "maxChars": 3400,
         "when": { "pace": ["fast", "layered"] }
       },
       {

@@ -1,6 +1,6 @@
 import { AppError } from "@zhizhang/core/errors";
 import type { StageSpec } from "@zhizhang/core/pipeline";
-import { parseJson } from "@zhizhang/core/schema";
+import { parseModelJson } from "@zhizhang/core/schema";
 import {
   BookConceptSchema,
   BookOutlineSchema,
@@ -25,7 +25,7 @@ export const conceptStage: BookStage<BookReq, BookConceptOutput> = {
   shape:
     'JSON 格式：{"card":{"title":"书名","genre":"题材","pace":"fast|steady|slow|layered","readerPromise":"读者承诺","hook":"核心看点","sellingPoints":["卖点"],"targetAudience":"目标读者"},"foundation":{"protagonist":{"name":"主角名","goal":"目标","flaw":"弱点","goldenFinger":"金手指"},"antagonist":{"name":"核心对手","motivation":"对手诉求","response":"常规反制方式"},"worldview":"世界观","powerSystem":"升级体系","coreConflict":"主线冲突","locks":["不可突破的硬约束"]}}',
   format: "json",
-  parse: (raw) => parseJson(raw, BookConceptSchema, "book.concept"),
+  parse: (raw) => parseModelJson(raw, BookConceptSchema, "book.concept"),
 };
 
 export const structureStage: BookStage<
@@ -55,7 +55,7 @@ export const structureStage: BookStage<
   shape:
     'JSON 格式：{"volumes":[{"volume":1,"title":"卷名","summary":"卷梗概","startChapter":1,"endChapter":25,"entryCondition":"上卷引出的本卷入口条件","exitGoal":"本卷收束目标","acts":[{"id":"v1-a1","title":"幕名","startChapter":1,"endChapter":8,"goal":"本幕推进目标","escalation":"条件变化或升级","climax":"本幕小高潮"}]}]}；请严格按输入 scale 体量规划分卷与总章程（short：单卷 2-4 幕约 15-35 章直接收束；medium：1-2 卷；long：多卷长线起盘）。',
   format: "json",
-  parse: (raw) => parseJson(raw, BookStructureSchema, "book.structure"),
+  parse: (raw) => parseModelJson(raw, BookStructureSchema, "book.structure"),
 };
 
 export const outlineStage: BookStage<
@@ -90,5 +90,5 @@ export const outlineStage: BookStage<
   shape:
     'JSON 格式：{"chapters":[{"position":1,"volume":1,"actId":"v1-a1","title":"章名","synopsis":"梗概","conflict":"冲突","hook":"章末钩子","emotionBeat":"情绪节拍","involvedEntities":["出场人物或物件"],"payoffThreads":["本章推进或回收的伏笔"]}]}',
   format: "json",
-  parse: (raw) => parseJson(raw, BookOutlineSchema, "book.outline"),
+  parse: (raw) => parseModelJson(raw, BookOutlineSchema, "book.outline"),
 };

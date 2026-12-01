@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "urban-fast",
+  "name": "都市快爽·高密度爽点",
+  "mode": "fanqie",
+  "extends": "default",
+  "note": "继承默认方案，强化都市脑洞/逆袭/打脸节奏：前300字起冲突、1500字小兑现、对手利益算计与移动端短段钩子"
+}

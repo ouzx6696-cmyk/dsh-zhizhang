@@ -150,7 +150,8 @@ export function CommandPalette() {
 
   if (!open) return null;
 
-  const safeIndex = Math.min(activeIndex, Math.max(0, items.length - 1));
+  const visibleItems = items.slice(0, 14);
+  const safeIndex = Math.min(activeIndex, Math.max(0, visibleItems.length - 1));
   if (activeIndex !== safeIndex) {
     queueMicrotask(() => setActiveIndex(safeIndex));
   }
@@ -193,22 +194,24 @@ export function CommandPalette() {
                 close();
               } else if (event.key === "ArrowDown") {
                 event.preventDefault();
-                setActiveIndex((idx) => (items.length ? (idx + 1) % items.length : 0));
+                setActiveIndex((idx) =>
+                  visibleItems.length ? (idx + 1) % visibleItems.length : 0,
+                );
               } else if (event.key === "ArrowUp") {
                 event.preventDefault();
                 setActiveIndex((idx) =>
-                  items.length ? (idx - 1 + items.length) % items.length : 0,
+                  visibleItems.length ? (idx - 1 + visibleItems.length) % visibleItems.length : 0,
                 );
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                execute(items[safeIndex]);
+                execute(visibleItems[safeIndex]);
               }
             }}
           />
         </div>
         <ul className="zz-palette__list" role="listbox" aria-label={C.palette.label}>
-          {items.length ? (
-            items.slice(0, 14).map((item, idx) => (
+          {visibleItems.length ? (
+            visibleItems.map((item, idx) => (
               <li key={item.id} role="none">
                 <button
                   type="button"

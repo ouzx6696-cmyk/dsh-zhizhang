@@ -1,5 +1,27 @@
 # 更新日志
 
+## 3.3.0
+
+### 后端性能、SQLite/FTS5 侧车索引与依赖瘦身
+- **增量 SQLite + FTS5 侧车索引与 L5 实盘检索**（`@zhizhang/core/index-db`、`packages/fanqie/src/pipelines/chapter/early-retrieval.ts`、`packages/core/src/fs/atomic.ts`）：基于 Node 原生 `node:sqlite` 与 CJK 2-gram FTS5 为作品章节与运行/会话元数据建立短期事务型侧车索引（`.zhizhang/index.sqlite`，即开即关防 Windows 文件锁、损库自动重建、只读目录自动回退扫描）；彻底激活番茄 L5 远期章节检索，并支持自定义非 `ch-NNN` 章 ID，配合 L3/L6 预算优先级排序提高长篇记忆召回精度。
+- **共享设定集缓存与前端实时时间片**（`packages/fanqie/src/bible/cache.ts`、`packages/fanqie/src/bible/view.ts`）：新增 `bible.read()` 跨模块签名 LRU 缓存与 `fanqie.bible.decideMany` 批量决策命令（单源契约共 58 条）；前端直接复用纯函数 `asOfBible` 切换历史时间片，并锁定历史快照视图为只读。
+- **Prompt Caching、非阻塞导出、合章与服务传输优化**：
+  - 全链路流水线与只读助手打通静态前缀/动态后缀分界，命中 `system` 缓存前缀降本提速；
+  - 移除未使用的 `@earendil-works/pi-coding-agent`，依赖图瘦身 23 个包、清零 `npm audit --omit=dev` 高危/严重通告；
+  - Word `.docx` 导出接入 `worker_threads` 并行打包并在 `.asar` 打包态或 worker 异常时自动回退主线程打包（[apps/desktop/src/exports.ts](apps/desktop/src/exports.ts)）；
+  - `mergeChapters` 全流程收口至写锁与意图日志事务，Web 预览服务端新增 SSE 背压断开保护、ETag `304` 协商与 gzip 传输压缩；`engines.node` 收紧为 `>=22.13.0`。
+
+### 创作内核、风格包继承、Agent 融合与只读 MCP
+- **方法方案 `extends`/`append` 继承与 3 套内置番茄风格包**：`packages/core/src/methods/profiles.ts` 与 `commands-profiles.ts` 支持多层 `extends` 叠加继承、`append` 阶段规则追加及保存时结构校验；新增 3 套内置番茄风格包（`urban-fast` 都市快爽、`mystery-noir` 悬疑诡秘、`ancient-female` 古言大女主），内置受检方法资产扩充至 5 源共 60 份，并支持新建/编辑覆盖式（`overlay`）作者自定义方案。
+- **AI Agent 与流水线深度融合**：新增只读工具 `fanqie_read_planning`（卷/幕/章纲、体检、待决设定、运行历史与全书 FTS5 搜索）、`fanqie_prefill_brief`（异步事件预填任务单）与 `fanqie_suggest_patch`（逐字锚定行内改写建议，严守「作者是裁判」零直写红线）；新增 IPC `workflow.rerunFrom`，支持从任意阶段截断重跑并附加引导附言，阶段面板自动读取 `run.usage` 真实上下文 token 数并激活中断恢复。
+- **设定集声线与写作内核补全**：实体新增 `voiceAnchor`（人物声线锚点）、卷/幕阶段摘要（`rollups`）自动提议、审读遗漏透镜、70/70 内置技法症状全覆盖索引，以及头条规则 QA 边界精度校准。
+- **零依赖本地只读 MCP Server（`@zhizhang/fanqie/mcp` / `npm run mcp`）**：提供零外部依赖 JSON-RPC 2.0 over stdio 服务，暴露 17 个严格的番茄只读工具与 `zhizhang://work/{meta,plan,bible,chapters/<id>}` 只读资源供外部 AI 工具接入查阅（严禁任何写盘或启动流水线操作）。
+
+### 纸感极简 2.0（Paper-Minimal 2.0）工作台交互升级
+- **无缝阅读 ↔ 编辑纸面与助手行内建议**：双击正文或切换编辑即在原纸面坐标连续编辑（消除双标题重复）；助手推送的 `InlinePatchBanner` 展示红删/绿增微 diff 并拦截无变化补丁，支持一键采纳与按靶点精确撤回，切换作品/工作区自动隔离清理待裁决状态。
+- **CSS Subgrid 行对齐双稿纸与流水线重跑 UI**：`CompareSheets` 使用 `subgrid` 严格对齐左右段落行高，`WorkflowRunView` 与 `WorkflowStages` 支持按阶段发起重跑及失败阶段快捷附言重跑。
+- **大纲树拖拽重排、设定全周期弹窗与响应式断点**：`OutlineTreeView` 支持同幕/跨幕拖拽换序与上下移动（`outline-reorder.ts`）；设定集新增 `BibleEntityDialog`（支持创建/编辑 `voiceAnchor` 与关联人物）与 `BibleThreadsTab`；补充 `<=1280px` / `<=960px` 窄屏响应式布局与工作区 E2E/单测全套回归用例（14 套件共 112 项测试）。
+
 ## 3.2.0
 
 ### 创作质量内核、内置 9 类 70 张技法库与番茄长篇升级

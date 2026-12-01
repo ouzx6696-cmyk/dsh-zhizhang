@@ -55,6 +55,7 @@ export type FanqieAction =
   | { type: "selectChapter"; id: string }
   | { type: "edit"; value: boolean }
   | { type: "body"; value: Partial<BodySlotState> & { key: string } }
+  | { type: "chapterSaved"; body: string; revision: string; row: ChapterRowView }
   | { type: "reloadBodies" }
   | { type: "openDialog"; dialog: FanqieDialogState }
   | { type: "closeDialog" }
@@ -143,6 +144,36 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
     case "body":
       if (action.value.key !== bodyKey(state)) return state;
       return { ...state, chapter: { ...idleBody, ...action.value } };
+    case "chapterSaved": {
+      const hasRow = Boolean(state.rowSnapshot.byId[action.row.id]);
+      const nextRows = hasRow
+        ? state.rowSnapshot.rows.map((item) => (item.id === action.row.id ? action.row : item))
+        : [...state.rowSnapshot.rows, action.row];
+      const nextSnapshot: RowSnapshotState<ChapterRowView> = {
+        ...state.rowSnapshot,
+        rows: nextRows,
+        byId: { ...state.rowSnapshot.byId, [action.row.id]: action.row },
+      };
+      const baseNext: FanqieState = {
+        ...state,
+        edit: false,
+        lastRefresh: new Date().toISOString(),
+        rowSnapshot: nextSnapshot,
+      };
+      const nextKey = bodyKey(baseNext);
+      return {
+        ...baseNext,
+        chapter: {
+          status: "ready",
+          key: nextKey,
+          body: action.body,
+          title: action.row.title,
+          revision: action.revision,
+          chapterStatus: action.row.status,
+          error: null,
+        },
+      };
+    }
     case "reloadBodies":
       // 编辑中不重读（D3）：保存 / 取消会先退出编辑再触发重读。
       if (state.edit && state.chapter.status === "ready") return state;

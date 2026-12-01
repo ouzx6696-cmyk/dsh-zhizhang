@@ -28,11 +28,14 @@ import type { MainServices } from "./ipc/handlers.js";
 import { createModelServices } from "./models.js";
 import { ModeRegistry } from "./modes.js";
 import type { HostPlatform } from "./platform.js";
+import { createBackupController } from "./services/backup.js";
+import { flushPendingLearning } from "./commands-fanqie.js";
 import { loadTargetCreativeProfile } from "./services/book-profile.js";
 import { createConfigService } from "./services/config.js";
 import { createDiagnostics, toDiagnosticFields } from "./services/diagnostics.js";
 import { createRunStore } from "./services/runs.js";
 import { createStorageHealth } from "./services/storage-health.js";
+import { createSessionToolHost } from "./services/workflow-control.js";
 import { createWorkspaceService } from "./services/workspace.js";
 import { createWorkflowService } from "./workflow.js";
 
@@ -45,12 +48,14 @@ export interface AppRuntimeOptions {
   emit(event: DesktopEvent): void;
   clock?: Clock;
   initialWorkspaceRoot?: string;
+  deferRecovery?: boolean;
 }
 
 export interface AppRuntime {
   services: MainServices;
   startupNotice?: DesktopEvent;
   openWorkspace(root: string): Promise<WorkspaceStatus>;
+  runStartupRecovery(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -112,6 +117,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     runs,
     gateway: () => models.gateway(),
     profileRoots,
+    contextTokens: () => models.contextTokensForRole("writer"),
     libraryRoot: () => workspace.status().roots.library,
     async profileId(target) {
       if (target.mode === "fanqie") {
@@ -175,14 +181,15 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       libraryRoot: workspace.status().roots.library,
       lock: locks,
       clock,
-      host: {
-        async startPipeline(kind, request) {
-          workspace.assertWritable();
-          const ref = await workflow.start(target, kind, request);
-          return { runId: ref.runId, kind };
-        },
-        navigate: (focus) => opts.emit({ kind: "navigate", target, focus: focusOf(focus) }),
-      },
+      host: createSessionToolHost({
+        target,
+        startRun: (t, k, r) => workflow.start(t, k, r),
+        getRun: (ref) => workflow.get(ref),
+        listRuns: (t) => runs.list(t),
+        emit: opts.emit,
+        focusOf,
+        assertWritable: () => workspace.assertWritable(),
+      }),
     }),
     context: () => config.settings().context,
     preferences: () => config.settings().assistant.preferences,
@@ -206,58 +213,14 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     cancelRun: (action) => workflow.cancel({ runId: action.runId, target: action.target }),
   });
 
-  let backupController: AbortController | undefined;
   const workspaceSerial = createSerialRunner();
-  const isContained = (parentDir: string, childPath: string) => {
-    const p =
-      process.platform === "win32"
-        ? path.resolve(parentDir).toLowerCase()
-        : path.resolve(parentDir);
-    const c =
-      process.platform === "win32"
-        ? path.resolve(childPath).toLowerCase()
-        : path.resolve(childPath);
-    const rel = path.relative(p, c);
-    return (
-      rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
-    );
-  };
-  const backup = {
-    async start(output: string) {
-      if (backupController) throw new AppError("gate.denied", "已有备份正在进行");
-      const root = workspace.status().root;
-      const realRoot = await fs.realpath(root).catch(() => path.resolve(root));
-      const realOut = await fs.realpath(output).catch(() => path.resolve(output));
-      if (isContained(realRoot, realOut) || isContained(realOut, realRoot)) {
-        throw new AppError("input.invalid", "备份位置不能与写作文件夹互相包含", {
-          field: "output",
-        });
-      }
-      const stamp = clock.iso().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
-      const dir = path.join(output, `zhizhang-backup-${stamp}`);
-      const controller = new AbortController();
-      backupController = controller;
-      try {
-        await opts.host.runBackup(
-          opts.backupScriptPath,
-          ["--source", root, "--output", dir],
-          controller.signal,
-        );
-        diagnostics.write("backup_done", {});
-        return opts.host.kind === "web"
-          ? { dir: path.basename(dir), sources: [path.basename(root)] }
-          : { dir, sources: [root] };
-      } catch (err) {
-        await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
-        throw err;
-      } finally {
-        backupController = undefined;
-      }
-    },
-    cancel() {
-      backupController?.abort();
-    },
-  };
+  const backup = createBackupController({
+    getRoot: () => workspace.status().root,
+    backupScriptPath: opts.backupScriptPath,
+    host: opts.host,
+    clock,
+    onDone: () => diagnostics.write("backup_done", {}),
+  });
 
   async function openWorkspace(root: string): Promise<WorkspaceStatus> {
     return workspaceSerial("workspace-open", async () => {
@@ -306,8 +269,26 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       startupNotice = { kind: "notice", code: appErr.code, message: appErr.message };
     }
   }
-  const interrupted = await workflow.recoverInterrupted();
-  if (interrupted.length) diagnostics.write("runs_interrupted", { count: interrupted.length });
+  let startupRecovered = false;
+  async function runStartupRecovery(): Promise<void> {
+    if (startupRecovered) return;
+    startupRecovered = true;
+    try {
+      const interrupted = await workflow.recoverInterrupted();
+      if (interrupted.length) {
+        diagnostics.write("runs_interrupted", { count: interrupted.length });
+        for (const run of interrupted) {
+          opts.emit({ kind: "run", target: run.target, run });
+        }
+      }
+    } catch (err) {
+      diagnostics.write("runs_recovery_failed", { code: classify(err).code });
+    }
+  }
+
+  if (!opts.deferRecovery) {
+    await runStartupRecovery();
+  }
 
   const services: MainServices = {
     version: APP_VERSION,
@@ -381,6 +362,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       ["config", () => unbindModels()],
       ["backup", () => backup.cancel()],
       ["workflow", () => workflow.stopAll()],
+      ["learning", () => flushPendingLearning()],
       ["sessions", () => sessions.dispose()],
       ["workspace", () => workspace.release()],
     ];
@@ -393,5 +375,5 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     }
   }
 
-  return { services, startupNotice, openWorkspace, dispose };
+  return { services, startupNotice, openWorkspace, runStartupRecovery, dispose };
 }

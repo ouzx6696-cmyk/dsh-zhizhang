@@ -1,10 +1,21 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Check } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { buildInlineDiff, type ParagraphDiffSummary, type ParagraphDiffRow } from "./compare-diff";
+import {
+  buildInlineDiff,
+  type InlineDiffSegment,
+  type ParagraphDiffSummary,
+  type ParagraphDiffRow,
+} from "./compare-diff";
 import type { CompareSides } from "./DraftCompare";
 
-function InlineOfficialParagraph({ row }: { row: ParagraphDiffRow }) {
+function InlineOfficialParagraph({
+  row,
+  segs,
+}: {
+  row: ParagraphDiffRow;
+  segs: readonly InlineDiffSegment[] | null;
+}) {
   if (row.kind === "same") return <p className="zz-sheet-p">{row.official}</p>;
   if (row.kind === "added") return <p className="zz-sheet-p zz-sheet-p--ghost">—</p>;
   if (row.kind === "removed") {
@@ -14,10 +25,10 @@ function InlineOfficialParagraph({ row }: { row: ParagraphDiffRow }) {
       </p>
     );
   }
-  const segs = buildInlineDiff(row.official, row.candidate);
+  const items = segs ?? buildInlineDiff(row.official, row.candidate);
   return (
     <p className="zz-sheet-p">
-      {segs.map((seg, i) =>
+      {items.map((seg, i) =>
         seg.kind === "add" ? null : seg.kind === "del" ? (
           <del key={i} className="zz-diff-del">
             {seg.text}
@@ -30,7 +41,13 @@ function InlineOfficialParagraph({ row }: { row: ParagraphDiffRow }) {
   );
 }
 
-function InlineCandidateParagraph({ row }: { row: ParagraphDiffRow }) {
+function InlineCandidateParagraph({
+  row,
+  segs,
+}: {
+  row: ParagraphDiffRow;
+  segs: readonly InlineDiffSegment[] | null;
+}) {
   if (row.kind === "same") return <p className="zz-sheet-p">{row.candidate}</p>;
   if (row.kind === "removed") return <p className="zz-sheet-p zz-sheet-p--ghost">—</p>;
   if (row.kind === "added") {
@@ -40,10 +57,10 @@ function InlineCandidateParagraph({ row }: { row: ParagraphDiffRow }) {
       </p>
     );
   }
-  const segs = buildInlineDiff(row.official, row.candidate);
+  const items = segs ?? buildInlineDiff(row.official, row.candidate);
   return (
     <p className="zz-sheet-p">
-      {segs.map((seg, i) =>
+      {items.map((seg, i) =>
         seg.kind === "del" ? null : seg.kind === "add" ? (
           <ins key={i} className="zz-diff-add">
             {seg.text}
@@ -67,7 +84,7 @@ interface CompareSheetsProps {
   onChoose: (rowIndex: number, side: "official" | "candidate") => void;
 }
 
-/** 柔和纸面 C2 并排双稿纸：左纸当前稿（行内红删）+ 右纸候选稿（行内绿增与逐处采纳）。 */
+/** 柔和纸面 C2 并排双稿纸：CSS subgrid 行对齐，左纸当前稿（行内红删）+ 右纸候选稿（行内绿增与逐处采纳）。 */
 export function CompareSheets({
   sides,
   diff,
@@ -78,6 +95,17 @@ export function CompareSheets({
   onSelectCursor,
   onChoose,
 }: CompareSheetsProps) {
+  const inlineDiffs = useMemo(
+    () =>
+      diff.rows.map((row) =>
+        row.kind === "modified" ? buildInlineDiff(row.official, row.candidate) : null,
+      ),
+    [diff.rows],
+  );
+  const hasTitle = Boolean(sides.official.title || sides.candidate.title);
+  const bodyRows = Math.max(1, diff.rows.length);
+  const sheetSpan = { gridRow: `1 / span ${1 + (hasTitle ? 1 : 0) + bodyRows}` };
+
   return (
     <div className="zz-compare-scroll">
       <div className="zz-compare-sheets" data-testid="compare-diff-list">
@@ -85,6 +113,7 @@ export function CompareSheets({
           className="zz-compare-sheet"
           data-testid="compare-official"
           aria-label={C.rail.officialSheet}
+          style={sheetSpan}
         >
           <header className="zz-compare-sheet__head">
             <span className="zz-compare-sheet__label">{C.rail.officialSheet}</span>
@@ -92,12 +121,12 @@ export function CompareSheets({
               {C.workflow.words(sides.official.wordCount)}
             </span>
           </header>
-          {sides.official.title ? (
-            <h3 className="zz-compare-sheet__title">{sides.official.title}</h3>
+          {hasTitle ? (
+            <h3 className="zz-compare-sheet__title">{sides.official.title || "—"}</h3>
           ) : null}
           <div className="zz-compare-sheet__prose">
             {diff.rows.length ? (
-              diff.rows.map((row) => {
+              diff.rows.map((row, idx) => {
                 const hunkNum = hunkNumberByRow.get(row.index);
                 const focused = activeRow === row.index;
                 return (
@@ -115,7 +144,7 @@ export function CompareSheets({
                         {hunkNum}
                       </span>
                     ) : null}
-                    <InlineOfficialParagraph row={row} />
+                    <InlineOfficialParagraph row={row} segs={inlineDiffs[idx]} />
                   </div>
                 );
               })
@@ -129,6 +158,7 @@ export function CompareSheets({
           className="zz-compare-sheet zz-compare-sheet--candidate"
           data-testid="compare-candidate"
           aria-label={C.rail.candidateSheet}
+          style={sheetSpan}
         >
           <header className="zz-compare-sheet__head">
             <span className="zz-compare-sheet__label">{C.rail.candidateSheet}</span>
@@ -136,72 +166,76 @@ export function CompareSheets({
               {C.workflow.words(sides.candidate.wordCount)}
             </span>
           </header>
-          {sides.candidate.title ? (
-            <h3 className="zz-compare-sheet__title">{sides.candidate.title}</h3>
+          {hasTitle ? (
+            <h3 className="zz-compare-sheet__title">{sides.candidate.title || "—"}</h3>
           ) : null}
           <div className="zz-compare-sheet__prose">
-            {diff.rows.map((row) => {
-              const hunkNum = hunkNumberByRow.get(row.index);
-              const focused = activeRow === row.index;
-              const pick = choices[row.index] ?? "candidate";
-              return (
-                <div
-                  key={row.index}
-                  ref={(node) => {
-                    hunkRefs.current[row.index] = node;
-                  }}
-                  className="zz-hunk-block"
-                  data-kind={row.kind}
-                  data-active={focused ? "true" : undefined}
-                  data-pick={hunkNum ? pick : undefined}
-                  onClick={() => {
-                    if (hunkNum) onSelectCursor(hunkNum - 1);
-                  }}
-                >
-                  {hunkNum ? (
-                    <button
-                      type="button"
-                      className="zz-hunk-badge"
-                      data-active={focused ? "true" : undefined}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectCursor(hunkNum - 1);
-                      }}
-                    >
-                      {hunkNum}
-                    </button>
-                  ) : null}
-                  <InlineCandidateParagraph row={row} />
-                  {hunkNum ? (
-                    <div className="zz-hunk-actions" role="group">
+            {diff.rows.length ? (
+              diff.rows.map((row, idx) => {
+                const hunkNum = hunkNumberByRow.get(row.index);
+                const focused = activeRow === row.index;
+                const pick = choices[row.index] ?? "candidate";
+                return (
+                  <div
+                    key={row.index}
+                    ref={(node) => {
+                      hunkRefs.current[row.index] = node;
+                    }}
+                    className="zz-hunk-block"
+                    data-kind={row.kind}
+                    data-active={focused ? "true" : undefined}
+                    data-pick={hunkNum ? pick : undefined}
+                    onClick={() => {
+                      if (hunkNum) onSelectCursor(hunkNum - 1);
+                    }}
+                  >
+                    {hunkNum ? (
                       <button
                         type="button"
-                        className="zz-hunk-btn"
-                        aria-pressed={pick === "candidate"}
+                        className="zz-hunk-badge"
+                        data-active={focused ? "true" : undefined}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onChoose(row.index, "candidate");
+                          onSelectCursor(hunkNum - 1);
                         }}
                       >
-                        <Check size={11} aria-hidden="true" />
-                        {C.rail.acceptHunk}
+                        {hunkNum}
                       </button>
-                      <button
-                        type="button"
-                        className="zz-hunk-btn"
-                        aria-pressed={pick === "official"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onChoose(row.index, "official");
-                        }}
-                      >
-                        {C.rail.keepHunk}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
+                    ) : null}
+                    <InlineCandidateParagraph row={row} segs={inlineDiffs[idx]} />
+                    {hunkNum ? (
+                      <div className="zz-hunk-actions" role="group">
+                        <button
+                          type="button"
+                          className="zz-hunk-btn"
+                          aria-pressed={pick === "candidate"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChoose(row.index, "candidate");
+                          }}
+                        >
+                          <Check size={11} aria-hidden="true" />
+                          {C.rail.acceptHunk}
+                        </button>
+                        <button
+                          type="button"
+                          className="zz-hunk-btn"
+                          aria-pressed={pick === "official"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChoose(row.index, "official");
+                          }}
+                        >
+                          {C.rail.keepHunk}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            ) : (
+              <p className="zz-sheet-p zz-sheet-p--ghost">—</p>
+            )}
           </div>
         </article>
       </div>

@@ -67,10 +67,17 @@ export function Reader({
     </>
   );
 
+  const enterEdit = () => {
+    if (state.chapter.status !== "ready") return;
+    reading.enter();
+    dispatch({ type: "edit", value: true });
+  };
+
   if (state.edit && state.chapter.status === "ready") {
     return (
       <SourceEditor
         initial={state.chapter.body}
+        kicker={W.reader.chapterKicker(ordinal || 1)}
         title={title}
         lead={lead}
         draftKey={chapterDraftKey({
@@ -111,10 +118,7 @@ export function Reader({
             data-testid="chapter-edit"
             disabled={state.chapter.status !== "ready"}
             icon={<Icon name="pen" size={16} />}
-            onClick={() => {
-              reading.enter();
-              dispatch({ type: "edit", value: true });
-            }}
+            onClick={enterEdit}
           />
           {actions}
         </div>
@@ -123,7 +127,16 @@ export function Reader({
       {state.chapter.status === "error" ? (
         <Callout tone="danger">{state.chapter.error || W.reader.loadFailed}</Callout>
       ) : null}
-      <div className="wb-reader-body" ref={reading.body} tabIndex={0} data-testid="chapter-body">
+      <div
+        className="wb-reader-body"
+        ref={reading.body}
+        tabIndex={0}
+        data-testid="chapter-body"
+        onDoubleClick={(event) => {
+          if (event.target instanceof Element && event.target.closest("button, a, input")) return;
+          enterEdit();
+        }}
+      >
         {state.chapter.status === "loading" ? (
           <div className="wb-manuscript">
             <Skeleton lines={10} />
@@ -134,7 +147,7 @@ export function Reader({
             kicker={W.reader.chapterKicker(ordinal || 1)}
             title={title}
             meta={[statusLabel("fanqie", current.status), W.editor.words(current.wordCount)]}
-            emptyText={W.reader.emptyBody}
+            emptyText={W.reader.emptyClickHint}
             query={find.find.mode ? find.find.query : ""}
             matchCase={find.find.matchCase}
             activeMatch={find.active}
@@ -144,7 +157,7 @@ export function Reader({
       <footer className="wb-statusbar">
         <span className="wb-statusbar-item">{W.editor.words(current.wordCount)}</span>
         <span className="wb-statusbar-spacer" />
-        <span className="wb-statusbar-item">{W.reader.findHint}</span>
+        <span className="wb-statusbar-item">{W.reader.doubleClickHint}</span>
       </footer>
     </div>
   );

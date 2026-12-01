@@ -245,7 +245,19 @@ function DraftPanel({
                 </div>
               </header>
               {progress}
-              <div className="wb-reader-body" tabIndex={0} data-testid="draft-body">
+              <div
+                className="wb-reader-body"
+                tabIndex={0}
+                data-testid="draft-body"
+                onDoubleClick={(event) => {
+                  if (readonly || status === TOUTIAO_DELIVERED) return;
+                  if (event.target instanceof Element && event.target.closest("button, a, input")) {
+                    return;
+                  }
+                  setTitle(draft.title || row.title);
+                  setEditing(true);
+                }}
+              >
                 <Manuscript text={draft.body} title={shownTitle} emptyText={C.toutiao.draftEmpty} />
               </div>
               <footer className="wb-statusbar">
@@ -275,6 +287,7 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
   const root = useDesktop((s) => s.workspace?.roots.toutiao ?? "");
   const mainView = useDesktop((s) => s.view);
   const revision = useDesktop((s) => s.revisions.article);
+  const draftRevision = useDesktop((s) => s.revisions.draft);
   const zenMode = useDesktop((s) => s.zenMode);
   const toutiao = useToutiao(root);
   const { state, rows, selected, dispatch, refresh } = toutiao;
@@ -356,7 +369,7 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
             articleDir={target.path}
             row={selected}
             readonly={readonly}
-            revision={revision}
+            revision={revision + draftRevision}
             busy={Boolean(state.busyAction)}
             progress={<ArticleProgress state={state} selected={selected} />}
             onTransition={(to) => run(() => toutiao.transitionArticle(target.path, to))}

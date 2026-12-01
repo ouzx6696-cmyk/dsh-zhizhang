@@ -17,6 +17,7 @@ import { ConfirmDialog } from "../features/confirm/ConfirmDialog";
 import { ProjectHub } from "../features/hub/ProjectHub";
 import { CommandPalette } from "../features/topbar/CommandPalette";
 import { LeftRail } from "../features/topbar/LeftRail";
+import { ZenNoticeToast } from "../features/topbar/LeftRailParts";
 import { RootErrorBoundary, reportUnhandledRejection } from "./crash";
 import { useAppearance } from "./useAppearance";
 import { useShortcuts } from "./useShortcuts";
@@ -152,6 +153,7 @@ function App() {
       <Suspense fallback={null}>{creating ? <NewTargetDialog kind={creating} /> : null}</Suspense>
       <CommandPalette />
       <ConfirmDialog />
+      {zenMode ? <ZenNoticeToast /> : null}
     </div>
   );
 }

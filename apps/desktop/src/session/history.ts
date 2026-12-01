@@ -8,6 +8,7 @@ import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
+import { syncSessionsInDir, upsertSessionMeta } from "@zhizhang/core/index-db";
 import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
 import type { ConversationItem, Target } from "../shared/views.js";
@@ -108,9 +109,16 @@ export interface ConversationStore {
   list(target: Target): Promise<ConversationItem[]>;
 }
 
-export function createConversationStore(root: string, clock: Clock): ConversationStore {
-  const dirOf = (target: Target) =>
-    path.join(root, `${target.mode}-${shortHash(path.resolve(target.path))}`);
+export function createConversationStore(
+  root: string,
+  clock: Clock,
+  stateDbPath: string = path.join(path.dirname(root), "state.sqlite"),
+): ConversationStore {
+  const dirOf = (target: Target) => {
+    const resolved = path.resolve(target.path);
+    const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    return path.join(root, `${target.mode}-${shortHash(norm)}`);
+  };
   const fileOf = (target: Target, id: string) => {
     if (!/^[\w-]+$/.test(id)) throw new AppError("input.invalid", `对话 id 无效：${id}`, { id });
     return path.join(dirOf(target), `${id}.json`);
@@ -174,11 +182,28 @@ export function createConversationStore(root: string, clock: Clock): Conversatio
     },
     async save(conversation) {
       const target: Target = conversation.target;
-      await atomicWrite(fileOf(target, conversation.id), JSON.stringify(conversation, null, 2));
+      const filePath = fileOf(target, conversation.id);
+      await atomicWrite(filePath, JSON.stringify(conversation, null, 2));
+      const st = await fs.stat(filePath).catch(() => undefined);
+      if (st) {
+        try {
+          upsertSessionMeta(stateDbPath, {
+            id: conversation.id,
+            targetDir: dirOf(target),
+            title: conversation.title,
+            updated: conversation.updated,
+            userMessages: conversation.messages.filter((m) => m.role === "user").length,
+            filePath,
+            mtimeMs: st.mtimeMs,
+            size: st.size,
+          });
+        } catch {
+          // best-effort index write
+        }
+      }
     },
     async list(target) {
       const dir = dirOf(target);
-      const names = await fs.readdir(dir).catch(() => []);
       const pointer = await readTextIfExists(pointerOf(target));
       let currentId: string;
       try {
@@ -186,22 +211,56 @@ export function createConversationStore(root: string, clock: Clock): Conversatio
       } catch {
         currentId = "";
       }
-      const items: ConversationItem[] = [];
-      for (const name of names) {
-        if (!name.endsWith(".json") || name === "current.json") continue;
-        const file = path.join(dir, name);
-        const raw = await readTextIfExists(file);
-        if (raw === undefined) continue;
-        const conv = parseConversation(raw, file);
-        items.push({
-          id: conv.id,
-          title: conv.title,
-          updated: conv.updated,
-          messages: conv.messages.filter((m) => m.role === "user").length,
-          current: conv.id === currentId,
+      try {
+        const metas = await syncSessionsInDir(stateDbPath, dir, async (file, mtimeMs, size) => {
+          const raw = await readTextIfExists(file);
+          if (raw === undefined) return undefined;
+          try {
+            const conv = parseConversation(raw, file);
+            return {
+              id: conv.id,
+              targetDir: dir,
+              title: conv.title,
+              updated: conv.updated,
+              userMessages: conv.messages.filter((m) => m.role === "user").length,
+              filePath: file,
+              mtimeMs,
+              size,
+            };
+          } catch {
+            return undefined;
+          }
         });
+        return metas.map((meta) => ({
+          id: meta.id,
+          title: meta.title,
+          updated: meta.updated,
+          messages: meta.userMessages,
+          current: meta.id === currentId,
+        }));
+      } catch {
+        const names = await fs.readdir(dir).catch(() => []);
+        const items: ConversationItem[] = [];
+        for (const name of names) {
+          if (!name.endsWith(".json") || name === "current.json") continue;
+          const file = path.join(dir, name);
+          const raw = await readTextIfExists(file);
+          if (raw === undefined) continue;
+          try {
+            const conv = parseConversation(raw, file);
+            items.push({
+              id: conv.id,
+              title: conv.title,
+              updated: conv.updated,
+              messages: conv.messages.filter((m) => m.role === "user").length,
+              current: conv.id === currentId,
+            });
+          } catch {
+            // 跳过损坏的对话文件，避免阻断对话列表读取
+          }
+        }
+        return items.sort((a, b) => b.updated.localeCompare(a.updated));
       }
-      return items.sort((a, b) => b.updated.localeCompare(a.updated));
     },
   };
 }

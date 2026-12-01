@@ -10,7 +10,7 @@ import type {
   StageSpec,
 } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
-import { arr, int, lit, obj, parseJson, str, type Infer } from "@zhizhang/core/schema";
+import { arr, int, lit, obj, parseModelJson, str, type Infer } from "@zhizhang/core/schema";
 import { createBibleStore } from "../../bible/store.js";
 import type { AuditFinding } from "../../bible/types.js";
 import { listChapters, readChapter } from "../../commands/chapter.js";
@@ -102,7 +102,7 @@ function createHealthEditorStage(
     shape:
       'JSON 格式：{"findings":[{"kind":"forgotten_thread|due_unpaid|knowledge_leak|state_conflict","severity":"warn|bad","title":"标题","detail":"详情","refId":"关联ID"}],"summary":"体检总结","recommendations":["建议"]}',
     format: "json",
-    parse: (raw) => parseJson(raw, EditorHealthSchema, "health.editor"),
+    parse: (raw) => parseModelJson(raw, EditorHealthSchema, "health.editor"),
   };
 }
 
@@ -228,53 +228,26 @@ export const healthPipeline: PipelineDefinition<HealthInput, HealthResult> = {
     ctx.state.chapterSummaries = audited.chapterSummaries;
     ctx.state.mechanicalSummary = audited.mechanicalSummary;
 
-    const ms = audited.mechanicalSummary;
-    const packetText = [
-      `体检范围：第 1 至第 ${req.upToChapter} 章`,
-      `本地账本审计命中（${audited.localFindings.length} 项）：`,
-      ...audited.localFindings.map((f) => `- [${f.severity}] ${f.title}：${f.detail}`),
-      `正文机械体检（已扫 ${ms.scannedCount} 章，均章 ${ms.avgHanCount} 字，平均对话占比 ${ms.avgDialogueRatio}%）：`,
-      ...(ms.missingPositions.length > 0 ? [`- 缺章序号：${ms.missingPositions.join("、")}`] : []),
-      ...ms.flaggedChapters.slice(0, 10).map((c) => {
-        const tags = [...c.hardIssues, ...c.softHints].join("；");
-        return `- 第${c.position}章「${c.title}」（${c.hanCount}字 / 对话${c.dialogueRatio}%）：${tags}`;
-      }),
-      ...(audited.seamSamples.length > 0
-        ? [
-            `跨章/跨卷接缝抽样（${audited.seamSamples.length} 处，重点查微倒带与跨卷重置）：`,
-            ...audited.seamSamples.map(
-              (s) =>
-                `- [${s.crossVolume ? "跨卷交界" : "相邻接缝"}] ${s.fromChapter} -> ${s.toChapter}\n  上章尾：${s.prevTail}\n  下章首：${s.nextHead}`,
-            ),
-          ]
-        : []),
-      ...(audited.chapterSummaries.length > 0
-        ? [
-            `近期章节摘要窗口（最近 ${audited.chapterSummaries.length} 章）：`,
-            ...audited.chapterSummaries,
-          ]
-        : []),
-    ].join("\n");
-    const packetTokens = estimateTokensRaw(packetText);
-
+    const scopeText = `体检范围：第 1 至第 ${req.upToChapter} 章（已扫 ${audited.mechanicalSummary.scannedCount} 章，本地审计 ${audited.localFindings.length} 项，接缝抽样 ${audited.seamSamples.length} 处）`;
+    const scopeTokens = estimateTokensRaw(scopeText);
     const packet: ContextPacket = {
       prefix: [
         {
-          id: "health-audit-input",
+          id: "health-audit-scope",
           layer: 0,
-          text: packetText,
+          text: scopeText,
           required: true,
-          tokens: packetTokens,
-          reason: "账本审计与跨章接缝机械基线",
+          tokens: scopeTokens,
+          reason: "体检范围基线",
           source: { kind: "bible", ref: "audit" },
         },
       ],
       suffix: [],
       omitted: [],
-      estimate: packetTokens,
+      estimate: scopeTokens,
     };
 
-    // 2. editor 复核
+    // 2. editor 复核（结构化明细仅在 input 传入一次，避免与上下文包重复）
     const editorReview = await runner.stage(
       createHealthEditorStage(
         req.upToChapter,

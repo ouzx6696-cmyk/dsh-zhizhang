@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, GitCompare, Hourglass, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { COPY, DESKTOP_COPY as C, ERROR_COPY, formatCost } from "@zhizhang/ui/copy";
 import { Button, IconButton, Notice, StatusChip } from "@zhizhang/ui/primitives";
@@ -12,6 +12,7 @@ import {
   progressIndex,
   requestField,
   runActions,
+  stageLabel,
   stateLabel,
   stateTone,
 } from "./workflow-model";
@@ -34,6 +35,7 @@ export function WorkflowRunView({
   detail,
   onAction,
   onDecide,
+  onRerunFrom,
   busy,
   compact,
 }: {
@@ -41,6 +43,7 @@ export function WorkflowRunView({
   detail: RunDetail | null;
   onAction: (action: WorkflowAction) => void;
   onDecide: (decision: "apply" | "discard") => void;
+  onRerunFrom?: (fromStageId: string, steeringNote?: string) => Promise<void>;
   busy: boolean;
   compact: boolean;
 }) {
@@ -50,9 +53,21 @@ export function WorkflowRunView({
   const runStream = useDesktop((s) => s.runStream);
   const pendingBible = useDesktop((s) => s.selected?.pendingBible ?? 0);
   const [bibleDismissed, setBibleDismissed] = useState(false);
+  const [rerunTarget, setRerunTarget] = useState<{ stageId: string; label: string } | null>(null);
+  const [rerunNote, setRerunNote] = useState("");
+
+  useEffect(() => {
+    setRerunTarget(null);
+    setRerunNote("");
+    setBibleDismissed(false);
+  }, [run.id]);
 
   const awaiting = run.state === "awaiting-author";
   const running = run.state === "running";
+  const failedStep =
+    run.state === "failed" && detail
+      ? [...detail.steps].reverse().find((s) => s.status === "failed")
+      : undefined;
   const chapterAt = chapters.findIndex((c) => c.id === chapter);
   const chapterTitle = chapterAt >= 0 ? chapters[chapterAt].title : undefined;
   const candidateKind = hasCandidate(run.kind);
@@ -222,7 +237,76 @@ export function WorkflowRunView({
         <Notice tone="bad" message={ERROR_COPY[run.error.code]} detail={run.error.message} />
       ) : null}
 
-      <WorkflowStageSection run={run} compact={compact} />
+      {failedStep && onRerunFrom && !rerunTarget ? (
+        <div className="zz-row">
+          <Button
+            size="xs"
+            variant="soft"
+            data-testid="workflow-rerun-failed"
+            disabled={busy}
+            onClick={() =>
+              setRerunTarget({ stageId: failedStep.id, label: stageLabel(failedStep.id) })
+            }
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+            {C.workflow.rerunFailed(stageLabel(failedStep.id))}
+          </Button>
+        </div>
+      ) : null}
+
+      {rerunTarget && onRerunFrom ? (
+        <div className="zz-rerun-bar" data-testid="workflow-rerun-bar">
+          <div className="zz-rerun-bar__head">
+            <strong>{C.workflow.rerunTitle(rerunTarget.label)}</strong>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setRerunTarget(null);
+                setRerunNote("");
+              }}
+            >
+              {COPY.cancel}
+            </Button>
+          </div>
+          <input
+            type="text"
+            className="zz-input"
+            value={rerunNote}
+            placeholder={C.workflow.rerunNotePlaceholder}
+            data-testid="workflow-rerun-note"
+            onChange={(e) => setRerunNote(e.target.value)}
+          />
+          <div className="zz-row">
+            <Button
+              size="xs"
+              variant="strong"
+              data-testid="workflow-rerun-confirm"
+              loading={busy}
+              onClick={() =>
+                void onRerunFrom(rerunTarget.stageId, rerunNote.trim() || undefined).then(() => {
+                  setRerunTarget(null);
+                  setRerunNote("");
+                })
+              }
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              {C.workflow.rerunConfirm}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <WorkflowStageSection
+        run={run}
+        compact={compact}
+        canRerun={Boolean(onRerunFrom) && run.state !== "running" && !busy}
+        activeRerunStage={rerunTarget?.stageId}
+        onPickRerun={(stageId, label) => {
+          setRerunTarget((prev) => (prev?.stageId === stageId ? null : { stageId, label }));
+        }}
+      />
     </section>
   );
 }

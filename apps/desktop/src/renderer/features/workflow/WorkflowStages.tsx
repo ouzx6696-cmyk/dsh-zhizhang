@@ -1,5 +1,5 @@
 import React from "react";
-import { Check } from "lucide-react";
+import { Check, RotateCcw } from "lucide-react";
 import { DESKTOP_COPY as C, formatCost } from "@zhizhang/ui/copy";
 import { Spinner } from "@zhizhang/ui/primitives";
 import type { RunSummary } from "../../../shared/views";
@@ -11,17 +11,44 @@ import {
   type StageRow,
 } from "./workflow-model";
 
-function StageItem({ row }: { row: StageRow }) {
+interface StageRerunProps {
+  canRerun?: boolean;
+  activeRerunStage?: string;
+  onPickRerun?: (stageId: string, label: string) => void;
+}
+
+function StageItem({
+  row,
+  canRerun,
+  activeRerunStage,
+  onPickRerun,
+}: { row: StageRow } & StageRerunProps) {
+  const stageId = row.ids[0] ?? "";
+  const isPicked = Boolean(stageId && activeRerunStage === stageId);
   return (
     <li
       className="zz-stage"
       data-testid="workflow-stage"
       data-stage={row.ids.join(" ")}
       data-phase="done"
+      data-rerun-picked={isPicked ? "true" : undefined}
     >
       <Check size={13} aria-hidden="true" className="zz-stage__icon" />
       <span className="zz-stage__label">{row.label}</span>
       {row.marks.length ? <span className="zz-stage__marks">{row.marks.join(" · ")}</span> : null}
+      {canRerun && onPickRerun && stageId ? (
+        <button
+          type="button"
+          className="zz-stage__rerun"
+          data-testid={`workflow-rerun-${stageId}`}
+          title={C.workflow.rerunFrom}
+          aria-label={`${C.workflow.rerunFrom}：${row.label}`}
+          aria-pressed={isPicked}
+          onClick={() => onPickRerun(stageId, row.label)}
+        >
+          <RotateCcw size={11} aria-hidden="true" />
+        </button>
+      ) : null}
     </li>
   );
 }
@@ -40,7 +67,12 @@ function LiveItem() {
   );
 }
 
-function StageList({ run }: { run: RunSummary }) {
+function StageList({
+  run,
+  canRerun,
+  activeRerunStage,
+  onPickRerun,
+}: { run: RunSummary } & StageRerunProps) {
   const groups = progressGroups(run.kind);
   const rows = stageRows(run.stages);
   const live = run.state === "running";
@@ -49,7 +81,13 @@ function StageList({ run }: { run: RunSummary }) {
     return (
       <ol className="zz-stages" aria-label={C.workflow.stages}>
         {rows.map((row) => (
-          <StageItem key={row.key} row={row} />
+          <StageItem
+            key={row.key}
+            row={row}
+            canRerun={canRerun}
+            activeRerunStage={activeRerunStage}
+            onPickRerun={onPickRerun}
+          />
         ))}
         {live ? <LiveItem /> : null}
       </ol>
@@ -78,7 +116,13 @@ function StageList({ run }: { run: RunSummary }) {
             {members.length || (state === "current" && live) ? (
               <ol className="zz-stages">
                 {members.map((row) => (
-                  <StageItem key={row.key} row={row} />
+                  <StageItem
+                    key={row.key}
+                    row={row}
+                    canRerun={canRerun}
+                    activeRerunStage={activeRerunStage}
+                    onPickRerun={onPickRerun}
+                  />
                 ))}
                 {state === "current" && live ? <LiveItem /> : null}
               </ol>
@@ -91,21 +135,41 @@ function StageList({ run }: { run: RunSummary }) {
 }
 
 /** 柔和纸面 C2：已完成步骤默认折叠成一行「已完成 N 步 · ¥x.xx」，待裁决时保持展开便于审阅。 */
-export function WorkflowStageSection({ run, compact }: { run: RunSummary; compact: boolean }) {
+export function WorkflowStageSection({
+  run,
+  compact,
+  canRerun,
+  activeRerunStage,
+  onPickRerun,
+}: { run: RunSummary; compact: boolean } & StageRerunProps) {
   const count = stageRows(run.stages).length;
-  if (!compact && run.state === "running") return <StageList run={run} />;
+  if (!compact && run.state === "running") {
+    return (
+      <StageList
+        run={run}
+        canRerun={canRerun}
+        activeRerunStage={activeRerunStage}
+        onPickRerun={onPickRerun}
+      />
+    );
+  }
   return (
     <details
       className="zz-stage-details"
       data-testid="workflow-stage-details"
-      open={run.state === "awaiting-author"}
+      open={run.state === "awaiting-author" || run.state === "failed"}
     >
       <summary>
         {count > 0
           ? C.rail.completedSteps(count, formatCost(run.usage.cost))
           : C.workflow.stagesSummary(count)}
       </summary>
-      <StageList run={run} />
+      <StageList
+        run={run}
+        canRerun={canRerun}
+        activeRerunStage={activeRerunStage}
+        onPickRerun={onPickRerun}
+      />
     </details>
   );
 }

@@ -12,6 +12,7 @@ import {
   EMPTY_END,
   HUMAN_MARKERS,
   IDENTITY_LEAK,
+  IDENTITY_LEAK_CONTEXT_RE,
   INTERACT,
   LONG_BUDGET_SCALE,
   LOW_NUMBER_DRIVERS,
@@ -84,6 +85,11 @@ export function analyzeManuscript(input: {
     w,
     countStr(lowerScan, w.toLowerCase()),
   ]).filter(([, c]) => c > 0);
+  const contextMatches = scan.match(IDENTITY_LEAK_CONTEXT_RE) ?? [];
+  const filteredCtx = contextMatches.filter(
+    (m) => !IDENTITY_LEAK.some((w) => m.toLowerCase().includes(w.toLowerCase())),
+  );
+  if (filteredCtx.length > 0) leakHits.push([filteredCtx[0], filteredCtx.length]);
   const leak = leakHits.reduce((s, [, c]) => s + c, 0);
   const buzz = BUZZ_WORDS.reduce((s, w) => s + countStr(scan, w), 0);
   const openTpl = countMatches(scan, OPEN_TPL);
@@ -158,13 +164,13 @@ export function analyzeManuscript(input: {
   const good = plens.filter((n) => n >= 1 && n <= 6).length / Math.max(1, plens.length);
   const breaths = countMatches(text, /—{1,2}|…{1,2}/g);
   const breathStuffPen = Math.min(8, Math.max(0, breaths - 8) * 2);
-  const rd = clamp(
-    64 +
-      (avg >= 16 && avg <= 32 ? 22 : avg < 16 ? 8 : -6) +
-      good * 12 -
-      breathStuffPen -
-      opener * 5,
-  );
+  const avgReadCredit =
+    avg >= 16 && avg <= 32
+      ? 22
+      : avg > 32
+        ? Math.max(-8, 22 - (avg - 32) * 2.5)
+        : Math.max(4, 22 - (16 - avg) * 2);
+  const rd = clamp(64 + avgReadCredit + good * 12 - breathStuffPen - opener * 5);
 
   // 3. 标题力
   const hookLine = paras[0] ? (splitSents(paras[0])[0] ?? "") : "";
@@ -209,13 +215,13 @@ export function analyzeManuscript(input: {
       penalty: driverPen,
     };
   }
-  let numCredit = Math.min(18, per1k * 3);
+  let numCredit = Math.min(24, per1k * 3.5);
   if (input.driver && LOW_NUMBER_DRIVER_SET.has(input.driver)) {
     numCredit = Math.max(numCredit, NUMBER_CREDIT_FLOOR);
   }
   const quoteCredit = micro
-    ? Math.min(14, quotes * 4)
-    : Math.min(14, (quotes / Math.max(0.8, chars / 1500)) * 3.5);
+    ? Math.min(20, quotes * 5)
+    : Math.min(20, (quotes / Math.max(0.8, chars / 1500)) * 5);
   const dt = clamp(50 + numCredit + quoteCredit - billPen - driverPen - dup * 9 - nearDup * 5);
 
   // 5. 结构

@@ -94,8 +94,11 @@ export function detectOpConflict(bible: Bible, op: BibleOp): string | undefined 
   }
 
   if (op.type === "knowledge.set") {
+    const entityLookup = buildEntityLookup(bible.entities);
+    const keyOf = (holder: string) => entityLookup.get(holder)?.id ?? holder;
+    const targetHolder = keyOf(op.row.holder);
     const conflict = bible.knowledge.find((k) => {
-      if (k.holder !== op.row.holder || k.fact !== op.row.fact) return false;
+      if (keyOf(k.holder) !== targetHolder || k.fact !== op.row.fact) return false;
       if (k.since === op.row.since && k.level !== op.row.level) return true;
       if (
         k.since < op.row.since &&

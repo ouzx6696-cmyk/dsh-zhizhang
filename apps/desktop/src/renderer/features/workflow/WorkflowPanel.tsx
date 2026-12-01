@@ -4,12 +4,13 @@ import { Notice } from "@zhizhang/ui/primitives";
 import type { RunDetail, RunSummary, Target, WorkflowAction } from "../../../shared/views";
 import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
-import { sameTarget } from "../../state/store";
+import { desktopStore, sameTarget } from "../../state/store";
 import { errorText, notifyError } from "../../format";
 import { decideRun } from "./decide";
 import { WorkflowHistory, WorkflowRunView } from "./WorkflowRunView";
 import { WorkflowStartForm } from "./WorkflowStartForm";
-import { isOpen, newer, requestField } from "./workflow-model";
+import { isOpen, newer, requestField, stageLabel } from "./workflow-model";
+import { notify } from "@zhizhang/ui/notify";
 
 /** 右栏“流水线”：发起 → 阶段进度 → 等你决定（候选稿对照 → 采纳/放弃）；历史折叠在底部。 */
 export function WorkflowPanel({ target, compact = false }: { target: Target; compact?: boolean }) {
@@ -83,6 +84,40 @@ export function WorkflowPanel({ target, compact = false }: { target: Target; com
     void act(() => decideRun(target, current, chapter, decision, null));
   };
 
+  const onRerunFrom = async (fromStageId: string, steeringNote?: string) => {
+    if (!current) return;
+    const prevRunId = current.id;
+    setBusy(true);
+    try {
+      const ref = await desktop.rerunFrom(
+        { runId: prevRunId, target },
+        { fromStageId, ...(steeringNote ? { steeringNote } : {}) },
+      );
+      const nextDetail = await desktop.getRun(ref);
+      if (nextDetail) {
+        const nextSummary: RunSummary = {
+          id: nextDetail.id,
+          kind: nextDetail.kind,
+          target,
+          state: nextDetail.state,
+          stages: nextDetail.steps.map((s) => s.id),
+          usage: nextDetail.usage,
+          created: nextDetail.created,
+          updated: nextDetail.updated,
+        };
+        setCurrent((prev) => newer(prev, nextSummary));
+      }
+      if (desktopStore.get().compare?.runId === prevRunId) {
+        desktopStore.set({ compare: null });
+      }
+      notify({ tone: "info", text: C.workflow.rerunStarted(stageLabel(fromStageId)) });
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="zz-workflow" data-testid="workflow-panel">
       {error ? <Notice tone="bad" message={error} /> : null}
@@ -93,6 +128,7 @@ export function WorkflowPanel({ target, compact = false }: { target: Target; com
           busy={busy}
           onAction={onAction}
           onDecide={onDecide}
+          onRerunFrom={onRerunFrom}
           compact={compact}
         />
       ) : null}

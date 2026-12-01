@@ -399,6 +399,82 @@ test("toutiao 统一草稿读取、台账状态校验、重复指标拦截及内
       { isMicro: true },
     );
     assert.equal(microPicked.index, 1);
+
+    // 5. Wave 2 QA 精度修复：人名间隔号、客观 AI 词汇、32字平滑、细节上限突破 82
+    const translitQa = await bridge.qa({
+      text: [
+        "去年底《哈利·波特》重映场门口，邻居陈叔端着保温杯问我国产AI模型价格连降三次到底省不省钱，顺手翻了翻他孙子买的新版设定集和电影票根，笑称现在连老人家都要学会看参数表了。",
+        "",
+        "我掏出手机给他看记账单，普通人用手机AI助手整理每周材料只花了14块电费和2小时核对时间，之前光各种表格排版外包每月就得掏好几百，现在自己十分钟就能顺一遍。",
+        "",
+        "按小区几个自由职业朋友上月汇总的三张表算下来，每周三次例会记录、季度报销核验、日常合同归档与周报归纳加起来也就32块钱成本，大家各自算完都觉得省心不少。",
+        "",
+        "你现在每个月在工具订阅和效率软件上实际花了多少，家里人平时会用这类工具帮忙算账吗，欢迎在评论区聊聊你的真实花费与使用体验，也给大伙儿做个参考。",
+      ].join("\n"),
+      mode: "micro",
+    });
+    assert.equal(translitQa.ok, true, JSON.stringify(translitQa));
+    const compOf = (qa) => qa.items.find((it) => it.key === "compliance")?.score ?? -1;
+    assert.equal(compOf(translitQa), 100, JSON.stringify(translitQa.warnings));
+    assert.equal(
+      translitQa.hard_gates.some((g) => g.includes("AI") || g.includes("非规范标点")),
+      false,
+    );
+    assert.equal(
+      (translitQa.warnings ?? []).some((r) => r.includes("装饰符号")),
+      false,
+    );
+    const bulletQa = await bridge.qa({
+      text: "· 第一条要点清单。\n\n欢迎评论区聊聊。".repeat(12),
+      mode: "micro",
+    });
+    assert.ok((bulletQa.warnings ?? []).some((r) => r.includes("装饰符号")));
+
+    const selfLeakQa = await bridge.qa({
+      text: "作为AI语言模型，我来帮你写一段总结。大家觉得怎么样，欢迎在评论区留言。",
+      mode: "micro",
+    });
+    assert.ok(compOf(selfLeakQa) <= 60);
+
+    const openers = [
+      "清晨",
+      "上午",
+      "中午",
+      "午后",
+      "傍晚",
+      "晚上",
+      "周二",
+      "周三",
+      "周四",
+      "周五",
+    ];
+    const longSentenceBody = openers
+      .map(
+        (prefix) =>
+          `${prefix}陈叔从北门出发去早市挑菜再顺路核对自家账本一共花了三十三块钱还算清白。`,
+      )
+      .join("\n\n");
+    const cliffQa = await bridge.qa({ text: longSentenceBody, mode: "micro" });
+    assert.equal(cliffQa.ok, true, JSON.stringify(cliffQa));
+    const readScore = cliffQa.items.find((it) => it.key === "read")?.score ?? 0;
+    assert.ok(readScore >= 85, `33-char avg should smoothly taper, got ${readScore}`);
+
+    const richDetail = await bridge.qa({
+      text: [
+        "清晨七点半，老陈拎着一叠泛黄的缴费单走进社区服务大厅，取号机前面已经排了十来位街坊，大伙儿都在打听物业水电退费的新口径。",
+        "",
+        "窗口大姐接过蓝色回执单仔细核对了两遍，指着盖章处说：“您这户多收的那180元差额明天就会统一打回原卡。”",
+        "",
+        "排在后头的大爷凑过来笑着补了一句：“我上个月也是按这个流程退了240元，银行短信第三天准时提醒到账了。”",
+        "",
+        "旁边复核的会计顺手在登记簿上划了个勾：“把窗口给的回执单拍照留存好，真要碰到延迟到账的情况直接带原件来复查。”",
+        "",
+        "老陈把叠整齐的回执单塞进帆布包内袋，“省下的买菜钱够家里添两顿肉了，”走出门时太阳刚好晒暖台阶，你家最近办过类似退费吗，欢迎评论区聊聊。",
+      ].join("\n"),
+      mode: "micro",
+    });
+    const detailScore = richDetail.items.find((it) => it.key === "detail")?.score ?? 0;
+    assert.ok(detailScore > 82, `rich detail should break past 82 ceiling, got ${detailScore}`);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

@@ -11,8 +11,10 @@ import {
   forkBuiltinProfile,
   invalidateProfileCache,
   listUserProfiles,
+  loadProfile,
   readUserAssetFile,
   saveUserAssetFile,
+  validateStageMapJson,
 } from "@zhizhang/core/methods";
 import type { Mode } from "../shared/views.js";
 import type { CommandGroup, CommandHandler } from "./commands-shared.js";
@@ -25,6 +27,7 @@ export interface ProfileDirs {
 interface ProfileMeta {
   name?: string;
   base?: string;
+  extends?: string;
   note?: string;
 }
 
@@ -44,10 +47,12 @@ async function readMeta(dir: string): Promise<ProfileMeta> {
     const pick = (key: string) => (key in data ? Reflect.get(data, key) : undefined);
     const name = pick("name");
     const base = pick("base");
+    const extendsId = pick("extends");
     const note = pick("note");
     return {
       ...(typeof name === "string" ? { name } : {}),
       ...(typeof base === "string" ? { base } : {}),
+      ...(typeof extendsId === "string" ? { extends: extendsId } : {}),
       ...(typeof note === "string" ? { note } : {}),
     };
   } catch {
@@ -101,20 +106,47 @@ async function requireUserProfile(dirs: ProfileDirs, m: Mode, id: string): Promi
   return found.dir;
 }
 
-async function baseText(
-  dirs: ProfileDirs,
-  m: Mode,
-  dir: string,
-  file: string,
-): Promise<string | undefined> {
-  const meta = await readMeta(dir);
-  return readTextIfExists(
-    path.join(dirs.builtin(m), safeSegment(meta.base ?? "default", "base"), file),
-  );
-}
-
 async function writeMeta(dir: string, meta: ProfileMeta & { id: string }): Promise<void> {
   await atomicWrite(path.join(dir, "profile.json"), `${JSON.stringify(meta, null, 2)}\n`);
+}
+
+async function readProfileFilesMap(dir: string): Promise<Map<string, string>> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const out = new Map<string, string>();
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.(md|json)$/.test(entry.name) || entry.name === "profile.json") {
+      continue;
+    }
+    const text = await fs.readFile(path.join(dir, entry.name), "utf8").catch(() => undefined);
+    if (text !== undefined) out.set(entry.name, text);
+  }
+  return out;
+}
+
+async function resolveInheritanceChain(
+  dirs: ProfileDirs,
+  m: Mode,
+  meta: ProfileMeta,
+  startId: string,
+): Promise<Map<string, string>> {
+  const inherited = new Map<string, string>();
+  const chain: Map<string, string>[] = [];
+  const visited = new Set<string>([startId]);
+  let cursor = meta.extends ?? (meta.base && meta.base !== startId ? meta.base : undefined);
+  while (cursor && !visited.has(cursor) && chain.length < 4) {
+    visited.add(cursor);
+    const parent = await locate(dirs, m, cursor).catch(() => undefined);
+    if (!parent) break;
+    chain.push(await readProfileFilesMap(parent.dir));
+    const parentMeta = await readMeta(parent.dir);
+    cursor =
+      parentMeta.extends ??
+      (parentMeta.base && parentMeta.base !== cursor ? parentMeta.base : undefined);
+  }
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    for (const [name, content] of chain[i]) inherited.set(name, content);
+  }
+  return inherited;
 }
 
 export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler<K> } = {
@@ -127,6 +159,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
         id,
         name: meta.name ?? id,
         builtin: true,
+        ...(meta.extends ? { extends: meta.extends } : {}),
         ...(meta.note ? { note: meta.note } : {}),
       });
     }
@@ -137,6 +170,7 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
         name: info.name,
         builtin: false,
         ...(meta.base ? { base: meta.base } : {}),
+        ...(meta.extends ? { extends: meta.extends } : {}),
         ...(meta.note ? { note: meta.note } : {}),
       });
     }
@@ -148,22 +182,21 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
     const id = input.profile ?? (await activeProfile(dirs, input.mode));
     const found = await locate(dirs, input.mode, id);
     const meta = await readMeta(found.dir);
-    const entries = await fs.readdir(found.dir, { withFileTypes: true });
-    const files = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || !/\.(md|json)$/.test(entry.name) || entry.name === "profile.json")
-        continue;
-      const text = await fs.readFile(path.join(found.dir, entry.name), "utf8");
-      const original = found.builtin
-        ? text
-        : await baseText(dirs, input.mode, found.dir, entry.name);
-      files.push({
-        id: entry.name,
+    const [ownFiles, inheritedFiles] = await Promise.all([
+      readProfileFilesMap(found.dir),
+      resolveInheritanceChain(dirs, input.mode, meta, id),
+    ]);
+    const names = new Set([...inheritedFiles.keys(), ...ownFiles.keys()]);
+    const files = [...names].sort().map((fileName) => {
+      const own = ownFiles.get(fileName);
+      const inherited = inheritedFiles.get(fileName);
+      const text = own ?? inherited ?? "";
+      return {
+        id: fileName,
         size: text.length,
-        ...(found.builtin ? {} : { modified: original !== text }),
-      });
-    }
-    files.sort((a, b) => a.id.localeCompare(b.id));
+        ...(found.builtin ? {} : { modified: own !== undefined && own !== inherited }),
+      };
+    });
     return { id, name: meta.name ?? id, files };
   },
 
@@ -171,14 +204,21 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
     const dirs = ctx.profiles;
     const id = input.profile ?? (await activeProfile(dirs, input.mode));
     const found = await locate(dirs, input.mode, id);
+    const meta = await readMeta(found.dir);
     const file = safeSegment(input.id, "id");
-    const text = found.builtin
+    const ownText = found.builtin
       ? await readTextIfExists(path.join(found.dir, file))
       : await readUserAssetFile(dirs.userDir, input.mode, id, file);
+    const inheritedFiles =
+      ownText === undefined || !found.builtin
+        ? await resolveInheritanceChain(dirs, input.mode, meta, id)
+        : undefined;
+    const original = inheritedFiles?.get(file);
+    const text = ownText ?? original;
     if (text === undefined)
       throw new AppError("input.not_found", `方案中没有文件：${file}`, { id: file });
-    if (found.builtin) return { method: { id: file, text, from: "builtin" } };
-    const original = await baseText(dirs, input.mode, found.dir, file);
+    if (found.builtin || ownText === undefined)
+      return { method: { id: file, text, from: "builtin" } };
     return {
       method: { id: file, text, from: "user" },
       ...(original !== undefined && original !== text ? { base_text: original } : {}),
@@ -204,14 +244,41 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
       throw new AppError("input.invalid", "只能以内置方案为底复制", { field: "base" });
     const id = `p-${ctx.clock.now().toString(36)}`;
     const name = input.name ?? `${base} 副本`;
-    const info = await forkBuiltinProfile(
-      { builtinDir: dirs.builtin(input.mode), userDir: dirs.userDir },
-      input.mode,
-      base,
-      id,
-      name,
+    let targetDir: string;
+    let baseMeta: Record<string, unknown> = {};
+    if (input.overlay) {
+      targetDir = path.join(dirs.userDir, input.mode, id);
+      await fs.mkdir(targetDir, { recursive: true });
+      baseMeta = { extends: base };
+    } else {
+      const info = await forkBuiltinProfile(
+        { builtinDir: dirs.builtin(input.mode), userDir: dirs.userDir },
+        input.mode,
+        base,
+        id,
+        name,
+      );
+      targetDir = info.dir;
+      const rawMeta = await readTextIfExists(path.join(targetDir, "profile.json"));
+      if (rawMeta) {
+        try {
+          const parsed: unknown = JSON.parse(rawMeta);
+          if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+            baseMeta = Object.fromEntries(Object.entries(parsed));
+          }
+        } catch {
+          // ignore invalid metadata
+        }
+      }
+    }
+    await atomicWrite(
+      path.join(targetDir, "profile.json"),
+      `${JSON.stringify(
+        { ...baseMeta, id, name, base, ...(input.note ? { note: input.note } : {}) },
+        null,
+        2,
+      )}\n`,
     );
-    await writeMeta(info.dir, { id, name, base, ...(input.note ? { note: input.note } : {}) });
     for (const file of input.files ?? []) {
       await saveUserAssetFile(dirs.userDir, input.mode, id, safeSegment(file.id, "id"), file.text);
     }
@@ -224,13 +291,18 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
     await requireUserProfile(dirs, input.mode, input.profile);
     if (input.id === "profile.json")
       throw new AppError("input.invalid", "方案描述请用重命名修改", { field: "id" });
-    await saveUserAssetFile(
-      dirs.userDir,
-      input.mode,
-      input.profile,
-      safeSegment(input.id, "id"),
-      input.text,
-    );
+    const file = safeSegment(input.id, "id");
+    if (file === "stage-map.json") {
+      const merged = await loadProfile(input.mode, input.profile, {
+        builtinDir: dirs.builtin(input.mode),
+        userDir: dirs.userDir,
+      });
+      const check = validateStageMapJson(input.text, { ...merged.files, [file]: input.text });
+      if (!check.ok) {
+        throw new AppError("input.invalid", check.problems.join("；"), { field: "text" });
+      }
+    }
+    await saveUserAssetFile(dirs.userDir, input.mode, input.profile, file, input.text);
     invalidateProfileCache();
     return { saved: true };
   },
@@ -238,8 +310,15 @@ export const PROFILE_HANDLERS: { [K in CommandGroup<"profiles">]: CommandHandler
   async "profiles.reset"(input, ctx) {
     const dirs = ctx.profiles;
     const dir = await requireUserProfile(dirs, input.mode, input.profile);
+    const meta = await readMeta(dir);
     const file = safeSegment(input.id, "id");
-    const original = await baseText(dirs, input.mode, dir, file);
+    if (meta.extends) {
+      const reset = await deleteUserAssetFile(dirs.userDir, input.mode, input.profile, file);
+      invalidateProfileCache();
+      return { reset };
+    }
+    const inherited = await resolveInheritanceChain(dirs, input.mode, meta, input.profile);
+    const original = inherited.get(file);
     if (original === undefined) {
       const reset = await deleteUserAssetFile(dirs.userDir, input.mode, input.profile, file);
       invalidateProfileCache();

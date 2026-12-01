@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Bookmark, PenLine, Search, Wrench } from "lucide-react";
+import { Bookmark, PenLine, Search, Sparkles, Wrench } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import type { SessionIntent } from "../../../shared/views";
@@ -119,6 +119,15 @@ export function SelectionToolbar({
       >
         <PenLine size={13} aria-hidden="true" />
         {C.selection.polish}
+      </button>
+      <button
+        type="button"
+        className="zz-sel-bar__btn"
+        data-testid="selection-suggest-patch"
+        onClick={() => void dispatchAction(C.selection.promptSuggestPatch, "polish")}
+      >
+        <Sparkles size={13} aria-hidden="true" />
+        {C.selection.suggestPatch}
       </button>
       <button
         type="button"

@@ -18,6 +18,7 @@ export interface Entity {
   aliases: string[];
   matchCase?: boolean;
   summary: string;
+  voiceAnchor?: string;
   locked: string[];
   global?: boolean;
   related?: string[];

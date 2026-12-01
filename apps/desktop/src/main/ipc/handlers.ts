@@ -126,6 +126,11 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       if (action === "resume" || action === "retry") s.workspace.assertWritable();
       return s.workflow.control(ref, action);
     },
+    async "workflow.rerunFrom"(ref, opts) {
+      s.workspace.assertInside(ref.target.path);
+      s.workspace.assertWritable();
+      return s.workflow.rerunFrom(ref, opts);
+    },
     async "workflow.decide"(ref, decision) {
       s.workspace.assertInside(ref.target.path);
       s.workspace.assertWritable();

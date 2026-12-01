@@ -36,17 +36,33 @@ const {
 const { stitchContinuation, verifyLockedPrefix } = await importTs(
   "packages/fanqie/src/pipelines/chapter/prepare.ts",
 );
-const { resolvePreviousTextMode, gateDraft } = await importTs(
+const { filterLocatedIssues, resolvePreviousTextMode, gateDraft } = await importTs(
   "packages/fanqie/src/pipelines/chapter/rules.ts",
 );
+const { loadEarlyChaptersForContext } = await importTs(
+  "packages/fanqie/src/pipelines/chapter/early-retrieval.ts",
+);
+const { deltaToBibleOp, formatBibleDirectory } = await importTs(
+  "packages/fanqie/src/pipelines/ledger/extract.ts",
+);
+const { buildMilestoneRollupOps } = await importTs(
+  "packages/fanqie/src/pipelines/ledger/rollup.ts",
+);
+const { saveChapter } = await importTs("packages/fanqie/src/commands/chapter.ts");
+const { saveWorkPlan } = await importTs("packages/fanqie/src/commands/plan.ts");
+const { createWork } = await importTs("packages/fanqie/src/commands/work.ts");
 const { inferPaceFromGenre } = await importTs(
   "packages/fanqie/src/pipelines/chapter/review-context.ts",
 );
 const { formatInspectHintsForReview, inspectChapterText } = await importTs(
   "packages/fanqie/src/domain/inspect.ts",
 );
-const { BUILTIN_TECHNIQUE_SOURCE_ID, listBuiltinTechniqueCards, searchBuiltinTechniques } =
-  await importTs("packages/fanqie/src/domain/builtin-techniques.ts");
+const {
+  BUILTIN_TECHNIQUE_SOURCE_ID,
+  SYMPTOM_TECHNIQUE_INDEX,
+  listBuiltinTechniqueCards,
+  searchBuiltinTechniques,
+} = await importTs("packages/fanqie/src/domain/builtin-techniques.ts");
 const { toChineseChapterNumber } = await importTs(
   "packages/fanqie/src/commands/export-preflight.ts",
 );
@@ -1008,5 +1024,457 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
 
     const midHits = searchBuiltinTechniques("中段重复");
     assert.ok(midHits.cards.some((c) => c.id === "tech-gold-02" || c.id === "tech-pay-02"));
+
+    // Wave 2: 70/70 技法全覆盖 + 中文口语查询扩展
+    const indexedIds = new Set(SYMPTOM_TECHNIQUE_INDEX.flatMap((e) => e.cardIds));
+    for (const c of cards) {
+      assert.ok(
+        indexedIds.has(c.id),
+        `technique ${c.id} must be indexed in SYMPTOM_TECHNIQUE_INDEX`,
+      );
+    }
+    const winHits = searchBuiltinTechniques("主角一直赢没有波折");
+    assert.ok(
+      winHits.cards.length >= 1,
+      "natural Chinese symptom query should match technique cards",
+    );
+
+    // Wave 2: 审读 omission lens 保留遗漏型缺陷并继续拦截孤立幻觉引文
+    const omRes = filterLocatedIssues(
+      [
+        {
+          kind: "continuity",
+          quote: "",
+          issue: "章纲要求回收旧玉佩线索，但本章未写及",
+          fix: "在第二场补足林川摸出玉佩交割的一拍",
+          omission: true,
+        },
+        {
+          kind: "reader",
+          quote: "正文里根本不存在的一句话",
+          issue: "假问题",
+          fix: "删掉",
+        },
+      ],
+      "林川推开门，屋内只有一盏油灯。",
+    );
+    assert.equal(omRes.value.length, 1);
+    assert.equal(omRes.value[0].omission, true);
+    assert.equal(omRes.notes.length, 1);
+
+    // Wave 2: L2>L6 优先级、L3 上限排序、Rollup 新近优先正序输出、L1 句边界贴合与 voiceAnchor
+    const baseBible = emptyBible();
+    const richEntities = Array.from({ length: 75 }, (_, i) => ({
+      id: `ent-${i}`,
+      kind: "character",
+      name: i === 70 ? "顾清霜" : `路人${i}`,
+      aliases: [],
+      summary: `设定描述${i}`,
+      ...(i === 70 ? { voiceAnchor: "冷淡简短，反问结尾" } : {}),
+      locked: [],
+      provenance: { source: "plan", at: "2026-01-01T00:00:00Z" },
+    }));
+    baseBible.entities = richEntities;
+    const dirText = formatBibleDirectory(baseBible, "顾清霜转身望向窗外，指尖叩了叩桌面。");
+    assert.ok(
+      dirText.includes("ent-70 | 顾清霜"),
+      "chapter-mentioned late entity must not be truncated",
+    );
+
+    const addStateOp = deltaToBibleOp(
+      {
+        quote: "林川腰间多了一枚玄铁令",
+        kind: "state",
+        targetId: "ent-0",
+        name: "路人0",
+        detail: "获得玄铁令",
+        field: "随身物",
+        value: "玄铁令",
+        stateMode: "add",
+      },
+      3,
+      "run-ledger-w2",
+      "2026-01-01T00:00:00Z",
+      true,
+      baseBible,
+    );
+    assert.equal(addStateOp.op.type, "state.add");
+    assert.equal(addStateOp.op.entry.mode, "add");
+
+    const tightPacket = buildChapterContext({
+      chapterId: "ch-030",
+      position: 30,
+      outlineText: "顾清霜在旧祠堂拆穿账目",
+      previousBody:
+        "前半段铺垫很多日常琐事。\n\n顾清霜坐在廊下慢慢磨墨，手里攥着那本旧账。这是第二句完整内容。第三句补充细节。".repeat(
+          15,
+        ),
+      bible: baseBible,
+      view: {
+        position: 30,
+        entities: richEntities,
+        states: [],
+        threads: Array.from({ length: 25 }, (_, i) => ({
+          id: `th-${i}`,
+          title: i === 24 ? "到期核心旧账" : `日常线${i}`,
+          kind: "foreshadow",
+          opened: i + 1,
+          ...(i === 24 ? { plannedPayoff: 30 } : {}),
+          beats: [{ chapter: i + 1, kind: "plant", note: "埋下" }],
+          status: "open",
+        })),
+        knowledge: Array.from({ length: 30 }, (_, i) => ({
+          id: `kn-${i}`,
+          fact: `秘密${i}`,
+          holder: i === 29 ? "顾清霜" : `路人${i}`,
+          level: "不知",
+          since: i + 1,
+        })),
+        rollups: [
+          {
+            id: "r1",
+            scope: "act",
+            volume: 1,
+            actId: "v1-a1",
+            title: "早期幕",
+            startChapter: 1,
+            endChapter: 10,
+            summary: "早期风波",
+            keyTurns: [],
+            openThreads: [],
+            provenance: { source: "plan", at: "2026-01-01T00:00:00Z" },
+          },
+          {
+            id: "r2",
+            scope: "act",
+            volume: 1,
+            actId: "v1-a2",
+            title: "近期幕",
+            startChapter: 11,
+            endChapter: 25,
+            summary: "近期关键大案收尾",
+            keyTurns: ["当众对账"],
+            openThreads: [],
+            provenance: { source: "plan", at: "2026-01-01T00:00:00Z" },
+          },
+        ],
+      },
+      hits: [
+        {
+          entity: richEntities[70],
+          count: 3,
+          firstIndex: 0,
+          matchedTerm: "顾清霜",
+        },
+      ],
+      recentSummaries: [],
+      referenceCards: Array.from({ length: 6 }, (_, i) => ({
+        id: `macro-${i}`,
+        title: `宏观参考${i}`,
+        category: "结构",
+        layer: "book",
+        pattern: "复杂长线模式描述".repeat(12),
+        usage: "长线使用参考".repeat(8),
+      })),
+      budget: 2400,
+      previousTextMode: { kind: "tail", chars: 260 },
+    });
+    const rendered = renderContextPacket(tightPacket);
+    assert.ok(
+      rendered.user.includes("顾清霜"),
+      "L2 entity must survive tight budget before L6 macro cards",
+    );
+    assert.ok(rendered.user.includes("声线：冷淡简短"), "voiceAnchor should render in L2");
+    assert.ok(rendered.user.includes("到期核心旧账"), "due thread must be kept in capped L3");
+    assert.ok(rendered.system.includes("近期幕"), "newest rollup should win under tight budget");
+  });
+
+  it("Wave 2: FTS5 early-chapter retrieval + auto milestone rollup", async () => {
+    await withTempDir("zz-w2-fts-", async (dir) => {
+      const workPath = path.join(dir, "qingtong");
+      await createWork(workPath, { id: "qingtong", title: "青铜令" });
+      await saveWorkPlan(workPath, {
+        volumes: [
+          {
+            volume: 1,
+            title: "初入迷局",
+            summary: "查清青铜令失窃",
+            startChapter: 1,
+            endChapter: 13,
+            acts: [{ id: "v1-a1", title: "第一幕", startChapter: 1, endChapter: 13, goal: "查账" }],
+          },
+        ],
+      });
+      await saveChapter(workPath, {
+        chapterId: "ch-001",
+        title: "雨夜遗失",
+        body: "沈砚在北门当铺看见一枚刻着霜纹的青铜令，当铺掌柜悄悄收进铁匣。",
+        status: "final",
+      });
+      for (let pos = 2; pos <= 13; pos++) {
+        await saveChapter(workPath, {
+          chapterId: `ch-${String(pos).padStart(3, "0")}`,
+          title: `日常第${pos}章`,
+          body: `第${pos}章描写城南茶肆的常规生意往来与普通账目核对。`,
+          status: "final",
+        });
+      }
+      const baseBible = emptyBible();
+      const earlyDocs = await loadEarlyChaptersForContext({
+        workPath,
+        position: 14,
+        bible: baseBible,
+        view: { position: 14, entities: [], states: [], threads: [], knowledge: [], rollups: [] },
+        hits: [],
+        extraTerms: ["青铜令"],
+        outlineText: "第14章再度追踪当铺里的青铜令下落",
+      });
+      assert.ok(earlyDocs.some((d) => d.chapter === "ch-001" && d.body?.includes("铁匣")));
+
+      const rollups = await buildMilestoneRollupOps({
+        workPath,
+        position: 13,
+        bible: baseBible,
+        currentRecord: {
+          chapter: "ch-013",
+          position: 13,
+          revision: "r13",
+          summary: "查明铁匣去向",
+          handoff: { ending: "夜半出发", openQuestions: [], positions: {}, carried: [] },
+          hook: "城门暗哨现身",
+          emotion: "紧绷",
+        },
+        provenance: { source: "ledger", chapter: 13, at: "2026-01-01T00:00:00Z" },
+      });
+      assert.equal(rollups.length, 2);
+      assert.deepEqual(
+        rollups.map((r) => (r.op.type === "rollup.upsert" ? r.op.rollup.scope : "")),
+        ["act", "volume"],
+      );
+    });
+  });
+
+  it("作者态 entity.upsert 支持编辑别名/清空声线，ledger 保留增量合并且 thread 可重开", async () => {
+    const { applyBibleOp, asOfBible } = await importTs("packages/fanqie/src/bible/view.ts");
+    const bible = emptyBible();
+    const authorProv = { source: "author", at: "2026-01-01T00:00:00Z" };
+    const ledgerProv = { source: "ledger", chapter: 2, at: "2026-01-02T00:00:00Z" };
+
+    applyBibleOp(bible, {
+      type: "entity.upsert",
+      entity: {
+        id: "ent-a",
+        kind: "character",
+        name: "沈砚",
+        aliases: ["砚哥", "旧称"],
+        summary: "原摘要",
+        voiceAnchor: "低声冷笑",
+        locked: ["铁律一"],
+        provenance: authorProv,
+      },
+    });
+    // ledger 增量保留旧别名与声线
+    applyBibleOp(bible, {
+      type: "entity.upsert",
+      entity: {
+        id: "ent-a",
+        kind: "character",
+        name: "沈砚",
+        aliases: ["沈大夫"],
+        summary: "",
+        locked: [],
+        provenance: ledgerProv,
+      },
+    });
+    assert.deepEqual(bible.entities[0].aliases, ["砚哥", "旧称", "沈大夫"]);
+    assert.equal(bible.entities[0].voiceAnchor, "低声冷笑");
+
+    // 作者编辑可覆盖别名并清空声线
+    applyBibleOp(bible, {
+      type: "entity.upsert",
+      entity: {
+        id: "ent-a",
+        kind: "character",
+        name: "沈砚",
+        aliases: ["沈大夫"],
+        summary: "修订后摘要",
+        locked: ["铁律一"],
+        provenance: authorProv,
+      },
+    });
+    assert.deepEqual(bible.entities[0].aliases, ["沈大夫"]);
+    assert.equal(bible.entities[0].summary, "修订后摘要");
+    assert.equal(bible.entities[0].voiceAnchor, undefined);
+
+    // 伏笔标记回收与重新打开同步反映在 asOfBible 快照里
+    applyBibleOp(bible, {
+      type: "thread.upsert",
+      thread: {
+        id: "th-reopen",
+        title: "青铜令暗线",
+        kind: "foreshadow",
+        opened: 1,
+        beats: [
+          { chapter: 1, kind: "plant", note: "埋下" },
+          { chapter: 4, kind: "pay", note: "收回" },
+        ],
+        status: "paid",
+      },
+    });
+    assert.equal(asOfBible(bible, 6).threads.length, 0);
+    applyBibleOp(bible, {
+      type: "thread.upsert",
+      thread: {
+        id: "th-reopen",
+        title: "青铜令暗线",
+        kind: "foreshadow",
+        opened: 1,
+        beats: [{ chapter: 1, kind: "plant", note: "埋下" }],
+        status: "open",
+      },
+    });
+    assert.equal(asOfBible(bible, 6).threads.length, 1);
+    assert.equal(bible.threads[0].status, "open");
+  });
+
+  it("Wave 4 只读 Fanqie MCP Server 仅暴露安全只读工具与 zhizhang://work/* 资源", async () => {
+    const { createFanqieMcpServer } = await importTs("packages/fanqie/src/mcp/index.ts");
+    const { commands } = await importTs("packages/fanqie/src/index.ts");
+
+    await withTempDir("zz-mcp-", async (tmp) => {
+      const workPath = path.join(tmp, "夜航船");
+      await commands.createWork(workPath, { id: "w-mcp", title: "夜航船", grade: "standard" });
+      await commands.saveWorkPlan(workPath, {
+        outlines: [
+          {
+            position: 1,
+            title: "雾港开锣",
+            synopsis: "沈砚登船查账",
+            conflict: "账目被篡改",
+            hook: "舱底密匣",
+          },
+        ],
+      });
+      await commands.saveChapter(workPath, {
+        chapterId: "ch-001",
+        title: "第一章 雾港开锣",
+        body: "夜雾漫过码头，沈砚提灯走进货舱，铁匣上的封条已经裂开半寸。",
+      });
+
+      const server = createFanqieMcpServer({
+        workPath,
+        profileRoots: { builtinDir: path.join(process.cwd(), "packages/fanqie/profiles") },
+      });
+
+      assert.equal(
+        await server.handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }),
+        null,
+      );
+      const initRes = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {},
+      });
+      assert.equal(initRes?.result?.serverInfo?.name, "zhizhang-fanqie-mcp");
+
+      const listToolsRes = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/list",
+      });
+      const toolNames = listToolsRes.result.tools.map((t) => t.name);
+      assert.ok(toolNames.includes("fanqie_list_chapters"));
+      assert.ok(toolNames.includes("fanqie_read_planning"));
+      assert.ok(toolNames.includes("fanqie_recommend_techniques"));
+      assert.equal(toolNames.includes("fanqie_start_chapter"), false);
+      assert.equal(toolNames.includes("fanqie_suggest_patch"), false);
+      assert.equal(toolNames.includes("fanqie_prefill_brief"), false);
+
+      const searchCall = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "fanqie_read_planning",
+          arguments: { scope: "search", query: "铁匣" },
+        },
+      });
+      assert.equal(searchCall.result.isError, undefined);
+      assert.ok(searchCall.result.content[0].text.includes("ch-001"));
+
+      const blockedCall = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "fanqie_start_chapter", arguments: {} },
+      });
+      assert.equal(blockedCall.result.isError, true);
+
+      const resList = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 5,
+        method: "resources/list",
+      });
+      assert.ok(resList.result.resources.some((r) => r.uri === "zhizhang://work/chapters/ch-001"));
+
+      const readCh = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 6,
+        method: "resources/read",
+        params: { uri: "zhizhang://work/chapters/ch-001" },
+      });
+      assert.ok(readCh.result.contents[0].text.includes("铁匣上的封条"));
+
+      const badRes = await server.handleMessage({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "resources/read",
+        params: { uri: "zhizhang://work/chapters/../../secret" },
+      });
+      assert.equal(badRes.error?.code, -32602);
+    });
+  });
+
+  it("L5 早期章节 FTS5 检索兼容非 ch-NNN 自定义章节编号", async () => {
+    const { loadEarlyChaptersForContext } = await importTs(
+      "packages/fanqie/src/pipelines/chapter/early-retrieval.ts",
+    );
+    const { commands } = await importTs("packages/fanqie/src/index.ts");
+    await withTempDir("zz-l5-custom-", async (tmp) => {
+      const workPath = path.join(tmp, "自定义编号");
+      await commands.createWork(workPath, { id: "w-c", title: "自定义编号", grade: "standard" });
+      await commands.saveChapter(workPath, {
+        chapterId: "arc1-intro",
+        title: "序幕 青铜令现世",
+        body: "沈砚在旧码头捡起那枚刻着青铜令暗纹的铜牌，风灯骤灭。",
+      });
+      for (let i = 2; i <= 12; i += 1) {
+        await commands.saveChapter(workPath, {
+          chapterId: `arc1-ch-${String(i).padStart(2, "0")}`,
+          title: `第${i}章`,
+          body: `第${i}章推进日常戏份，尚未揭开谜底。`,
+        });
+      }
+      const docs = await loadEarlyChaptersForContext({
+        workPath,
+        position: 13,
+        bible: {
+          entities: [],
+          states: [],
+          threads: [],
+          knowledge: [],
+          chapters: [],
+          rollups: [],
+          style: { contract: "", rules: [], voiceSamples: [] },
+          pending: [],
+        },
+        view: { position: 13, entities: [], states: [], threads: [], knowledge: [], rollups: [] },
+        hits: [],
+        extraTerms: ["青铜令"],
+        outlineText: "第13章追查青铜令去向",
+      });
+      assert.ok(docs.some((d) => d.chapter === "arc1-intro" && d.position === 1));
+    });
   });
 });

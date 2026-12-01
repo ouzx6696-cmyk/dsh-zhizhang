@@ -186,16 +186,22 @@ export const articlePipeline: PipelineDefinition<
     const cardPacket = makeArticlePacket(
       [
         {
-          id: "article-card",
-          text: `【立项卡】\n${JSON.stringify(card)}`,
-          reason: "立项卡核心约束",
-          kind: "plan",
+          id: "article-meta",
+          text: `体裁：${req.genre}；主驱动：${req.driver}${req.line ? `；内容线：${req.line}` : ""}`,
+          reason: "文章定位与体裁约束",
+          kind: "author",
         },
         {
           id: "article-sources",
           text: sourceData.combinedText,
           reason: "登记素材快照",
           kind: "source",
+        },
+        {
+          id: "article-card",
+          text: `【立项卡】\n${JSON.stringify(card)}`,
+          reason: "立项卡核心约束",
+          kind: "plan",
         },
       ],
       contextTokens,

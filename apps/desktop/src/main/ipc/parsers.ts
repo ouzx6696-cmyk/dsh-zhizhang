@@ -103,6 +103,10 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
     obj({ kind: str({ min: 1, max: 80 }), request: (v: unknown) => v }),
   ),
   "workflow.control": two(runRef, lit("pause", "resume", "stop", "retry")),
+  "workflow.rerunFrom": two(
+    runRef,
+    obj({ fromStageId: str({ min: 1, max: 120 }), steeringNote: opt(str({ max: 4000 })) }),
+  ),
   "workflow.decide": two(runRef, lit("apply", "discard")),
   "workflow.get": one(runRef),
   "workflow.history": one(target),

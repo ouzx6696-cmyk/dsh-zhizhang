@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "mystery-noir",
+  "name": "悬疑诡秘·规则杀与推理",
+  "mode": "fanqie",
+  "extends": "default",
+  "note": "继承默认方案，强化悬疑/规则怪谈/推理质感：异常先于解释、公平线索投放、冷峻克制句面与认知反转钩子"
+}

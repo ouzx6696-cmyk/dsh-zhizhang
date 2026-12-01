@@ -74,7 +74,5 @@ export async function loadTargetCreativeProfile(
     .catch(() => ({ rows: [] }));
   const row = rows.find((r) => r.id === path.basename(target.path));
   if (!row) return undefined;
-  const parts = [`体裁：${row.genre}`, `状态：${row.status}`];
-  if (row.qaScore !== undefined) parts.push(`最近质检：${row.qaScore} 分`);
-  return `- ${parts.join("；")}`;
+  return `- 体裁：${row.genre}`;
 }

@@ -238,6 +238,15 @@ export const FANQIE_COMMAND_SPECS = {
     access: "write",
     refresh: "bible",
   }),
+  "fanqie.bible.decideMany": defineCommand<{ applied: number }>()({
+    input: obj({
+      work: pathField,
+      ids: arr(idField, { max: 200 }),
+      decision: lit("accept", "reject"),
+    }),
+    access: "write",
+    refresh: "bible",
+  }),
   "fanqie.bible.audit": defineCommand<{ findings: AuditFinding[] }>()({
     input: obj({ work: pathField, upTo: int({ min: 1 }) }),
     access: "read",

@@ -18,7 +18,7 @@ import type {
   StageSpec,
 } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
-import { parseJson } from "@zhizhang/core/schema";
+import { parseModelJson } from "@zhizhang/core/schema";
 import { isBuiltinLibrarySource } from "../../domain/builtin-techniques.js";
 import {
   auditTechniqueCards,
@@ -68,7 +68,7 @@ interface DissectPipelineState extends Record<string, unknown> {
 type DissectStage<I, O> = StageSpec<I, O, DissectInput, DissectPipelineState>;
 
 export const dissectQuickStage: DissectStage<
-  { sourceId: string; title: string; sample: string; dimensions: string[] },
+  { sourceId: string; title: string; dimensions: string[] },
   DissectQuickOutput
 > = {
   id: "quick-dissect",
@@ -78,17 +78,16 @@ export const dissectQuickStage: DissectStage<
   input: (ctx) => ({
     sourceId: ctx.request.sourceId,
     title: ctx.request.title,
-    sample: ctx.state.sample ?? "",
     dimensions: DEFAULT_DIMENSIONS,
   }),
   shape:
     'JSON 格式：{"dimensions":["拆解维度"],"pacingNotes":"节奏总评","observations":[{"dimension":"维度","finding":"发现","evidence":"原文逐字例证"}],"cards":[{"id":"card-1","title":"具体叙事动作名","category":"类别","layer":"book|arc|unit|chapter|scene|line","dimension":"structure|character|rhythm|hook|prose|commercial","pattern":"去专名机制公式","steps":["步骤1","步骤2"],"transfer":"迁到新作需重造的条件","mustNotCopy":["不可照搬的专名或桥段"],"failWhen":"失效边界","example":"原文逐字例证","usage":"适用场景"}],"summary":"拆书总结"}',
   format: "json",
-  parse: (raw) => parseJson(raw, DissectQuickSchema, "dissect.quick"),
+  parse: (raw) => parseModelJson(raw, DissectQuickSchema, "dissect.quick"),
 };
 
 export const dissectAnalyzeStage: DissectStage<
-  { sourceId: string; title: string; dimensions: string[]; chunks: string[] },
+  { sourceId: string; title: string; dimensions: string[] },
   DissectAnalyzeOutput
 > = {
   id: "analyze",
@@ -99,12 +98,11 @@ export const dissectAnalyzeStage: DissectStage<
     sourceId: ctx.request.sourceId,
     title: ctx.request.title,
     dimensions: ctx.state.plan?.dimensions ?? DEFAULT_DIMENSIONS,
-    chunks: ctx.state.chunks ?? [],
   }),
   shape:
     'JSON 格式：{"observations":[{"dimension":"维度","finding":"发现","evidence":"原文逐字例证"}],"pacingNotes":"节奏总评"}',
   format: "json",
-  parse: (raw) => parseJson(raw, DissectAnalyzeSchema, "dissect.analyze"),
+  parse: (raw) => parseModelJson(raw, DissectAnalyzeSchema, "dissect.analyze"),
 };
 
 export const dissectCardsStage: DissectStage<
@@ -123,7 +121,7 @@ export const dissectCardsStage: DissectStage<
   shape:
     'JSON 格式：{"cards":[{"id":"card-1","title":"具体叙事动作名","category":"类别","layer":"book|arc|unit|chapter|scene|line","dimension":"structure|character|rhythm|hook|prose|commercial","pattern":"去专名机制公式","readerWant":"读者期待","emotionArc":"建立→延迟→触发→兑现→余波","steps":["步骤1","步骤2","步骤3"],"transfer":"迁到新作需重造的条件","mustNotCopy":["不可照搬的专名或桥段"],"failWhen":"什么条件下失效","example":"原文逐字例证","usage":"适用场景"}],"summary":"拆书总结"}',
   format: "json",
-  parse: (raw) => parseJson(raw, DissectCardsSchema, "dissect.cards"),
+  parse: (raw) => parseModelJson(raw, DissectCardsSchema, "dissect.cards"),
 };
 
 function formatQuoteStatus(status: QuoteAuditStatus | undefined, line?: number): string {

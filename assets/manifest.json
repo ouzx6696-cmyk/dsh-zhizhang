@@ -21,13 +21,49 @@
       "mode": "fanqie",
       "kind": "profile",
       "files": 20,
-      "bytes": 118085,
+      "bytes": 118569,
       "loadable": 18,
       "byKind": {
         "method": 14,
         "example": 2,
         "meta": 2,
         "template": 2
+      }
+    },
+    "fanqie-urban-fast-profile": {
+      "title": "番茄·都市快爽风格包（继承默认方案并叠加高密度爽点与移动端短段）",
+      "mode": "fanqie",
+      "kind": "profile",
+      "files": 3,
+      "bytes": 2687,
+      "loadable": 1,
+      "byKind": {
+        "meta": 2,
+        "method": 1
+      }
+    },
+    "fanqie-mystery-noir-profile": {
+      "title": "番茄·悬疑诡秘风格包（继承默认方案并叠加公平线索与冷峻压迫句面）",
+      "mode": "fanqie",
+      "kind": "profile",
+      "files": 3,
+      "bytes": 2668,
+      "loadable": 1,
+      "byKind": {
+        "meta": 2,
+        "method": 1
+      }
+    },
+    "fanqie-ancient-female-profile": {
+      "title": "番茄·古言大女主风格包（继承默认方案并叠加礼法博弈与阶层声线）",
+      "mode": "fanqie",
+      "kind": "profile",
+      "files": 3,
+      "bytes": 2573,
+      "loadable": 1,
+      "byKind": {
+        "meta": 2,
+        "method": 1
       }
     }
   },
@@ -355,8 +391,8 @@
       "kind": "method",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/edit.md",
-      "bytes": 4109,
-      "sha256": "22a59c53438cf2e1d7124f52995ff307bc513425826d8351b5bb2599ae38c185"
+      "bytes": 4425,
+      "sha256": "a61eb77ea3e25b57f5387ad30a735532785f89b7975f31b0d2015ec98560c2c1"
     },
     {
       "source": "fanqie-default-profile",
@@ -501,8 +537,8 @@
       "kind": "meta",
       "origin": "local",
       "path": "packages/fanqie/profiles/default/stage-map.json",
-      "bytes": 3042,
-      "sha256": "6d787d38a99dbe607db916796044182a7d35891267844ab4041197d4237964f9"
+      "bytes": 3210,
+      "sha256": "71c26ba5241db2f8462d337cd9bc3b975a6719093e5c0d7815ea093d35131ade"
     },
     {
       "source": "fanqie-default-profile",
@@ -533,6 +569,84 @@
       "path": "packages/fanqie/profiles/default/write-chapter.md",
       "bytes": 2891,
       "sha256": "e073aabc0a1733e87fd3692941ff9ff4a632a313f0bc347c3e36873dceb485b0"
+    },
+    {
+      "source": "fanqie-urban-fast-profile",
+      "kind": "meta",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/urban-fast/profile.json",
+      "bytes": 292,
+      "sha256": "6f8ec9f28b841506334781da87473729e22d7e37319f0b55e0e59de3db3affff"
+    },
+    {
+      "source": "fanqie-urban-fast-profile",
+      "kind": "meta",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/urban-fast/stage-map.json",
+      "bytes": 590,
+      "sha256": "aa9201e9c83359fae3778b823240dd8820f4e32160a910ed7b47e27349b44add"
+    },
+    {
+      "source": "fanqie-urban-fast-profile",
+      "id": "style-pack",
+      "tool": "fanqie_read_method",
+      "kind": "method",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/urban-fast/style-pack.md",
+      "bytes": 1805,
+      "sha256": "2f58e597829567d508d483fe0e2d77fb4fec482b934014f59049b77682b2f2c5"
+    },
+    {
+      "source": "fanqie-mystery-noir-profile",
+      "kind": "meta",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/mystery-noir/profile.json",
+      "bytes": 296,
+      "sha256": "168cb0c3b85665bc32e80fdd48c04d02d621a7488b628de96a4304dcb47d32ad"
+    },
+    {
+      "source": "fanqie-mystery-noir-profile",
+      "kind": "meta",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/mystery-noir/stage-map.json",
+      "bytes": 587,
+      "sha256": "b3c53237d9b1854bd3ab00be5a0e1d875315e82bb7be52d9e60c8616991fea04"
+    },
+    {
+      "source": "fanqie-mystery-noir-profile",
+      "id": "style-pack",
+      "tool": "fanqie_read_method",
+      "kind": "method",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/mystery-noir/style-pack.md",
+      "bytes": 1785,
+      "sha256": "50b9ff9df17c2e58e79f28a2c6cdb4cf9aa6fc7f7c403dcea32e69e3170a5c83"
+    },
+    {
+      "source": "fanqie-ancient-female-profile",
+      "kind": "meta",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/ancient-female/profile.json",
+      "bytes": 292,
+      "sha256": "54fa3c2d53683fcdf08d2e5fffbfcba2e2f6e1e7ff832cdc93b36f8b31b77f88"
+    },
+    {
+      "source": "fanqie-ancient-female-profile",
+      "kind": "meta",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/ancient-female/stage-map.json",
+      "bytes": 590,
+      "sha256": "ffe94571081cc430a7e529db97a02308005d8f10ec1e1d0b4808a866f160f16c"
+    },
+    {
+      "source": "fanqie-ancient-female-profile",
+      "id": "style-pack",
+      "tool": "fanqie_read_method",
+      "kind": "method",
+      "origin": "local",
+      "path": "packages/fanqie/profiles/ancient-female/style-pack.md",
+      "bytes": 1691,
+      "sha256": "bf8463bdb2884dc29180c62442b2fb036f07a5c2f508cb54c8e57130ffc837a8"
     }
   ]
 }

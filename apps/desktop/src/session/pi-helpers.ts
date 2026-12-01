@@ -32,8 +32,19 @@ export interface RunParams {
   maxOutput?: number;
   thinking?: ThinkingLevel;
   temperature?: number;
+  json?: boolean;
   sessionId?: string;
   cacheRetention?: "none" | "short" | "long";
+}
+
+export function shouldEnableReasoning(
+  modelId: string,
+  catalogReasoning: boolean | undefined,
+  thinking: ThinkingLevel | undefined,
+): boolean {
+  if (catalogReasoning === true) return true;
+  if (thinking !== undefined && thinking !== "off") return true;
+  return /(reasoner|qwq|\br1\b|thinking|^o[134](?:-|$))/i.test(modelId);
 }
 
 export const ZERO_PI_USAGE = {
@@ -45,9 +56,13 @@ export const ZERO_PI_USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-export function providerIdFor(conn: ResolvedConnection, modelId: string): string {
+export function providerIdFor(
+  conn: ResolvedConnection,
+  modelId: string,
+  reasoningEnabled?: boolean,
+): string {
   const sig = createHash("sha256")
-    .update(JSON.stringify([conn, modelId]))
+    .update(JSON.stringify([conn, modelId, Boolean(reasoningEnabled)]))
     .digest("hex")
     .slice(0, 10);
   return `zhizhang-${conn.id}-${sig}`;
@@ -101,7 +116,7 @@ export function extractStatusCode(message: object, text: string): number | undef
   const direct =
     typeof status === "number" ? status : typeof statusCode === "number" ? statusCode : undefined;
   if (direct !== undefined) return direct;
-  const matched = /\b(40[123]|429|50[0234])\b/.exec(text)?.[1];
+  const matched = /\b(40[1238]|413|429|50[0234])\b/.exec(text)?.[1];
   return matched ? Number(matched) : undefined;
 }
 

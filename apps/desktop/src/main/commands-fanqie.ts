@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, sha256 } from "@zhizhang/core/fs";
@@ -12,6 +13,32 @@ import {
   type CommandGroup,
   type CommandHandler,
 } from "./commands-shared.js";
+
+const learningTailByWork = new Map<string, Promise<void>>();
+
+function scheduleEditLearning(work: string, task: () => Promise<void>): void {
+  const key = process.platform === "win32" ? path.resolve(work).toLowerCase() : path.resolve(work);
+  const prev = learningTailByWork.get(key) ?? Promise.resolve();
+  const next = prev
+    .catch(() => undefined)
+    .then(async () => {
+      const exists = await fs.access(work).then(
+        () => true,
+        () => false,
+      );
+      if (!exists) return;
+      await task();
+    })
+    .finally(() => {
+      if (learningTailByWork.get(key) === next) learningTailByWork.delete(key);
+    });
+  learningTailByWork.set(key, next);
+}
+
+/** 等待所有排队中的编辑风格后台学习任务落盘完成（用于优雅退出）。 */
+export async function flushPendingLearning(): Promise<void> {
+  await Promise.allSettled([...learningTailByWork.values()]);
+}
 
 async function snapshotRevision(
   work: string,
@@ -64,24 +91,32 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       },
       ctx.locks,
     );
-    if (before && before.body !== doc.body) {
-      await fanqie
-        .recordChapterEditLearning(
-          work,
-          {
-            chapterId: chapter,
-            beforeBody: before.body,
-            afterBody: doc.body,
-            nowIso: ctx.clock.iso(),
-          },
-          ctx.locks,
-        )
-        .catch((err: unknown) => {
-          ctx.log?.("learning_record_failed", {
-            chapter,
-            message: err instanceof Error ? err.message : String(err),
-          });
-        });
+    if (before && before.body.trim().length > 0 && before.body !== doc.body) {
+      const clockIso = ctx.clock.iso();
+      const locks = ctx.locks;
+      const beforeBody = before.body;
+      const afterBody = doc.body;
+      scheduleEditLearning(work, () =>
+        fanqie
+          .recordChapterEditLearning(
+            work,
+            {
+              chapterId: chapter,
+              beforeBody,
+              afterBody,
+              nowIso: clockIso,
+              proposeOnly: true,
+            },
+            locks,
+          )
+          .then(() => undefined)
+          .catch((err: unknown) => {
+            ctx.log?.("learning_record_failed", {
+              chapter,
+              message: err instanceof Error ? err.message : String(err),
+            });
+          }),
+      );
     }
     const row = fanqie.chapterDocToRow(doc, chapter);
     return { revision: doc.meta.revision, row };
@@ -231,6 +266,14 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
   async "fanqie.bible.decide"(input, ctx) {
     await fanqie.decideBiblePending(ctx.inside(input.work), input.id, input.decision, ctx.locks);
     return { ok: true };
+  },
+  async "fanqie.bible.decideMany"(input, ctx) {
+    return fanqie.decideManyBiblePending(
+      ctx.inside(input.work),
+      input.ids,
+      input.decision,
+      ctx.locks,
+    );
   },
   async "fanqie.bible.audit"(input, ctx) {
     return { findings: await fanqie.auditBible(ctx.inside(input.work), input.upTo, ctx.locks) };

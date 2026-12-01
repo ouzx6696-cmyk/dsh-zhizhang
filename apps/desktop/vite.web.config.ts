@@ -8,6 +8,16 @@ const desktopDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   root: desktopDir,
   define: { __WB_VERSION__: JSON.stringify(APP_VERSION) },
+  plugins: [
+    {
+      name: "desktop-woff2",
+      enforce: "pre",
+      transform(code: string, id: string) {
+        if (id.includes("/@fontsource/") && id.endsWith(".css"))
+          return code.replace(/,\s*url\([^)]*\.woff\)\s*format\(['"]woff['"]\)/g, "");
+      },
+    },
+  ],
   server: {
     hmr: false,
   },

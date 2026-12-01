@@ -1,9 +1,11 @@
 import { AppError } from "@zhizhang/core/errors";
 import type { RunCtx, StageSpec } from "@zhizhang/core/pipeline";
-import { parseJson } from "@zhizhang/core/schema";
+import { parseModelJson } from "@zhizhang/core/schema";
+import { stitchContinuation } from "./prepare.js";
 import {
   draftCountForGrade,
   filterLocatedIssues,
+  gateDraft,
   parsePlainDraft,
   routeForBranch,
 } from "./rules.js";
@@ -37,22 +39,15 @@ function resolveDraftCount(ctx: RunCtx<ChapterReq, ChapterPipelineState>): numbe
   );
 }
 
-export const beatsStage: ChapterStage<
-  { chapterId: string; outline: string; note?: string },
-  BeatsOutput
-> = {
+export const beatsStage: ChapterStage<{ chapterId: string }, BeatsOutput> = {
   id: "beats",
   title: "分场节拍",
   role: "planner",
   method: { stage: "fanqie.chapter.beats" },
-  input: (ctx) => ({
-    chapterId: ctx.request.chapterId,
-    outline: ctx.state.outlineText ?? "",
-    note: ctx.request.note,
-  }),
+  input: (ctx) => ({ chapterId: ctx.request.chapterId }),
   shape: 'JSON 格式：{"scenes":[{"title":"场景名","goal":"目标","conflict":"冲突","hook":"钩子"}]}',
   format: "json",
-  parse: (raw) => parseJson(raw, BeatsSchema, "beats"),
+  parse: (raw) => parseModelJson(raw, BeatsSchema, "beats"),
 };
 
 export const draftStage: ChapterStage<
@@ -84,6 +79,28 @@ export const draftStage: ChapterStage<
   shape: "纯文本输出：首行 `# 章名`，正文段落，末尾单独一行 `<<<END>>>`。",
   format: "text",
   parse: parsePlainDraft,
+  accept: (draft, ctx) => {
+    const stitched = ctx.state.existingPrefix
+      ? stitchContinuation(
+          ctx.state.existingPrefix,
+          draft,
+          ctx.state.existingTitle ?? ctx.request.chapterId,
+        )
+      : draft;
+    const report = gateDraft(stitched, {
+      targetWords: ctx.state.targetWords,
+      baselineWords: ctx.state.baselineWords,
+      pace: ctx.state.pace,
+    });
+    if (!report.passed) {
+      throw new AppError(
+        "model.output_invalid",
+        `初稿未通过基础门禁：${report.reasons.join("；")}`,
+        { reasons: report.reasons },
+      );
+    }
+    return stitched;
+  },
   fanOut: {
     count: resolveDraftCount,
     allowPartial: true,
@@ -119,7 +136,7 @@ export const selectRoutesStage: ChapterStage<
   shape:
     'JSON 格式：{"bestIndex":0,"summaries":["方案0的一句话特点与差异","方案1的一句话特点与差异"],"reason":"推荐首选理由"}',
   format: "json",
-  parse: (raw) => parseJson(raw, RouteSelectResultSchema, "select-routes"),
+  parse: (raw) => parseModelJson(raw, RouteSelectResultSchema, "select-routes"),
 };
 
 export function makeReviewStage<Req extends { chapterId: string } = ChapterReq>(
@@ -149,9 +166,9 @@ export function makeReviewStage<Req extends { chapterId: string } = ChapterReq>(
       };
     },
     shape:
-      'JSON 格式：{"verdict":"pass|revise|reject","issues":[{"kind":"continuity|reader","quote":"原文精确引文","issue":"问题","fix":"修改建议"}],"summary":"审读总结"}',
+      'JSON 格式：{"verdict":"pass|revise|reject","issues":[{"kind":"continuity|reader","quote":"原文精确引文（遗漏型可留空并设omission:true）","omission":false,"issue":"问题","fix":"修改建议"}],"summary":"审读总结"}',
     format: "json",
-    parse: (raw) => parseJson(raw, ReviewResultSchema, "review"),
+    parse: (raw) => parseModelJson(raw, ReviewResultSchema, "review"),
     accept: (o, ctx) => {
       const draft = getCurrentDraftFromState(ctx);
       const filtered = filterLocatedIssues(o.issues, draft.body);

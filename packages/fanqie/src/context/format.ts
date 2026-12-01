@@ -136,8 +136,9 @@ export function formatEntityLine(hit: EntityHit, states: readonly StateEntry[]):
     .join("；");
   const tag = hit.related && hit.relationReason ? ` [${hit.relationReason}]` : "";
   const locks = hit.entity.locked.length > 0 ? `；【铁律：${hit.entity.locked.join("；")}】` : "";
+  const voice = hit.entity.voiceAnchor?.trim() ? `；声线：${hit.entity.voiceAnchor.trim()}` : "";
   const statePart = entityStates ? `；当前状态：${entityStates}` : "";
-  return `- ${hit.entity.name}（${hit.entity.kind}）${tag}：${hit.entity.summary}${locks}${statePart}`;
+  return `- ${hit.entity.name}（${hit.entity.kind}）${tag}：${hit.entity.summary}${voice}${locks}${statePart}`;
 }
 
 export function formatRollupLine(rollup: MemoryRollup): string {

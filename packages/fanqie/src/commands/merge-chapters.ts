@@ -7,9 +7,12 @@ import {
   contentRevision,
   readJson,
   readTextIfExists,
-  resolveResourcePath,
+  resolveResourcePathAsync,
 } from "@zhizhang/core/fs";
+import { removeChapterIndexEntries, upsertChapterIndexEntry } from "@zhizhang/core/index-db";
+import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { arr } from "@zhizhang/core/schema";
 import { createBibleStore } from "../bible/store.js";
 import {
@@ -20,7 +23,9 @@ import {
 import { BookVolumeSchema, ChapterOutlineSchema } from "../pipelines/book/schemas.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
-import { listChapters, readChapter } from "./chapter.js";
+import { chapterDocToRow, listChapters, readChapter } from "./chapter.js";
+import { buildRemappedReferencesJson } from "./library.js";
+import { backupMergeExtras, remapCandidateDirs } from "./merge-artifacts.js";
 import {
   foldMergedOutlines,
   formatRenamedChapterId,
@@ -46,7 +51,7 @@ export interface MergeChaptersResult {
   wordCount: number;
 }
 
-/** 安全合并未发布连续草稿章节：拦截已发布章节、备份、合并正文、重排后续章号并同步 plan/bible。 */
+/** 安全合并未发布连续草稿章节：拦截已发布章节、备份、事务落盘合并正文、重排后续章号并同步 plan/bible/candidates。 */
 export async function mergeChapters(
   workPath: string,
   input: MergeChaptersInput,
@@ -118,10 +123,11 @@ export async function mergeChapters(
 
     await Promise.all(
       toBackup.map(async (row) => {
-        const src = resolveResourcePath(workPath, "chapters", `${row.id}.md`);
+        const src = await resolveResourcePathAsync(workPath, "chapters", `${row.id}.md`);
         const raw = await readTextIfExists(src);
-        if (raw !== undefined)
+        if (raw !== undefined) {
           await atomicWrite(path.join(backupDir, "chapters", `${row.id}.md`), raw);
+        }
       }),
     );
 
@@ -136,6 +142,11 @@ export async function mergeChapters(
       const raw = await readTextIfExists(path.join(bibleDir, name));
       if (raw !== undefined) await atomicWrite(path.join(backupDir, "bible", name), raw);
     }
+    await backupMergeExtras(
+      workPath,
+      backupDir,
+      toBackup.map((r) => r.id),
+    );
 
     const mergedBody = mergedDocs
       .map((d) => d.body.trim())
@@ -152,25 +163,20 @@ export async function mergeChapters(
     );
     const nextMeta = mergeChapterFrontMatter(mergedDocs, keptRow.id, nextTitle, nextRev);
     const keptDoc: ChapterDocument = { meta: nextMeta, body: mergedBody };
-    await atomicWrite(
-      resolveResourcePath(workPath, "chapters", `${keptRow.id}.md`),
-      serializeChapterMarkdown(keptDoc),
-    );
-    await Promise.all(
-      removedRows.map((r) =>
-        fs.rm(resolveResourcePath(workPath, "chapters", `${r.id}.md`), { force: true }),
-      ),
-    );
+    const keptPath = await resolveResourcePathAsync(workPath, "chapters", `${keptRow.id}.md`);
+
+    const writes: IntentWrite[] = [
+      await makeIntentWrite(keptPath, serializeChapterMarkdown(keptDoc)),
+    ];
+    const writtenDocs: Array<{ filePath: string; doc: ChapterDocument; id: string }> = [
+      { filePath: keptPath, doc: keptDoc, id: keptRow.id },
+    ];
+    const writtenIds = new Set<string>([keptRow.id]);
 
     const renumbered: MergeChaptersResult["renumbered"] = [];
     const idMap = new Map<string, string>();
     for (const r of removedRows) idMap.set(r.id, keptRow.id);
     if (renumber && subRows.length > 0) {
-      await Promise.all(
-        subRows.map((r) =>
-          fs.rm(resolveResourcePath(workPath, "chapters", `${r.id}.md`), { force: true }),
-        ),
-      );
       for (let i = 0; i < subRows.length; i++) {
         const oldRow = subRows[i];
         const nextPos = oldRow.position - delta;
@@ -184,10 +190,10 @@ export async function mergeChapters(
         });
         const doc = subDocs[i];
         const updatedDoc: ChapterDocument = { meta: { ...doc.meta, id: nextId }, body: doc.body };
-        await atomicWrite(
-          resolveResourcePath(workPath, "chapters", `${nextId}.md`),
-          serializeChapterMarkdown(updatedDoc),
-        );
+        const dstPath = await resolveResourcePathAsync(workPath, "chapters", `${nextId}.md`);
+        writes.push(await makeIntentWrite(dstPath, serializeChapterMarkdown(updatedDoc)));
+        writtenDocs.push({ filePath: dstPath, doc: updatedDoc, id: nextId });
+        writtenIds.add(nextId);
       }
     }
 
@@ -201,7 +207,7 @@ export async function mergeChapters(
       const nextVolumes = remapVolumes(rawVolumes, firstPos, lastPos, delta, renumber);
       const volText = JSON.stringify(nextVolumes, null, 2);
       syncedTexts.push(volText);
-      await atomicWrite(structureFile, volText);
+      writes.push(await makeIntentWrite(structureFile, volText));
     }
 
     const outlineFile = path.join(planDir, "outline.json");
@@ -210,8 +216,47 @@ export async function mergeChapters(
       const nextOutlines = foldMergedOutlines(rawOutlines, firstPos, lastPos, mapPos);
       const outText = JSON.stringify(nextOutlines, null, 2);
       syncedTexts.push(outText);
-      await atomicWrite(outlineFile, outText);
+      writes.push(await makeIntentWrite(outlineFile, outText));
     }
+
+    const nextRefsText = await buildRemappedReferencesJson(workPath, idMap);
+    if (nextRefsText !== undefined) {
+      syncedTexts.push(nextRefsText);
+      writes.push(await makeIntentWrite(path.join(planDir, "references.json"), nextRefsText));
+    }
+
+    const removedIds = removedRows.map((r) => r.id);
+    await commitIntent(
+      path.join(workPath, ".journal"),
+      {
+        format: FORMAT_VERSION,
+        id: `chapter-merge-${keptRow.id}-${clock.now()}`,
+        writes,
+        meta: { operation: "chapter.merge", keptChapterId: keptRow.id },
+      },
+      lock,
+      { kind: "work", path: workPath },
+    );
+
+    const obsoleteIds = [...removedIds, ...(renumber ? subRows.map((r) => r.id) : [])].filter(
+      (id) => !writtenIds.has(id),
+    );
+    await Promise.all(
+      obsoleteIds.map(async (id) => {
+        const filePath = await resolveResourcePathAsync(workPath, "chapters", `${id}.md`);
+        await fs.rm(filePath, { force: true });
+      }),
+    );
+    await Promise.all(
+      writtenDocs.map((entry) =>
+        upsertChapterIndexEntry(workPath, entry.filePath, {
+          ...chapterDocToRow(entry.doc, entry.id),
+          body: entry.doc.body,
+        }),
+      ),
+    );
+    await removeChapterIndexEntries(workPath, obsoleteIds);
+    await remapCandidateDirs(workPath, removedIds, renumbered);
 
     const bibleStore = createBibleStore(lock, clock);
     const bible = await bibleStore.read(workPath);
@@ -222,11 +267,10 @@ export async function mergeChapters(
     });
     syncedTexts.push(JSON.stringify(nextBible));
 
-    const removedSet = new Set(removedRows.map((r) => r.id));
+    const removedSet = new Set(removedIds);
     const maxValidPos = renumber
       ? Math.max(firstPos, ...subRows.map((r) => r.position - delta))
       : Math.max(firstPos, ...allRows.filter((r) => !removedSet.has(r.id)).map((r) => r.position));
-    const removedIds = removedRows.map((r) => r.id);
     return {
       keptChapterId: keptRow.id,
       removedChapterIds: removedIds,

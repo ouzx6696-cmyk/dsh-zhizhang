@@ -59,6 +59,26 @@ async function quarantineConflict(
   await fs.rename(intentFile, path.join(conflictDir, entryName)).catch(() => undefined);
 }
 
+const REPLAY_RM_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const REPLAY_RM_DELAYS_MS = [25, 50, 100, 200];
+
+async function removeIntentWithRetry(filePath: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rm(filePath, { force: true });
+      return;
+    } catch (err) {
+      const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
+      const delay = REPLAY_RM_DELAYS_MS[attempt];
+      if (typeof code === "string" && REPLAY_RM_RETRY_CODES.has(code) && delay !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 async function replayIntentsUnlocked(
   journalDir: string,
   allowedRoots: readonly string[],
@@ -128,7 +148,7 @@ async function replayIntentsUnlocked(
       for (const w of pendingWrites) {
         await atomicWrite(w.path, w.after);
       }
-      await fs.rm(intentFile, { force: true });
+      await removeIntentWithRetry(intentFile);
       resumed.push(intent.id);
     } catch {
       conflicts.push(intent.id);

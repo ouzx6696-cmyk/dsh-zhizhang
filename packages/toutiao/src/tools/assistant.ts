@@ -202,7 +202,26 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
     mode: "toutiao",
     stageDescription: "阶段 id 或简称（plan/card/title/draft/polish/review/qa/deliver）",
     stageAliases: TOUTIAO_STAGE_ALIASES,
-    resolveProfileId: () => process.env.ZHIZHANG_TOUTIAO_PROFILE_ID?.trim() || "default",
+    async resolveProfileId(ctx) {
+      if (ctx.profileRoots?.userDir) {
+        const raw = await readTextIfExists(
+          path.join(ctx.profileRoots.userDir, "toutiao", "active.json"),
+        );
+        if (raw) {
+          try {
+            const parsed: unknown = JSON.parse(raw);
+            const profile =
+              typeof parsed === "object" && parsed !== null
+                ? Reflect.get(parsed, "profile")
+                : undefined;
+            if (typeof profile === "string" && profile.trim()) return profile.trim();
+          } catch {
+            // fallback to env/default
+          }
+        }
+      }
+      return process.env.ZHIZHANG_TOUTIAO_PROFILE_ID?.trim() || "default";
+    },
   });
 
   const startTool = defineTool({

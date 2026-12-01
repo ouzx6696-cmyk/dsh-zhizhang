@@ -36,6 +36,7 @@ import type {
   UpdateStatus,
   WorkflowAction,
   WorkflowDecision,
+  WorkflowRerunOptions,
   WorkflowStart,
   WorkspaceStatus,
 } from "./views.js";
@@ -59,6 +60,7 @@ export interface IpcMap {
 
   "workflow.start": { args: [Target, WorkflowStart]; result: RunRef };
   "workflow.control": { args: [RunRef, WorkflowAction]; result: RunSummary };
+  "workflow.rerunFrom": { args: [RunRef, WorkflowRerunOptions]; result: RunRef };
   "workflow.decide": { args: [RunRef, WorkflowDecision]; result: RunSummary };
   "workflow.get": { args: [RunRef]; result: RunDetail | null };
   "workflow.history": { args: [Target]; result: RunSummary[] };
@@ -134,6 +136,7 @@ export interface DesktopApi {
 
   startRun(target: Target, start: WorkflowStart): Promise<RunRef>;
   controlRun(ref: RunRef, action: WorkflowAction): Promise<RunSummary>;
+  rerunFrom(ref: RunRef, options: WorkflowRerunOptions): Promise<RunRef>;
   decideRun(ref: RunRef, decision: WorkflowDecision): Promise<RunSummary>;
   getRun(ref: RunRef): Promise<RunDetail | null>;
   runHistory(target: Target): Promise<RunSummary[]>;
@@ -193,6 +196,7 @@ export function createDesktopApi(bridge: () => DesktopBridge): DesktopApi {
     },
     startRun: (target, start) => call("workflow.start", target, start),
     controlRun: (ref, action) => call("workflow.control", ref, action),
+    rerunFrom: (ref, options) => call("workflow.rerunFrom", ref, options),
     decideRun: (ref, decision) => call("workflow.decide", ref, decision),
     getRun: (ref) => call("workflow.get", ref),
     runHistory: (target) => call("workflow.history", target),

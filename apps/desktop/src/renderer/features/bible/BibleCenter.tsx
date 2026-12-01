@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, Empty, Notice, Skeleton } from "@zhizhang/ui/primitives";
+import { Notice, Skeleton } from "@zhizhang/ui/primitives";
 import type {
   AuditFinding,
   Bible,
-  BibleView,
+  BibleOp,
+  Entity,
   EntityTimelineResult,
   MemoryRollup,
+  Thread,
 } from "@zhizhang/fanqie/bible";
+import { asOfBible } from "@zhizhang/fanqie/view";
 import type { LearningView, Target } from "../../../shared/views";
 import { modelReady, openDock, sendMessage } from "../../state/controller";
 import { desktop } from "../../state/desktop";
@@ -22,7 +24,9 @@ import {
   BibleTraceTab,
 } from "./BibleCenterTabs";
 import { BibleEntitiesTab } from "./BibleEntitiesTab";
+import { BibleEntityDialog } from "./BibleEntityDialog";
 import { BibleRollupsTab } from "./BibleRollupsTab";
+import { BibleThreadsTab } from "./BibleThreadsTab";
 
 const C = DESKTOP_COPY;
 type BibleTab = "entities" | "threads" | "knowledge" | "rollups" | "pending" | "learning" | "trace";
@@ -36,13 +40,16 @@ export function BibleCenter({ target }: { target: Target }) {
 
   const [tab, setTab] = useState<BibleTab>("entities");
   const [bible, setBible] = useState<Bible | null>(null);
-  const [snapshot, setSnapshot] = useState<BibleView | null>(null);
   const [asOf, setAsOf] = useState(0);
   const [findings, setFindings] = useState<AuditFinding[] | null>(null);
   const [traceResult, setTraceResult] = useState<EntityTimelineResult | null>(null);
   const [learning, setLearning] = useState<LearningView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [editingEntity, setEditingEntity] = useState<{
+    open: boolean;
+    value: Entity | null;
+  } | null>(null);
 
   const maxChapter = Math.max(chapters.length, bible?.chapters.length ?? 0);
 
@@ -64,20 +71,10 @@ export function BibleCenter({ target }: { target: Target }) {
     void load();
   }, [load, revision]);
 
-  useEffect(() => {
-    if (asOf <= 0) {
-      setSnapshot(null);
-      return;
-    }
-    let alive = true;
-    desktop
-      .workbench("fanqie.bible.view", { work, position: asOf })
-      .then((view) => alive && setSnapshot(view))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [work, asOf, revision]);
+  const snapshot = useMemo(
+    () => (bible && asOf > 0 ? asOfBible(bible, asOf) : null),
+    [bible, asOf],
+  );
 
   const decide = async (id: string, decision: "accept" | "reject") => {
     setBusy(id);
@@ -97,13 +94,11 @@ export function BibleCenter({ target }: { target: Target }) {
     if (!targets.length) return;
     setBusy("accept-all");
     try {
-      for (const item of targets) {
-        await desktop.workbench("fanqie.bible.decide", {
-          work,
-          id: item.id,
-          decision: "accept",
-        });
-      }
+      await desktop.workbench("fanqie.bible.decideMany", {
+        work,
+        ids: targets.map((item) => item.id),
+        decision: "accept",
+      });
       await load();
       notify({ tone: "success", text: C.bible.acceptAllDone(targets.length) });
     } catch (err) {
@@ -188,6 +183,47 @@ export function BibleCenter({ target }: { target: Target }) {
     }
   };
 
+  const commitAuthorOp = async (busyKey: string, op: BibleOp, successText: string) => {
+    setBusy(busyKey);
+    try {
+      const { items } = await desktop.workbench("fanqie.bible.propose", {
+        work,
+        ops: [op],
+        from: { source: "author", at: new Date().toISOString() },
+      });
+      if (items[0]) {
+        await desktop.workbench("fanqie.bible.decide", {
+          work,
+          id: items[0].id,
+          decision: "accept",
+        });
+      }
+      notify({ tone: "success", text: successText });
+      await load();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const saveEntity = async (entity: Entity) => {
+    await commitAuthorOp(
+      `entity-${entity.id}`,
+      { type: "entity.upsert", entity },
+      C.bibleCenter.entitySaved,
+    );
+    setEditingEntity(null);
+  };
+
+  const saveThread = async (thread: Thread) => {
+    await commitAuthorOp(
+      `thread-${thread.id}`,
+      { type: "thread.upsert", thread },
+      C.bibleCenter.threadSaved,
+    );
+  };
+
   const activeEntities = useMemo(
     () => (snapshot ? snapshot.entities : (bible?.entities ?? [])),
     [snapshot, bible],
@@ -196,6 +232,7 @@ export function BibleCenter({ target }: { target: Target }) {
   const activeThreads = snapshot ? snapshot.threads : (bible?.threads ?? []);
   const activeKnowledge = snapshot ? snapshot.knowledge : (bible?.knowledge ?? []);
   const activeRollups = snapshot ? (snapshot.rollups ?? []) : (bible?.rollups ?? []);
+  const viewReadonly = readonly || asOf > 0;
 
   if (error) {
     return (
@@ -272,54 +309,33 @@ export function BibleCenter({ target }: { target: Target }) {
         <BibleEntitiesTab
           entities={activeEntities}
           states={activeStates}
-          readonly={readonly}
+          readonly={viewReadonly}
           busy={busy}
           onUpdateLocks={updateLocks}
+          onCreateEntity={() => setEditingEntity({ open: true, value: null })}
+          onEditEntity={(entity) => setEditingEntity({ open: true, value: entity })}
         />
       ) : null}
 
       {tab === "rollups" ? (
         <BibleRollupsTab
           rollups={activeRollups}
-          readonly={readonly}
+          readonly={viewReadonly}
           busy={busy === "rollup"}
           onUpsert={upsertRollup}
         />
       ) : null}
 
       {tab === "threads" ? (
-        <div className="zz-bible-center__body">
-          {activeThreads.length ? (
-            <div className="zz-card-grid">
-              {activeThreads.map((thread) => (
-                <article key={thread.id} className="zz-entity-card" data-status={thread.status}>
-                  <header className="zz-entity-card__head">
-                    <strong>{thread.title}</strong>
-                    <span className="zz-meta-tag">
-                      {thread.status === "open"
-                        ? C.bibleCenter.threadOpen
-                        : C.bibleCenter.threadClosed}
-                    </span>
-                  </header>
-                  <p className="zz-muted zz-tabular">
-                    {C.bibleCenter.threadOpenedAt(thread.opened)}
-                    {thread.plannedPayoff
-                      ? ` · ${C.bibleCenter.threadPlanned(thread.plannedPayoff)}`
-                      : ""}
-                  </p>
-                  {chapters.length >= thread.opened ? (
-                    <Button size="sm" variant="ghost" onClick={() => jumpChapter(thread.opened)}>
-                      {C.bibleCenter.jumpChapter}
-                      <ArrowUpRight size={13} aria-hidden="true" />
-                    </Button>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          ) : (
-            <Empty title={C.bibleCenter.emptyThreads} />
-          )}
-        </div>
+        <BibleThreadsTab
+          threads={activeThreads}
+          chaptersCount={chapters.length}
+          maxChapter={maxChapter}
+          readonly={viewReadonly}
+          busy={busy}
+          onSaveThread={saveThread}
+          onJumpChapter={(pos) => jumpChapter(pos)}
+        />
       ) : null}
 
       {tab === "knowledge" ? <BibleKnowledgeTab items={activeKnowledge} /> : null}
@@ -346,6 +362,15 @@ export function BibleCenter({ target }: { target: Target }) {
           busy={busy === "trace"}
           onTrace={(q, body) => void runTrace(q, body)}
           onJumpChapter={(pos, cid) => jumpChapter(pos, cid)}
+        />
+      ) : null}
+
+      {editingEntity?.open ? (
+        <BibleEntityDialog
+          initial={editingEntity.value}
+          busy={busy.startsWith("entity-")}
+          onClose={() => setEditingEntity(null)}
+          onSave={saveEntity}
         />
       ) : null}
     </section>

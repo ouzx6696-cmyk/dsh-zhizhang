@@ -1,7 +1,8 @@
 import { str, type Parser } from "@zhizhang/core/schema";
 
 export type CommandAccess = "read" | "write";
-export type CommandRefreshScope = "rows" | "chapter" | "bible" | "article" | "profiles" | "library";
+export type CommandRefreshScope =
+  "rows" | "chapter" | "bible" | "article" | "draft" | "profiles" | "library";
 
 export interface CommandPolicy {
   readonly access: CommandAccess;

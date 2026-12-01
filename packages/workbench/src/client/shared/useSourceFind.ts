@@ -11,6 +11,8 @@ import type { TextareaSurface } from "../../editor/TextareaSurface.js";
 import { findMatches, matchFrom, matchesToHighlights } from "../../editor/find.js";
 import { useFind } from "./FindBar.js";
 
+const EMPTY_MATCHES: ReadonlyArray<readonly [number, number]> = [];
+
 export function selectionSeed(surface: TextareaSurface | null): string {
   if (!surface) return "";
   const { from, to } = surface.selection();
@@ -30,8 +32,10 @@ export function useSourceFind(text: string, surfaceRef: MutableRefObject<Textare
     setRevealTick((tick) => tick + 1);
   };
 
+  const hadHighlights = useRef(false);
+
   const matches = useMemo(
-    () => (find.mode ? findMatches(text, find.query, find.matchCase) : []),
+    () => (find.mode ? findMatches(text, find.query, find.matchCase) : EMPTY_MATCHES),
     [text, find.mode, find.query, find.matchCase],
   );
   const active = matches.length ? Math.min(current, matches.length - 1) : -1;
@@ -51,13 +55,15 @@ export function useSourceFind(text: string, surfaceRef: MutableRefObject<Textare
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
+    if (!find.mode && !hadHighlights.current) return;
+    hadHighlights.current = Boolean(find.mode && matches.length > 0);
     surface.highlight(matchesToHighlights(matches, active));
     if (!reveal.current || active < 0 || !matches[active]) return;
     reveal.current = false;
     const [start, end] = matches[active];
     surface.select(start, end);
     surface.scrollTo(start);
-  }, [active, matches, revealTick, surfaceRef]);
+  }, [active, find.mode, matches, revealTick, surfaceRef]);
 
   const step = (direction: 1 | -1) => {
     if (!matches.length) return;

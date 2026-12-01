@@ -48,6 +48,10 @@ function statusOf({
 export interface SourceEditorProps {
   initial: string;
   title?: string;
+  /** 章眉小字（例如「第 十 二 章」），用于与阅读态一致的纸感页眉。 */
+  kicker?: string;
+  /** 进入编辑态时是否自动聚焦正文输入区（默认 true）。 */
+  autoFocus?: boolean;
   /** 编辑条左侧的定位信息（例如“第 1 章”）；不传时显示 title。 */
   lead?: React.ReactNode;
   /** 编辑条下方的附加栏（例如头条的标题输入）。 */
@@ -68,6 +72,8 @@ export interface SourceEditorProps {
 export function SourceEditor({
   initial,
   title,
+  kicker,
+  autoFocus = true,
   lead,
   extra,
   extraDirty = false,
@@ -132,8 +138,11 @@ export function SourceEditor({
   useEffect(() => () => onStateChange?.(null), [onStateChange]);
 
   useLayoutEffect(() => {
-    if (field.current) applyScrollRatio(field.current, position.current);
-  }, [position]);
+    if (field.current) {
+      applyScrollRatio(field.current, position.current);
+      if (autoFocus) field.current.focus({ preventScroll: true });
+    }
+  }, [position, autoFocus]);
 
   const save = async () => {
     if (saving) return;
@@ -247,6 +256,12 @@ export function SourceEditor({
         </div>
       </header>
       {extra}
+      {kicker ? (
+        <div className="wb-editor-paper-head">
+          <p className="wb-editor-paper-kicker">{kicker}</p>
+          {title ? <h2 className="wb-editor-paper-title">{title}</h2> : null}
+        </div>
+      ) : null}
       {note ? <p className="wb-editor-note">{note}</p> : null}
       {offer ? (
         <div className="wb-editor-offer" role="group" aria-label={c.draftOffer}>

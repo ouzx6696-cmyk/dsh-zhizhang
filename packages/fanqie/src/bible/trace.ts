@@ -1,7 +1,8 @@
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
+import { searchChapterIndex } from "@zhizhang/core/index-db";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
-import { listChapters, readChapter } from "../commands/chapter.js";
+import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
 import { createBibleStore } from "./store.js";
 import type { Entity } from "./types.js";
 
@@ -187,7 +188,15 @@ export async function traceEntityTimeline(
   if (options.includeBody) {
     const maxBodyHits = Math.max(1, options.maxBodyHits ?? DEFAULT_MAX_BODY_HITS);
     let bodyHits = 0;
-    const rows = await listChapters(workPath);
+    const allRows = await listChapters(workPath);
+    const ftsIds = await searchChapterIndex(
+      workPath,
+      terms,
+      Math.max(maxBodyHits * 3, 120),
+      parseChapterForIndex,
+    );
+    const idSet = ftsIds ? new Set(ftsIds) : undefined;
+    const rows = idSet ? allRows.filter((row) => idSet.has(row.id)) : allRows;
     for (const row of rows) {
       const doc = await readChapter(workPath, row.id).catch(() => undefined);
       if (!doc) continue;

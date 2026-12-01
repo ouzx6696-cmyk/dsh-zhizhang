@@ -109,3 +109,41 @@ export function QuietFooter() {
     </div>
   );
 }
+
+export function ZenNoticeToast() {
+  const latest = useLatestNotice();
+  if (!latest) return null;
+  const tone = latest.tone === "danger" ? "bad" : latest.tone === "warning" ? "warn" : "ok";
+  return (
+    <div
+      className="zz-zen-toast"
+      data-tone={tone}
+      role={latest.tone === "danger" || latest.tone === "warning" ? "alert" : "status"}
+      aria-live="polite"
+    >
+      <span className="zz-rail__status-dot" aria-hidden="true" />
+      <span className="zz-zen-toast__text" title={latest.detail || latest.text}>
+        {latest.text}
+      </span>
+      {latest.action ? (
+        <Button
+          size="xs"
+          variant="text"
+          onClick={() => {
+            void Promise.resolve(latest.action?.run()).finally(() => dismissNotice(latest.id));
+          }}
+        >
+          {latest.action.label}
+        </Button>
+      ) : null}
+      <button
+        type="button"
+        className="zz-rail__status-close"
+        aria-label={COPY.close}
+        onClick={() => dismissNotice(latest.id)}
+      >
+        <X size={12} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}

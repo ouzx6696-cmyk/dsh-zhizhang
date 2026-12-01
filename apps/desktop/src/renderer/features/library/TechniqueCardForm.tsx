@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
@@ -39,6 +39,14 @@ export function TechniqueCardForm({
   readonly: boolean;
   onPatch: (patch: Partial<TechniqueCardView>) => void;
 }) {
+  const [mustNotCopyText, setMustNotCopyText] = useState(() =>
+    (draft.mustNotCopy ?? []).join("\n"),
+  );
+  useEffect(() => {
+    setMustNotCopyText((draft.mustNotCopy ?? []).join("\n"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在切换卡片时同步外部列表文本，避免打断多行输入与回车
+  }, [draft.id]);
+
   const updateStep = (index: number, value: string) => {
     const next = [...(draft.steps ?? [])];
     next[index] = value;
@@ -245,9 +253,12 @@ export function TechniqueCardForm({
             <textarea
               className="zz-textarea"
               rows={2}
-              value={(draft.mustNotCopy ?? []).join("\n")}
+              value={mustNotCopyText}
               disabled={readonly}
-              onChange={(e) => onPatch({ mustNotCopy: parseLineList(e.target.value) })}
+              onChange={(e) => {
+                setMustNotCopyText(e.target.value);
+                onPatch({ mustNotCopy: parseLineList(e.target.value) });
+              }}
             />
           </label>
           <label className="zz-brief-field">

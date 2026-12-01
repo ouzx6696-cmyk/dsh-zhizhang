@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readJson, sha256 } from "@zhizhang/core/fs";
+import { atomicWrite, readJson } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
@@ -97,20 +97,6 @@ export async function createWorkLayout(
     ];
     await Promise.all(
       bibleDefaults.map(([name, body]) => atomicWrite(path.join(workPath, "bible", name), body)),
-    );
-    const hashes = {
-      entities: sha256("[]"),
-      states: sha256("[]"),
-      threads: sha256("[]"),
-      knowledge: sha256("[]"),
-      chapters: sha256("[]"),
-      rollups: sha256("[]"),
-      style: sha256(JSON.stringify({ contract: "", rules: [], voiceSamples: [] })),
-      pending: sha256("[]"),
-    };
-    await atomicWrite(
-      path.join(workPath, "bible", "index.json"),
-      JSON.stringify({ format: FORMAT_VERSION, hashes }, null, 2),
     );
   });
   return meta;

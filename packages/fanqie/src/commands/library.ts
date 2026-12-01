@@ -192,6 +192,34 @@ export async function readWorkReferenceBindings(workPath: string): Promise<Refer
   return existing?.bindings ?? [];
 }
 
+export async function buildRemappedReferencesJson(
+  workPath: string,
+  idMap: ReadonlyMap<string, string>,
+): Promise<string | undefined> {
+  const file = path.join(workPath, "plan", "references.json");
+  const existing = await readJson(file, ReferenceBindingsSchema).catch(() => undefined);
+  if (!existing || existing.bindings.length === 0) return undefined;
+  let changed = false;
+  const deduped = new Map<string, ReferenceBinding>();
+  for (const b of existing.bindings) {
+    const nextChapterId = b.chapterId ? (idMap.get(b.chapterId) ?? b.chapterId) : undefined;
+    if (nextChapterId !== b.chapterId) changed = true;
+    const key = `${b.sourceId}\0${b.scope ?? "work"}\0${nextChapterId ?? ""}`;
+    const prev = deduped.get(key);
+    if (!prev) {
+      deduped.set(key, nextChapterId ? { ...b, chapterId: nextChapterId } : { ...b });
+    } else {
+      changed = true;
+      deduped.set(key, {
+        ...prev,
+        cardIds: Array.from(new Set([...prev.cardIds, ...b.cardIds])),
+      });
+    }
+  }
+  if (!changed) return undefined;
+  return JSON.stringify({ format: FORMAT_VERSION, bindings: [...deduped.values()] }, null, 2);
+}
+
 export async function bindReferenceCards(
   workPath: string,
   libraryRoot: string,

@@ -18,7 +18,7 @@ import {
   type PipelineDefinition,
   type StageSpec,
 } from "@zhizhang/core/pipeline";
-import { arr, int, obj, opt, parseJson, str, type Infer } from "@zhizhang/core/schema";
+import { arr, int, obj, opt, parseModelJson, str, type Infer } from "@zhizhang/core/schema";
 import { createBibleStore } from "../../bible/store.js";
 import { readWorkPlan, saveWorkPlan } from "../../commands/plan.js";
 import {
@@ -86,7 +86,7 @@ const rollOutlineStage: StageSpec<
   shape:
     'JSON 格式：{"chapters":[{"position":11,"volume":1,"actId":"v1-a2","title":"章名","synopsis":"梗概","conflict":"冲突","hook":"章末钩子","emotionBeat":"情绪节拍","involvedEntities":["出场实体"],"payoffThreads":["关联伏笔"]}]}',
   format: "json",
-  parse: (raw) => parseJson(raw, BookOutlineSchema, "outline.roll"),
+  parse: (raw) => parseModelJson(raw, BookOutlineSchema, "outline.roll"),
 };
 
 function proposalFileOf(workPath: string, runId: string): string {

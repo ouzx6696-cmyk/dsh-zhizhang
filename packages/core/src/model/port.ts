@@ -14,7 +14,7 @@ export interface ModelRequest {
 }
 
 export interface StreamEvent {
-  type: "delta" | "done";
+  type: "delta" | "thinking" | "done";
   text?: string;
 }
 
@@ -24,6 +24,8 @@ export interface ModelAnswer {
     input: number;
     cachedInput: number;
     output: number;
+    cacheWrite?: number;
+    reasoning?: number;
   };
   cost: number | null;
 }

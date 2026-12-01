@@ -47,7 +47,14 @@ const CONNECTION_SHAPE = {
   keyless: bool,
   contextWindow: int({ min: 2048, max: 4_000_000 }),
   maxTokens: int({ min: 16, max: 1_000_000 }),
-  price: opt(obj({ inputPer1M: num({ min: 0 }), outputPer1M: num({ min: 0 }) })),
+  price: opt(
+    obj({
+      inputPer1M: num({ min: 0 }),
+      outputPer1M: num({ min: 0 }),
+      cachedInputPer1M: opt(num({ min: 0 })),
+      cacheWritePer1M: opt(num({ min: 0 })),
+    }),
+  ),
 };
 
 const ConnectionSchema = obj(CONNECTION_SHAPE);
@@ -77,6 +84,7 @@ export const EngineSchema = obj({
     global: int({ min: 1, max: 16 }),
     perRun: int({ min: 1, max: 8 }),
   }),
+  cacheRetention: opt(lit("none", "short", "long")),
 });
 export type EngineSettings = Infer<typeof EngineSchema>;
 

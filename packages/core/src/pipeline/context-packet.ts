@@ -1,3 +1,15 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+
+export function workCacheSessionId(target?: { mode?: string; path?: string }): string {
+  const rawPath = target?.path ?? "";
+  if (!rawPath) return `work:${target?.mode ?? "default"}`;
+  const resolved = path.resolve(rawPath);
+  const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  const hash = createHash("sha256").update(norm).digest("hex").slice(0, 16);
+  return `work:${target?.mode ?? "default"}:${hash}`;
+}
+
 export interface ContextBlock {
   id: string;
   layer: 0 | 1 | 2 | 3 | 4 | 5 | 6;

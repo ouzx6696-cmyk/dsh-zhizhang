@@ -30,7 +30,8 @@
   - 头条起稿与立项根据赛道变量（`news` / `story` / `micro`）与垂类自动路由对应模板与语料。
 - **段落边界安全裁剪与可信哈希**：`methodFor()` 触发上限时严格在段落或换行处安全截断并记录 `omitted[]`，同时将拼接后文本的 SHA-256 哈希写入运行记录；`loadProfile()` 基于文件 `mtimeMs + size` 维护有界 LRU 缓存（上限 32 项）。
 - **零外部脚本依赖**：全部方法论内容均为纯创作法则与结构化输出规范，不含历史 Python 脚本或幽灵 CLI 指令。
-- **用户自定义覆盖**：作者可在应用状态目录 `profiles/<mode>/<id>/` 放置自定义方案覆盖默认资产（后台变更自动失效缓存）。
+- **用户自定义覆盖与 `extends` / `append` 继承**：作者可在应用状态目录 `profiles/<mode>/<id>/` 创建覆盖式（`overlay`）或完整方案；支持通过 `profile.json` 的 `extends` 字段多级继承父方案并在 `stage-map.json` 使用 `append` 数组向指定阶段追加规则，保存时由 `validateStageMapJson` 自动校验引文文件与标题切片；后台变更自动失效缓存。
+- **内置垂直风格包（番茄长篇）**：内置 `urban-fast`（都市快爽）、`mystery-noir`（悬疑诡秘）与 `ancient-female`（古言大女主）3 套开箱风格包，均声明 `extends: "default"` 并在对应阶段通过 `append` 叠加流派文风规范（`style-pack.md`）。
 
 ---
 
@@ -40,11 +41,11 @@
 
 ### 3.1 拆书提炼与内置 9 类 70 张技法库
 - **双路径拆书（`fanqie.dissect`）**：支持按章界识别自动执行开篇/中段/收尾分层抽样，走单步 `quick-dissect` 或深度两步 `analyze → cards`；引文经 `@zhizhang/core/text` 做原文逐字验证，卡片必须包含重造条件、失效边界与**防抄袭红线**。
-- **内置精选库（`domain/builtin-techniques*.ts`）**：内置 **9 大分类、共 70 张只读精选技法卡**，覆盖开篇黄金勾、冲突升级、节奏切换、视角控制、去水洗稿等场景；支持 `symptomIndex` 症状索引检索与只读工具 `fanqie_recommend_techniques`，并禁止对内置源 `builtin-fanqie-techniques` 执行写操作。
+- **内置精选库（`domain/builtin-techniques*.ts`）**：内置 **9 大分类、共 70 张只读精选技法卡**，覆盖开篇黄金勾、冲突升级、节奏切换、视角控制、去水洗稿等场景，全部 `70/70` 卡片具备完整症状索引（`symptomIndex`），支持关键词检索与只读工具 `fanqie_recommend_techniques`，并禁止对内置源 `builtin-fanqie-techniques` 执行写操作。
 
 ### 3.2 全书规划与卷-幕-章三级纲要
 - **三阶段规划（`fanqie.book`）**：`concept`（合并立项卡与故事根基，输出题材、`pace`、`scale`、`readerPromise`、`locks` 与 `antagonist`）→ `structure`（挂载开篇基准，按 `scale`: `short`/`medium`/`long` 向下裁剪卷幕边界并生成 `entryCondition`/`exitGoal`）→ `outline`（前序章纲与冲突/钩子/涉及实体/伏笔）。全部提案先落 `plan/proposals/<runId>/`，经作者采纳后才晋升。
-- **滚动章纲与统一解析（`fanqie.outline` & `resolveChapterPlan`）**：支持选定幕号增量生成后续章纲，通过 `mergeChapterOutlines` 按章号原子并入 `plan/outline.json`；写章前统一按「章内手写细纲覆写 > 全书章纲 > 无」解析当前章坐标、幕内进度与下一章衔接预告。
+- **滚动章纲与统一解析（`fanqie.outline` & `resolveChapterPlan`）**：支持选定幕号增量生成后续章纲，通过 `mergeChapterOutlines` 按章号原子并入 `plan/outline.json`；前端大纲树支持同幕拖拽换序与跨幕移动；写章前统一按「章内手写细纲覆写 > 全书章纲 > 无」解析当前章坐标、幕内进度与下一章衔接预告。
 
 ### 3.3 正文机械质检与章节流水线
 - **纯函数机械质检（`domain/inspect.ts`）**：`inspectChapterText()` 零模型成本统计纯汉字数、引号对话占比与感叹号千字密度，严格区分两类问题：
@@ -56,8 +57,8 @@
   3. `draft`：普通章单轨 1 稿；关键章（`golden = true`）通过 `runner.fanOut` 按档位生成 2–3 条差异路线（快爽强压 / 悬念暗线 / 奇招破局）；
   4. `gate`：`gateDraft` 检查字数区间、元提示泄漏与 `verifyLockedPrefix` 前缀锁；
   5. `select-routes`：关键章多路线过闸 ≥ 2 稿时进行盲评并输出路线特点与首选建议；
-  6. `review` / `revise`：最多 2 轮，融合机械软线索、连续性问题与可读性审查，`filterLocatedIssues` 过滤无效引文，防退化保护；
-  7. `deliver`：幂等写入候选稿、来源谱系 `derivedFrom` 与 `sourceHash` 交由作者裁决。
+  6. `review` / `revise`：最多 2 轮，融合机械软线索、遗漏审查透镜（`omission` 核对任务单与细纲必达项）、连续性问题与可读性审查，`filterLocatedIssues` 过滤无效引文，防退化保护；
+  7. `deliver`：幂等写入候选稿、来源谱系 `derivedFrom` 与 `sourceHash` 交由作者裁决（支持 `workflow.rerunFrom` 从任意阶段附加引导附言重跑）。
 - **专项精修（`fanqie.review` / `fanqie.revise`）**：复用 `buildContinuityContextPacket` 注入连续性上下文并按 `pace` 匹配审读方法；`deai`（去 AI 腔）与 `polish`（轻润色）单轮直出候选并显式置 `editorPass: false`、`reviewPerformed: false`。
 
 ### 3.4 动静分层上下文包引擎（`prefix` + `suffix`）
@@ -66,16 +67,16 @@
 | **静态缓存前缀**（`system`） | `L6-static-core` | 核心文风契约、个人文风规则、作者文风样段 `voiceSamples` 与全局铁律 |
 | **静态缓存前缀**（`system`） | `L6-plan-arc` | 全书主线冲突、当前卷幕目标与历史卷幕 `rollups.json` 阶段摘要 |
 | **静态缓存前缀**（`system`） | `L6-macro-cards` | 作品级绑定技法卡（附“参考机制、禁止复制”提示） |
-| **动态章节包**（`user`，远 → 近） | `L5-retrieval` | 基于细纲、在场实体与未回收伏笔检索早章，按关键词命中窗口精准摘录 |
+| **动态章节包**（`user`，远 → 近） | `L5-retrieval` | 基于 `.zhizhang/index.sqlite` CJK 2-gram FTS5 索引（兼容自定义非 `ch-NNN` 章 ID）与未回收伏笔关联章按需拉取早期章节正文，按关键词命中窗口精准摘录 |
 | **动态章节包**（`user`，远 → 近） | `L4-recent` | 最近 10 章摘要 |
-| **动态章节包**（`user`，远 → 近） | `L2-entities` / `L2-craft` | 命中实体与 1 跳 `Entity.related` 关联角色、`[铁律]` 标记与场景级技法卡 |
-| **动态章节包**（`user`，远 → 近） | `L3-constraints` | 角色知情边界（`knows`）与按到期紧迫度排序的未回收伏笔 |
+| **动态章节包**（`user`，远 → 近） | `L2-entities` / `L2-craft` | 命中实体与 1 跳 `Entity.related` 关联角色、`[铁律]` 标记、人物声线锚点 `voiceAnchor` 与场景级技法卡 |
+| **动态章节包**（`user`，远 → 近） | `L3-constraints` | 角色知情边界（`knows`）与按 L3/L6 预算优先级排序的到期紧迫伏笔 |
 | **动态章节包**（`user`，远 → 近） | `L1-continuity` | 自然语言前章交接与前文正文（高预算受 **42% 配额上限** 防止饿死设定约束） |
 | **动态章节包**（`user`，远 → 近） | `L0-lookahead` | 下一章细纲衔接预告（限伏笔铺垫，禁抢写） |
 | **动态章节包**（最末近因焦点） | `L0-task` | 本章细纲、写作任务单、续写锚点与作者附言 |
 
 ### 3.5 双层记忆、全书体检与存稿安全
-- **双层设定库（`bible/`）**：静态 `locked[]` 铁律与 `style.json` 不可被模型静默覆盖（冲突触发 `lock:<entityId>`）；动态 `asOf(N)` 自动去重覆盖字段与知情事实并过滤未来章节；`rollups.json` 沉淀长篇卷幕阶段记忆。
+- **双层设定库（`bible/`）**：静态 `locked[]` 铁律、`voiceAnchor` 声线锚点与 `style.json` 不可被模型静默覆盖（冲突触发 `lock:<entityId>`）；动态 `asOf(N)` 自动去重覆盖字段与知情事实并过滤未来章节；`rollups.json` 支持按卷/幕阶段自动提议并沉淀长篇记忆摘要。
 - **跨章接缝体检（`fanqie.health`）**：在伏笔到期与状态冲突检测之外，扫描 `1..upToChapter` 正文机械质检指标、相邻章/跨卷接缝（`seamGaps`）与未收口伏笔风险。
 - **安全合章与连载工具**：`mergeChapters` 硬拦截已发布章节、备份原稿至 `history/merge-<ts>/` 并原子重映射纲要与设定集；`computeSerialBuffer` 计算连续可发定稿存稿天数；`importLegacyWork` 零模型接管旧书 `.txt`/目录；`learning/diff.ts` 从作者改稿 diff 提炼个人文风。
 
@@ -110,8 +111,8 @@
 
 ## 6. 内置资产与方法论维护规范
 
-- **唯一真源清单**：`packages/fanqie/profiles/default/`（20 个文件，含 18 个可加载文档 + `stage-map.json` 等）与 `packages/toutiao/profiles/default/`（31 个文件，含 29 个可加载文档）。旧版 `skill/` 与 `.py` 文件已彻底清除，由 `[G-assets]` 门禁永久拦截。
-- **清单与阶段映射**：`assets/sources.json`（`schemaVersion: 3`）登记上游来源与版本，`assets/manifest.json` 登记文件 SHA-256 校验和。
+- **唯一真源清单**：`packages/fanqie/profiles/default/`（20 个文件，含 18 个可加载文档 + `stage-map.json` 等）、3 套番茄垂直风格包 `packages/fanqie/profiles/{urban-fast,mystery-noir,ancient-female}/`（各 3 个文件，含 `style-pack.md` 与 `extends`/`append` 阶段配置）与 `packages/toutiao/profiles/default/`（31 个文件，含 29 个可加载文档），总计 **5 源 60 份受检资产**。旧版 `skill/` 与 `.py` 文件已彻底清除，由 `[G-assets]` 门禁永久拦截。
+- **清单与阶段映射**：`assets/sources.json`（`schemaVersion: 3`）登记上游来源与版本，`assets/manifest.json` 登记全部文件 SHA-256 校验和。
 - **变更必跑命令**：修改任意内置方法论文件或 `stage-map.json` 后，依次执行：
   1. `npm run assets -- manifest`（更新清单与桌面暂存哈希）
-  2. `npm run assets -- check`（校验文件哈希、来源版本及全部 `stage-map.json` 引用、`sections` 二级标题和 `maxChars` 零截断）
+  2. `npm run assets -- check`（校验文件哈希、来源版本及全部 `stage-map.json` / `extends`+`append` 引用、`sections` 二级标题和 `maxChars` 零截断）

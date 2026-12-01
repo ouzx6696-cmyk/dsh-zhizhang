@@ -39,7 +39,7 @@
 .zz-seg__btn[aria-pressed="true"] {
   background: var(--zz-paper);
   color: var(--zz-title);
-  box-shadow: 0 1px 2px rgba(24, 21, 16, 0.06);
+  box-shadow: var(--zz-shadow-1);
 }
 
 /* —— 三级纲要树：卷 → 幕 → 章 —— */

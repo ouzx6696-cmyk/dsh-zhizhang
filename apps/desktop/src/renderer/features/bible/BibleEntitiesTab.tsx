@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Lock, Plus, Search, X } from "lucide-react";
+import { Edit3, Lock, Plus, Search, X } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button, Empty } from "@zhizhang/ui/primitives";
 import type { Entity, StateEntry } from "@zhizhang/fanqie/bible";
@@ -13,12 +13,16 @@ export function BibleEntitiesTab({
   readonly,
   busy,
   onUpdateLocks,
+  onCreateEntity,
+  onEditEntity,
 }: {
   entities: readonly Entity[];
   states: readonly StateEntry[];
   readonly: boolean;
   busy: string;
   onUpdateLocks: (entityId: string, locked: string[]) => Promise<void>;
+  onCreateEntity: () => void;
+  onEditEntity: (entity: Entity) => void;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<EntityFilter>("all");
@@ -96,6 +100,12 @@ export function BibleEntitiesTab({
             {C.memoryCenter.filterGlobal}
           </button>
         </div>
+        {!readonly ? (
+          <Button size="sm" variant="soft" data-testid="bible-add-entity" onClick={onCreateEntity}>
+            <Plus size={13} aria-hidden="true" />
+            {C.bibleCenter.addEntity}
+          </Button>
+        ) : null}
       </div>
 
       {filteredEntities.length ? (
@@ -122,12 +132,28 @@ export function BibleEntitiesTab({
                     <span className="zz-meta-tag">
                       {C.bibleCenter.entityKindLabel(entity.kind)}
                     </span>
+                    {!readonly ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        data-testid={`entity-edit-${entity.id}`}
+                        onClick={() => onEditEntity(entity)}
+                      >
+                        <Edit3 size={12} aria-hidden="true" />
+                      </Button>
+                    ) : null}
                   </div>
                 </header>
                 {entity.aliases.length ? (
                   <p className="zz-muted">{entity.aliases.join(" / ")}</p>
                 ) : null}
                 <p>{entity.summary}</p>
+                {entity.voiceAnchor ? (
+                  <p className="zz-voice-anchor">
+                    <em>{C.bibleCenter.voiceBadge}</em>
+                    {entity.voiceAnchor}
+                  </p>
+                ) : null}
                 {entity.related && entity.related.length > 0 ? (
                   <p className="zz-muted">
                     <em>{C.memoryCenter.relatedTitle}</em>{" "}

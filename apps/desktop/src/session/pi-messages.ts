@@ -37,6 +37,11 @@ export function answerError(message: AssistantMessage, contextWindow: number): A
   const status = extractStatusCode(message, text);
   if (status === 401 || status === 403) return new AppError("model.auth", text, { status });
   if (status === 402) return new AppError("model.balance", text, { status: 402 });
+  if (status === 408) return new AppError("model.stalled", text || "模型请求超时", { status: 408 });
+  if (status === 413)
+    return new AppError("model.context_overflow", text || "请求体超出模型上下文限制", {
+      status: 413,
+    });
   if (status === 429) return new AppError("model.rate_limited", text, { status: 429 });
   if (isRetryableAssistantError(message)) return new AppError("model.unavailable", text);
   return new AppError("model.unavailable", text || "模型请求失败");
@@ -47,6 +52,7 @@ export function usageOf(message: AssistantMessage): ModelAnswer["usage"] {
     input: message.usage.input,
     cachedInput: message.usage.cacheRead,
     output: message.usage.output,
+    ...(message.usage.cacheWrite > 0 ? { cacheWrite: message.usage.cacheWrite } : {}),
   };
 }
 

@@ -17,15 +17,16 @@ import type { HostPlatform } from "../main/platform.js";
 import type { SecretCipher } from "../main/services/config.js";
 import { createWebAuth, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "./auth.js";
 import {
+  cleanupExpiredExports,
   isSameOriginRequest,
   readJsonBody,
   runNodeBackup,
-  SECURITY_HEADERS,
   sendJson,
   serveExport,
   serveStatic,
 } from "./http-io.js";
 import { seedWebPreviewWorkspace } from "./seed.js";
+import { createLoginRateLimiter, createSseHub } from "./sse.js";
 
 const noopCipher: SecretCipher = {
   available: () => false,
@@ -81,28 +82,12 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
   const exportDir = path.join(stateRoot, "exports");
   const backupDir = path.join(stateRoot, "backups");
   const staticDir = opts.staticDir ?? path.join(repoRoot, "apps", "desktop", "out", "web");
-  const loginFailures = new Map<string, { count: number; resetAt: number }>();
+  const loginLimiter = createLoginRateLimiter(LOGIN_WINDOW_MS, LOGIN_MAX_FAILURES);
   const allowPrivateModelEndpoints =
     opts.allowPrivateModelEndpoints ?? process.env.ZHIZHANG_ALLOW_PRIVATE_MODEL_ENDPOINTS === "1";
 
-  const sseClients = new Set<ServerResponse>();
-  const safeWriteSse = (client: ServerResponse, chunk: string) => {
-    if (client.writableEnded || client.destroyed) {
-      sseClients.delete(client);
-      return;
-    }
-    try {
-      client.write(chunk);
-    } catch {
-      sseClients.delete(client);
-    }
-  };
-  const emit = (event: DesktopEvent) => {
-    const frame = `data: ${JSON.stringify(event)}\n\n`;
-    for (const client of sseClients) {
-      safeWriteSse(client, frame);
-    }
-  };
+  const sse = createSseHub(MAX_SSE_CLIENTS);
+  const emit = (event: DesktopEvent) => sse.broadcast(event);
 
   const hostPlatform: HostPlatform = {
     kind: "web",
@@ -159,9 +144,13 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
 
   const rpc = createRpcHandlers(runtime.services);
 
+  let maintenanceTick = 0;
   const heartbeat = setInterval(() => {
-    for (const client of sseClients) {
-      safeWriteSse(client, ": ping\n\n");
+    sse.heartbeat();
+    loginLimiter.sweep(Date.now());
+    maintenanceTick += 1;
+    if (maintenanceTick % 12 === 0) {
+      void cleanupExpiredExports(exportDir, 30 * 60 * 1000).catch(() => undefined);
     }
   }, 25_000);
   heartbeat.unref();
@@ -214,8 +203,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           }
           const ip = req.socket.remoteAddress ?? "unknown";
           const now = Date.now();
-          const record = loginFailures.get(ip);
-          if (record && record.resetAt > now && record.count >= LOGIN_MAX_FAILURES) {
+          if (loginLimiter.isBlocked(ip, now)) {
             sendJson(res, 429, {
               ok: false,
               error: { code: "gate.denied", message: "尝试次数过多，请稍后再试" },
@@ -231,18 +219,14 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
               : "";
           const token = auth.verifyPasscode(raw);
           if (token === null) {
-            const nextCount = record && record.resetAt > now ? record.count + 1 : 1;
-            loginFailures.set(ip, {
-              count: nextCount,
-              resetAt: record && record.resetAt > now ? record.resetAt : now + LOGIN_WINDOW_MS,
-            });
+            loginLimiter.recordFailure(ip, now);
             sendJson(res, 401, {
               ok: false,
               error: { code: "gate.denied", message: "口令不正确" },
             });
             return;
           }
-          loginFailures.delete(ip);
+          loginLimiter.clear(ip);
           const cookie = token
             ? `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${isSecureRequest(req) ? "; Secure" : ""}`
             : undefined;
@@ -277,26 +261,14 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           });
           return;
         }
-        if (sseClients.size >= MAX_SSE_CLIENTS) {
+        if (sse.isFull()) {
           sendJson(res, 503, {
             ok: false,
             error: { code: "gate.denied", message: "事件订阅连接数已达上限" },
           });
           return;
         }
-        res.writeHead(200, {
-          ...SECURITY_HEADERS,
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          Connection: "keep-alive",
-        });
-        sseClients.add(res);
-        safeWriteSse(res, ": connected\n\n");
-        if (runtime.startupNotice) {
-          safeWriteSse(res, `data: ${JSON.stringify(runtime.startupNotice)}\n\n`);
-        }
-        req.on("close", () => sseClients.delete(res));
-        res.on("error", () => sseClients.delete(res));
+        sse.add(req, res, runtime.startupNotice);
         return;
       }
 
@@ -347,11 +319,11 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
 
       if (opts.middleware) {
         opts.middleware(req, res, () => {
-          void serveStatic(staticDir, url.pathname, res);
+          void serveStatic(staticDir, url.pathname, req, res);
         });
         return;
       }
-      await serveStatic(staticDir, url.pathname, res);
+      await serveStatic(staticDir, url.pathname, req, res);
     } catch (err) {
       if (!res.headersSent) {
         const serialized = serializeError(classify(err));
@@ -374,8 +346,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
 
   async function close(): Promise<void> {
     clearInterval(heartbeat);
-    for (const client of sseClients) client.end();
-    sseClients.clear();
+    sse.closeAll();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await runtime.dispose();
   }

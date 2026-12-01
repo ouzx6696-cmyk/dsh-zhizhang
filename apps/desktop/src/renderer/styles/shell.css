@@ -295,7 +295,7 @@ body,
 .zz-auth-card__head h1 {
   margin: 0;
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-heading) / 1.3 var(--zz-font-display);
+  font: var(--zz-weight-strong) var(--zz-text-title) / 1.3 var(--zz-font-display);
 }
 
 .zz-auth-card__head p {
@@ -326,4 +326,36 @@ body,
   color: var(--zz-text-2);
   font-size: var(--zz-text-meta);
   white-space: pre-wrap;
+}
+
+.zz-zen-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 40px));
+  padding: 8px 12px;
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-paper-shadow);
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-meta);
+}
+
+.zz-zen-toast[data-tone="bad"] {
+  border-color: var(--zz-bad);
+}
+
+.zz-zen-toast[data-tone="warn"] {
+  border-color: var(--zz-warn);
+}
+
+.zz-zen-toast__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -120,6 +120,14 @@ async function check() {
 
   for (const src of sources.sources) {
     const dest = path.join(ROOT, src.dest);
+    const metaPath = path.join(dest, "profile.json");
+    let parentDir;
+    if (existsSync(metaPath)) {
+      const meta = JSON.parse(await readFile(metaPath, "utf8"));
+      if (typeof meta?.extends === "string" && meta.extends.trim()) {
+        parentDir = path.join(path.dirname(dest), meta.extends.trim());
+      }
+    }
     const stageMapPath = path.join(dest, "stage-map.json");
     if (!existsSync(stageMapPath)) {
       problems.push(`${src.id} 缺少 stage-map.json`);
@@ -128,13 +136,24 @@ async function check() {
     const stageMap = JSON.parse(await readFile(stageMapPath, "utf8"));
     const stages = stageMap.stages ?? stageMap;
     for (const [stage, spec] of Object.entries(stages)) {
-      const refs = Array.isArray(spec) ? spec : Array.isArray(spec?.take) ? spec.take : [];
+      const refs = Array.isArray(spec)
+        ? spec
+        : [
+            ...(Array.isArray(spec?.take) ? spec.take : []),
+            ...(Array.isArray(spec?.append) ? spec.append : []),
+          ];
       for (const entry of refs) {
         const rel = typeof entry === "string" ? entry : entry?.file;
         if (typeof rel !== "string") continue;
         const fileName = rel.endsWith(".md") ? rel : `${rel}.md`;
-        const targetPath = path.join(dest, fileName);
-        if (!existsSync(targetPath)) {
+        const localPath = path.join(dest, fileName);
+        const parentPath = parentDir ? path.join(parentDir, fileName) : undefined;
+        const targetPath = existsSync(localPath)
+          ? localPath
+          : parentPath && existsSync(parentPath)
+            ? parentPath
+            : undefined;
+        if (!targetPath) {
           problems.push(`${src.id} stage-map.json 阶段 ${stage} 引用的 ${fileName} 不存在`);
           continue;
         }

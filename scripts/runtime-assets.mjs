@@ -6,11 +6,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export async function copyRuntimeAssets(out) {
   for (const mode of ["toutiao", "fanqie"]) {
-    await cp(
-      path.join(root, "packages", mode, "profiles/default"),
-      path.join(out, "profiles", mode, "default"),
-      { recursive: true },
-    );
+    await cp(path.join(root, "packages", mode, "profiles"), path.join(out, "profiles", mode), {
+      recursive: true,
+    });
   }
   await mkdir(path.join(out, "assets"), { recursive: true });
   for (const name of ["manifest.json", "sources.json"]) {

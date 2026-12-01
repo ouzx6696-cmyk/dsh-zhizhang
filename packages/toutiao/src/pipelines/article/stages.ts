@@ -4,7 +4,7 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import type { DeliveryReceipt, StageSpec } from "@zhizhang/core/pipeline";
 import { buildDeliveryMarker, isAlreadyDelivered } from "@zhizhang/core/pipeline";
-import { parseJson } from "@zhizhang/core/schema";
+import { parseModelJson } from "@zhizhang/core/schema";
 import type { ClaimCandidate } from "../../domain/claims.js";
 import type { MotifSpec } from "../../domain/motifs.js";
 import type { QaCheckResult, RulesLimits } from "../../rules/bridge.js";
@@ -79,7 +79,7 @@ export function buildPlanStage(deps: {
     shape: `输出合法 JSON：{ "card": { "主问题": "...", "核心事实": "...", "读者": "...", "体裁": "...", "内容线": "...", "主驱动": "...", "垂类": "...", "锚点人物": { "名字": "...", "真实案例": false, "人称": "他" }, "延伸": { "起始小标题": "...", "接的问题": "...", "接法": "..." } }, "title": { "main": { "text": "...", "motif": "..." }, "alternatives": [{ "text": "...", "motif": "..." }] }, "blueprint": { "openingStyle": "...", "endingStyle": "...", "sections": [{ "heading": "...", "question": "...", "action": "..." }], "extensionStart": "..." } }。要求：至少 5 个标题且覆盖 ≥3 个母体，单标题 ≤${deps.limits.title_max} 字；避开最近用过的开头/结尾式。`,
     format: "json",
     parse: (raw) => {
-      const parsed = parseJson(raw, ArticlePlanOutputSchema, "article.plan");
+      const parsed = parseModelJson(raw, ArticlePlanOutputSchema, "article.plan");
       return {
         card: parsed.card,
         title: { main: parsed.title.main, alternatives: parsed.title.alternatives ?? [] },
@@ -199,7 +199,7 @@ export function buildFactsStage(
       '输出 JSON：{ "claims": [{ "id": "...", "status": "supported"|"unsupported"|"unlocated", "sourceId": "...", "evidence": "..." }] }。找不到出处标为 unlocated，不要编造出处。',
     format: "json",
     parse: (raw): ClaimCandidate[] => {
-      const out: FactCheckOutput = parseJson(raw, FactCheckOutputSchema);
+      const out: FactCheckOutput = parseModelJson(raw, FactCheckOutputSchema, "article.facts");
       return mergeFactResults(claims, out, sources).merged;
     },
   };

@@ -126,6 +126,7 @@ async function bootstrap(): Promise<void> {
     backupScriptPath: path.join(resources, "scripts", "zhizhang-backup.mjs"),
     host,
     emit,
+    deferRecovery: true,
   });
 
   registerIpc(runtime.services, () => window);
@@ -134,6 +135,7 @@ async function bootstrap(): Promise<void> {
     window = created;
   });
   if (runtime.startupNotice) emit(runtime.startupNotice);
+  void runtime.runStartupRecovery();
 
   registerQuitCleanup(
     [["runtime", () => runtime.dispose()]],

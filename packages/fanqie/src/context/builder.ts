@@ -87,32 +87,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     });
   }
 
-  // 3. Static prefix: l6-macro-cards (work-level reference cards)
-  let l6MacroCardsBlock: ContextBlock | undefined;
-  if (macroCards.length > 0) {
-    const header = "【全书参考技法卡（参考机制，不复制）】";
-    const fitted = fitItemsByBudget(header, macroCards, formatReferenceCard, remaining);
-    if (fitted.lines.length > 0) {
-      l6MacroCardsBlock = makeBlock(
-        "l6-macro-cards",
-        6,
-        `${header}\n${fitted.lines.join("\n")}`,
-        false,
-        "全书参考技法卡（参考机制，不复制）",
-        { kind: "reference", ref: "macro-cards" },
-      );
-      remaining = Math.max(0, remaining - l6MacroCardsBlock.tokens);
-      includedCardIds.push(...fitted.kept.map((c) => c.id));
-    }
-    if (fitted.dropped > 0) {
-      omitted.push({
-        id: "l6-macro-cards",
-        why: `超出剩余预算，裁剪 ${fitted.dropped} 张全书参考卡`,
-      });
-    }
-  }
-
-  // 4. Dynamic L2 entities (direct + 1-hop related, with locked iron rules + normalized states)
+  // 3. Dynamic L2 entities allocated BEFORE L6 macro cards so cast canon is never starved
   let l2EntitiesBlock: ContextBlock | undefined;
   if (input.hits.length > 0) {
     const header = "【在场、关联与全局实体】";
@@ -137,6 +112,31 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
       omitted.push({
         id: "l2-entities",
         why: `超出剩余预算，裁剪 ${fitted.dropped} 条低权重实体`,
+      });
+    }
+  }
+
+  // 4. Static prefix: l6-macro-cards (work-level reference cards, still placed in prefix for cache)
+  let l6MacroCardsBlock: ContextBlock | undefined;
+  if (macroCards.length > 0) {
+    const header = "【全书参考技法卡（参考机制，不复制）】";
+    const fitted = fitItemsByBudget(header, macroCards, formatReferenceCard, remaining);
+    if (fitted.lines.length > 0) {
+      l6MacroCardsBlock = makeBlock(
+        "l6-macro-cards",
+        6,
+        `${header}\n${fitted.lines.join("\n")}`,
+        false,
+        "全书参考技法卡（参考机制，不复制）",
+        { kind: "reference", ref: "macro-cards" },
+      );
+      remaining = Math.max(0, remaining - l6MacroCardsBlock.tokens);
+      includedCardIds.push(...fitted.kept.map((c) => c.id));
+    }
+    if (fitted.dropped > 0) {
+      omitted.push({
+        id: "l6-macro-cards",
+        why: `超出剩余预算，裁剪 ${fitted.dropped} 张全书参考卡`,
       });
     }
   }

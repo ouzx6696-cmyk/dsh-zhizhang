@@ -209,6 +209,9 @@ export function filterLocatedIssues(
   for (const item of issues) {
     if (item.quote && (body.includes(item.quote) || hasNormalizedQuote(normBody, item.quote))) {
       kept.push(item);
+    } else if (item.omission === true && item.issue.trim() && item.fix.trim()) {
+      kept.push(item.quote ? { ...item, quote: "" } : item);
+      if (item.quote) notes.push(`遗漏类问题保留并清空无法定位引文：${item.quote}`);
     } else {
       notes.push(`已剔除不可定位引文：${item.quote || "(空)"}`);
     }

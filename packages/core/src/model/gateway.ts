@@ -19,6 +19,7 @@ export interface GatewayConfig {
   perRunConcurrency: number;
   roles: Record<string, RoleBinding>;
   requireExplicitBinding?: boolean;
+  cacheRetention?: "none" | "short" | "long";
 }
 
 interface Waiter {
@@ -36,6 +37,8 @@ export interface ModelGateway {
       runId: string;
       stage: string;
       signal: AbortSignal;
+      sessionId?: string;
+      cacheRetention?: "none" | "short" | "long";
       onDelta?: (delta: string) => void;
       onReset?: () => void;
     },
@@ -161,8 +164,9 @@ export function createModelGateway(
                 model: binding.model,
                 thinking: req.thinking ?? binding.thinking,
                 temperature: req.temperature ?? binding.temperature,
-                sessionId: req.sessionId ?? opts.runId,
-                cacheRetention: req.cacheRetention ?? "short",
+                sessionId: req.sessionId ?? opts.sessionId ?? opts.runId,
+                cacheRetention:
+                  req.cacheRetention ?? opts.cacheRetention ?? config.cacheRetention ?? "short",
               },
               opts.signal,
               (event) => {

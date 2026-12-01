@@ -22,19 +22,63 @@ function aborted(command: WorkbenchCommand): AppError {
 }
 
 export function createDesktopAdapter(transport: () => WorkbenchTransport): WorkbenchData {
+  function runWithSignal<T>(
+    promise: Promise<T>,
+    command: WorkbenchCommand,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) return Promise.reject(aborted(command));
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(aborted(command));
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (value) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (err: unknown) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(err);
+        },
+      );
+    });
+  }
+
+  function makeRead<K extends WorkbenchCommand>(command: K) {
+    const inflight = new Map<string, Promise<CommandResult<K>>>();
+    return (input: CommandInput<K>, { signal }: RequestOptions = {}): Promise<CommandResult<K>> => {
+      if (signal?.aborted) return Promise.reject(aborted(command));
+      const key = JSON.stringify(input);
+      let pending = inflight.get(key);
+      if (!pending) {
+        pending = transport()
+          .call(command, input)
+          .finally(() => {
+            if (inflight.get(key) === pending) inflight.delete(key);
+          });
+        inflight.set(key, pending);
+      }
+      return runWithSignal(pending, command, signal);
+    };
+  }
+
   async function call<K extends WorkbenchCommand>(
     command: K,
     input: CommandInput<K>,
     { signal }: RequestOptions = {},
   ): Promise<CommandResult<K>> {
     if (signal?.aborted) throw aborted(command);
-    const result = await transport().call(command, input);
-    if (signal?.aborted) throw aborted(command);
-    return result;
+    return runWithSignal(transport().call(command, input), command, signal);
   }
+
+  const readSnapshot = makeRead("fanqie.snapshot");
+  const readChapter = makeRead("fanqie.chapter.get");
+  const readArticles = makeRead("toutiao.articles");
+
   const fanqie: FanqieData = {
-    snapshot: (input, options) => call("fanqie.snapshot", input, options),
-    chapter: (input, options) => call("fanqie.chapter.get", input, options),
+    snapshot: readSnapshot,
+    chapter: readChapter,
     saveChapter: (input, options) => call("fanqie.chapter.save", input, options),
     finalizeChapter: (input, options) => call("fanqie.chapter.finalize", input, options),
     acceptCandidate: (input, options) => call("fanqie.candidate.accept", input, options),
@@ -42,7 +86,7 @@ export function createDesktopAdapter(transport: () => WorkbenchTransport): Workb
     exportBook: (input, options) => call("fanqie.book.export", input, options),
   };
   const toutiao: ToutiaoData = {
-    articles: (input, options) => call("toutiao.articles", input, options),
+    articles: readArticles,
     createArticle: (input, options) => call("toutiao.article.create", input, options),
     transitionArticle: (input, options) => call("toutiao.article.transition", input, options),
     deliverArticle: (input, options) => call("toutiao.article.deliver", input, options),

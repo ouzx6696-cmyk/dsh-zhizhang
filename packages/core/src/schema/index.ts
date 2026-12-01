@@ -19,3 +19,4 @@ export {
   type Parser,
 } from "./parse.js";
 export { parseJson } from "./json.js";
+export { parseModelJson } from "./model-json.js";

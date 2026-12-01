@@ -197,7 +197,7 @@
 
 /* —— 稿纸：不再是浮卡，正文直接落在纸面上 —— */
 .wb-manuscript {
-  max-width: min(100%, 720px);
+  max-width: min(100%, var(--zz-sheet-width));
   padding: 44px 32px 72px;
   border: 0;
   border-radius: 0;
