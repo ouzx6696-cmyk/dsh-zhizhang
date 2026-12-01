@@ -5,9 +5,9 @@ import { atomicWrite, readJson, sha256 } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { WORK_SCALES, type WorkScale } from "../domain/status.js";
 
-export const WORK_SCALES = ["short", "medium", "long"] as const;
-export type WorkScale = (typeof WORK_SCALES)[number];
+export { WORK_SCALES, type WorkScale };
 
 export const WorkMetaSchema = obj({
   format: formatTag,

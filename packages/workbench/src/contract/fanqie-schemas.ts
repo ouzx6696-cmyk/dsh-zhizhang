@@ -1,7 +1,7 @@
 import { AppError } from "@zhizhang/core/errors";
 import { arr, int, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
-import { WORK_SCALES } from "@zhizhang/fanqie/storage";
+import { WORK_SCALES } from "@zhizhang/fanqie/status";
 
 export const workGradeField = lit("economy", "standard", "premium");
 export const workScaleField = lit(...WORK_SCALES);
