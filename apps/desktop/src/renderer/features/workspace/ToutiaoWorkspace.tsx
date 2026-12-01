@@ -187,7 +187,7 @@ function DraftPanel({
       <div className="zz-writing-split__main">
         <section className="zz-draft" data-testid="draft-panel" aria-label={C.toutiao.draft}>
           {draft.status === "loading" ? (
-            <div className="wb-reader-body">
+            <div className="wb-reader-body" tabIndex={0}>
               <div className="wb-manuscript">
                 <Skeleton lines={8} />
               </div>
@@ -245,7 +245,7 @@ function DraftPanel({
                 </div>
               </header>
               {progress}
-              <div className="wb-reader-body" data-testid="draft-body">
+              <div className="wb-reader-body" tabIndex={0} data-testid="draft-body">
                 <Manuscript text={draft.body} title={shownTitle} emptyText={C.toutiao.draftEmpty} />
               </div>
               <footer className="wb-statusbar">
