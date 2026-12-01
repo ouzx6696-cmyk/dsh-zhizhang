@@ -36,6 +36,8 @@ const keyOf = (target: Target) => `${target.mode}:${path.resolve(target.path)}`;
 
 export function createSessionManager(deps: SessionDeps) {
   const states = new Map<string, TargetState>();
+  const pendingStops = new Set<string>();
+  const pendingSetups = new Map<string, Promise<unknown>>();
   const serial = createSerialRunner();
   let idCounter = 0;
   const nextId = (prefix: string) => {
@@ -176,9 +178,11 @@ export function createSessionManager(deps: SessionDeps) {
     },
 
     async send(target: Target, send: SessionSend): Promise<{ conversationId: string }> {
-      return serial(keyOf(target), async () => {
-        const text = send.text.trim();
-        if (!text) throw new AppError("input.invalid", "消息不能为空", { field: "text" });
+      const text = send.text.trim();
+      if (!text) throw new AppError("input.invalid", "消息不能为空", { field: "text" });
+      const key = keyOf(target);
+      pendingStops.delete(key);
+      const setup = serial(key, async () => {
         const state = await stateFor(target);
         if (state.busy)
           throw new AppError("gate.denied", "助手正在回复，请稍候或先停止", { busy: true });
@@ -193,18 +197,32 @@ export function createSessionManager(deps: SessionDeps) {
         });
         conv.updated = deps.clock.iso();
         await deps.store.save(conv);
+        if (pendingStops.delete(key)) {
+          emit(state, { type: "end", reason: "cancelled" });
+          setBusy(state, false);
+          return { conversationId: conv.id };
+        }
         const controller = new AbortController();
         state.controller = controller;
         setBusy(state, true);
         state.pending = runTurn(state, send, controller.signal);
         return { conversationId: conv.id };
       });
+      pendingSetups.set(key, setup);
+      try {
+        return await setup;
+      } finally {
+        if (pendingSetups.get(key) === setup) pendingSetups.delete(key);
+      }
     },
 
     async stop(target: Target): Promise<void> {
-      const state = states.get(keyOf(target));
+      const key = keyOf(target);
+      if (pendingSetups.has(key)) pendingStops.add(key);
+      const state = states.get(key);
       state?.controller?.abort();
-      await state?.pending;
+      await pendingSetups.get(key)?.catch(() => undefined);
+      await states.get(key)?.pending;
     },
 
     async list(target: Target): Promise<ConversationItem[]> {

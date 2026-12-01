@@ -367,4 +367,99 @@ describe("PI 内核适配与会话集成", () => {
       await manager.dispose();
     });
   });
+
+  it("stop cancels an in-flight send before store.save resolves and clears running state", async () => {
+    const { createSessionManager, createConversationStore, createModelGateway, AppError } =
+      await desktop();
+    const clock = createFakeClock(Date.UTC(2026, 4, 15, 13, 0, 0));
+    const events = [];
+    let releaseSave;
+    let saveDelayNext = false;
+    let portCalls = 0;
+
+    await withTempDir("zz-stop-race-", async (convDir) => {
+      const innerStore = createConversationStore(convDir, clock);
+      const store = {
+        ...innerStore,
+        async save(conv) {
+          await innerStore.save(conv);
+          if (saveDelayNext) {
+            await new Promise((resolve) => {
+              releaseSave = resolve;
+            });
+          }
+        },
+      };
+      const gw = createModelGateway(
+        {
+          async stream() {
+            return { text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 };
+          },
+        },
+        { globalConcurrency: 2, perRunConcurrency: 2, roles: {} },
+        clock,
+      );
+      const assistantPort = {
+        async turn(_req, signal) {
+          portCalls += 1;
+          return await new Promise((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => reject(new AppError("run.stopped", "cancelled")),
+              {
+                once: true,
+              },
+            );
+          });
+        },
+      };
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => assistantPort,
+        binding: () => ({
+          connection: "conn-1",
+          model: "claude-sonnet",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        tools: () => [],
+        toolCtx: () => ({}),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "",
+        readonly: () => false,
+        title: async () => "测试长篇",
+        emit: (ev) => events.push(ev),
+      });
+
+      await manager.view(TARGET);
+      saveDelayNext = true;
+      const sendPromise = manager.send(TARGET, { text: "E2E-HOLD" });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const stopPromise = manager.stop(TARGET);
+      releaseSave();
+      await Promise.all([sendPromise, stopPromise]);
+
+      assert.equal(portCalls, 0);
+      assert.deepEqual(manager.running(), []);
+      assert.ok(
+        events.some(
+          (e) => e.kind === "session" && e.event.type === "end" && e.event.reason === "cancelled",
+        ),
+      );
+      assert.ok(
+        events.some((e) => e.kind === "session" && e.event.type === "busy" && !e.event.busy),
+      );
+
+      saveDelayNext = false;
+      const secondSend = await manager.send(TARGET, { text: "E2E-HOLD-2" });
+      assert.ok(secondSend.conversationId);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      await manager.stop(TARGET);
+      assert.equal(portCalls, 1);
+      assert.deepEqual(manager.running(), []);
+      await manager.dispose();
+    });
+  });
 });
