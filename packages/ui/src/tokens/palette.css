@@ -55,26 +55,26 @@
   --zz-raw-night-sheet-edge: rgba(255, 250, 240, 0.07);
 
   /* 语义状态色：一种颜色一种意思（赭橙=裁决，蓝=运行，绿=完成/新增，红=错误/删除，琥珀=留意） */
-  --zz-raw-decide-day: #c2410c;
-  --zz-raw-decide-day-hover: #a8380a;
+  --zz-raw-decide-day: #9f3408;
+  --zz-raw-decide-day-hover: #862b06;
   --zz-raw-decide-day-ink: #ffffff;
   --zz-raw-decide-night: #f0874a;
   --zz-raw-decide-night-hover: #f59c66;
   --zz-raw-decide-night-ink: #171614;
 
-  --zz-raw-run-day: #3b6fb6;
+  --zz-raw-run-day: #28589a;
   --zz-raw-run-night: #7fa8e0;
 
-  --zz-raw-ok-day: #3f7d4e;
+  --zz-raw-ok-day: #2b6439;
   --zz-raw-ok-night: #7cc08b;
 
-  --zz-raw-bad-day: #c0392b;
+  --zz-raw-bad-day: #a32b20;
   --zz-raw-bad-night: #ec8b7e;
 
-  --zz-raw-warn-day: #945f12;
+  --zz-raw-warn-day: #7a4c0c;
   --zz-raw-warn-night: #e3b65f;
 
-  --zz-raw-highlight-day: #3b6fb6;
+  --zz-raw-highlight-day: #28589a;
   --zz-raw-highlight-night: #7fa8e0;
 
   /* 作品封面书脊与按钮微光（原始值仅集中于此） */

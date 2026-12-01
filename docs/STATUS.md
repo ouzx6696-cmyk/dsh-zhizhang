@@ -15,6 +15,8 @@
 | 自动化测试（Node） | `npm test` | 通过（`13` 份聚合套件：单元测试 `7` 份 + 引擎集成测试 `6` 份，共 `96` 项测试，`0` 失败） |
 | Web 预览与全仓构建 | `npm run build` | 通过（全仓 TS 包 + `apps/desktop/out/web` + `apps/desktop/out/server`） |
 | Electron 桌面端构建与暂存 | `npm run desktop:build` | 通过（主进程 + 预加载 + 渲染层 + 离线字体与写作资源暂存） |
+| Electron 桌面端 E2E + 无障碍 | `npm run test:e2e` | 通过（`6/6` 用例全绿，含 `@axe-core/playwright` 主工作区 zero critical/serious 违规） |
+| Windows 原生打包与启动烟雾 | `npm run release:verify` | 通过（`electron-builder` NSIS/ZIP 生成、`latest.yml`/ZIP 内容核对、`scripts/check-desktop-package.mjs` Fuse 与打包启动烟雾通过） |
 
 ## 2. 架构守卫基线
 
@@ -45,6 +47,5 @@
   - `package`（Windows，master / tag / 手动 / workflow_call）：需 `check`、`test`、`e2e` 全部通过后执行 `electron-builder` NSIS/ZIP 打包、`RELEASE-CONDITIONS.json` 记录、`check-desktop-package.mjs` 启动烟雾验证与 `SHA256SUMS` 生成
 - **远端发版链路（`.github/workflows/release.yml`）**：
   - 推送 `v*` 标签或手动调度后只读调用 `ci.yml`，校验构建产物签名、版本与 `CHANGELOG.md` 变更摘要并发布 GitHub Release
-- **受本地环境限制、交由远端 Runner 或真实 API 验证**：
-  - Windows 原生 Electron E2E（`npm run test:e2e`，因当前环境无预下载 Electron 二进制）与安装包交付校验（`npm run release:verify`）
+- **受外部 API 环境限制的验证项**：
   - 真实付费模型端到端成稿对比基准（自动化测试全程使用 `fake-port.mjs` 与 `clock.mjs` 确定性本地桩）

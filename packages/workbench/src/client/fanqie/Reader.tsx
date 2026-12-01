@@ -123,7 +123,7 @@ export function Reader({
       {state.chapter.status === "error" ? (
         <Callout tone="danger">{state.chapter.error || W.reader.loadFailed}</Callout>
       ) : null}
-      <div className="wb-reader-body" ref={reading.body} data-testid="chapter-body">
+      <div className="wb-reader-body" ref={reading.body} tabIndex={0} data-testid="chapter-body">
         {state.chapter.status === "loading" ? (
           <div className="wb-manuscript">
             <Skeleton lines={10} />

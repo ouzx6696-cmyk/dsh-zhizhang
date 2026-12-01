@@ -209,9 +209,11 @@ export function CommandPalette() {
         <ul className="zz-palette__list" role="listbox" aria-label={C.palette.label}>
           {items.length ? (
             items.slice(0, 14).map((item, idx) => (
-              <li key={item.id} role="option" aria-selected={idx === safeIndex}>
+              <li key={item.id} role="none">
                 <button
                   type="button"
+                  role="option"
+                  aria-selected={idx === safeIndex}
                   className="zz-palette__item"
                   data-active={idx === safeIndex}
                   data-testid={`palette-item-${item.id}`}
@@ -225,7 +227,9 @@ export function CommandPalette() {
               </li>
             ))
           ) : (
-            <li className="zz-palette__empty">{C.palette.empty}</li>
+            <li className="zz-palette__empty" role="presentation">
+              {C.palette.empty}
+            </li>
           )}
         </ul>
         <footer className="zz-palette__foot">{C.palette.shortcutHint}</footer>
