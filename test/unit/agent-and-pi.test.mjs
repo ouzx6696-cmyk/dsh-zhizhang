@@ -373,7 +373,15 @@ describe("PI 内核适配与会话集成", () => {
       await desktop();
     const clock = createFakeClock(Date.UTC(2026, 4, 15, 13, 0, 0));
     const events = [];
-    let releaseSave;
+    let releaseSave = () => {};
+    let markSaveBlocked = () => {};
+    const saveBlocked = new Promise((resolve) => {
+      markSaveBlocked = resolve;
+    });
+    let markTurnStarted = () => {};
+    const turnStarted = new Promise((resolve) => {
+      markTurnStarted = resolve;
+    });
     let saveDelayNext = false;
     let portCalls = 0;
 
@@ -386,6 +394,7 @@ describe("PI 内核适配与会话集成", () => {
           if (saveDelayNext) {
             await new Promise((resolve) => {
               releaseSave = resolve;
+              markSaveBlocked();
             });
           }
         },
@@ -402,6 +411,7 @@ describe("PI 内核适配与会话集成", () => {
       const assistantPort = {
         async turn(_req, signal) {
           portCalls += 1;
+          markTurnStarted();
           return await new Promise((_resolve, reject) => {
             signal.addEventListener(
               "abort",
@@ -436,7 +446,7 @@ describe("PI 内核适配与会话集成", () => {
       await manager.view(TARGET);
       saveDelayNext = true;
       const sendPromise = manager.send(TARGET, { text: "E2E-HOLD" });
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await saveBlocked;
       const stopPromise = manager.stop(TARGET);
       releaseSave();
       await Promise.all([sendPromise, stopPromise]);
@@ -455,7 +465,7 @@ describe("PI 内核适配与会话集成", () => {
       saveDelayNext = false;
       const secondSend = await manager.send(TARGET, { text: "E2E-HOLD-2" });
       assert.ok(secondSend.conversationId);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await turnStarted;
       await manager.stop(TARGET);
       assert.equal(portCalls, 1);
       assert.deepEqual(manager.running(), []);
