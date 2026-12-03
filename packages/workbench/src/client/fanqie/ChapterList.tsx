@@ -56,8 +56,27 @@ export function ChapterList({ chapters, selectedId, awaitingIds, onSelect }: Cha
   if (!chapters.length) {
     return <Empty title={W.list.empty} hint={W.list.emptyHint} icon="book" />;
   }
+  const onListKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (!chapters.length) return;
+    const idx = chapters.findIndex((c) => c.id === selectedId);
+    let nextIdx = -1;
+    if (event.key === "ArrowDown") nextIdx = Math.min(chapters.length - 1, idx + 1);
+    else if (event.key === "ArrowUp") nextIdx = Math.max(0, idx <= 0 ? 0 : idx - 1);
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = chapters.length - 1;
+    if (nextIdx >= 0 && nextIdx !== idx) {
+      event.preventDefault();
+      onSelect(chapters[nextIdx].id);
+    }
+  };
   return (
-    <ul className="wb-list" role="listbox" aria-label={W.list.chapters} data-testid="chapter-list">
+    <ul
+      className="wb-list"
+      role="listbox"
+      aria-label={W.list.chapters}
+      data-testid="chapter-list"
+      onKeyDown={onListKeyDown}
+    >
       {chapters.map((ch, index) => (
         <ChapterRow
           key={ch.id}

@@ -100,14 +100,18 @@ const READ_ARGS = {
   fanqie_read_planning: { scope: "outline" },
 };
 
-test("助手工具只读或发起：番茄 10–28 个工具，没有任何写正文/写候选/写设定集的工具", async () => {
+test("助手工具只读、提案或发起：番茄 10–32 个工具，没有任何直接写正文/写候选/写设定集的工具", async () => {
   const { workPath } = await fanqieWork();
   const tools = desk.fanqieModule.tools("assistant", { mode: "fanqie", path: workPath });
-  assert.ok(tools.length >= 10 && tools.length <= 28, `tool count ${tools.length}`);
+  assert.ok(tools.length >= 10 && tools.length <= 32, `tool count ${tools.length}`);
   const startOrOpen = tools.filter((t) => /_(start|open)_/.test(t.name));
   for (const tool of tools) {
     assert.deepEqual(tool.roles, ["assistant"]);
-    if (!/_(start|open)_/.test(tool.name)) assert.doesNotMatch(tool.name, WRITE_VERBS, tool.name);
+    if (/_propose_/.test(tool.name)) {
+      assert.equal(tool.readonly, true, `proposal tool must be readonly: ${tool.name}`);
+    } else if (!/_(start|open)_/.test(tool.name)) {
+      assert.doesNotMatch(tool.name, WRITE_VERBS, tool.name);
+    }
   }
   assert.ok(startOrOpen.length >= 4);
   assert.deepEqual(desk.fanqieModule.tools("writer", { mode: "fanqie", path: workPath }), []);
@@ -337,7 +341,11 @@ test("头条助手工具：读状态/草稿/来源，发起文章流水线时带
   const tools = desk.toutiaoModule.tools("assistant", { mode: "toutiao", path: articleDir });
   assert.ok(tools.length >= 10 && tools.length <= 14, `tool count ${tools.length}`);
   for (const tool of tools) {
-    if (!/_(start|open)_/.test(tool.name)) assert.doesNotMatch(tool.name, WRITE_VERBS, tool.name);
+    if (/_propose_/.test(tool.name)) {
+      assert.equal(tool.readonly, true, `proposal tool must be readonly: ${tool.name}`);
+    } else if (!/_(start|open)_/.test(tool.name)) {
+      assert.doesNotMatch(tool.name, WRITE_VERBS, tool.name);
+    }
   }
   const before = await treeHash(articleDir);
   const { host, calls } = hostRecorder();

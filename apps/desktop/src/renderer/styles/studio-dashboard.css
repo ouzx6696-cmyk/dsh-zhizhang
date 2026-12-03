@@ -1,6 +1,6 @@
-/* Studio 顶部 D3 仪表盘。仅使用 --zz-* 令牌。 */
+/* Studio 顶部原生 SVG 仪表盘。仅使用 --zz-* 令牌。 */
 
-/* —— Studio D3 仪表盘 —— */
+/* —— Studio 原生 SVG 仪表盘 —— */
 .zz-studio-dash {
   flex: none;
   margin: var(--zz-space-2) var(--zz-space-6) 0;

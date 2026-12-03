@@ -23,16 +23,29 @@ if (allTests.length === 0) {
   process.exit(1);
 }
 
+const wantCoverage = process.argv.includes("--coverage") || process.env.ZHIZHANG_COVERAGE === "1";
+
 console.log(
-  `运行自动化测试：单元测试 ${unitTests.length} 份，引擎集成测试 ${engineTests.length} 份`,
+  `运行自动化测试：单元测试 ${unitTests.length} 份，引擎集成测试 ${engineTests.length} 份${wantCoverage ? "（开启 V8 覆盖率）" : ""}`,
 );
 
-const cacheParent = path.join(ROOT, "apps", "desktop", "node_modules", ".cache");
+const cacheParent = path.join(ROOT, ".cache", "zhizhang-test");
 fs.mkdirSync(cacheParent, { recursive: true });
 const sharedCacheDir = fs.mkdtempSync(path.join(cacheParent, "run-"));
 let exitCode;
 try {
-  const res = spawnSync(process.execPath, ["--test", ...allTests], {
+  const nodeArgs = [
+    "--test",
+    ...(wantCoverage
+      ? [
+          "--experimental-test-coverage",
+          "--test-coverage-exclude=test/**",
+          "--test-coverage-exclude=**/node_modules/**",
+        ]
+      : []),
+    ...allTests,
+  ];
+  const res = spawnSync(process.execPath, nodeArgs, {
     cwd: ROOT,
     stdio: "inherit",
     env: { ...process.env, ZHIZHANG_TEST_CACHE: sharedCacheDir },

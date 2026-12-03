@@ -98,7 +98,7 @@ export async function readJsonBody(
   maxBytes: number = MAX_BODY_BYTES,
 ): Promise<unknown> {
   const contentType = req.headers["content-type"] ?? "";
-  if (contentType && !contentType.toLowerCase().includes("application/json")) {
+  if (!contentType.toLowerCase().includes("application/json")) {
     throw new AppError("ipc.invalid_args", "RPC 请求须使用 application/json");
   }
   const chunks: Buffer[] = [];

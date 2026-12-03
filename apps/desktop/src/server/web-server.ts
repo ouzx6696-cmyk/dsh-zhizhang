@@ -3,6 +3,7 @@
  * 复用 apps/desktop 的共享组合根（createAppRuntime）与传输无关 RPC 分发器（createRpcHandlers），
  * 在 0.0.0.0:3000 提供 /api/health、/api/rpc/:channel、/api/events、/api/exports/:file 与静态/开发前端资源。
  */
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
@@ -106,7 +107,8 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     async pickSave(defaultName, extension) {
       await fs.mkdir(exportDir, { recursive: true });
       const safe = defaultName.replace(/[\\/:*?"<>|]/g, "_") || "export";
-      return path.join(exportDir, `${safe}.${extension}`);
+      const nonce = crypto.randomBytes(4).toString("hex");
+      return path.join(exportDir, `${safe}-${nonce}.${extension}`);
     },
     async openTextFile() {
       return null;
@@ -201,7 +203,11 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
             });
             return;
           }
-          const ip = req.socket.remoteAddress ?? "unknown";
+          const forwarded =
+            process.env.ZHIZHANG_TRUST_PROXY === "1" ? req.headers["x-forwarded-for"] : undefined;
+          const forwardedIp =
+            typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : undefined;
+          const ip = forwardedIp || req.socket.remoteAddress || "unknown";
           const now = Date.now();
           if (loginLimiter.isBlocked(ip, now)) {
             sendJson(res, 429, {
@@ -359,8 +365,19 @@ const isEntrypoint =
 
 if (isEntrypoint) {
   startWebPreviewServer()
-    .then(({ host, port }) => {
+    .then(({ host, port, close }) => {
       console.log(`织章 Web 预览已就绪：http://${host}:${port}`);
+      let shuttingDown = false;
+      const shutdown = (signal: string) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log(`收到 ${signal}，正在安全关闭织章 Web 预览…`);
+        void close()
+          .catch((err: unknown) => console.error("关闭 Web 预览时出错：", err))
+          .finally(() => process.exit(0));
+      };
+      process.on("SIGINT", () => shutdown("SIGINT"));
+      process.on("SIGTERM", () => shutdown("SIGTERM"));
     })
     .catch((err: unknown) => {
       console.error("织章 Web 预览启动失败：", err);

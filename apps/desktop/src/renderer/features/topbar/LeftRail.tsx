@@ -59,11 +59,19 @@ export function LeftRail() {
   const mode = selected?.target.mode ?? "fanqie";
   const inStudio = Boolean(selected && view !== "hub" && view !== "warehouse");
   const theme = settings?.appearance.theme ?? "light";
-  const isDark =
-    theme === "dark" ||
-    (theme === "system" &&
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const [sysDark, setSysDark] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setSysDark(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const isDark = theme === "dark" || (theme === "system" && sysDark);
 
   useEffect(() => {
     document.title = awaiting ? `${C.topbar.awaitingPrefix}${COPY["app.name"]}` : COPY["app.name"];

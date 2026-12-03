@@ -227,6 +227,32 @@
 }
 
 @media (max-width: 960px) {
+  .zz-desktop {
+    grid-template-columns: 192px minmax(0, 1fr);
+  }
+
+  .zz-desktop[data-zen="on"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .zz-studio[data-dock="open"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .zz-studio__dock {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--zz-z-popover);
+    width: min(344px, 86vw);
+    box-shadow: var(--zz-paper-shadow);
+  }
+
+  .zz-dock-handle {
+    display: none;
+  }
+
   .zz-writing-split[data-split="on"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) 240px;

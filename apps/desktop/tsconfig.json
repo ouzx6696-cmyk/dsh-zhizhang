@@ -9,7 +9,9 @@
     "allowJs": true,
     "checkJs": false,
     "jsx": "react-jsx",
-    "noEmit": true
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "../../.cache/desktop.tsbuildinfo"
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

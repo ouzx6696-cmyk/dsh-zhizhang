@@ -17,4 +17,8 @@ export interface ModeModule<M extends string = string> {
   pipelines: Record<string, PipelineDefinition<unknown, unknown>>;
   tools(role: Role, target: ModeTarget): ToolDefinition[];
   profiles: { mode: M; defaultId: string };
+  /** 助手系统提示词中的模式专属规则段（由各领域包自声明，宿主零硬编码）。 */
+  assistantPromptRules?: readonly string[];
+  /** 解析目标自身绑定的方法方案 ID（缺省回退至模式全局方案）。 */
+  resolveProfileId?(target: ModeTarget): Promise<string | undefined>;
 }

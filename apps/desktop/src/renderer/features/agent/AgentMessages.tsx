@@ -3,11 +3,14 @@ import { ArrowRight, BookOpen, ShieldCheck, Sparkles, Wrench } from "lucide-reac
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { ChatMessage, ResultCard, ToolCallView } from "../../../shared/types";
+import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
+import { useChat } from "../../state/chatStore";
 import { openPipeline, select } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
+import { ProposalCard } from "./ProposalCard";
 
 interface ChapterLike {
   readonly id: string;
@@ -152,15 +155,18 @@ function ToolEvidence({ tools }: { tools: readonly ToolCallView[] }) {
 }
 
 const MessageItem = React.memo(function MessageItem({
+  target,
   message,
   chapters,
   onContinuityAudit,
 }: {
+  target: Target;
   message: ChatMessage;
   chapters: readonly ChapterLike[];
   onContinuityAudit?: () => void;
 }) {
   const tools = message.tools ?? [];
+  const proposals = message.proposals ?? [];
   const citation =
     message.role === "assistant" && message.text ? extractCitation(message.text, chapters) : null;
   return (
@@ -174,21 +180,35 @@ const MessageItem = React.memo(function MessageItem({
           <p className="zz-message__text">{message.text}</p>
         )
       ) : null}
+      {proposals.map((proposal) => (
+        <ProposalCard key={proposal.id} target={target} proposal={proposal} />
+      ))}
       {citation ? <CitationCard match={citation} onContinuityAudit={onContinuityAudit} /> : null}
       {message.result ? <ResultButton card={message.result} /> : null}
     </li>
   );
 });
 
+/** 独立的流式气泡叶组件：直接订阅 chatStore 流式增量，避免整张 AgentPanel 按帧重渲染。 */
+function AgentStreamBubble() {
+  const stream = useChat((c) => c.stream);
+  const thinkingStream = useChat((c) => c.thinkingStream);
+  if (!stream && !thinkingStream) return null;
+  return (
+    <li className="zz-message" data-role="assistant" data-testid="agent-stream">
+      {thinkingStream ? <ThinkingBlock text={thinkingStream} live /> : null}
+      {stream ? <Rich text={stream} /> : null}
+    </li>
+  );
+}
+
 export function AgentMessages({
+  target,
   messages,
-  stream,
-  thinkingStream = "",
   onContinuityAudit,
 }: {
+  target: Target;
   messages: ChatMessage[];
-  stream: string;
-  thinkingStream?: string;
   onContinuityAudit?: () => void;
 }) {
   const chapters = useDesktop((s) => s.chapters);
@@ -197,17 +217,13 @@ export function AgentMessages({
       {messages.map((message) => (
         <MessageItem
           key={message.id}
+          target={target}
           message={message}
           chapters={chapters}
           onContinuityAudit={onContinuityAudit}
         />
       ))}
-      {stream || thinkingStream ? (
-        <li className="zz-message" data-role="assistant" data-testid="agent-stream">
-          {thinkingStream ? <ThinkingBlock text={thinkingStream} live /> : null}
-          {stream ? <Rich text={stream} /> : null}
-        </li>
-      ) : null}
+      <AgentStreamBubble />
     </ol>
   );
 }

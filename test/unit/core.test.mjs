@@ -849,100 +849,185 @@ test("executePipeline 保持 L6 静态 system 不变、将阶段方法放入 use
     assert.ok(seen[0].sessionId.startsWith("work:fanqie:"));
     assert.ok(seen[0].sessionId.length <= 64);
   });
+});
 
-  test("Wave 2: overlay profiles inherit parent files/stageMap, reject cycles, validate stage-map.json, and calibrate model tokens", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zz-overlay-"));
-    try {
-      const builtinDir = path.join(dir, "builtin");
-      const userDir = path.join(dir, "user");
-      await fs.mkdir(path.join(builtinDir, "default"), { recursive: true });
-      await fs.mkdir(path.join(userDir, "fanqie", "custom-ov"), { recursive: true });
-      await fs.mkdir(path.join(userDir, "fanqie", "cyc-a"), { recursive: true });
-      await fs.mkdir(path.join(userDir, "fanqie", "cyc-b"), { recursive: true });
+test("Wave 2: overlay profiles inherit parent files/stageMap, reject cycles, validate stage-map.json, and calibrate model tokens", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zz-overlay-"));
+  try {
+    const builtinDir = path.join(dir, "builtin");
+    const userDir = path.join(dir, "user");
+    await fs.mkdir(path.join(builtinDir, "default"), { recursive: true });
+    await fs.mkdir(path.join(userDir, "fanqie", "custom-ov"), { recursive: true });
+    await fs.mkdir(path.join(userDir, "fanqie", "cyc-a"), { recursive: true });
+    await fs.mkdir(path.join(userDir, "fanqie", "cyc-b"), { recursive: true });
 
-      await fs.writeFile(
-        path.join(builtinDir, "default", "profile.json"),
-        JSON.stringify({ name: "默认" }),
-      );
-      await fs.writeFile(
-        path.join(builtinDir, "default", "base.md"),
-        "# 基石\n\n## 一、基节\n原文内容\n",
-      );
-      await fs.writeFile(
-        path.join(builtinDir, "default", "extra.md"),
-        "# 扩展\n\n## 唯一\n未修改保留\n",
-      );
-      await fs.writeFile(
-        path.join(builtinDir, "default", "stage-map.json"),
-        JSON.stringify({
-          s1: { take: [{ file: "base.md", sections: ["一、基节"] }, { file: "extra.md" }] },
-        }),
-      );
-      await fs.writeFile(
-        path.join(userDir, "fanqie", "custom-ov", "profile.json"),
-        JSON.stringify({ name: "轻覆盖", extends: "default" }),
-      );
-      await fs.writeFile(
-        path.join(userDir, "fanqie", "custom-ov", "base.md"),
-        "# 基石\n\n## 一、基节\n覆盖内容\n",
-      );
+    await fs.writeFile(
+      path.join(builtinDir, "default", "profile.json"),
+      JSON.stringify({ name: "默认" }),
+    );
+    await fs.writeFile(
+      path.join(builtinDir, "default", "base.md"),
+      "# 基石\n\n## 一、基节\n原文内容\n",
+    );
+    await fs.writeFile(
+      path.join(builtinDir, "default", "extra.md"),
+      "# 扩展\n\n## 唯一\n未修改保留\n",
+    );
+    await fs.writeFile(
+      path.join(builtinDir, "default", "stage-map.json"),
+      JSON.stringify({
+        s1: { take: [{ file: "base.md", sections: ["一、基节"] }, { file: "extra.md" }] },
+      }),
+    );
+    await fs.writeFile(
+      path.join(userDir, "fanqie", "custom-ov", "profile.json"),
+      JSON.stringify({ name: "轻覆盖", extends: "default" }),
+    );
+    await fs.writeFile(
+      path.join(userDir, "fanqie", "custom-ov", "base.md"),
+      "# 基石\n\n## 一、基节\n覆盖内容\n",
+    );
 
-      invalidateProfileCache();
-      const prof = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
-      const resolved = methodFor(prof, "s1");
-      assert.ok(resolved.text.includes("覆盖内容"));
-      assert.ok(resolved.text.includes("未修改保留"));
+    invalidateProfileCache();
+    const prof = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
+    const resolved = methodFor(prof, "s1");
+    assert.ok(resolved.text.includes("覆盖内容"));
+    assert.ok(resolved.text.includes("未修改保留"));
 
-      const badMap = validateStageMapJson(
-        JSON.stringify({ s1: { take: [{ file: "base.md", sections: ["不存在标题"] }] } }),
-        prof.files,
-      );
-      assert.equal(badMap.ok, false);
-      assert.equal(validateStageMapJson(JSON.stringify(prof.stageMap), prof.files).ok, true);
+    const badMap = validateStageMapJson(
+      JSON.stringify({ s1: { take: [{ file: "base.md", sections: ["不存在标题"] }] } }),
+      prof.files,
+    );
+    assert.equal(badMap.ok, false);
+    assert.equal(validateStageMapJson(JSON.stringify(prof.stageMap), prof.files).ok, true);
 
-      // Wave 4: stage-map.json append inheritance merges onto parent take
-      await fs.writeFile(
-        path.join(userDir, "fanqie", "custom-ov", "addon.md"),
-        "# 叠加\n\n## 一、附加细则\n风格叠加细则内容\n",
-      );
-      await fs.writeFile(
-        path.join(userDir, "fanqie", "custom-ov", "stage-map.json"),
-        JSON.stringify({
-          s1: { append: [{ file: "addon.md", sections: ["一、附加细则"], maxChars: 600 }] },
-        }),
-      );
-      invalidateProfileCache();
-      const profAppend = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
-      const resolvedAppend = methodFor(profAppend, "s1");
-      assert.ok(resolvedAppend.text.includes("覆盖内容"));
-      assert.ok(resolvedAppend.text.includes("风格叠加细则内容"));
-      assert.equal(
-        validateStageMapJson(
-          JSON.stringify({ s1: { append: [{ file: "addon.md", sections: ["一、附加细则"] }] } }),
-          profAppend.files,
-        ).ok,
-        true,
-      );
-      assert.equal(validateStageMapJson(JSON.stringify({ s1: {} }), profAppend.files).ok, false);
+    // Wave 4: stage-map.json append inheritance merges onto parent take
+    await fs.writeFile(
+      path.join(userDir, "fanqie", "custom-ov", "addon.md"),
+      "# 叠加\n\n## 一、附加细则\n风格叠加细则内容\n",
+    );
+    await fs.writeFile(
+      path.join(userDir, "fanqie", "custom-ov", "stage-map.json"),
+      JSON.stringify({
+        s1: { append: [{ file: "addon.md", sections: ["一、附加细则"], maxChars: 600 }] },
+      }),
+    );
+    invalidateProfileCache();
+    const profAppend = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
+    const resolvedAppend = methodFor(profAppend, "s1");
+    assert.ok(resolvedAppend.text.includes("覆盖内容"));
+    assert.ok(resolvedAppend.text.includes("风格叠加细则内容"));
+    assert.equal(
+      validateStageMapJson(
+        JSON.stringify({ s1: { append: [{ file: "addon.md", sections: ["一、附加细则"] }] } }),
+        profAppend.files,
+      ).ok,
+      true,
+    );
+    assert.equal(validateStageMapJson(JSON.stringify({ s1: {} }), profAppend.files).ok, false);
 
-      await fs.writeFile(
-        path.join(userDir, "fanqie", "cyc-a", "profile.json"),
-        JSON.stringify({ extends: "cyc-b" }),
-      );
-      await fs.writeFile(
-        path.join(userDir, "fanqie", "cyc-b", "profile.json"),
-        JSON.stringify({ extends: "cyc-a" }),
-      );
-      await assert.rejects(
-        () => loadProfile("fanqie", "cyc-a", { builtinDir, userDir }),
-        (e) => isAppError(e, "storage.format_unsupported"),
-      );
+    await fs.writeFile(
+      path.join(userDir, "fanqie", "cyc-a", "profile.json"),
+      JSON.stringify({ extends: "cyc-b" }),
+    );
+    await fs.writeFile(
+      path.join(userDir, "fanqie", "cyc-b", "profile.json"),
+      JSON.stringify({ extends: "cyc-a" }),
+    );
+    await assert.rejects(
+      () => loadProfile("fanqie", "cyc-a", { builtinDir, userDir }),
+      (e) => isAppError(e, "storage.format_unsupported"),
+    );
 
-      const sampleCjk = "沈砚推开账房铁门核对昨夜票据。".repeat(4);
-      assert.ok(estimateTokensRaw(sampleCjk, "deepseek-chat") < estimateTokensRaw(sampleCjk));
-      assert.ok(estimateTokensRaw(sampleCjk, "claude-3-7-sonnet") > estimateTokensRaw(sampleCjk));
-    } finally {
-      await fs.rm(dir, { recursive: true, force: true });
-    }
+    const sampleCjk = "沈砚推开账房铁门核对昨夜票据。".repeat(4);
+    assert.ok(estimateTokensRaw(sampleCjk, "deepseek-chat") < estimateTokensRaw(sampleCjk));
+    assert.ok(estimateTokensRaw(sampleCjk, "claude-3-7-sonnet") > estimateTokensRaw(sampleCjk));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("createWatchdog, withRetry, and clearStaleLock(samePidLeaked) enforce timeout, retry, and orphan recovery", async () => {
+  const { createWatchdog } = await importTs("packages/core/src/model/watchdog.ts");
+  const { withRetry } = await importTs("packages/core/src/model/retry.ts");
+  const { inspectStaleLocks, clearStaleLock } = await importTs(
+    "packages/core/src/lock/write-lock.ts",
+  );
+  const os = await import("node:os");
+
+  // 1. Watchdog: poke extends deadline; stall aborts with model.stalled; parent abort propagates
+  const p1 = new AbortController();
+  const wd1 = createWatchdog(p1.signal, 30, 30);
+  assert.equal(wd1.hasSeenFirst(), false);
+  wd1.poke();
+  assert.equal(wd1.hasSeenFirst(), true);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(wd1.signal.aborted, true);
+  assert.equal(wd1.signal.reason?.code, "model.stalled");
+  wd1.dispose();
+
+  const p2 = new AbortController();
+  const wd2 = createWatchdog(p2.signal, 5000, 5000);
+  p2.abort();
+  assert.equal(wd2.signal.aborted, true);
+  assert.equal(classify(wd2.signal.reason).code, "run.stopped");
+  wd2.dispose();
+
+  // 2. withRetry: retries retryable errors, calls onReset, stops on non-retryable
+  const clock = createFakeClock(1000);
+  let attempts = 0;
+  let resets = 0;
+  const val = await withRetry(
+    async () => {
+      attempts += 1;
+      if (attempts < 3) throw new AppError("model.rate_limited", "限流");
+      return "ok";
+    },
+    clock,
+    new AbortController().signal,
+    0,
+    () => {
+      resets += 1;
+    },
+  );
+  assert.equal(val, "ok");
+  assert.equal(attempts, 3);
+  assert.equal(resets, 2);
+
+  await assert.rejects(
+    () =>
+      withRetry(
+        async () => {
+          throw new AppError("input.invalid", "不重试");
+        },
+        clock,
+        new AbortController().signal,
+        0,
+      ),
+    (e) => isAppError(e, "input.invalid"),
+  );
+
+  // 3. clearStaleLock clears same-PID leaked lock dirs (orphan: true, pid === process.pid)
+  await withTempDir("zz-samepid-lock-", async (dir) => {
+    const lockDir = path.join(dir, ".zhizhang-lock-leaked");
+    await fs.mkdir(lockDir, { recursive: true });
+    await fs.writeFile(
+      path.join(lockDir, "owner.json"),
+      JSON.stringify({
+        pid: process.pid,
+        host: os.hostname(),
+        owner: `${os.hostname()}:${process.pid}`,
+        acquiredAt: new Date(Date.now() - 120_000).toISOString(),
+      }),
+    );
+    const oldTime = new Date(Date.now() - 120_000);
+    await fs.utimes(lockDir, oldTime, oldTime);
+    const stale = await inspectStaleLocks(dir);
+    assert.equal(stale.length, 1);
+    assert.equal(stale[0].orphan, true);
+    assert.equal(stale[0].pid, process.pid);
+    await clearStaleLock(stale[0], { confirmedByAuthor: true }, [dir]);
+    const after = await inspectStaleLocks(dir);
+    assert.equal(after.length, 0);
   });
 });

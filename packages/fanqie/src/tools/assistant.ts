@@ -21,6 +21,7 @@ import { resolveWorkPace } from "../pipelines/chapter/review-context.js";
 import { readWorkMeta } from "../storage/work.js";
 import { fanqieInsightTools } from "./assistant-insights.js";
 import { fanqiePipelineTools } from "./assistant-pipelines.js";
+import { fanqieProposalTools } from "./assistant-proposals.js";
 import { fanqieWorkspaceTools } from "./assistant-workspace.js";
 
 const DEFAULT_MAX_CHARS = 6000;
@@ -280,6 +281,7 @@ export function fanqieAssistantTools(role: Role, target: ModeTarget): ToolDefini
     readMethodTool,
     previewContextTool,
     ...fanqiePipelineTools(work),
+    ...fanqieProposalTools(),
     ...fanqieInsightTools(work),
     ...fanqieWorkspaceTools(work),
   ];

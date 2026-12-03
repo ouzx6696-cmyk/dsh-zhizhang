@@ -33,7 +33,7 @@ import { flushPendingLearning } from "./commands-fanqie.js";
 import { loadTargetCreativeProfile } from "./services/book-profile.js";
 import { createConfigService } from "./services/config.js";
 import { createDiagnostics, toDiagnosticFields } from "./services/diagnostics.js";
-import { createRunStore } from "./services/runs.js";
+import { createRunStore, summarizeRun } from "./services/runs.js";
 import { createStorageHealth } from "./services/storage-health.js";
 import { createSessionToolHost } from "./services/workflow-control.js";
 import { createWorkspaceService } from "./services/workspace.js";
@@ -120,10 +120,8 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     contextTokens: () => models.contextTokensForRole("writer"),
     libraryRoot: () => workspace.status().roots.library,
     async profileId(target) {
-      if (target.mode === "fanqie") {
-        const meta = await fanqie.getWork(target.path).catch(() => undefined);
-        if (meta?.profile) return meta.profile;
-      }
+      const bound = await ModeRegistry.get(target.mode).resolveProfileId?.(target);
+      if (bound) return bound;
       return readActiveProfile(profileDirs, target.mode);
     },
     emit(event) {
@@ -306,7 +304,10 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     backup,
     async diagnostics(file) {
       const settings = config.publicSettings();
-      const recent = (await runs.listAll()).slice(0, 30).map((run) => ({
+      const allSummaries = runs.listAllSummaries
+        ? await runs.listAllSummaries()
+        : (await runs.listAll()).map(summarizeRun);
+      const recent = allSummaries.slice(0, 30).map((run) => ({
         kind: run.kind,
         state: run.state,
         error: run.error?.code ?? null,

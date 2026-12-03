@@ -1,5 +1,19 @@
 # 更新日志
 
+## 3.4.0
+
+### 体验精简、Agent 对话提案填表与工程架构全量加固
+- **Agent 对话核心入口与内联提案确认卡（`ProposalCard`）**：新增 5 个零落盘副作用的提案工具（`fanqie_propose_bible` / `fanqie_propose_outline` / `fanqie_propose_chapter` / `fanqie_propose_work_settings` 与 `toutiao_propose_source`），支持作者通过自然语言对话整理设定集（人物/物品/地点/势力/规则/术语、伏笔、状态）、章纲、章节、作品设置与头条素材，聊天流内联渲染结构化确认卡，点击「确认写入」经单源命令一步落盘生效，严守「AI 起草，作者裁决」边界。
+- **写作主界面渐进式三栏减负**：右栏改为默认单卡并以「写作助手」对话为首页（移除上下分屏挤压、多会话才显切换下拉、上下文条 `≥ 60%` 按需出现、移除冗余任务单抽屉）；中栏移出写作态顶部仪表盘横条（移至「看板」视图），番茄/头条稿纸工具栏收敛为主按钮 + 「更多…」菜单（收纳双栏参考与次要流转）；流水线表单将换章、修稿模式、半章续写、黄金三章、写作任务单、前章候选与上下文透视统一收进折叠「高级选项」。
+- **后端、MCP 与双宿主安全/可靠性修复**：
+  - `ToolSpec` 新增 `hostOnly?: boolean` 元数据，无头 MCP Server 彻底隔离 `fanqie_open_compare`、`fanqie_prefill_brief`、`fanqie_suggest_patch` 与全部提案卡工具；提案工具缺参改抛 `AppError` 避免 `executeTool` 覆写 `ok: true`；
+  - 修复 `clearStaleLock` 清理同 PID 泄漏锁（`samePidLeaked`）、`ConfigService` 先原子落盘再提交内存状态、`WorkspaceService.takeOver()` 补跑 `ensureLayout()`、`BibleStore` 读后二次签名核验与随机 nonce 意图 ID，以及 `RunStore` 索引化 `listPaused`/`listAllSummaries`；
+  - `electron-builder.yml` 通过 `asarUnpack` 解包 `docx-worker.js` 使打包态 Electron 真正走 `worker_threads` 导出；Web 预览补齐 SSE 单调事件 `id:` + 128 条 `Last-Event-ID` 重放环、代理 `X-Forwarded-For` 限流、缺失 `Content-Type` 拦截、随机导出 nonce 与 `SIGINT`/`SIGTERM` 优雅释放租约；`contextTokens()` 计入工具 Schema 并在工具循环内触发自动压缩，移除跨模式提示词泄漏。
+- **前端状态隔离、包体瘦身与无障碍修复**：
+  - 新增 `runStreamStore` 按帧批处理流水线流式分片、下沉 `AgentStreamBubble` 叶组件隔离 60fps 重渲染；固定头条 `<Studio key="toutiao">` 切文零重挂载；补齐 `controller`/`events`/`useFanqie`/`useToutiao`/`OutlineBoard`/`BibleCenter`/`LibraryPanel`/`TechniqueEditorPanel` 竞态与草稿防覆盖保护；
+  - `dashboard-svg.ts` 改用零依赖原生 SVG 彻底移除 `d3` / `@types/d3` 依赖，配合 `StudioDashboard`/`OutlineBoard`/`SplitReferencePane`/`ToutiaoLedger`/`MarkdownPreview`/`paper-fonts` 按需懒加载，核心 `Studio` 块瘦身超 57%；修复 `Dialog` 拖拽防误关、`CommandPalette` 焦点恢复、`useShortcuts` 互斥、`LeftRail` 系统主题监听与 `ChapterList`/`ArticleList` 方向键导航。
+- **CI、测试体系与全仓清理**：修复 `ci.yml` `paths-ignore` 误跳过运行时方法论 `.md` 文件的缺陷并补充 `package` 阶段 Electron 缓存；新增 Web 预览模式 Playwright E2E（`npm run test:e2e:web`，覆盖口令门禁、提案卡入库、SSE `Last-Event-ID` 断线重放与无障碍扫描）并接入 Linux CI；Electron E2E 补充提案卡端到端入库校验；优化 `npm run test:coverage`（切换至 `.cache/zhizhang-test` 输出真实 TS V8 覆盖率）并补齐 `runStreamStore`、`user-assets`、拆书 `dissectPipeline` 正向闭环、头条微头条/故事型 QA 返工等 15 套件 119 项自动化测试；卸载 `d3`/`@types/d3` 精简 70 个传递依赖，启用 `apps/desktop` 增量 TS 编译与 MCP 预构建，统一 `retryFsOp` / `normalizePathKey` / `ModeModule` 模式规则与方案解耦，实现重入式 SQLite 句柄复用与 `BibleStore` 冻结零深拷贝读缓存，头条接入统一稿纸 `Ctrl+F` 查找与滚动位置记忆，设定集切换保持左栏章节列表常驻，补齐 `≤ 960px` 抽屉式右栏响应式与 `<Field>`/`ArticleList`/旧书文件选择器，全仓清零 `[G-size]` 超行提示。
+
 ## 3.3.0
 
 ### 后端性能、SQLite/FTS5 侧车索引与依赖瘦身

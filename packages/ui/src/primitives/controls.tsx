@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent } from "react";
+import { cloneElement, isValidElement, useId, useRef, type KeyboardEvent } from "react";
 import {
   fieldClasses,
   segmentedClasses,
@@ -52,6 +52,14 @@ export function Field({
 }: FieldProps) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
+  const noteId = error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined;
+  const control =
+    isValidElement<Record<string, unknown>>(children) && typeof children.type === "string"
+      ? cloneElement(children, {
+          ...(children.props.id ? {} : { id: fieldId }),
+          ...(noteId && !children.props["aria-describedby"] ? { "aria-describedby": noteId } : {}),
+        })
+      : children;
 
   return (
     <div className={fieldClasses({ error, className })}>
@@ -63,13 +71,15 @@ export function Field({
           </span>
         ) : null}
       </label>
-      <div className="zz-field__control">{children}</div>
+      <div className="zz-field__control">{control}</div>
       {error ? (
-        <p className="zz-field__error" role="alert">
+        <p id={noteId} className="zz-field__error" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p className="zz-field__hint">{hint}</p>
+        <p id={noteId} className="zz-field__hint">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

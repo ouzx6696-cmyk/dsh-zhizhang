@@ -3,9 +3,12 @@ import type { DesktopEvent } from "../shared/events.js";
 import { SECURITY_HEADERS } from "./http-io.js";
 
 const MAX_SSE_BACKLOG_BYTES = 256_000;
+const MAX_REPLAY_EVENTS = 128;
 
 export function createSseHub(maxClients: number) {
   const clients = new Set<ServerResponse>();
+  const ring: Array<{ id: number; frame: string }> = [];
+  let seq = 0;
 
   const dropClient = (client: ServerResponse) => {
     clients.delete(client);
@@ -23,7 +26,7 @@ export function createSseHub(maxClients: number) {
       clients.delete(client);
       return;
     }
-    if (client.writableLength > MAX_SSE_BACKLOG_BYTES) {
+    if (client.writableLength + Buffer.byteLength(chunk) > MAX_SSE_BACKLOG_BYTES) {
       dropClient(client);
       return;
     }
@@ -32,6 +35,14 @@ export function createSseHub(maxClients: number) {
     } catch {
       clients.delete(client);
     }
+  };
+
+  const parseLastEventId = (req: IncomingMessage): number | null => {
+    const raw = req.headers?.["last-event-id"];
+    const text = Array.isArray(raw) ? raw[0] : raw;
+    if (!text || !/^\d+$/.test(text.trim())) return null;
+    const id = Number(text.trim());
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
   };
 
   return {
@@ -50,13 +61,23 @@ export function createSseHub(maxClients: number) {
       res.on("close", cleanup);
       res.on("error", cleanup);
       safeWrite(res, ": connected\n\n");
-      if (startupNotice) {
+      const lastId = parseLastEventId(req);
+      if (lastId !== null) {
+        for (const item of ring) {
+          if (item.id > lastId) safeWrite(res, item.frame);
+        }
+      } else if (startupNotice) {
         safeWrite(res, `data: ${JSON.stringify(startupNotice)}\n\n`);
       }
     },
     broadcast(event: DesktopEvent) {
+      seq += 1;
+      const frame = `id: ${seq}\ndata: ${JSON.stringify(event)}\n\n`;
+      ring.push({ id: seq, frame });
+      if (ring.length > MAX_REPLAY_EVENTS) {
+        ring.splice(0, ring.length - MAX_REPLAY_EVENTS);
+      }
       if (clients.size === 0) return;
-      const frame = `data: ${JSON.stringify(event)}\n\n`;
       for (const client of clients) {
         safeWrite(client, frame);
       }

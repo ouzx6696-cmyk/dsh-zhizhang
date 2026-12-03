@@ -194,14 +194,18 @@ export async function runSessionTurn(
   try {
     const binding = deps.binding();
     const system = await host.buildSystem(state);
-    if (
-      deps.context().enabled &&
-      contextTokens(system, conv.messages) > host.compactThreshold(binding.contextWindow)
-    ) {
-      await host.runCompact(state, system, undefined, signal);
-    }
+    const maybeCompact = async () => {
+      if (
+        deps.context().enabled &&
+        contextTokens(system, conv.messages, specs) > host.compactThreshold(binding.contextWindow)
+      ) {
+        await host.runCompact(state, system, undefined, signal);
+      }
+    };
+    await maybeCompact();
     let completedNormally = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      if (round > 0) await maybeCompact();
       const answer = await invokeRound(host, state, binding, system, specs, signal);
       const turnCost =
         answer.cost !== null ? answer.cost : calculateCost(answer.usage, binding.price);
@@ -289,7 +293,7 @@ export async function runSessionTurn(
   } catch (err) {
     task.endedAt = deps.clock.now();
     conv.updated = deps.clock.iso();
-    await deps.store.save(conv);
+    await deps.store.save(conv).catch(() => undefined);
     const appErr = classify(err);
     if (signal.aborted || appErr.code === "run.stopped") {
       host.emit(state, { type: "end", reason: "cancelled" });

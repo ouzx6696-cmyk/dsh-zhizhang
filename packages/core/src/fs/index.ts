@@ -1,7 +1,8 @@
-export { atomicWrite, type AtomicWriteOptions } from "./atomic.js";
+export { atomicWrite, retryFsOp, type AtomicWriteOptions, type RetryFsOptions } from "./atomic.js";
 export { sha256, shortHash } from "./hash.js";
 export { isEnoent, readJson, readTextIfExists } from "./read.js";
 export {
+  normalizePathKey,
   resolveInside,
   resolveInsideAsync,
   resolveResourcePath,

@@ -16,7 +16,6 @@ import { readWorkPlan } from "../commands/plan.js";
 import { readWorkMeta } from "../storage/work.js";
 import { fanqieAssistantTools } from "../tools/assistant.js";
 
-const HOST_ONLY_TOOLS = new Set(["fanqie_prefill_brief", "fanqie_suggest_patch"]);
 const SAFE_CHAPTER_ID = /^[\w-]+$/;
 
 export interface FanqieMcpOptions {
@@ -68,7 +67,7 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
   const workPath = path.resolve(options.workPath);
   const lock = createLockService(systemClock);
   const tools = fanqieAssistantTools("assistant", { mode: "fanqie", path: workPath }).filter(
-    (t) => t.readonly === true && !HOST_ONLY_TOOLS.has(t.name),
+    (t) => t.readonly === true && !t.hostOnly,
   );
   const toolMap = new Map(tools.map((t) => [t.name, t]));
 

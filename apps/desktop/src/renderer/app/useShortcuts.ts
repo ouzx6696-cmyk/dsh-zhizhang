@@ -13,13 +13,14 @@ export function useShortcuts(): void {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isImeEvent(event)) return;
       if (!(event.ctrlKey || event.metaKey)) return;
+      if (document.querySelector("dialog[open]")) return;
       const key = event.key.toLowerCase();
       if (key === "k") {
         event.preventDefault();
         desktopStore.set((state) => ({ paletteOpen: !state.paletteOpen }));
         return;
       }
-      if (document.querySelector("dialog[open]")) return;
+      if (desktopStore.get().paletteOpen) return;
       const tabs = { "1": "assistant", "2": "pipeline", "3": "chapter" } as const;
       if (event.key === "\\") {
         event.preventDefault();

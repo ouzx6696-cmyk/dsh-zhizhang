@@ -3,6 +3,7 @@ import { BookMarked, Link2, Plus, Sparkles, Upload } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, Skeleton } from "@zhizhang/ui/primitives";
+import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { TechniqueCardView } from "@zhizhang/workbench/contract";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
@@ -52,16 +53,21 @@ export function LibraryPanel({
     [runs, libraryRoot],
   );
 
+  const sourcesGuard = useRequestGuard(libraryRoot);
+  const cardsGuard = useRequestGuard(`${libraryRoot}:${activeId}`);
+
   const loadSources = useCallback(async () => {
     if (!libraryRoot) return;
+    const isCurrent = sourcesGuard();
     try {
       const res = await desktop.workbench("library.list", { libraryRoot });
+      if (!isCurrent()) return;
       setSources(res.sources);
-      if (!activeId && res.sources[0]) setActiveId(res.sources[0].id);
+      setActiveId((prev) => prev || res.sources[0]?.id || "");
     } catch (err) {
-      notifyError(err);
+      if (isCurrent()) notifyError(err);
     }
-  }, [libraryRoot, activeId]);
+  }, [libraryRoot, sourcesGuard]);
 
   useEffect(() => {
     void loadSources();
@@ -74,15 +80,17 @@ export function LibraryPanel({
       setReport("");
       return;
     }
+    const isCurrent = cardsGuard();
     try {
       const res = await desktop.workbench("library.cards", { libraryRoot, sourceId: activeId });
+      if (!isCurrent()) return;
       setCards(res.cards);
       setSymptomIndex(res.symptomIndex ?? {});
       setReport(res.report ?? "");
     } catch (err) {
-      notifyError(err);
+      if (isCurrent()) notifyError(err);
     }
-  }, [libraryRoot, activeId]);
+  }, [libraryRoot, activeId, cardsGuard]);
 
   useEffect(() => {
     void loadCards();

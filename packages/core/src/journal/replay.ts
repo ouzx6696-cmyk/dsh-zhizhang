@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { atomicWrite } from "../fs/atomic.js";
+import { atomicWrite, retryFsOp } from "../fs/atomic.js";
 import { sha256 } from "../fs/hash.js";
 import { isEnoent } from "../fs/read.js";
 import { resolveInsideAsync } from "../fs/sandbox.js";
@@ -59,24 +59,8 @@ async function quarantineConflict(
   await fs.rename(intentFile, path.join(conflictDir, entryName)).catch(() => undefined);
 }
 
-const REPLAY_RM_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
-const REPLAY_RM_DELAYS_MS = [25, 50, 100, 200];
-
 async function removeIntentWithRetry(filePath: string): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await fs.rm(filePath, { force: true });
-      return;
-    } catch (err) {
-      const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
-      const delay = REPLAY_RM_DELAYS_MS[attempt];
-      if (typeof code === "string" && REPLAY_RM_RETRY_CODES.has(code) && delay !== undefined) {
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        continue;
-      }
-      throw err;
-    }
-  }
+  await retryFsOp(() => fs.rm(filePath, { force: true }), { delaysMs: [25, 50, 100, 200] });
 }
 
 async function replayIntentsUnlocked(

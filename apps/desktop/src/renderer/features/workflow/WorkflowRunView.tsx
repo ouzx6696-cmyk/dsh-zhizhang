@@ -3,6 +3,7 @@ import { AlertTriangle, GitCompare, Hourglass, Pause, Play, RotateCcw, Square } 
 import { COPY, DESKTOP_COPY as C, ERROR_COPY, formatCost } from "@zhizhang/ui/copy";
 import { Button, IconButton, Notice, StatusChip } from "@zhizhang/ui/primitives";
 import type { RunDetail, RunSummary, WorkflowAction } from "../../../shared/views";
+import { useRunStream } from "../../state/runStreamStore";
 import { desktopStore, useDesktop } from "../../state/store";
 import { WorkflowProgressTrack, WorkflowStageSection } from "./WorkflowStages";
 import {
@@ -50,7 +51,7 @@ export function WorkflowRunView({
   const chapter = requestField(detail, "chapterId");
   const chapters = useDesktop((s) => s.chapters);
   const compare = useDesktop((s) => s.compare);
-  const runStream = useDesktop((s) => s.runStream);
+  const runStream = useRunStream();
   const pendingBible = useDesktop((s) => s.selected?.pendingBible ?? 0);
   const [bibleDismissed, setBibleDismissed] = useState(false);
   const [rerunTarget, setRerunTarget] = useState<{ stageId: string; label: string } | null>(null);

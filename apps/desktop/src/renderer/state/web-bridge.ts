@@ -78,6 +78,8 @@ function decodeFileBytes(bytes: Uint8Array): { content: string; encoding: Opened
   }
 }
 
+const MAX_BROWSER_TEXT_BYTES = 20 * 1024 * 1024;
+
 function pickBrowserTextFile(options: { extensions?: string[] }): Promise<OpenedText | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
@@ -92,7 +94,7 @@ function pickBrowserTextFile(options: { extensions?: string[] }): Promise<Opened
     };
     input.addEventListener("change", () => {
       const file = input.files?.[0];
-      if (!file) {
+      if (!file || file.size > MAX_BROWSER_TEXT_BYTES) {
         finish(null);
         return;
       }

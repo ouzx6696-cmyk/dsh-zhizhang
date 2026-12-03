@@ -3,7 +3,7 @@
 .zz-palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--zz-z-modal);
   display: flex;
   align-items: flex-start;
   justify-content: center;

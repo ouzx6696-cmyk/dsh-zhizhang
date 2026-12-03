@@ -18,8 +18,39 @@ export function ArticleList({ state, rows, dispatch }: ArticleListProps) {
   if (state.error) return <Callout tone="danger">{state.error}</Callout>;
   if (!rows.length)
     return <Empty title={W.list.emptyArticles} hint={W.list.emptyArticlesHint} icon="news" />;
+  const onKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (!rows.length) return;
+    const currentIndex = rows.findIndex((r) => r.id === state.selectedId);
+    let nextIndex: number;
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : Math.min(rows.length - 1, currentIndex + 1);
+    } else if (event.key === "ArrowUp") {
+      nextIndex = currentIndex < 0 ? 0 : Math.max(0, currentIndex - 1);
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = rows.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const target = rows[nextIndex];
+    if (target) {
+      dispatch({ type: "select", id: target.id });
+      const btn = event.currentTarget.querySelector<HTMLButtonElement>(
+        `button[data-article-id="${CSS.escape(target.id)}"]`,
+      );
+      btn?.focus();
+    }
+  };
   return (
-    <ul className="wb-list" role="listbox" aria-label={W.list.articles} data-testid="article-list">
+    <ul
+      className="wb-list"
+      role="listbox"
+      aria-label={W.list.articles}
+      data-testid="article-list"
+      onKeyDown={onKeyDown}
+    >
       {rows.map((row, index) => {
         const active = row.id === state.selectedId;
         return (

@@ -3,14 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
+import { normalizePathKey } from "@zhizhang/core/fs";
 import type { HostPlatform } from "../platform.js";
 
 function isContained(parentDir: string, childPath: string): boolean {
-  const p =
-    process.platform === "win32" ? path.resolve(parentDir).toLowerCase() : path.resolve(parentDir);
-  const c =
-    process.platform === "win32" ? path.resolve(childPath).toLowerCase() : path.resolve(childPath);
-  const rel = path.relative(p, c);
+  const rel = path.relative(normalizePathKey(parentDir), normalizePathKey(childPath));
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 

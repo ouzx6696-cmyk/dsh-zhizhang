@@ -2,9 +2,9 @@ name: ci
 on:
   push:
     branches: ["**"]
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths-ignore: ["docs/**", "README.md", "CHANGELOG.md"]
   pull_request:
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths-ignore: ["docs/**", "README.md", "CHANGELOG.md"]
   workflow_call:
   workflow_dispatch:
 permissions:
@@ -26,6 +26,8 @@ jobs:
       - run: npm run check
       - run: npm run assets -- check
       - run: npm run build
+      - name: Web 预览模式 E2E
+        run: npx playwright test -c apps/desktop/playwright.web.config.mjs
       - name: 生产依赖安全审计
         run: npm audit --omit=dev --audit-level=high || echo "::warning::存在待关注的生产依赖安全通告"
 
@@ -90,6 +92,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" }
+      - id: electron
+        shell: bash
+        run: echo "version=$(node -p "require('./node_modules/electron/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ steps.electron.outputs.version }}
+      - name: 安装 Electron 二进制
+        shell: bash
+        run: node node_modules/electron/install.js
       - run: npm run desktop:build
       - run: npx electron-builder --win nsis zip --x64 --publish never
         working-directory: apps/desktop

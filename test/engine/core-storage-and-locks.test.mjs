@@ -363,6 +363,8 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
     let readonly = true;
     const clock = createFakeClock();
     const insideCalls = [];
+    const openedExternal = [];
+    const openedPaths = [];
     const rpc = desk.createRpcHandlers({
       version: desk.APP_VERSION,
       clock,
@@ -371,7 +373,12 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
         pickFolder: async () => null,
         pickTextFile: async () => null,
         saveFile: async () => null,
-        openPath: async () => {},
+        openExternal: async (url) => {
+          openedExternal.push(url);
+        },
+        openPath: async (p) => {
+          openedPaths.push(p);
+        },
         revealPath: async () => {},
         copyText: () => {},
       },
@@ -399,6 +406,7 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
         },
         assertInside(p) {
           insideCalls.push(p);
+          return p;
         },
         close: async () => {},
       },
@@ -472,5 +480,20 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
       { command: "fanqie.chapter.list", input: { work: dir } },
     ]);
     assert.deepEqual(listReply.value.rows, []);
+
+    // 安全通道验证：app.openExternal 仅放行 https/http，app.openPath 校验工作区边界，workspace.takeOver 透传
+    const badExternal = await rpc.invoke("app.openExternal", ["javascript:alert(1)"]);
+    assert.equal(badExternal.ok, false);
+    assert.equal(badExternal.error.code, "input.invalid");
+    const badFileExternal = await rpc.invoke("app.openExternal", ["file:///etc/passwd"]);
+    assert.equal(badFileExternal.ok, false);
+    const okExternal = await rpc.invoke("app.openExternal", ["https://example.com"]);
+    assert.equal(okExternal.ok, true);
+    assert.deepEqual(openedExternal, ["https://example.com/"]);
+
+    const openPathReply = await rpc.invoke("app.openPath", [dir]);
+    assert.equal(openPathReply.ok, true);
+    assert.deepEqual(openedPaths, [dir]);
+    assert.ok(insideCalls.filter((p) => p === dir).length >= 2);
   });
 });

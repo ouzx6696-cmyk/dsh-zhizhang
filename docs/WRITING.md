@@ -8,14 +8,14 @@
 
 ## 1. 顶层创作哲学与四大第一性原则
 
-织章的所有流水线阶段、提示词切片、上下文策略与规则质检均从以下四条原则推导：
+织章的所有流水线阶段、提示词切片、对话提案机制、上下文策略与规则质检均从以下四条原则推导：
 
 1. **读者体验密度优先（Reader Attention Economy）**
    - 一切结构、节奏与句式只服务于一个目标：让读者顺畅滑向下一屏，并在关键处产生情绪共鸣或信息获得感。规则是体验规律的归纳，不可本末倒置。
 2. **AI 起草，作者裁决**
-   - 机器负责资料检索、纲要筹划、多路线起稿、机械巡检、事实核验与红笔诊断；**正文采纳、逐处合并、定稿、设定铁律落盘、全书规划晋升与交稿确认始终由作者显式触发**。
+   - 机器负责资料检索、纲要筹划、多路线起稿、机械巡检、事实核验、红笔诊断，以及通过对话帮作者整理结构化表单提案（设定集/章纲/章节/设置/来源）；**正文采纳、逐处合并、定稿、提案卡确认落盘、设定铁律修改、全书规划晋升与交稿确认始终由作者显式触发**。
 3. **轻快单轨为主，关键节点开启差异化多方案**
-   - 日常章节与文章默认单轨直出，降低等待延迟与同质化审改消耗；仅在黄金三章、大高潮或关键转折开启差异化 2–3 路（或双切角）并行起稿与 blind 比选。
+   - 日常章节与文章默认单轨直出，降低等待延迟与同质化审改消耗；仅在黄金三章、大高潮或关键转折开启差异化 2–3 路（或双切角）并行起稿与盲评比选。
 4. **反刷分与真实人味**
    - 坚决清除一阶 AI 腔与二阶结构僵化；禁止通过堆砌口语标记或乱拆小标题凑分数，头条精修内置 `evaluateAntiGaming` 监测刷分异常。
 
@@ -29,7 +29,7 @@
   - 番茄写章与审读根据全书节奏档 `pace`（`fast` 快爽 / `steady` 稳推 / `slow` 慢燃 / `layered` 叠档，定义于 `packages/fanqie/src/domain/pace.ts`）精准注入对应技巧，避免快慢流派规则互殴。
   - 头条起稿与立项根据赛道变量（`news` / `story` / `micro`）与垂类自动路由对应模板与语料。
 - **段落边界安全裁剪与可信哈希**：`methodFor()` 触发上限时严格在段落或换行处安全截断并记录 `omitted[]`，同时将拼接后文本的 SHA-256 哈希写入运行记录；`loadProfile()` 基于文件 `mtimeMs + size` 维护有界 LRU 缓存（上限 32 项）。
-- **零外部脚本依赖**：全部方法论内容均为纯创作法则与结构化输出规范，不含历史 Python 脚本或幽灵 CLI 指令。
+- **零外部脚本依赖**：全部方法论内容均为纯创作法则与结构化输出规范，不含历史 Python 脚本或外部 CLI 指令；修改任意 `packages/*/profiles/**/*.md` 文件均会触发完整 CI 门禁与测试。
 - **用户自定义覆盖与 `extends` / `append` 继承**：作者可在应用状态目录 `profiles/<mode>/<id>/` 创建覆盖式（`overlay`）或完整方案；支持通过 `profile.json` 的 `extends` 字段多级继承父方案并在 `stage-map.json` 使用 `append` 数组向指定阶段追加规则，保存时由 `validateStageMapJson` 自动校验引文文件与标题切片；后台变更自动失效缓存。
 - **内置垂直风格包（番茄长篇）**：内置 `urban-fast`（都市快爽）、`mystery-noir`（悬疑诡秘）与 `ancient-female`（古言大女主）3 套开箱风格包，均声明 `extends: "default"` 并在对应阶段通过 `append` 叠加流派文风规范（`style-pack.md`）。
 
@@ -75,8 +75,9 @@
 | **动态章节包**（`user`，远 → 近） | `L0-lookahead` | 下一章细纲衔接预告（限伏笔铺垫，禁抢写） |
 | **动态章节包**（最末近因焦点） | `L0-task` | 本章细纲、写作任务单、续写锚点与作者附言 |
 
-### 3.5 双层记忆、全书体检与存稿安全
-- **双层设定库（`bible/`）**：静态 `locked[]` 铁律、`voiceAnchor` 声线锚点与 `style.json` 不可被模型静默覆盖（冲突触发 `lock:<entityId>`）；动态 `asOf(N)` 自动去重覆盖字段与知情事实并过滤未来章节；`rollups.json` 支持按卷/幕阶段自动提议并沉淀长篇记忆摘要。
+### 3.5 双层记忆、对话提案、全书体检与存稿安全
+- **双层设定库（`bible/`）**：静态 `locked[]` 铁律、`voiceAnchor` 声线锚点与 `style.json` 不可被模型静默覆盖（冲突触发 `lock:<entityId>`）；动态 `asOf(N)` 自动去重覆盖字段与知情事实并过滤未来章节；`rollups.json` 支持按卷/幕阶段自动提议并沉淀长篇记忆摘要；读盘采用读前+读后双签名核验与深度冻结只读快照缓存，兼顾零拷贝读取与并发安全。
+- **对话式零副作用提案（`tools/assistant-proposals.ts`）**：`fanqie_propose_bible` / `fanqie_propose_outline` / `fanqie_propose_chapter` / `fanqie_propose_work_settings`（均标 `readonly: true, hostOnly: true`）仅做 Schema 校验并构造提案卡载荷，严禁静默写盘，由作者在聊天流中一键确认后经单源命令落盘。
 - **跨章接缝体检（`fanqie.health`）**：在伏笔到期与状态冲突检测之外，扫描 `1..upToChapter` 正文机械质检指标、相邻章/跨卷接缝（`seamGaps`）与未收口伏笔风险。
 - **安全合章与连载工具**：`mergeChapters` 硬拦截已发布章节、备份原稿至 `history/merge-<ts>/` 并原子重映射纲要与设定集；`computeSerialBuffer` 计算连续可发定稿存稿天数；`importLegacyWork` 零模型接管旧书 `.txt`/目录；`learning/diff.ts` 从作者改稿 diff 提炼个人文风。
 
@@ -88,8 +89,8 @@
 
 1. **`plan`**：单步生成立项卡、标题矩阵（≥ 5 条、每条 ≤ 34 字、覆盖 ≥ 3 个母体）与结构蓝图，经 `checkCard()`、`validateTitleMatrix()` 与 `pickRotatedStyles()` 同赛道开头/结尾式轮换校验。
 2. **`draft`**：按 `news` / `story` / `micro` 与垂类语料动态路由方法（含 `s4-micro.md`、`corpus-story-motifs.md` 等），默认单轨直出（可选双切角并行生成后经 `selectBestDraftCandidate` 择优）。
-3. **`facts` + `qa`**：抽取数值、时间、机构与引号声明（`SURNAME` 等复用单源）对照已登记来源原文逐字定位核验（未定位 `supported` 降级为 `unlocated`，来源变更自动失效缓存）；随后纯内存执行 `bridge.qa({ text })` 规则评分（不生成 `.tmp/` 临时文件），保留 `items`/`ai_traces`/`t1`/`t2`/`budget` 结构化诊断并统一由 `listDraftFiles`/`readLatestDraftFile` 读取最新正稿（忽略 `-alt-` 备选稿）。
-4. **`polish` → `deliver`**：针对未核验声明、硬闸与低分项定向红笔精修（最多 2 轮），配合 `evaluateAntiGaming` 拦截口语/小标题刷分；晋升「已验收」写入 `acceptedRevision` 哈希，再次编辑自动回退「初稿待改」；交稿命令 `toutiao.article.deliver` 按严格事务序先校验立项卡、同步台账 `ledger.csv`（状态词表含 `已发`），再幂等写入固定末句 `交稿单.md` 并锁定正文只读。
+3. **`facts` + `qa`**：抽取数值、时间、机构与引号声明（`SURNAME` 等复用单源）对照已登记来源原文逐字定位核验（未定位 `supported` 降级为 `unlocated`，来源变更自动失效缓存；来源可通过对话提案工具 `toutiao_propose_source` 一键入库）；随后纯内存执行 `bridge.qa({ text })` 规则评分（不生成 `.tmp/` 临时文件），保留 `items`/`ai_traces`/`t1`/`t2`/`budget` 结构化诊断并统一由 `listDraftFiles`/`readLatestDraftFile` 读取最新正稿（忽略 `-alt-` 备选稿）。
+4. **`polish` → `deliver`**：针对未核验声明、硬闸与低分项定向红笔精修（最多 2 轮），配合 `evaluateAntiGaming` 拦截口语/小标题刷分；晋升「已验收」写入 `acceptedRevision` 哈希，再次编辑自动回退「初稿待改」；交稿命令 `toutiao.article.deliver` 带乐观锁按严格事务序先校验立项卡、经写锁串行同步台账 `ledger.csv`（状态词表含 `已发`），再幂等写入固定末句 `交稿单.md` 并锁定正文只读。
 
 ---
 

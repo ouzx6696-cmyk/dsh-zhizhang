@@ -334,7 +334,7 @@ test("useShortcuts ignores IME composition and removes Ctrl+. zen binding", () =
   assert.equal(src.includes('event.code === "Period"'), true);
 });
 
-describe("Studio D3 仪表盘模型与交互式技法编辑器", () => {
+describe("Studio 仪表盘模型与交互式技法编辑器", () => {
   it("统一流水线模型与仪表盘进度计算", () => {
     for (const kind of [
       "fanqie.book",
@@ -493,7 +493,7 @@ describe("Studio D3 仪表盘模型与交互式技法编辑器", () => {
     broadcaster.pushDelta("s1", "a".repeat(2500));
     broadcaster.pushDelta("s1", "b".repeat(2500));
     broadcaster.dispose();
-    assert.equal(emitted.length >= 0, true);
+    assert.equal(emitted.length, 0);
     const emitted2 = [];
     const broadcaster2 = createRunDeltaBroadcaster(
       (ev) => emitted2.push(ev),

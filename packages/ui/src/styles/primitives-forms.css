@@ -25,7 +25,6 @@
 }
 
 .zz-field__hint,
-.zz-checkbox__desc,
 .zz-toggle__desc {
   display: block;
   margin: 0;
@@ -140,26 +139,14 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: var(--zz-shadow-1);
 }
 
-.zz-checkbox,
 .zz-toggle {
   display: flex;
   align-items: center;
-  gap: var(--zz-space-2);
+  justify-content: space-between;
+  gap: var(--zz-space-4);
   color: var(--zz-text-1);
   font-size: var(--zz-text-body);
   cursor: pointer;
-}
-
-.zz-checkbox__box {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--zz-accent);
-}
-
-.zz-toggle {
-  justify-content: space-between;
-  gap: var(--zz-space-4);
 }
 
 .zz-toggle input {

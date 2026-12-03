@@ -23,15 +23,25 @@ await viteBuild({
   configFile: path.join(repoRoot, "apps/desktop/vite.web.config.ts"),
 });
 
-await esbuild({
-  entryPoints: [path.join(repoRoot, "apps/desktop/src/server/web-server.ts")],
-  outfile: path.join(repoRoot, "apps/desktop/out/server/web-server.mjs"),
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  target: "node22",
-  nodePaths: [desktopNodeModules],
-  external: ["electron", "electron-updater", "@earendil-works/*", "docx", "undici", "vite"],
-});
+await Promise.all([
+  esbuild({
+    entryPoints: [path.join(repoRoot, "apps/desktop/src/server/web-server.ts")],
+    outfile: path.join(repoRoot, "apps/desktop/out/server/web-server.mjs"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node22",
+    nodePaths: [desktopNodeModules],
+    external: ["electron", "electron-updater", "@earendil-works/*", "docx", "undici", "vite"],
+  }),
+  esbuild({
+    entryPoints: [path.join(repoRoot, "packages/fanqie/src/mcp/index.ts")],
+    outfile: path.join(repoRoot, "packages/fanqie/dist/mcp/zhizhang-mcp.mjs"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node22",
+  }),
+]);
 
-console.log("织章 Web 预览与工作区构建完成");
+console.log("织章 Web 预览、MCP 与工作区构建完成");

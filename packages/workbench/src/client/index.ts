@@ -22,6 +22,8 @@ export {
 export { SourceEditor, type SourceEditorProps } from "./shared/SourceEditor.js";
 export { Manuscript, type ManuscriptProps } from "./shared/Manuscript.js";
 export { FindBar, useFind, type FindBarProps, type FindController } from "./shared/FindBar.js";
+export { useReadingPosition } from "./shared/reading-position.js";
+export { useReaderFind } from "./shared/useReaderFind.js";
 export { useFanqie } from "./fanqie/useFanqie.js";
 export { ChapterList, type ChapterListProps } from "./fanqie/ChapterList.js";
 export { Reader, type ReaderProps } from "./fanqie/Reader.js";

@@ -32,16 +32,26 @@ export function CommandPalette() {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const close = () => desktopStore.set({ paletteOpen: false });
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
+  const close = () => {
+    desktopStore.set({ paletteOpen: false });
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (prev && prev.isConnected) requestAnimationFrame(() => prev.focus());
+  };
 
   useEffect(() => {
     if (!open) return;
+    prevFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery("");
     setActiveIndex(0);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {
+    if (!open) return [];
     const out: PaletteItem[] = [
       {
         id: "view-hub",
@@ -146,15 +156,12 @@ export function CommandPalette() {
         (item.detail ?? "").toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     );
-  }, [targets, selected, chapters, query]);
+  }, [open, targets, selected, chapters, query]);
 
   if (!open) return null;
 
   const visibleItems = items.slice(0, 14);
   const safeIndex = Math.min(activeIndex, Math.max(0, visibleItems.length - 1));
-  if (activeIndex !== safeIndex) {
-    queueMicrotask(() => setActiveIndex(safeIndex));
-  }
   const execute = (item: PaletteItem | undefined) => {
     if (!item) return;
     close();

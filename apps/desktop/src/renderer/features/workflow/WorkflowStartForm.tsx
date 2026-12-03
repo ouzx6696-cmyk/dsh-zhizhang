@@ -30,7 +30,13 @@ export function WorkflowStartForm({
     value: c.id,
     label: C.workflow.chapterRef(index + 1, cleanChapterTitle(c.title, c.id)),
   }));
+  const activeChapterLabel =
+    chapterOptions.find((opt) => opt.value === s.chapter)?.label ?? s.chapter;
   const showNoteField = s.kind !== "fanqie.health" && s.kind !== "fanqie.ledger";
+  const hasAdvanced =
+    s.needsChapter ||
+    (target.mode === "fanqie" && (s.kind === "fanqie.revise" || s.kind === "fanqie.chapter")) ||
+    target.mode === "toutiao";
 
   return (
     <form
@@ -86,74 +92,10 @@ export function WorkflowStartForm({
         </>
       ) : null}
 
-      {s.needsChapter ? (
-        chapterOptions.length ? (
-          <Select
-            label={C.workflow.chapter}
-            testId="workflow-chapter"
-            value={s.chapter}
-            placeholder={C.workflow.pickChapter}
-            options={chapterOptions}
-            onChange={s.setChapter}
-          />
-        ) : (
-          <TextField
-            label={C.workflow.chapter}
-            value={s.chapter}
-            onChange={s.setChapter}
-            testId="workflow-chapter"
-            hint={C.fanqie.chapterIdHint}
-          />
-        )
-      ) : null}
-
-      {target.mode === "fanqie" && s.kind === "fanqie.revise" ? (
-        <Select<ReviseMode>
-          label={C.workflow.reviseModeLabel}
-          testId="workflow-revise-mode"
-          value={s.reviseMode}
-          options={REVISE_MODES.map((m) => ({ value: m, label: C.workflow.reviseModes[m] }))}
-          onChange={s.setReviseMode}
-        />
-      ) : null}
-
-      {target.mode === "fanqie" && s.kind === "fanqie.chapter" ? (
-        <WorkflowBriefFields
-          continueFromExisting={s.continueFromExisting}
-          continueAutoHint={s.continueAutoHint}
-          golden={s.golden}
-          briefOpen={s.briefOpen}
-          briefGoal={s.briefGoal}
-          briefBeats={s.briefBeats}
-          briefKeep={s.briefKeep}
-          briefAvoid={s.briefAvoid}
-          filledBriefCount={s.filledBriefCount}
-          prevChapterId={s.prevChapterId}
-          prevCandidates={s.prevCandidates}
-          previousCandidateId={s.previousCandidateId}
-          onContinueChange={s.setContinueChange}
-          onGoldenChange={s.setGolden}
-          onBriefOpenChange={s.setBriefOpen}
-          onBriefGoalChange={s.setBriefGoal}
-          onBriefBeatsChange={s.setBriefBeats}
-          onBriefKeepChange={s.setBriefKeep}
-          onBriefAvoidChange={s.setBriefAvoid}
-          onPreviousCandidateChange={s.setPreviousCandidateId}
-        />
-      ) : null}
-
-      {target.mode === "toutiao" ? (
-        <div className="zz-workflow__opts">
-          <label className="zz-workflow__opt">
-            <input
-              type="checkbox"
-              data-testid="workflow-toutiao-multi"
-              checked={s.multiAngle}
-              onChange={(event) => s.setMultiAngle(event.target.checked)}
-            />
-            <span>{C.workflow.toutiaoMultiAngle}</span>
-          </label>
-        </div>
+      {s.needsChapter && activeChapterLabel ? (
+        <p className="zz-workflow__target-hint" data-testid="workflow-target-hint">
+          {C.workflow.currentTargetHint(activeChapterLabel)}
+        </p>
       ) : null}
 
       {showNoteField ? (
@@ -170,6 +112,7 @@ export function WorkflowStartForm({
           }
         />
       ) : null}
+
       <div className="zz-workflow__actions">
         <Button
           type="submit"
@@ -180,18 +123,102 @@ export function WorkflowStartForm({
         >
           {C.workflow.start}
         </Button>
-        {target.mode === "fanqie" && s.needsChapter && s.chapter.trim() ? (
-          <Button
-            type="button"
-            variant="ghost"
-            data-testid="workflow-context-preview"
-            onClick={() => s.setPreviewOpen(true)}
-          >
-            <Eye size={14} aria-hidden="true" />
-            {C.contextInspector.trigger}
-          </Button>
-        ) : null}
       </div>
+
+      {hasAdvanced ? (
+        <details
+          className="zz-workflow__fold"
+          data-testid="workflow-advanced-panel"
+          open={s.briefOpen || s.filledBriefCount > 0 ? true : undefined}
+        >
+          <summary>{C.workflow.advancedOptions}</summary>
+          <div className="zz-workflow__fold-body">
+            {s.needsChapter ? (
+              chapterOptions.length ? (
+                <Select
+                  label={C.workflow.chapter}
+                  testId="workflow-chapter"
+                  value={s.chapter}
+                  placeholder={C.workflow.pickChapter}
+                  options={chapterOptions}
+                  onChange={s.setChapter}
+                />
+              ) : (
+                <TextField
+                  label={C.workflow.chapter}
+                  value={s.chapter}
+                  onChange={s.setChapter}
+                  testId="workflow-chapter"
+                  hint={C.fanqie.chapterIdHint}
+                />
+              )
+            ) : null}
+
+            {target.mode === "fanqie" && s.kind === "fanqie.revise" ? (
+              <Select<ReviseMode>
+                label={C.workflow.reviseModeLabel}
+                testId="workflow-revise-mode"
+                value={s.reviseMode}
+                options={REVISE_MODES.map((m) => ({ value: m, label: C.workflow.reviseModes[m] }))}
+                onChange={s.setReviseMode}
+              />
+            ) : null}
+
+            {target.mode === "fanqie" && s.kind === "fanqie.chapter" ? (
+              <WorkflowBriefFields
+                continueFromExisting={s.continueFromExisting}
+                continueAutoHint={s.continueAutoHint}
+                golden={s.golden}
+                briefOpen={s.briefOpen}
+                briefGoal={s.briefGoal}
+                briefBeats={s.briefBeats}
+                briefKeep={s.briefKeep}
+                briefAvoid={s.briefAvoid}
+                filledBriefCount={s.filledBriefCount}
+                prevChapterId={s.prevChapterId}
+                prevCandidates={s.prevCandidates}
+                previousCandidateId={s.previousCandidateId}
+                onContinueChange={s.setContinueChange}
+                onGoldenChange={s.setGolden}
+                onBriefOpenChange={s.setBriefOpen}
+                onBriefGoalChange={s.setBriefGoal}
+                onBriefBeatsChange={s.setBriefBeats}
+                onBriefKeepChange={s.setBriefKeep}
+                onBriefAvoidChange={s.setBriefAvoid}
+                onPreviousCandidateChange={s.setPreviousCandidateId}
+              />
+            ) : null}
+
+            {target.mode === "toutiao" ? (
+              <div className="zz-workflow__opts">
+                <label className="zz-workflow__opt">
+                  <input
+                    type="checkbox"
+                    data-testid="workflow-toutiao-multi"
+                    checked={s.multiAngle}
+                    onChange={(event) => s.setMultiAngle(event.target.checked)}
+                  />
+                  <span>{C.workflow.toutiaoMultiAngle}</span>
+                </label>
+              </div>
+            ) : null}
+
+            {target.mode === "fanqie" && s.needsChapter && s.chapter.trim() ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="workflow-context-preview"
+                onClick={() => s.setPreviewOpen(true)}
+              >
+                <Eye size={14} aria-hidden="true" />
+                {C.contextInspector.trigger}
+              </Button>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
+
       {s.previewOpen && target.mode === "fanqie" && s.chapter.trim() ? (
         <ContextPreviewDialog
           work={target.path}

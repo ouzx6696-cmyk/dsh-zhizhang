@@ -64,6 +64,8 @@ export interface ToolSpec<A, V extends object> {
   roles: readonly Role[];
   /** 标记为纯只读工具时，助手单轮可并发执行多个只读调用。 */
   readonly?: boolean;
+  /** 仅限桌面/Web 宿主 UI 会话使用的工具（依赖 host 回调或生成交互提案卡），不暴露给无头 MCP Server。 */
+  hostOnly?: boolean;
   run(args: NoInfer<A>, ctx: ToolCtx): Promise<V>;
   render?(value: V): string;
 }

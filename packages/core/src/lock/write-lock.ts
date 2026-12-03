@@ -6,8 +6,8 @@ import path from "node:path";
 import type { Clock } from "../clock.js";
 import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
-import { atomicWrite } from "../fs/atomic.js";
-import { resolveInsideAsync } from "../fs/sandbox.js";
+import { atomicWrite, retryFsOp } from "../fs/atomic.js";
+import { normalizePathKey, resolveInsideAsync } from "../fs/sandbox.js";
 import { int, obj, opt, str } from "../schema/parse.js";
 import { createSerialRunner } from "./serial.js";
 
@@ -44,8 +44,6 @@ const inProcessSerial = createSerialRunner();
 const activeLockDirs = new Set<string>();
 const LOCK_DIR_NAME = ".zhizhang-lock";
 const DEFAULT_ORPHAN_GRACE_MS = 15_000;
-const LOCK_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
-const LOCK_RM_DELAYS_MS = [25, 50, 100, 200, 400];
 
 const LockOwnerSchema = obj(
   {
@@ -59,8 +57,7 @@ const LockOwnerSchema = obj(
 );
 
 function normalizeLockKey(kind: ResourceKey["kind"], resolvedPath: string): string {
-  const norm = process.platform === "win32" ? resolvedPath.toLowerCase() : resolvedPath;
-  return `${kind}:${norm}`;
+  return `${kind}:${normalizePathKey(resolvedPath)}`;
 }
 
 export function isPidAlive(pid: number): boolean {
@@ -214,20 +211,12 @@ function ownerFileLabel(lockDir: string): string {
 }
 
 async function removeLockWithRetry(lockDir: string, clock: Clock): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await fs.rm(lockDir, { recursive: true, force: true });
-      return;
-    } catch (err) {
-      const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
-      const delay = LOCK_RM_DELAYS_MS[attempt];
-      if (typeof code === "string" && LOCK_RETRY_CODES.has(code) && delay !== undefined) {
-        await clock.sleep(delay);
-        continue;
-      }
-      await removeLockDirSafely(lockDir).catch(() => undefined);
-      return;
-    }
+  try {
+    await retryFsOp(() => fs.rm(lockDir, { recursive: true, force: true }), {
+      sleep: (ms) => clock.sleep(ms),
+    });
+  } catch {
+    await removeLockDirSafely(lockDir).catch(() => undefined);
   }
 }
 
@@ -285,6 +274,31 @@ export async function clearStaleLock(
 
   const host = os.hostname();
   const raw = await fs.readFile(ownerFileLabel(resolved), "utf8").catch(() => undefined);
+
+  if (
+    lock.orphan &&
+    lock.host === host &&
+    lock.pid === process.pid &&
+    !activeLockDirs.has(resolved)
+  ) {
+    if (raw) {
+      try {
+        const parsed = LockOwnerSchema(JSON.parse(raw), ownerFileLabel(resolved));
+        const stat = await fs.stat(resolved).catch(() => undefined);
+        const ageOk = stat !== undefined && stat.mtimeMs <= Date.now() - DEFAULT_ORPHAN_GRACE_MS;
+        if (parsed.host !== host || parsed.pid !== process.pid || !ageOk) {
+          throw new AppError("storage.locked", "该锁目录已被活跃进程占用，已中止清理", {
+            pid: parsed.pid,
+            host: parsed.host,
+          });
+        }
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+      }
+    }
+    await removeLockDirSafely(resolved);
+    return;
+  }
 
   if (lock.orphan && lock.pid === 0 && lock.host === host) {
     if (raw) {

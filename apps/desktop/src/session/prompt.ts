@@ -2,32 +2,24 @@
  * 助手提示词：系统提示按模式与作品构造；渲染层只发意图 {intent, text, focus}，
  * 选区、@引用与结构化指令模板在这里拼，不在界面里拼。
  */
+import { fanqieModule } from "@zhizhang/fanqie";
+import { toutiaoModule } from "@zhizhang/toutiao";
 import type { Focus, RunSummary, SessionIntent, Target } from "../shared/views.js";
+
+const MODE_PROMPT_RULES: Record<Target["mode"], readonly string[]> = {
+  fanqie: fanqieModule.assistantPromptRules ?? [],
+  toutiao: toutiaoModule.assistantPromptRules ?? [],
+};
 
 const COMMON = [
   "你是织章写作台里的写作助手，服务于一位中文作者。",
-  "你的能力边界：可以读取作品材料（章节、候选稿、设定集、学习偏好、拆书参考卡、文章、来源、台账、质检报告、方法），可以发起流水线或打开对照视图；",
-  "你没有、也不能直接改写正文、候选稿、设定集或文章状态。需要改稿时，发起相应流水线，产物会作为候选交给作者决定是否采纳。",
+  "你的能力边界：可以读取作品材料（章节、候选稿、设定集、学习偏好、拆书参考卡、文章、来源、台账、质检报告、方法），可以发起流水线、打开对照视图，也可以通过提案工具替作者整理并预填设定集、章纲、章节、作品设置或头条来源；",
+  "你不能静默改写正文或磁盘文件：需要改稿时发起相应流水线交由作者对照采纳；需要写入设定集、章纲、章节、设置或来源时，先通过简洁对话补齐关键信息，再调用对应的 *_propose_* 工具生成确认卡，让作者一键确认写入，不要让作者自己去翻页面手动填表。",
   "先读后说：回答涉及具体章节或文章时，先用工具读取，再给出判断；不要编造材料里没有的内容。",
   "轻快共创：平时走单轨直出以省时降噪；只在关键章、开篇或卡壳时开启差异化多路线供作者挑选。",
-  "结构化交接：当与作者敲定剧情节拍、必须保留原句或规避点后，发起 fanqie_start_chapter 时把共识写入 brief（传入 agreedBeats 可直接跳过自动分场，省去多余模型调用）。",
   "发起流水线前，用一句话说明要发起什么、为什么；发起后提示作者可直接在右栏查看实时进度。",
   "回答使用简体中文，简洁、具体，给出可操作的建议。",
 ];
-
-const MODE_RULES: Record<Target["mode"], string[]> = {
-  fanqie: [
-    "当前模式：番茄长篇。连续性的唯一真源是设定集；判断人物状态、伏笔、知情关系时先查设定集视图。",
-    '全书立项/分卷/章纲用 fanqie_start_book；写新章用 fanqie_start_chapter（默认单轨快写；关键章传 golden: "true" 生成 2–3 套差异化路线；附带 brief.agreedBeats 可直奔起稿）；改已有章节用 fanqie_start_revise；独立审读用 fanqie_start_review；定稿后抽取账本增量用 fanqie_start_ledger；全书体检用 fanqie_start_health。',
-    "查写作方法用 fanqie_read_method（支持简称 draft/review/revise/beats/concept/structure/outline/ledger）；对比候选稿变化用 fanqie_diff_candidate；查参考卡与个人风格偏好用 fanqie_list_library_cards 与 fanqie_read_learning。",
-    "定稿与采纳候选只能由作者在界面上完成。",
-  ],
-  toutiao: [
-    "当前模式：今日头条图文。标题字数上限、质检硬闸与交稿末句由规则脚本裁定，你不要自行改口径，也不要为刷分硬塞口语垫话。",
-    "推进文章用 toutiao_start_article（默认单轨直出，需要对比切口时可传 draftCount: 2）；读取质检明细用 toutiao_read_qa_report；对比两版草稿用 toutiao_diff_drafts。",
-    "验收、交稿与状态变更只能由作者在界面上完成；避免与台账里同一内容线最近文章重复开头式和结尾式。",
-  ],
-};
 
 const INTENT_TEMPLATES: Record<SessionIntent, string> = {
   chat: "",
@@ -60,7 +52,8 @@ export function systemPrompt(input: {
   preferences: string;
   readonly: boolean;
 }): string {
-  const lines = [...COMMON, ...MODE_RULES[input.target.mode]];
+  const modeRules = MODE_PROMPT_RULES[input.target.mode] ?? [];
+  const lines = [...COMMON, ...modeRules];
   if (input.title) lines.push(`当前作品：《${input.title}》。`);
   const profile = input.profile?.trim();
   if (profile) lines.push("【当前作品创作画像】", profile);

@@ -24,6 +24,24 @@ export type ToolCallView = {
   summary?: string;
 };
 
+export interface ProposalField {
+  label: string;
+  value: string;
+}
+
+export type ProposalKind =
+  "fanqie.bible" | "fanqie.outline" | "fanqie.chapter" | "fanqie.work.settings" | "toutiao.source";
+
+/** 助手整理好的结构化表单提案：聊天区展示确认卡，作者点击确认后再经单源命令落盘。 */
+export interface ActionProposal {
+  id: string;
+  kind: ProposalKind;
+  title: string;
+  summary?: string;
+  fields: ProposalField[];
+  payload: Record<string, unknown>;
+}
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant" | "system";
@@ -35,6 +53,8 @@ export type ChatMessage = {
   tools?: ToolCallView[];
   /** 发起流水线等可打开的结果卡。 */
   result?: ResultCard;
+  /** 助手生成的可确认落盘提案卡（设定集/章纲/章节/设置/来源）。 */
+  proposals?: ActionProposal[];
 };
 
 /** 助手工具产出的可操作结果（查看 / 对照 / 打开流水线）。 */

@@ -9,6 +9,7 @@ import { desktopStore, sameTarget, useDesktop } from "../../state/store";
 import { run } from "../../format";
 
 const C = DESKTOP_COPY;
+const EMPTY_RECENT: readonly TargetItem[] = [];
 type ModeFilter = "all" | "work" | "article";
 
 function openTarget(item: TargetItem) {
@@ -77,7 +78,7 @@ export function ProjectHub() {
   const workspace = useDesktop((s) => s.workspace);
   const targets = useDesktop((s) => s.targets);
   const selected = useDesktop((s) => s.selected);
-  const recent = useDesktop((s) => s.app?.recent ?? []);
+  const recent = useDesktop((s) => s.app?.recent ?? EMPTY_RECENT);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ModeFilter>("all");
 

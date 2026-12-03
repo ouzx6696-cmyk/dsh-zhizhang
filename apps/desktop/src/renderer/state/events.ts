@@ -5,6 +5,7 @@ import type { DesktopEvent, NoticeCode, SessionEvent } from "../../shared/events
 import { chatStore } from "./chatStore";
 import { refreshTargets, select } from "./controller";
 import { desktop } from "./desktop";
+import { clearRunStream, pushRunDelta } from "./runStreamStore";
 import { desktopStore, scopeKey } from "./store";
 import { notifyError } from "../format";
 
@@ -75,6 +76,7 @@ function handleSession(
 ) {
   const chat = chatStore.get();
   if (chat.conversationId && chat.conversationId !== conversationId) return;
+  if (!chat.conversationId && !chat.busy) return;
   switch (event.type) {
     case "busy":
       chatStore.set({ busy: event.busy, ...(event.busy ? { ended: null } : {}) });
@@ -148,43 +150,24 @@ export function subscribeDesktopEvents(): () => void {
     switch (event.kind) {
       case "run": {
         const open = ["running", "paused", "failed", "awaiting-author"].includes(event.run.state);
+        if (event.run.state !== "running") clearRunStream(event.run.id);
         set((state) => {
           const rest = state.runs.filter((r) => r.id !== event.run.id);
           const stale = state.runs.find((r) => r.id === event.run.id);
           if (stale && stale.updated > event.run.updated) return {};
           const closeCompare = !open && state.compare?.runId === event.run.id;
-          const clearStream =
-            event.run.state !== "running" && state.runStream?.runId === event.run.id;
           return {
             runs: open ? [event.run, ...rest] : rest,
             ...(closeCompare ? { compare: null } : {}),
-            ...(clearStream ? { runStream: null } : {}),
           };
         });
         return;
       }
       case "run.delta": {
-        set((state) => {
-          const prev =
-            !event.reset &&
-            state.runStream &&
-            state.runStream.runId === event.runId &&
-            state.runStream.stageId === event.stageId
-              ? state.runStream.text
-              : "";
-          const combined = prev + event.delta;
-          return {
-            runStream: {
-              runId: event.runId,
-              stageId: event.stageId,
-              text: combined.length > 1800 ? combined.slice(-1800) : combined,
-            },
-          };
-        });
+        pushRunDelta(event.runId, event.stageId, event.delta, Boolean(event.reset));
         return;
       }
       case "running": {
-        set({ running: event.rows });
         return;
       }
       case "session": {
@@ -206,17 +189,20 @@ export function subscribeDesktopEvents(): () => void {
           hour: "2-digit",
           minute: "2-digit",
         });
-        if (relevant)
+        if (relevant) {
           set((state) => ({
             lastSavedAt: now,
             revisions: { ...state.revisions, [event.scope]: state.revisions[event.scope] + 1 },
           }));
-        else set({ lastSavedAt: now });
-        if (event.scope === "rows" || event.scope === "article") scheduleRefreshTargets();
+        }
+        if (event.scope === "rows" || event.scope === "article" || event.scope === "bible") {
+          scheduleRefreshTargets();
+        }
         return;
       }
       case "workspace.status":
         set({ workspace: event.status });
+        scheduleRefreshTargets();
         return;
       case "navigate":
         select(event.target, event.focus ?? {})
@@ -227,13 +213,12 @@ export function subscribeDesktopEvents(): () => void {
         return;
       case "assistant.brief":
         if (!selected || scopeKey(selected) !== scopeKey(event.target)) return;
-        set((state) => ({
+        set({
           pendingBrief: event.brief,
           ...(event.brief.chapterId ? { pipelineChapter: event.brief.chapterId } : {}),
           dockTab: "pipeline",
           dockOpen: true,
-          revisions: state.revisions,
-        }));
+        });
         return;
       case "assistant.patch":
         if (!selected || scopeKey(selected) !== scopeKey(event.target)) return;
@@ -258,6 +243,7 @@ export function subscribeDesktopEvents(): () => void {
   return () => {
     if (refreshTimer !== undefined) clearTimeout(refreshTimer);
     stream.clear();
+    clearRunStream();
     unsubscribe();
   };
 }

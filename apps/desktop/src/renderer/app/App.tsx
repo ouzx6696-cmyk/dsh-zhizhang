@@ -36,7 +36,6 @@ const NewTargetDialog = lazy(() =>
 const Settings = lazy(() =>
   import("../features/settings/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
-void import("../styles/paper-fonts");
 
 const Onboarding = lazy(() =>
   import("../features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding })),
@@ -67,6 +66,13 @@ function App() {
   );
   useAppearance(appearance);
   useShortcuts();
+  const showWarehouse = view === "warehouse";
+  const showHub = view === "hub" || !selected;
+  useEffect(() => {
+    if (!showHub && !showWarehouse && appearance?.font !== "sans") {
+      void import("../styles/paper-fonts");
+    }
+  }, [showHub, showWarehouse, appearance?.font]);
   useEffect(() => setConfirm(askConfirm), []);
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -117,9 +123,6 @@ function App() {
       </div>
     );
 
-  const showWarehouse = view === "warehouse";
-  const showHub = view === "hub" || !selected;
-
   return (
     <div
       className="zz-desktop"
@@ -142,7 +145,14 @@ function App() {
           <ProjectHub />
         ) : (
           <Suspense fallback={<StudioFallback />}>
-            <Studio key={selected.target.mode + selected.target.path} item={selected} />
+            <Studio
+              key={
+                selected.target.mode === "toutiao"
+                  ? "toutiao"
+                  : selected.target.mode + selected.target.path
+              }
+              item={selected}
+            />
           </Suspense>
         )}
       </div>

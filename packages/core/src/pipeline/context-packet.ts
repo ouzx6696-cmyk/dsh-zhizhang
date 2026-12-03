@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
-import path from "node:path";
+import { normalizePathKey } from "../fs/sandbox.js";
 
 export function workCacheSessionId(target?: { mode?: string; path?: string }): string {
   const rawPath = target?.path ?? "";
   if (!rawPath) return `work:${target?.mode ?? "default"}`;
-  const resolved = path.resolve(rawPath);
-  const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  const norm = normalizePathKey(rawPath);
   const hash = createHash("sha256").update(norm).digest("hex").slice(0, 16);
   return `work:${target?.mode ?? "default"}:${hash}`;
 }

@@ -4,8 +4,8 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { AppError, classify, type ErrorCode } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
+import { AppError, classify, isErrorCode, type ErrorCode } from "@zhizhang/core/errors";
+import { atomicWrite, normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import {
   deleteRunMeta,
   syncAllRunsAndFindRunning,
@@ -26,6 +26,8 @@ export interface RunStore {
   list(target: Target): Promise<RunDetail[]>;
   listSummaries?(target: Target): Promise<RunSummary[]>;
   listRunning?(): Promise<RunDetail[]>;
+  listPaused?(): Promise<RunDetail[]>;
+  listAllSummaries?(): Promise<RunSummary[]>;
   listAll(): Promise<RunDetail[]>;
 }
 
@@ -116,31 +118,7 @@ const TERMINAL_STATES = new Set(["applied", "discarded", "cancelled", "failed"])
 const DEFAULT_MAX_TERMINAL_RUNS = 200;
 
 function normalizeErrorCode(raw: string): ErrorCode {
-  switch (raw) {
-    case "input.invalid":
-    case "input.not_found":
-    case "storage.locked":
-    case "storage.conflict":
-    case "storage.format_unsupported":
-    case "storage.io":
-    case "gate.denied":
-    case "model.rate_limited":
-    case "model.unavailable":
-    case "model.stalled":
-    case "model.context_overflow":
-    case "model.balance":
-    case "model.auth":
-    case "model.output_invalid":
-    case "run.stopped":
-    case "run.interrupted":
-    case "run.invalid_transition":
-    case "network.proxy":
-    case "ipc.invalid_args":
-    case "internal":
-      return raw;
-    default:
-      return "internal";
-  }
+  return isErrorCode(raw) ? raw : "internal";
 }
 
 function parseUsageJson(raw: string): RunSummary["usage"] {
@@ -237,11 +215,8 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
   const maxTerminalRuns = options.maxTerminalRuns ?? DEFAULT_MAX_TERMINAL_RUNS;
   const stateDbPath = options.stateDbPath ?? path.join(path.dirname(root), "state.sqlite");
   const serial = createSerialRunner();
-  const dirOf = (target: { mode: string; path: string }) => {
-    const resolved = path.resolve(target.path);
-    const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
-    return path.join(root, `${target.mode}-${shortHash(norm)}`);
-  };
+  const dirOf = (target: { mode: string; path: string }) =>
+    path.join(root, `${target.mode}-${shortHash(normalizePathKey(target.path))}`);
 
   async function parseIndexedFile(
     file: string,
@@ -308,6 +283,32 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
     );
   }
 
+  async function syncAllMetas(): Promise<IndexedRunMeta[]> {
+    const dirs = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) =>
+      d.isDirectory(),
+    );
+    const nested = await Promise.all(
+      dirs.map((dir) => syncRunsInDir(stateDbPath, path.join(root, dir.name), parseIndexedFile)),
+    );
+    return nested.flat();
+  }
+
+  async function loadDetailsByMetas(metas: readonly IndexedRunMeta[]): Promise<RunDetail[]> {
+    const loaded = await Promise.all(
+      metas.map(async (meta): Promise<RunDetail | undefined> => {
+        const raw = await readTextIfExists(meta.filePath);
+        if (raw === undefined) return undefined;
+        try {
+          return parseRun(raw, meta.filePath);
+        } catch (err) {
+          options.onCorrupt?.(meta.filePath, classify(err));
+          return undefined;
+        }
+      }),
+    );
+    return loaded.filter((item): item is RunDetail => item !== undefined);
+  }
+
   return {
     async save(detail) {
       if (!/^[\w.-]+$/.test(detail.id))
@@ -350,23 +351,29 @@ export function createRunStore(root: string, options: RunStoreOptions = {}): Run
     },
     async listRunning() {
       try {
-        const runningMetas = await syncAllRunsAndFindRunning(stateDbPath, root, parseIndexedFile);
-        const loaded = await Promise.all(
-          runningMetas.map(async (meta): Promise<RunDetail | undefined> => {
-            const raw = await readTextIfExists(meta.filePath);
-            if (raw === undefined) return undefined;
-            try {
-              return parseRun(raw, meta.filePath);
-            } catch (err) {
-              options.onCorrupt?.(meta.filePath, classify(err));
-              return undefined;
-            }
-          }),
+        return await loadDetailsByMetas(
+          await syncAllRunsAndFindRunning(stateDbPath, root, parseIndexedFile),
         );
-        return loaded.filter((item): item is RunDetail => item !== undefined);
       } catch {
-        const all = await this.listAll();
-        return all.filter((item) => item.state === "running");
+        return (await this.listAll()).filter((item) => item.state === "running");
+      }
+    },
+    async listPaused() {
+      try {
+        return await loadDetailsByMetas((await syncAllMetas()).filter((m) => m.state === "paused"));
+      } catch {
+        return (await this.listAll()).filter((item) => item.state === "paused");
+      }
+    },
+    async listAllSummaries() {
+      try {
+        return (await syncAllMetas())
+          .map(metaToSummary)
+          .sort((a, b) => b.updated.localeCompare(a.updated));
+      } catch {
+        return (await this.listAll())
+          .map(summarizeRun)
+          .sort((a, b) => b.updated.localeCompare(a.updated));
       }
     },
     async listAll() {

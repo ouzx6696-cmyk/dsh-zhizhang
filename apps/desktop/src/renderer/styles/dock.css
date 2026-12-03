@@ -37,19 +37,8 @@
   min-height: 0;
 }
 
-.zz-dock__panel[hidden],
-.zz-dock__split[hidden] {
+.zz-dock__panel[hidden] {
   display: none;
-}
-
-/* 双卡同屏：上方流水线卡按内容自适应（最多 54%），下方只读助手卡占满剩余高度。 */
-.zz-dock__split {
-  display: grid;
-  flex: 1;
-  grid-template-rows: fit-content(54%) minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--zz-space-3);
-  min-height: 0;
 }
 
 .zz-dock__card {
@@ -64,8 +53,7 @@
   overflow: hidden;
 }
 
-.zz-dock__card--fill,
-.zz-dock__card--assistant {
+.zz-dock__card--fill {
   flex: 1;
 }
 
@@ -112,6 +100,13 @@
   color: var(--zz-text-3);
   font-size: var(--zz-text-caption);
   line-height: 1.45;
+}
+
+.zz-workflow__target-hint {
+  margin: 0;
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-caption);
+  line-height: 1.4;
 }
 
 .zz-workflow__opts {

@@ -348,6 +348,7 @@ export const DESKTOP_STUDIO_COPY = {
   },
   split: {
     toggle: "双栏参考",
+    close: "收起双栏参考",
     fanqieTitle: "本章参考",
     toutiaoTitle: "立项与素材",
     entitiesTitle: "主要实体",

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Plus, Save, Trash2 } from "lucide-react";
 import { DESKTOP_COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
@@ -31,12 +31,8 @@ interface SourceRow {
   builtin?: boolean;
 }
 
-function starterDraft(): TechniqueCardView {
-  return createEmptyTechniqueCard(0, {
-    title: E.newCardTitle,
-    category: E.newCardCategory,
-  });
-}
+const starterDraft = (): TechniqueCardView =>
+  createEmptyTechniqueCard(0, { title: E.newCardTitle, category: E.newCardCategory });
 
 /** 交互式拆书技法编辑器：左侧直观配置结构层级/步骤/防抄袭红线，右侧实时 Markdown 渲染逻辑结构。 */
 export function TechniqueEditorPanel({
@@ -54,9 +50,9 @@ export function TechniqueEditorPanel({
   const [sourceId, setSourceId] = useState(initialSourceId);
   const [cards, setCards] = useState<TechniqueCardView[]>([]);
   const [selectedCardId, setSelectedCardId] = useState(initialCardId);
-  const selectedCardIdRef = React.useRef(selectedCardId);
+  const selectedCardIdRef = useRef(selectedCardId);
   selectedCardIdRef.current = selectedCardId;
-  const [draft, setDraft] = useState<TechniqueCardView>(() => starterDraft());
+  const [draft, setDraft] = useState<TechniqueCardView>(starterDraft);
   const [dirty, setDirty] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [busy, setBusy] = useState("");
@@ -66,10 +62,9 @@ export function TechniqueEditorPanel({
   }, [initialSourceId]);
 
   useEffect(() => {
-    if (initialCardId) {
-      selectedCardIdRef.current = initialCardId;
-      setSelectedCardId(initialCardId);
-    }
+    if (!initialCardId) return;
+    selectedCardIdRef.current = initialCardId;
+    setSelectedCardId(initialCardId);
   }, [initialCardId]);
 
   const loadSources = useCallback(async () => {
@@ -90,6 +85,9 @@ export function TechniqueEditorPanel({
     void loadSources();
   }, [loadSources, revision]);
 
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+
   const loadCards = useCallback(async () => {
     if (!libraryRoot || !sourceId || sourceId === NEW_SOURCE_ID) {
       setCards([]);
@@ -98,6 +96,7 @@ export function TechniqueEditorPanel({
     try {
       const res = await desktop.workbench("library.cards", { libraryRoot, sourceId });
       setCards(res.cards);
+      if (dirtyRef.current) return;
       if (res.cards.length > 0) {
         const picked = res.cards.find((c) => c.id === selectedCardIdRef.current) ?? res.cards[0];
         selectedCardIdRef.current = picked.id;

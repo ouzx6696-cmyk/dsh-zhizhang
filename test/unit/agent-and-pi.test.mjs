@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
 import test, { describe, it } from "node:test";
 import { importBundle } from "../support/bundle.mjs";
 import { createFakeClock } from "../support/clock.mjs";
@@ -674,5 +676,191 @@ describe("PI 内核适配与会话集成", () => {
     hub.broadcast({ kind: "running", rows: [] });
     assert.equal(destroyed, true);
     assert.equal(hub.size(), 0);
+  });
+
+  it("toChatMessages 正确投影 Agent 提案工具输出为 proposals 卡片，并严格隔离 MCP 与跨模式提示词", async () => {
+    const {
+      toChatMessages,
+      fanqieModule,
+      toutiaoModule,
+      executeTool,
+      createFanqieMcpServer,
+      contextTokens,
+      systemPrompt,
+      createWorkspaceService,
+      createLockService,
+      FORMAT_VERSION,
+    } = await desktop();
+
+    const fTools = fanqieModule.tools("assistant", { mode: "fanqie", path: "/tmp/work" });
+    const bibleTool = fTools.find((t) => t.name === "fanqie_propose_bible");
+    assert.ok(bibleTool, "应注册 fanqie_propose_bible 工具");
+    assert.equal(bibleTool.readonly, true);
+    assert.equal(bibleTool.hostOnly, true);
+
+    // 缺参时应返回 ok:false（而非被 executeTool 覆写为 ok:true）
+    const badRes = await executeTool(bibleTool, { entryType: "entity" }, {});
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.code, "input.invalid");
+
+    // MCP Server 严禁暴露 hostOnly 工具（fanqie_open_compare / prefill_brief / suggest_patch / propose_*）
+    const mcp = createFanqieMcpServer({ workPath: "/tmp/work" });
+    const mcpNames = new Set(mcp.tools.map((t) => t.name));
+    for (const forbidden of [
+      "fanqie_open_compare",
+      "fanqie_prefill_brief",
+      "fanqie_suggest_patch",
+      "fanqie_propose_bible",
+      "fanqie_propose_outline",
+      "fanqie_propose_chapter",
+      "fanqie_propose_work_settings",
+    ]) {
+      assert.equal(mcpNames.has(forbidden), false, `MCP 不应暴露 UI 专属工具: ${forbidden}`);
+    }
+
+    // contextTokens 计入工具 Schema 开销；头条系统提示不泄漏番茄工具名
+    const baseTokens = contextTokens("sys", []);
+    const withToolsTokens = contextTokens(
+      "sys",
+      [],
+      [{ name: "t1", description: "desc", parameters: { type: "object", properties: {} } }],
+    );
+    assert.ok(withToolsTokens > baseTokens);
+    const ttSys = systemPrompt({
+      target: { mode: "toutiao", path: "/tmp/article" },
+      preferences: "",
+      readonly: false,
+    });
+    assert.equal(ttSys.includes("fanqie_start_chapter"), false);
+
+    // WorkspaceService: v2->v3 root.json 自动升级与 takeOver 补跑 ensureLayout
+    await withTempDir("zz-ws-upgrade-", async (wsDir) => {
+      const clock = createFakeClock(5000);
+      const locks1 = createLockService(clock);
+      const locks2 = createLockService(clock);
+      const metaDir = path.join(wsDir, ".zhizhang");
+      await fs.mkdir(metaDir, { recursive: true });
+      await fs.writeFile(
+        path.join(metaDir, "root.json"),
+        JSON.stringify({ format: "zhizhang/2.0", id: "ws-old" }),
+      );
+      const ws1 = createWorkspaceService({ locks: locks1, clock });
+      const s1 = await ws1.open(wsDir);
+      assert.equal(s1.readonly, false);
+      const upgraded = JSON.parse(await fs.readFile(path.join(metaDir, "root.json"), "utf8"));
+      assert.equal(upgraded.format, FORMAT_VERSION);
+
+      // 另一实例进入只读后接管
+      const ws2 = createWorkspaceService({ locks: locks2, clock });
+      const s2 = await ws2.open(wsDir);
+      assert.equal(s2.readonly, true);
+      assert.ok(s2.owner);
+      const taken = await ws2.takeOver(s2.owner);
+      assert.equal(taken.readonly, false);
+      await ws2.release();
+      await ws1.release();
+    });
+
+    const bibleRes = await executeTool(
+      bibleTool,
+      {
+        entryType: "entity",
+        entityKind: "character",
+        name: "林深",
+        summary: "沉默寡言的旧码头守夜人",
+        locked: ["绝不主动害人"],
+      },
+      {},
+    );
+    assert.equal(bibleRes.ok, true);
+    const { ok: _ok1, ...bibleVal } = bibleRes;
+    assert.equal(bibleVal.proposal.kind, "fanqie.bible");
+    assert.equal(bibleVal.proposal.title, "写入设定集：林深");
+
+    // 验证 thread / state / outline / chapter / work_settings 全部提案工具
+    const threadRes = await executeTool(
+      bibleTool,
+      { entryType: "thread", threadTitle: "旧码头铁盒", openedChapter: 2, plannedPayoff: 18 },
+      {},
+    );
+    assert.equal(threadRes.ok, true);
+    assert.equal(threadRes.proposal.kind, "fanqie.bible");
+
+    const stateRes = await executeTool(
+      bibleTool,
+      { entryType: "state", entityId: "林深", field: "伤势", value: "左臂划伤", openedChapter: 3 },
+      {},
+    );
+    assert.equal(stateRes.ok, true);
+
+    const outlineTool = fTools.find((t) => t.name === "fanqie_propose_outline");
+    const outlineRes = await executeTool(
+      outlineTool,
+      {
+        position: 5,
+        title: "暴雨突袭",
+        synopsis: "码头停电",
+        conflict: "内外夹击",
+        hook: "陌生人登船",
+      },
+      {},
+    );
+    assert.equal(outlineRes.ok, true);
+    assert.equal(outlineRes.proposal.kind, "fanqie.outline");
+
+    const chapterTool = fTools.find((t) => t.name === "fanqie_propose_chapter");
+    const chapterRes = await executeTool(
+      chapterTool,
+      { chapterId: "ch-005", title: "暴雨突袭" },
+      {},
+    );
+    assert.equal(chapterRes.ok, true);
+    assert.equal(chapterRes.proposal.kind, "fanqie.chapter");
+
+    const settingsTool = fTools.find((t) => t.name === "fanqie_propose_work_settings");
+    const settingsRes = await executeTool(
+      settingsTool,
+      { targetWords: 3200, dailyTargetChars: 6000, grade: "standard" },
+      {},
+    );
+    assert.equal(settingsRes.ok, true);
+    assert.equal(settingsRes.proposal.kind, "fanqie.work.settings");
+
+    const tTools = toutiaoModule.tools("assistant", { mode: "toutiao", path: "/tmp/article" });
+    const srcTool = tTools.find((t) => t.name === "toutiao_propose_source");
+    assert.ok(srcTool, "应注册 toutiao_propose_source 工具");
+    assert.equal(srcTool.readonly, true);
+    const srcRes = await executeTool(
+      srcTool,
+      { title: "社保新规摘要", content: "2026年多地调整灵活就业参保口径。" },
+      {},
+    );
+    assert.equal(srcRes.ok, true);
+    const { ok: _ok2, ...srcVal } = srcRes;
+    assert.equal(srcVal.proposal.kind, "toutiao.source");
+
+    const projected = toChatMessages([
+      { role: "user", id: "u1", text: "帮我把林深加入设定集", at: 1 },
+      {
+        role: "assistant",
+        id: "a1",
+        text: "已为你整理好设定卡，确认后即可写入：",
+        toolCalls: [{ id: "c1", name: "fanqie_propose_bible", args: {} }],
+        at: 2,
+      },
+      {
+        role: "tool",
+        id: "r1",
+        callId: "c1",
+        name: "fanqie_propose_bible",
+        text: JSON.stringify(bibleVal),
+        isError: false,
+        at: 3,
+      },
+    ]);
+    assert.equal(projected.length, 2);
+    assert.equal(projected[1].proposals?.length, 1);
+    assert.equal(projected[1].proposals[0].title, "写入设定集：林深");
+    assert.equal(projected[1].tools?.[0]?.summary, "写入设定集：林深");
   });
 });

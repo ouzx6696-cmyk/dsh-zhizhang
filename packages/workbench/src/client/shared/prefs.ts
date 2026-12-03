@@ -11,7 +11,6 @@ export const PREF = {
   ttArticle: "toutiaoArticle",
   agentDraft: "agentDraft:",
   dockWidth: "dockWidth",
-  dockSplit: "dockSplit",
 } as const;
 
 export function readPref(key: string, fallback = ""): string {

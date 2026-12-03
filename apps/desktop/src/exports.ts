@@ -38,9 +38,11 @@ function packInWorker(workerPath: string, title: string, text: string): Promise<
 }
 
 export async function wordDocument(title: string, text: string): Promise<Buffer> {
-  const workerPath = path.join(here, "docx-worker.js");
-  // Node worker_threads 无法直接从 app.asar 虚拟路径加载 ESM/chunk，打包态与 worker 异常统一回退主线程打包。
-  if (!workerPath.includes(".asar") && fs.existsSync(workerPath)) {
+  const rawWorkerPath = path.join(here, "docx-worker.js");
+  const workerPath = rawWorkerPath.includes(".asar")
+    ? rawWorkerPath.replace(/\.asar([\\/])/, ".asar.unpacked$1")
+    : rawWorkerPath;
+  if (fs.existsSync(workerPath)) {
     try {
       return await packInWorker(workerPath, title, text);
     } catch {

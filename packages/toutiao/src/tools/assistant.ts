@@ -2,6 +2,7 @@
  * 头条写作助手工具：读文章状态/立项卡/草稿/来源/台账/方法 + 发起文章流水线 / 打开文章视图。
  * 不提供任何写草稿、写交稿单或改状态的工具。
  */
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
@@ -62,6 +63,12 @@ const DiffDraftsArgs = obj({
 });
 const OpenArgs = obj({
   view: desc(lit("draft", "card", "delivery", "sources"), "打开的视图"),
+});
+const ProposeSourceArgs = obj({
+  sourceId: desc(opt(str({ min: 1, max: 60 })), "来源 ID（仅字母数字连字符），省略时自动生成"),
+  title: desc(str({ min: 1, max: 120 }), "来源简短标题或摘要说明"),
+  kind: desc(opt(lit("paste", "file", "classic")), "来源类型，默认 paste"),
+  content: desc(str({ min: 1, max: 200_000 }), "待登记的来源原文内容"),
 });
 
 export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefinition[] {
@@ -326,6 +333,41 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
     },
   });
 
+  const proposeSourceTool = defineTool({
+    name: "toutiao_propose_source",
+    description: "生成头条来源登记提案卡（不直接写盘），待作者点击确认后自动调用来源登记命令保存。",
+    params: ProposeSourceArgs,
+    roles: ["assistant"],
+    readonly: true,
+    hostOnly: true,
+    async run(args: Infer<typeof ProposeSourceArgs>) {
+      const kind = args.kind ?? "paste";
+      const sourceId = args.sourceId?.trim() || `src-${crypto.randomUUID().slice(0, 8)}`;
+      const preview =
+        args.content.trim().length > 160
+          ? `${args.content.trim().slice(0, 160)}…`
+          : args.content.trim();
+      return {
+        proposal: {
+          id: `prop-${crypto.randomUUID().slice(0, 12)}`,
+          kind: "toutiao.source",
+          title: `登记来源：${args.title.trim()}`,
+          summary: `${sourceId} · ${args.content.trim().length} 字`,
+          fields: [
+            { label: "来源编号", value: sourceId },
+            { label: "类型", value: kind },
+            { label: "内容摘要", value: preview },
+          ],
+          payload: {
+            sourceId,
+            kind,
+            content: args.content.trim(),
+          },
+        },
+      };
+    },
+  });
+
   const tools = [
     statusTool,
     cardTool,
@@ -339,6 +381,7 @@ export function toutiaoAssistantTools(role: Role, target: ModeTarget): ToolDefin
     diffDraftsTool,
     startTool,
     openTool,
+    proposeSourceTool,
   ];
   return tools.map((tool): ToolDefinition => tool);
 }

@@ -8,7 +8,7 @@ import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { headlineRun } from "../topbar/LeftRail";
 import { kindLabel, progressGroups, progressIndex, stateLabel } from "../workflow/workflow-model";
-import { renderKernelProgressSvg, renderPipelineGraphSvg } from "./dashboard-d3";
+import { renderKernelProgressSvg, renderPipelineGraphSvg } from "./dashboard-svg";
 import { buildStudioDashboardModel } from "./dashboard-model";
 
 const C = DESKTOP_COPY;

@@ -560,10 +560,74 @@ test("Web 预览 Cookie 鉴权、登出吊销、限流/包体上限、导出下�
         body: JSON.stringify({ passcode: "top-secret-2026" }),
       });
       assert.equal(throttled.status, 429);
+
+      // 缺失 Content-Type 的 POST RPC 请求应被拒绝
+      const noContentType = await fetch(`${base}/api/rpc/app.state`, {
+        method: "POST",
+        headers: { "X-Requested-With": "zhizhang" },
+        body: JSON.stringify({ args: [] }),
+      });
+      assert.ok(noContentType.status === 400 || noContentType.status === 401);
     } finally {
       await srv.close();
     }
   });
+});
+
+test("createSseHub 支持单调事件 id、Last-Event-ID 断线重放与单帧超限背压断连", () => {
+  const hub = desk.createSseHub(4);
+  const makeMockRes = () => {
+    const writes = [];
+    const res = {
+      writableEnded: false,
+      destroyed: false,
+      writableLength: 0,
+      writeHead: () => {},
+      write: (chunk) => {
+        writes.push(chunk);
+        return true;
+      },
+      destroy: () => {
+        res.destroyed = true;
+      },
+      on: () => res,
+      writes,
+    };
+    return res;
+  };
+  const makeMockReq = (headers = {}) => {
+    const req = { headers, on: () => req };
+    return req;
+  };
+
+  // 客户端 A 首次连接收到 startupNotice 与事件 1、2
+  const resA = makeMockRes();
+  hub.add(makeMockReq(), resA, { kind: "notice", code: "backup.done", message: "init" });
+  hub.broadcast({ kind: "running", rows: [] });
+  hub.broadcast({ kind: "notice", code: "settings.reset", message: "e2" });
+  assert.ok(resA.writes.some((w) => w.includes("backup.done")));
+  assert.ok(resA.writes.some((w) => w.startsWith("id: 1\n")));
+  assert.ok(resA.writes.some((w) => w.startsWith("id: 2\n")));
+
+  // 客户端 B 携带 Last-Event-ID: 1 重连：仅补发 id=2，不重发 startupNotice 与 id=1
+  const resB = makeMockRes();
+  hub.add(makeMockReq({ "last-event-id": "1" }), resB, {
+    kind: "notice",
+    code: "backup.done",
+    message: "init",
+  });
+  assert.equal(
+    resB.writes.some((w) => w.includes("backup.done")),
+    false,
+  );
+  assert.equal(
+    resB.writes.some((w) => w.startsWith("id: 1\n")),
+    false,
+  );
+  assert.equal(
+    resB.writes.some((w) => w.startsWith("id: 2\n")),
+    true,
+  );
 });
 
 test("createUpdaterAdapter 完整驱动检查、下载进度、就绪与安装状态机", async () => {

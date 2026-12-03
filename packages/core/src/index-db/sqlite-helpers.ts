@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import { normalizePathKey } from "../fs/sandbox.js";
 
 export type SqlRow = Record<string, SQLOutputValue>;
+
+/** 同路径重入复用池：嵌套或批量查询复用同一已打开的 SQLite 句柄，最外层退出时立即关闭，避免 Windows 文件锁泄漏。 */
+const activeHandles = new Map<string, { db: DatabaseSync; depth: number; schemaVersion: string }>();
 
 function isCorruptSqliteError(err: unknown): boolean {
   const message = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
@@ -65,7 +69,8 @@ function openAndPrepare(dbPath: string, initSql: string, schemaVersion: string):
 }
 
 /**
- * 打开并执行一次短期 SQLite 事务，结束立即关闭句柄，避免 Windows 文件锁泄漏；若库损坏则自动删库重建一次。
+ * 打开并执行一次短期 SQLite 事务：同路径重入直接复用已打开句柄，最外层退出时立即关闭句柄，
+ * 避免 Windows 文件锁泄漏；若库损坏则自动删库重建一次。
  */
 export function withIndexDb<T>(
   dbPath: string,
@@ -73,12 +78,25 @@ export function withIndexDb<T>(
   schemaVersion: string,
   fn: (db: DatabaseSync) => T,
 ): T {
+  const key = normalizePathKey(dbPath);
+  const reused = activeHandles.get(key);
+  if (reused && reused.schemaVersion === schemaVersion) {
+    reused.depth += 1;
+    try {
+      return fn(reused.db);
+    } finally {
+      reused.depth -= 1;
+    }
+  }
+
   for (let attempt = 0; attempt < 2; attempt++) {
     let db: DatabaseSync | undefined;
     try {
       db = openAndPrepare(dbPath, initSql, schemaVersion);
+      activeHandles.set(key, { db, depth: 1, schemaVersion });
       return fn(db);
     } catch (err) {
+      activeHandles.delete(key);
       if (db) {
         try {
           db.close();
@@ -93,6 +111,10 @@ export function withIndexDb<T>(
       }
       throw err;
     } finally {
+      const entry = activeHandles.get(key);
+      if (entry && entry.db === db) {
+        activeHandles.delete(key);
+      }
       if (db) {
         try {
           db.close();

@@ -106,7 +106,7 @@
 
 .zz-sel-bar {
   position: fixed;
-  z-index: 50;
+  z-index: var(--zz-z-popover);
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -214,8 +214,7 @@
   cursor: pointer;
 }
 
-.zz-mention-popover,
-.zz-brief-drawer {
+.zz-mention-popover {
   display: flex;
   flex-direction: column;
   gap: var(--zz-space-2);
@@ -251,24 +250,12 @@
   background: var(--zz-hover);
 }
 
-.zz-brief-drawer__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .zz-brief-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   color: var(--zz-text-2);
   font-size: var(--zz-text-caption);
-}
-
-.zz-brief-drawer__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--zz-space-2);
 }
 
 .zz-kind-seg {

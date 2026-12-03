@@ -3,10 +3,10 @@
  * kind 从 ModeModule.pipelines 查表；模型调用全部经 ModelGateway（GatewayLike）。
  */
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { createSerialRunner, type LockService } from "@zhizhang/core/lock";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
+import { normalizePathKey } from "@zhizhang/core/fs";
 import type { ProfileRoots } from "@zhizhang/core/methods";
 import {
   executePipeline,
@@ -64,8 +64,7 @@ interface ActiveRun {
   promise: Promise<RunDetail>;
 }
 
-const keyOf = (t: { path: string }) =>
-  process.platform === "win32" ? path.resolve(t.path).toLowerCase() : path.resolve(t.path);
+const keyOf = (t: { path: string }) => normalizePathKey(t.path);
 
 export function createWorkflowService(deps: WorkflowDeps) {
   const active = new Map<string, ActiveRun>();
@@ -204,7 +203,7 @@ export function createWorkflowService(deps: WorkflowDeps) {
             ? latest
             : transition(latest, "failed", "error", deps.clock.iso());
         const detail = withError(failed, { code: appErr.code, message: appErr.message });
-        await deps.runs.save(detail);
+        await deps.runs.save(detail).catch(() => undefined);
         emitRun(detail);
         return detail;
       } finally {

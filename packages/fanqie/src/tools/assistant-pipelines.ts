@@ -201,6 +201,7 @@ export function fanqiePipelineTools(work: string): ToolDefinition[] {
     params: OpenCompareArgs,
     roles: ["assistant"],
     readonly: true,
+    hostOnly: true,
     async run(args: Infer<typeof OpenCompareArgs>, ctx: ToolCtx) {
       await readCandidate(work, args.chapterId, args.candidateId);
       requireHost(ctx).navigate({

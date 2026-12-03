@@ -332,7 +332,7 @@ body,
   position: fixed;
   right: 20px;
   bottom: 16px;
-  z-index: 40;
+  z-index: var(--zz-z-toast);
   display: flex;
   align-items: center;
   gap: 8px;

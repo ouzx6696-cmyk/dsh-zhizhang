@@ -610,7 +610,7 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
   });
 });
 
-test("头条、方案与拆书库命令分派覆盖全部 56 条契约命令", async () => {
+test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", async () => {
   await withTempDir("zz-cmd-tt-", async (base) => {
     const { roots, ctx, dissectCalls } = await setupCommands(base);
 

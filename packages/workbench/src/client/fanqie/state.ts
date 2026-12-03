@@ -62,15 +62,18 @@ export type FanqieAction =
   | { type: "busy"; action: string };
 
 export function initialState(initialWork?: string): FanqieState {
+  const savedWork = readPref(PREF.work, "");
+  const work = initialWork || savedWork;
+  const chapterId = !initialWork || initialWork === savedWork ? readPref(PREF.chapter, "") : "";
   return {
     phase: "boot",
     selection: 0,
-    work: initialWork || readPref(PREF.work, ""),
+    work,
     rowSnapshot: createRowSnapshotState<ChapterRowView>(),
     loading: false,
     error: null,
     lastRefresh: null,
-    chapterId: readPref(PREF.chapter, ""),
+    chapterId,
     chapter: idleBody,
     bodyEpoch: 0,
     edit: false,
@@ -193,16 +196,6 @@ export interface FanqieDerived {
   chapters: ChapterRowView[];
   current: ChapterRowView | null;
   revision: string;
-}
-
-export function derive(state: FanqieState): FanqieDerived {
-  const chapters = [...state.rowSnapshot.rows].sort((a, b) => a.position - b.position);
-  const current = chapters.find((c) => c.id === state.chapterId) ?? null;
-  return {
-    chapters,
-    current,
-    revision: state.rowSnapshot.revision,
-  };
 }
 
 export function bodyKey(state: FanqieState): string {

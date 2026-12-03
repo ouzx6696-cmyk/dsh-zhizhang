@@ -109,8 +109,16 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       style,
       pending,
     };
-    setCachedBible(dir, sig, loaded);
+    const sigAfter = await bibleDirSignature(dir);
+    if (sigAfter === sig) {
+      return setCachedBible(dir, sig, loaded);
+    }
     return loaded;
+  }
+
+  /** 写操作专用：从只读快照深拷贝一份可变副本，确保绝不污染共享冻结缓存。 */
+  async function readMutable(workPath: string): Promise<Bible> {
+    return structuredClone(await read(workPath));
   }
 
   async function saveIntent(
@@ -120,9 +128,10 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     writes: IntentWrite[],
     meta: Record<string, string>,
   ): Promise<void> {
+    const uniqueId = `${id}-${randomUUID().slice(0, 6)}`;
     await commitIntent(
       path.join(workPath, ".journal"),
-      { format: FORMAT_VERSION, id, writes, meta },
+      { format: FORMAT_VERSION, id: uniqueId, writes, meta },
       lock,
       { kind: "work", path: workPath },
     );
@@ -136,7 +145,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     metaList?: ProposeOpMeta[],
   ): Promise<PendingItem[]> {
     return lock.write({ kind: "work", path: workPath }, async () => {
-      const bible = await read(workPath);
+      const bible = await readMutable(workPath);
       const baseTs = clock.now();
       const nonce = randomUUID().slice(0, 6);
       const added: PendingItem[] = ops.map((op, i) => {
@@ -177,7 +186,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     decision: "accept" | "reject" | { edit: BibleOp },
   ): Promise<void> {
     return lock.write({ kind: "work", path: workPath }, async () => {
-      const bible = await read(workPath);
+      const bible = await readMutable(workPath);
       const item = bible.pending.find((p) => p.id === id);
       if (!item) throw new AppError("input.not_found", `Pending item not found: ${id}`, { id });
 
@@ -216,7 +225,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
     if (uniqueIds.length === 0) return { applied: 0 };
     return lock.write({ kind: "work", path: workPath }, async () => {
-      const bible = await read(workPath);
+      const bible = await readMutable(workPath);
       const byId = new Map(bible.pending.map((item) => [item.id, item]));
       const changedFiles = new Set<BibleDataFile>();
       for (const id of uniqueIds) {
@@ -250,7 +259,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     locked: string[],
   ): Promise<Bible["entities"][number]> {
     return lock.write({ kind: "work", path: workPath }, async () => {
-      const bible = await read(workPath);
+      const bible = await readMutable(workPath);
       const idx = bible.entities.findIndex((e) => e.id === entityId);
       if (idx === -1) {
         throw new AppError("input.not_found", `Entity not found: ${entityId}`, { entityId });
@@ -282,7 +291,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     rollup: Omit<MemoryRollup, "provenance"> & { provenance?: Provenance },
   ): Promise<MemoryRollup> {
     return lock.write({ kind: "work", path: workPath }, async () => {
-      const bible = await read(workPath);
+      const bible = await readMutable(workPath);
       const next: MemoryRollup = {
         ...rollup,
         provenance: rollup.provenance ?? { source: "author", at: clock.iso() },

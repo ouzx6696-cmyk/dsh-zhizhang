@@ -4,9 +4,10 @@ import { PREF, writePref } from "../shared/prefs.js";
 import { deriveToutiao, initialToutiaoState, toutiaoReducer } from "./state.js";
 
 export function useToutiao(rootPath?: string) {
-  const [state, dispatch] = useReducer(toutiaoReducer, undefined, initialToutiaoState);
+  const [state, dispatch] = useReducer(toutiaoReducer, rootPath, initialToutiaoState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const refreshSeq = useRef(0);
 
   const activeRoot = rootPath ?? state.root;
 
@@ -24,9 +25,11 @@ export function useToutiao(rootPath?: string) {
   const refresh = useCallback(async () => {
     const root = rootPath ?? stateRef.current.root;
     if (!root) return;
+    const seq = ++refreshSeq.current;
     dispatch({ type: "loading" });
     try {
       const res = await toutiao.articles({ root });
+      if (seq !== refreshSeq.current) return;
       dispatch({
         type: "articles",
         delta: {
@@ -36,6 +39,7 @@ export function useToutiao(rootPath?: string) {
         },
       });
     } catch (error) {
+      if (seq !== refreshSeq.current) return;
       dispatch({
         type: "error",
         error: error instanceof Error ? error.message : String(error),

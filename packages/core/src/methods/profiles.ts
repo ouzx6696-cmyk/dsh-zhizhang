@@ -3,7 +3,7 @@ import path from "node:path";
 import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
 import { sha256 } from "../fs/hash.js";
-import { resolveResourcePathAsync } from "../fs/sandbox.js";
+import { normalizePathKey, resolveResourcePathAsync } from "../fs/sandbox.js";
 import { arr, int, obj, opt, record, str, type Parser } from "../schema/parse.js";
 import type { Profile, StageMap, StageTakeRule } from "./stage-map.js";
 
@@ -195,8 +195,7 @@ async function loadProfileInternal(
     }),
   );
   const localSig = sigParts.join("|");
-  const resolvedDir = path.resolve(dir);
-  const normDir = process.platform === "win32" ? resolvedDir.toLowerCase() : resolvedDir;
+  const normDir = normalizePathKey(dir);
   const cacheKey = `${mode}\0${id}\0${normDir}`;
   const cached = profileCache.get(cacheKey);
   if (cached) {

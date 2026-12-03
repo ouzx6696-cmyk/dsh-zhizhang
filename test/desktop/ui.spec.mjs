@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fakeModel } from "./fake-model.mjs";
@@ -34,6 +34,24 @@ function answer(body, user) {
   if (tail.includes('"verdict"'))
     return { text: JSON.stringify({ verdict: "pass", issues: [], summary: "可以交付" }) };
   if (tail.includes('"issues"')) return { text: JSON.stringify({ issues: [] }) };
+  if (user.includes("E2E-PROPOSE")) {
+    const lastRole = body.messages?.at(-1)?.role;
+    if (lastRole !== "tool") {
+      return {
+        tool: {
+          name: "fanqie_propose_bible",
+          input: {
+            entryType: "entity",
+            name: "沈砚",
+            entityKind: "character",
+            summary: "旧码头守夜人",
+            locked: ["绝不背叛林川"],
+          },
+        },
+      };
+    }
+    return { text: "已为你整理好「沈砚」的人物设定提案，请确认写入。" };
+  }
   if (user.includes("E2E-HOLD")) return { hold: true, text: "我先想一想" };
   return { text: "好的，已读完当前作品。" };
 }
@@ -65,6 +83,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await app?.close();
   await model?.close();
+  if (home) await rm(home, { recursive: true, force: true }).catch(() => undefined);
+  if (root) await rm(root, { recursive: true, force: true }).catch(() => undefined);
 });
 
 // eslint-disable-next-line no-empty-pattern
@@ -162,7 +182,7 @@ test("(c) 番茄：章节流水线 → 阶段进度 → 对照 → 采纳", asyn
   await expect(tid("right-dock")).not.toContainText("圣经");
 });
 
-test("写作助手：发送、流式回复、停止", async () => {
+test("写作助手：发送、流式回复、停止与提案卡一键写入", async () => {
   await tid("dock-tab-assistant").click();
   await expect(tid("agent-panel")).toBeVisible();
   await tid("agent-input").fill("请读一下当前作品");
@@ -176,6 +196,21 @@ test("写作助手：发送、流式回复、停止", async () => {
   await expect(tid("agent-stop")).toBeVisible();
   await tid("agent-stop").click();
   await expect(tid("agent-busy")).toHaveCount(0, { timeout: 10_000 });
+
+  await tid("agent-input").fill("E2E-PROPOSE 新增人物沈砚");
+  await tid("agent-send").click();
+  const card = tid("agent-proposal").first();
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toContainText("沈砚");
+  await tid("proposal-confirm").first().click();
+  await expect(card).toHaveAttribute("data-status", "applied", { timeout: 10_000 });
+
+  const works = await readdir(path.join(root, "长篇"));
+  const entitiesRaw = await readFile(
+    path.join(root, "长篇", works[0], "bible", "entities.json"),
+    "utf8",
+  );
+  expect(entitiesRaw).toContain("沈砚");
 });
 
 test("(d) 头条：新建文章、编辑草稿、状态流转", async () => {

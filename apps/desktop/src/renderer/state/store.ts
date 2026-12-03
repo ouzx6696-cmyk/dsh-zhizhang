@@ -3,7 +3,6 @@ import type { PublicSettings } from "../../shared/settings";
 import type {
   AppStateView,
   Focus,
-  RunningRow,
   RunSummary,
   Target,
   TargetItem,
@@ -36,7 +35,6 @@ export interface DesktopState {
   targets: TargetItem[];
   selected: TargetItem | null;
   focus: Focus;
-  running: RunningRow[];
   revisions: Revisions;
   view: MainView;
   dockTab: DockTab;
@@ -63,8 +61,6 @@ export interface DesktopState {
   runs: RunSummary[];
   /** 中栏对照视图：正式稿 vs 候选稿；null 表示关闭。 */
   compare: CompareRequest | null;
-  /** ≥1280px 时右栏是否把流水线与助手上下双卡同屏显示。 */
-  dockSplit: boolean;
   /** 最近一次本地保存时间（HH:mm），供左栏底部静默展示。 */
   lastSavedAt: string;
   /** 采纳候选稿后的可撤销快照：点击“撤销采纳”即可恢复采纳前正文。 */
@@ -73,14 +69,6 @@ export interface DesktopState {
   pendingBrief: PendingBrief | null;
   /** 助手提出的行内局部改写建议（非破坏性，供编辑器对照/采纳）。 */
   pendingPatch: PendingPatch | null;
-  /** 当前运行中流水线阶段的实时输出尾段预览。 */
-  runStream: RunStreamState | null;
-}
-
-export interface RunStreamState {
-  runId: string;
-  stageId: string;
-  text: string;
 }
 
 export interface PendingBrief {
@@ -130,7 +118,6 @@ export const desktopStore = createStore<DesktopState>({
   targets: [],
   selected: null,
   focus: {},
-  running: [],
   revisions: initialRevisions,
   view: "hub",
   dockTab: "assistant",
@@ -148,12 +135,10 @@ export const desktopStore = createStore<DesktopState>({
   chapters: [],
   runs: [],
   compare: null,
-  dockSplit: true,
   lastSavedAt: "",
   adoptedUndo: null,
   pendingBrief: null,
   pendingPatch: null,
-  runStream: null,
 });
 
 export function useDesktop<R>(selector: (state: DesktopState) => R): R {

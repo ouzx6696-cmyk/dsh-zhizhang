@@ -1,28 +1,29 @@
 import React, { useState } from "react";
-import { BookOpenText, Check, Ellipsis, Workflow } from "lucide-react";
+import { Check, Columns2, Ellipsis, Workflow } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, IconButton, Menu, type MenuItem } from "@zhizhang/ui/primitives";
 import { openPipeline } from "../../state/controller";
-import { desktopStore } from "../../state/store";
-
-const set = desktopStore.set;
 
 /**
- * 章节条右侧：主操作随生命周期衔接：
- * 已审 → 定稿；已定稿 → 定稿记账（写设定集待决）；其余 → 发起章节流水线。
- * 更多菜单统一收纳审读 / 修订 / 记账 / 设定集入口，确保整条创作链路零断层。
+ * 章节条右侧：只留 1 个随生命周期衔接的主按钮 + 「更多…」菜单。
+ * 已审 → 定稿；已定稿 → 定稿记账；其余 → 发起章节流水线。
+ * 「更多…」统一收纳审读 / 修订 / 记账 / 双栏对照参考，去掉与左栏重复的设定集入口。
  */
 export function ChapterActions({
   chapterId,
   status,
   readonly,
   busy,
+  splitRefOpen,
+  onToggleSplitRef,
   onFinalize,
 }: {
   chapterId: string;
   status: string;
   readonly: boolean;
   busy: boolean;
+  splitRefOpen: boolean;
+  onToggleSplitRef: () => void;
   onFinalize: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -95,14 +96,14 @@ export function ChapterActions({
       : []),
     { id: "sep", label: "", separator: true },
     {
-      id: "bible",
+      id: "split-ref",
       label: (
-        <span className="zz-menu__icon-label" data-testid="chapter-open-bible">
-          <BookOpenText size={14} aria-hidden="true" />
-          {C.fanqie.openBible}
+        <span className="zz-menu__icon-label" data-testid="toggle-split-ref">
+          <Columns2 size={14} aria-hidden="true" />
+          {splitRefOpen ? C.split.close : C.split.toggle}
         </span>
       ),
-      onSelect: () => set({ dockOpen: true, dockTab: "chapter" }),
+      onSelect: onToggleSplitRef,
     },
   ];
   return (

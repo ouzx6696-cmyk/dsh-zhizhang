@@ -9,14 +9,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const ROOT = process.cwd();
-const DEFAULT_OUT_DIR = path.join(
-  ROOT,
-  "apps",
-  "desktop",
-  "node_modules",
-  ".cache",
-  "zhizhang-test",
-);
+const DEFAULT_OUT_DIR = path.join(ROOT, ".cache", "zhizhang-test", "default");
 const EXTERNAL = ["electron", "@earendil-works/*", "docx", "undici"];
 
 export async function importBundle(relEntry) {
@@ -41,7 +34,7 @@ export async function importBundle(relEntry) {
         external: EXTERNAL,
         nodePaths: [path.join(ROOT, "apps", "desktop", "node_modules")],
         logLevel: "silent",
-        sourcemap: false,
+        sourcemap: "inline",
       });
       fs.renameSync(tmpOut, outfile);
     } catch (err) {

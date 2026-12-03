@@ -6,17 +6,16 @@ import type { TargetItem } from "../../../shared/views";
 import { useDesktop } from "../../state/store";
 import { CenterBar } from "../topbar/CenterBar";
 import { RightDock } from "./RightDock";
-import { StudioDashboard } from "./StudioDashboard";
 
-// 写作区与设定集中心按需懒加载：入口只带外壳。
+// 写作区、仪表盘与设定集中心按需懒加载：入口只带外壳。
+const StudioDashboard = lazy(() =>
+  import("./StudioDashboard").then((m) => ({ default: m.StudioDashboard })),
+);
 const FanqieWorkspace = lazy(() =>
   import("./FanqieWorkspace").then((m) => ({ default: m.FanqieWorkspace })),
 );
 const ToutiaoWorkspace = lazy(() =>
   import("./ToutiaoWorkspace").then((m) => ({ default: m.ToutiaoWorkspace })),
-);
-const BibleCenter = lazy(() =>
-  import("../bible/BibleCenter").then((m) => ({ default: m.BibleCenter })),
 );
 
 const DOCK_MIN = 312;
@@ -96,7 +95,7 @@ function WorkspaceFallback() {
   );
 }
 
-/** 写作台（三栏之中栏 + 344px 右栏双卡）：中栏顶部极简面包屑条 + 可折叠 D3 进度条 + 浮起稿纸区。 */
+/** 写作台（三栏之中栏 + 344px 右栏单卡）：中栏顶部极简面包屑条 + 看板原生 SVG 进度条 + 浮起稿纸区。 */
 export function Studio({ item }: { item: TargetItem }) {
   const dockOpen = useDesktop((state) => state.dockOpen);
   const zenMode = useDesktop((state) => state.zenMode);
@@ -114,12 +113,14 @@ export function Studio({ item }: { item: TargetItem }) {
     >
       <main className="zz-studio__main" data-testid="workspace" data-mode={item.target.mode}>
         <CenterBar item={item} />
-        {!zenMode && view === "writing" ? <StudioDashboard item={item} /> : null}
+        {!zenMode && view === "board" ? (
+          <Suspense fallback={null}>
+            <StudioDashboard item={item} />
+          </Suspense>
+        ) : null}
         <div className="zz-studio__body">
           <Suspense fallback={<WorkspaceFallback />}>
-            {view === "bible" && item.target.mode === "fanqie" ? (
-              <BibleCenter target={item.target} />
-            ) : item.target.mode === "fanqie" ? (
+            {item.target.mode === "fanqie" ? (
               <FanqieWorkspace target={item.target} readonly={readonly} />
             ) : (
               <ToutiaoWorkspace target={item.target} readonly={readonly} />

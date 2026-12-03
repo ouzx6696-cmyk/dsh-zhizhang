@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Notice, Skeleton } from "@zhizhang/ui/primitives";
+import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type {
   AuditFinding,
   Bible,
@@ -52,20 +53,23 @@ export function BibleCenter({ target }: { target: Target }) {
   } | null>(null);
 
   const maxChapter = Math.max(chapters.length, bible?.chapters.length ?? 0);
+  const bibleGuard = useRequestGuard(work);
 
   const load = useCallback(async () => {
+    const isCurrent = bibleGuard();
     try {
       const [nextBible, nextLearning] = await Promise.all([
         desktop.workbench("fanqie.bible.get", { work }),
         desktop.learning(target).catch(() => null),
       ]);
+      if (!isCurrent()) return;
       setBible(nextBible);
       setLearning(nextLearning);
       setError("");
     } catch (err) {
-      setError(errorText(err));
+      if (isCurrent()) setError(errorText(err));
     }
-  }, [work, target]);
+  }, [work, target, bibleGuard]);
 
   useEffect(() => {
     void load();

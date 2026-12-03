@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { normalizePathKey } from "@zhizhang/core/fs";
 import type { Bible } from "./types.js";
 
 const BIBLE_SIGNATURE_FILES = [
@@ -16,9 +17,17 @@ const BIBLE_SIGNATURE_FILES = [
 const MAX_BIBLE_CACHE = 16;
 const sharedCache = new Map<string, { signature: string; bible: Bible }>();
 
-function cacheKey(dir: string): string {
-  const resolved = path.resolve(dir);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (const item of value) deepFreeze(item);
+  } else {
+    for (const key of Object.keys(value)) {
+      deepFreeze(Reflect.get(value, key));
+    }
+  }
+  return value;
 }
 
 export async function bibleDirSignature(dir: string): Promise<string> {
@@ -31,26 +40,29 @@ export async function bibleDirSignature(dir: string): Promise<string> {
   return stats.join("|");
 }
 
+/** 命中缓存直接返回深度冻结的只读快照，零 structuredClone 开销。 */
 export function getCachedBible(dir: string, signature: string): Bible | undefined {
-  const key = cacheKey(dir);
+  const key = normalizePathKey(dir);
   const hit = sharedCache.get(key);
   if (!hit || hit.signature !== signature) return undefined;
   sharedCache.delete(key);
   sharedCache.set(key, hit);
-  return structuredClone(hit.bible);
+  return hit.bible;
 }
 
-export function setCachedBible(dir: string, signature: string, bible: Bible): void {
-  const key = cacheKey(dir);
+export function setCachedBible(dir: string, signature: string, bible: Bible): Bible {
+  const key = normalizePathKey(dir);
+  const frozen = deepFreeze(structuredClone(bible));
   sharedCache.delete(key);
-  sharedCache.set(key, { signature, bible: structuredClone(bible) });
+  sharedCache.set(key, { signature, bible: frozen });
   while (sharedCache.size > MAX_BIBLE_CACHE) {
     const oldest = sharedCache.keys().next();
     if (oldest.done) break;
     sharedCache.delete(oldest.value);
   }
+  return frozen;
 }
 
 export function invalidateBibleCache(dir: string): void {
-  sharedCache.delete(cacheKey(dir));
+  sharedCache.delete(normalizePathKey(dir));
 }

@@ -36,6 +36,10 @@ export const TOOL_LABELS: Record<string, string> = {
   fanqie_trace_entity: "追踪实体全书时间线",
   fanqie_recommend_techniques: "按症状检索技法卡",
   fanqie_inspect_chapters: "机械质检章节正文",
+  fanqie_propose_bible: "整理设定集提案",
+  fanqie_propose_outline: "整理章纲提案",
+  fanqie_propose_chapter: "整理新建章节提案",
+  fanqie_propose_work_settings: "整理作品设置提案",
   toutiao_article_status: "读取文章状态",
   toutiao_read_card: "读取立项卡",
   toutiao_read_draft: "读取草稿",
@@ -48,6 +52,7 @@ export const TOOL_LABELS: Record<string, string> = {
   toutiao_diff_drafts: "对比草稿改动",
   toutiao_start_article: "发起文章流水线",
   toutiao_open_article: "打开文章视图",
+  toutiao_propose_source: "整理来源登记提案",
 };
 
 export const DESKTOP_SHELL_COPY = {
@@ -138,6 +143,7 @@ export const DESKTOP_SHELL_COPY = {
     importStatusLabel: "导入章节初始状态",
     importStatusDrafted: "草稿（推荐，方便后续复核定稿）",
     importStatusFinal: "已定稿（已发表旧书）",
+    importPickFile: "选择本地 TXT 文件",
     importPreviewAction: "预览拆章",
     importPreviewSummary: (chapters: number, words: number, encoding: string) =>
       `识别到 ${chapters} 章（共 ${words.toLocaleString("zh-CN")} 字 · 编码 ${encoding.toUpperCase()}）`,

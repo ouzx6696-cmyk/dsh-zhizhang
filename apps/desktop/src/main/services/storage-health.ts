@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
+import { normalizePathKey } from "@zhizhang/core/fs";
 import { replayIntents } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
 import type {
@@ -65,7 +66,10 @@ export function createStorageHealth(deps: {
       }
     }
     const staleLocks = [...parentLeaseLocks, ...innerLocks];
-    const interruptedRuns = (await deps.runs.listAll())
+    const pausedRuns = deps.runs.listPaused
+      ? await deps.runs.listPaused()
+      : (await deps.runs.listAll()).filter((run) => run.state === "paused");
+    const interruptedRuns = pausedRuns
       .filter(
         (run) =>
           run.state === "paused" &&
@@ -111,10 +115,11 @@ export function createStorageHealth(deps: {
         }
         const status = deps.workspace();
         const resourceRoot = path.dirname(path.resolve(action.dir));
+        const resourceKey = normalizePathKey(resourceRoot);
         const resourceKind =
-          resourceRoot === path.resolve(status.roots.library)
+          resourceKey === normalizePathKey(status.roots.library)
             ? "library"
-            : resourceRoot.startsWith(path.resolve(status.roots.toutiao) + path.sep)
+            : resourceKey.startsWith(normalizePathKey(status.roots.toutiao) + path.sep)
               ? "article"
               : "work";
         const result = await replayIntents(action.dir, {

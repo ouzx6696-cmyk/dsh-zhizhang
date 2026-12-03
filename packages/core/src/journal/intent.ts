@@ -1,11 +1,10 @@
 import fs from "node:fs/promises";
-import path from "node:path";
 import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
-import { atomicWrite } from "../fs/atomic.js";
+import { atomicWrite, retryFsOp } from "../fs/atomic.js";
 import { sha256 } from "../fs/hash.js";
 import { isEnoent, readTextIfExists } from "../fs/read.js";
-import { resolveResourcePathAsync } from "../fs/sandbox.js";
+import { normalizePathKey, resolveResourcePathAsync } from "../fs/sandbox.js";
 import type { LockService, ResourceKey } from "../lock/index.js";
 import type { FormatVersion } from "../paths.js";
 
@@ -22,20 +21,11 @@ export interface Intent {
   meta: Record<string, string>;
 }
 
-const RM_RETRY_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
-
 async function removeIntentWithRetry(file: string): Promise<void> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      await fs.rm(file, { force: true });
-      return;
-    } catch (err) {
-      const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
-      if (typeof code !== "string" || !RM_RETRY_CODES.has(code) || attempt === 4) {
-        throw classify(err);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
-    }
+  try {
+    await retryFsOp(() => fs.rm(file, { force: true }), { delaysMs: [25, 50, 75, 100] });
+  } catch (err) {
+    throw classify(err);
   }
 }
 
@@ -57,8 +47,7 @@ export async function commitIntent(
   const intentFile = await resolveResourcePathAsync(journalDir, `${intent.id}.json`);
   const seenPaths = new Set<string>();
   for (const w of intent.writes) {
-    const resolved = path.resolve(w.path);
-    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    const key = normalizePathKey(w.path);
     if (seenPaths.has(key)) {
       throw new AppError("input.invalid", `写入意图存在重复目标路径：${w.path}`, { path: w.path });
     }

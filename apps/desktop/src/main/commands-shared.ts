@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
+import { normalizePathKey } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import type { CommandInput, CommandResult, WorkbenchCommand } from "@zhizhang/workbench/contract";
 import type { WorkspaceRoots } from "../shared/views.js";
@@ -57,11 +58,7 @@ export function workDirName(title: string): string {
 }
 
 function isWithinDir(baseDir: string, target: string): boolean {
-  const b =
-    process.platform === "win32" ? path.resolve(baseDir).toLowerCase() : path.resolve(baseDir);
-  const t =
-    process.platform === "win32" ? path.resolve(target).toLowerCase() : path.resolve(target);
-  const rel = path.relative(b, t);
+  const rel = path.relative(normalizePathKey(baseDir), normalizePathKey(target));
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 

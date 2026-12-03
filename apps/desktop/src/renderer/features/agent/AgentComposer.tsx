@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, AtSign, ClipboardList, Square, X } from "lucide-react";
+import { ArrowUp, AtSign, Square, X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { ContextMention, Focus, Target } from "../../../shared/views";
@@ -19,10 +19,9 @@ interface AgentComposerProps {
   where: string;
   onDraftChange(value: string): void;
   onSubmit(): void;
-  onToggleBrief(): void;
 }
 
-/** 右栏助手输入区：支持划词选区挂载、@ 引用章节、结构化任务单入口与停止按钮。 */
+/** 右栏助手输入区：支持划词选区挂载、@ 引用章节与发送/停止。 */
 export function AgentComposer({
   target,
   focus,
@@ -33,7 +32,6 @@ export function AgentComposer({
   where,
   onDraftChange,
   onSubmit,
-  onToggleBrief,
 }: AgentComposerProps) {
   const [mentionOpen, setMentionOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -146,26 +144,15 @@ export function AgentComposer({
       <div className="zz-composer__foot">
         <div className="zz-composer__tools">
           {target.mode === "fanqie" ? (
-            <>
-              <Button
-                size="xs"
-                variant="ghost"
-                data-testid="agent-mention-btn"
-                onClick={() => setMentionOpen((v) => !v)}
-              >
-                <AtSign size={12} aria-hidden="true" />
-                {C.cowriter.mentionBtn}
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                data-testid="agent-brief-btn"
-                onClick={onToggleBrief}
-              >
-                <ClipboardList size={12} aria-hidden="true" />
-                {C.cowriter.briefBtn}
-              </Button>
-            </>
+            <Button
+              size="xs"
+              variant="ghost"
+              data-testid="agent-mention-btn"
+              onClick={() => setMentionOpen((v) => !v)}
+            >
+              <AtSign size={12} aria-hidden="true" />
+              {C.cowriter.mentionBtn}
+            </Button>
           ) : (
             <span className="zz-composer__hint">{C.agent.sendHint}</span>
           )}

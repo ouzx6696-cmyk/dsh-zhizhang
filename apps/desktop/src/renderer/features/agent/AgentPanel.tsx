@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronRight, Eye, PenTool, Plus } from "lucide-react";
+import { ChevronRight, PenTool, Plus } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
 import { readPref, writePref, PREF } from "@zhizhang/workbench/client";
@@ -19,7 +19,6 @@ import { notifyError, run } from "../../format";
 import { AgentComposer } from "./AgentComposer";
 import { AgentContextBar } from "./AgentContextBar";
 import { AgentMessages } from "./AgentMessages";
-import { BriefDrawer } from "./BriefDrawer";
 
 interface QuickAction {
   id: string;
@@ -32,11 +31,25 @@ function quickActions(mode: Target["mode"]): QuickAction[] {
   return mode === "fanqie"
     ? [
         {
-          id: "beats",
-          label: C.cowriter.quickBeats,
-          text: C.cowriter.quickBeatsText,
-          intent: "beats",
+          id: "continue",
+          label: C.agent.quick.continue,
+          text: C.agent.quick.continueText,
+          intent: "continue",
         },
+        {
+          id: "bible",
+          label: C.proposal.quickAddBible,
+          text: C.proposal.quickAddBibleText,
+          intent: "chat",
+        },
+        {
+          id: "diagnose",
+          label: C.cowriter.quickDiagnose,
+          text: C.cowriter.quickDiagnoseText,
+          intent: "diagnose",
+        },
+      ]
+    : [
         {
           id: "continue",
           label: C.agent.quick.continue,
@@ -44,36 +57,16 @@ function quickActions(mode: Target["mode"]): QuickAction[] {
           intent: "continue",
         },
         {
-          id: "diagnose",
-          label: C.cowriter.quickDiagnose,
-          text: C.cowriter.quickDiagnoseText,
-          intent: "diagnose",
+          id: "source",
+          label: C.proposal.quickAddSource,
+          text: C.proposal.quickAddSourceText,
+          intent: "chat",
         },
-        {
-          id: "polish",
-          label: C.cowriter.quickPolish,
-          text: C.cowriter.quickPolishText,
-          intent: "polish",
-        },
-      ]
-    : [
         {
           id: "diagnose",
           label: C.cowriter.quickDiagnose,
           text: C.cowriter.quickDiagnoseText,
           intent: "diagnose",
-        },
-        {
-          id: "polish",
-          label: C.cowriter.quickPolish,
-          text: C.cowriter.quickPolishText,
-          intent: "polish",
-        },
-        {
-          id: "review",
-          label: C.agent.quick.review,
-          text: C.agent.quick.reviewText,
-          intent: "review",
         },
       ];
 }
@@ -95,8 +88,7 @@ function useDraft(scope: string): [string, (value: string) => void] {
 /** 柔和纸面 C2 右栏“只读助手”卡：只查阅，不改正文；支持原文引用卡与快速发起连续性复查。 */
 export function AgentPanel({ target }: { target: Target }) {
   const messages = useChat((c) => c.messages);
-  const stream = useChat((c) => c.stream);
-  const thinkingStream = useChat((c) => c.thinkingStream);
+  const streaming = useChat((c) => Boolean(c.stream || c.thinkingStream));
   const busy = useChat((c) => c.busy);
   const tool = useChat((c) => c.tool);
   const ended = useChat((c) => c.ended);
@@ -106,20 +98,17 @@ export function AgentPanel({ target }: { target: Target }) {
   const focus = useDesktop((s) => s.focus);
   const chapters = useDesktop((s) => s.chapters);
   const runs = useDesktop((s) => s.runs);
-  const dockSplit = useDesktop((s) => s.dockSplit);
-  const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
   const [draft, setDraft] = useDraft(scopeKey(target));
-  const [briefOpen, setBriefOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const ready = modelReady(settings);
 
-  const chatting = messages.length > 0 || Boolean(stream) || Boolean(thinkingStream);
+  const chatting = messages.length > 0 || streaming;
 
   useEffect(() => {
     const box = list.current;
     if (!box) return;
     box.scrollTop = chatting ? box.scrollHeight : 0;
-  }, [chatting, messages, stream, thinkingStream]);
+  }, [chatting, messages, streaming]);
 
   const send = async (text: string, intent?: SessionIntent) => {
     try {
@@ -143,38 +132,34 @@ export function AgentPanel({ target }: { target: Target }) {
       <header className="zz-agent__head">
         <div className="zz-agent__title-bar">
           <strong className="zz-agent__heading">{C.dock.assistantHead}</strong>
-          <span className="zz-agent__readonly-hint" data-testid="agent-readonly-tag">
-            <Eye size={12} aria-hidden="true" />
-            {C.rail.readonlyHint}
-          </span>
-        </div>
-        <div className="zz-agent__head-row">
-          <Select
-            label={C.agent.conversations}
-            testId="agent-conversations"
-            className="zz-agent__conversations"
-            value={conversationId}
-            disabled={busy || conversations.length === 0}
-            options={(conversations.length
-              ? conversations
-              : [{ id: conversationId, title: "", updated: "", messages: 0, current: true }]
-            ).map((c) => ({
-              value: c.id,
-              label: c.title || C.agent.untitled,
-            }))}
-            onChange={(id) => run(() => openConversation(id))}
-          />
           <IconButton
             label={C.agent.newConversation}
             size="xs"
+            variant="ghost"
             data-testid="agent-new-conversation"
             disabled={busy}
             icon={<Plus size={14} />}
             onClick={() => run(newConversation)}
           />
         </div>
+        {conversations.length > 1 ? (
+          <div className="zz-agent__head-row">
+            <Select
+              label={C.agent.conversations}
+              testId="agent-conversations"
+              className="zz-agent__conversations"
+              value={conversationId}
+              disabled={busy}
+              options={conversations.map((c) => ({
+                value: c.id,
+                label: c.title || C.agent.untitled,
+              }))}
+              onChange={(id) => run(() => openConversation(id))}
+            />
+          </div>
+        ) : null}
         <AgentContextBar />
-        {activeRun && !dockSplit ? (
+        {activeRun ? (
           <div className="zz-live-strip" data-testid="agent-live-run" data-state={activeRun.state}>
             <span>
               <strong>{C.cowriter.livePipeline}</strong> ·{" "}
@@ -190,9 +175,8 @@ export function AgentPanel({ target }: { target: Target }) {
       <div className="zz-agent__list" ref={list}>
         {chatting ? (
           <AgentMessages
+            target={target}
             messages={messages}
-            stream={stream}
-            thinkingStream={thinkingStream}
             onContinuityAudit={
               ready && !busy ? () => void send(C.cowriter.quickDiagnoseText, "diagnose") : undefined
             }
@@ -266,15 +250,6 @@ export function AgentPanel({ target }: { target: Target }) {
           ))}
         </div>
       ) : null}
-      {briefOpen && target.mode === "fanqie" ? (
-        <BriefDrawer
-          target={target}
-          chapterId={focus.chapter || chapters[0]?.id || "ch-001"}
-          initialKeep={focus.selection?.text}
-          disabled={readonly || !ready}
-          onClose={() => setBriefOpen(false)}
-        />
-      ) : null}
       <AgentComposer
         target={target}
         focus={focus}
@@ -285,7 +260,6 @@ export function AgentPanel({ target }: { target: Target }) {
         where={where}
         onDraftChange={setDraft}
         onSubmit={submit}
-        onToggleBrief={() => setBriefOpen((v) => !v)}
       />
     </div>
   );

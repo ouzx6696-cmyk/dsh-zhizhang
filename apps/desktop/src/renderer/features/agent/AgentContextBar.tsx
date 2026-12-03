@@ -16,7 +16,7 @@ export function AgentContextBar() {
     if (!busy) refreshUsage().catch(() => undefined);
   }, [busy, conversationId]);
 
-  if (!usage || usage.messages === 0) return null;
+  if (!usage || usage.messages === 0 || usage.percent < 60) return null;
 
   return (
     <div className="zz-context" data-testid="agent-context" data-percent={usage.percent}>

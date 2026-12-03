@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists, shortHash } from "@zhizhang/core/fs";
+import { atomicWrite, normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import { syncSessionsInDir, upsertSessionMeta } from "@zhizhang/core/index-db";
 import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
@@ -114,11 +114,8 @@ export function createConversationStore(
   clock: Clock,
   stateDbPath: string = path.join(path.dirname(root), "state.sqlite"),
 ): ConversationStore {
-  const dirOf = (target: Target) => {
-    const resolved = path.resolve(target.path);
-    const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
-    return path.join(root, `${target.mode}-${shortHash(norm)}`);
-  };
+  const dirOf = (target: Target) =>
+    path.join(root, `${target.mode}-${shortHash(normalizePathKey(target.path))}`);
   const fileOf = (target: Target, id: string) => {
     if (!/^[\w-]+$/.test(id)) throw new AppError("input.invalid", `对话 id 无效：${id}`, { id });
     return path.join(dirOf(target), `${id}.json`);

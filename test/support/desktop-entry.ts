@@ -9,9 +9,12 @@ export { createUpdaterAdapter } from "../../apps/desktop/src/main/updater.js";
 export { createWorkflowService } from "../../apps/desktop/src/main/workflow.js";
 export { createRunStore } from "../../apps/desktop/src/main/services/runs.js";
 export { createConfigService } from "../../apps/desktop/src/main/services/config.js";
+export { createWorkspaceService } from "../../apps/desktop/src/main/services/workspace.js";
 export { createDiagnostics } from "../../apps/desktop/src/main/services/diagnostics.js";
 export { createStorageHealth } from "../../apps/desktop/src/main/services/storage-health.js";
 export { createSessionManager, toChatMessages } from "../../apps/desktop/src/session/manager.js";
+export { contextTokens } from "../../apps/desktop/src/session/projection.js";
+export { systemPrompt } from "../../apps/desktop/src/session/prompt.js";
 export { createConversationStore } from "../../apps/desktop/src/session/history.js";
 export { piModelCatalog } from "../../apps/desktop/src/session/pi-adapter.js";
 export { shouldEnableReasoning } from "../../apps/desktop/src/session/pi-helpers.js";
@@ -43,5 +46,19 @@ export { obj, str } from "@zhizhang/core/schema";
 export { FORMAT_VERSION } from "@zhizhang/core/paths";
 export { APP_VERSION } from "@zhizhang/core/version";
 export { COMMAND_POLICY } from "@zhizhang/workbench/contract";
-export { fanqieModule } from "@zhizhang/fanqie";
+export {
+  clearRunStream,
+  pushRunDelta,
+  runStreamStore,
+} from "../../apps/desktop/src/renderer/state/runStreamStore.js";
+export {
+  deleteUserAssetFile,
+  forkBuiltinProfile,
+  listUserProfiles,
+  readUserAssetFile,
+  saveUserAssetFile,
+} from "@zhizhang/core/methods";
+export { executePipeline } from "@zhizhang/core/pipeline";
+export { dissectPipeline, commands as fanqieCommands, fanqieModule } from "@zhizhang/fanqie";
+export { createFanqieMcpServer } from "@zhizhang/fanqie/mcp";
 export { toutiaoModule } from "@zhizhang/toutiao";

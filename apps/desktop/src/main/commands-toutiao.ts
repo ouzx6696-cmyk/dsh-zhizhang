@@ -78,22 +78,31 @@ export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<
     });
   },
   async "toutiao.ledger.add"(input, ctx) {
-    return toutiao.ledgerAddCommand({
-      ...input,
-      cardPath: ctx.inside(input.cardPath),
-      ledgerPath: ctx.inside(input.ledgerPath),
-    });
+    const ledgerPath = ctx.inside(input.ledgerPath);
+    return ctx.locks.serial(ledgerPath, () =>
+      toutiao.ledgerAddCommand({
+        ...input,
+        cardPath: ctx.inside(input.cardPath),
+        ledgerPath,
+      }),
+    );
   },
   async "toutiao.ledger.status"(input, ctx) {
-    return toutiao.ledgerStatusCommand({
-      ...input,
-      ledgerPath: ctx.inside(input.ledgerPath),
-    });
+    const ledgerPath = ctx.inside(input.ledgerPath);
+    return ctx.locks.serial(ledgerPath, () =>
+      toutiao.ledgerStatusCommand({
+        ...input,
+        ledgerPath,
+      }),
+    );
   },
   async "toutiao.metrics.import"(input, ctx) {
-    return toutiao.metricsImportCommand({
-      ...input,
-      ledgerPath: ctx.inside(input.ledgerPath),
-    });
+    const ledgerPath = ctx.inside(input.ledgerPath);
+    return ctx.locks.serial(ledgerPath, () =>
+      toutiao.metricsImportCommand({
+        ...input,
+        ledgerPath,
+      }),
+    );
   },
 };

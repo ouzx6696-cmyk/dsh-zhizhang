@@ -5,6 +5,7 @@ import { FORMAT_VERSION, formatTag, stateSubpath } from "../paths.js";
 import { arr, obj, opt, str, type Infer } from "../schema/parse.js";
 import { atomicWrite } from "./atomic.js";
 import { readJson } from "./read.js";
+import { normalizePathKey } from "./sandbox.js";
 
 const RecentEntrySchema = obj({
   mode: str({ min: 1 }),
@@ -22,10 +23,7 @@ export type RecentEntry = Infer<typeof RecentEntrySchema>;
 
 const recentSerial = createSerialRunner();
 
-function normalizeTargetKey(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
+const normalizeTargetKey = normalizePathKey;
 
 export async function loadRecentTargets(env?: NodeJS.ProcessEnv): Promise<RecentEntry[]> {
   const file = stateSubpath("recent.json", env);

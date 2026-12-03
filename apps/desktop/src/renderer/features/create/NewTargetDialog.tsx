@@ -8,6 +8,7 @@ import {
   importLegacyWork,
   previewLegacyWork,
 } from "../../state/controller";
+import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop, type CreateKind } from "../../state/store";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
@@ -171,6 +172,28 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                 onChange={setChapterStatus}
               />
               <div className="zz-row">
+                {sourceKind === "single_txt" ? (
+                  <Button
+                    size="sm"
+                    data-testid="import-pick-file"
+                    onClick={async () => {
+                      try {
+                        const opened = await desktop.openText({
+                          title: C.create.importPickFile,
+                          extensions: ["txt", "md"],
+                        });
+                        if (opened?.path) {
+                          setSourcePath(opened.path);
+                          setPreview(null);
+                        }
+                      } catch (error) {
+                        notifyError(error);
+                      }
+                    }}
+                  >
+                    {C.create.importPickFile}
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   data-testid="import-preview-btn"

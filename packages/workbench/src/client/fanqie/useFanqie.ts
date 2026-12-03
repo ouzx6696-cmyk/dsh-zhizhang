@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { fanqie } from "../shared/api.js";
 import { PREF, writePref } from "../shared/prefs.js";
-import { bodyKey, derive, initialState, reducer } from "./state.js";
+import { bodyKey, initialState, reducer } from "./state.js";
 
 export function useFanqie(workPath?: string) {
   const [state, dispatch] = useReducer(reducer, workPath, initialState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const refreshSeq = useRef(0);
 
   const activeWork = workPath ?? state.work;
 
@@ -26,14 +27,17 @@ export function useFanqie(workPath?: string) {
     const work = workPath ?? current.work;
     if (!work) return;
     const selection = current.selection;
+    const seq = ++refreshSeq.current;
     dispatch({ type: "loading" });
     try {
       const delta = await fanqie.snapshot({
         work,
         since: current.rowSnapshot.revision || undefined,
       });
+      if (seq !== refreshSeq.current) return;
       dispatch({ type: "snapshot", selection, delta, work });
     } catch (error) {
+      if (seq !== refreshSeq.current) return;
       dispatch({
         type: "snapshotError",
         selection,
@@ -128,7 +132,18 @@ export function useFanqie(workPath?: string) {
     [workPath, refresh],
   );
 
-  const view = useMemo(() => derive(state), [state]);
+  const chapters = useMemo(
+    () => [...state.rowSnapshot.rows].sort((a, b) => a.position - b.position),
+    [state.rowSnapshot],
+  );
+  const view = useMemo(
+    () => ({
+      chapters,
+      current: chapters.find((c) => c.id === state.chapterId) ?? null,
+      revision: state.rowSnapshot.revision,
+    }),
+    [chapters, state.chapterId, state.rowSnapshot.revision],
+  );
 
   return {
     state,

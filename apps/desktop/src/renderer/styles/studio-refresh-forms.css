@@ -240,18 +240,7 @@ input[type="radio"] {
   padding: 0 0 var(--zz-space-4);
 }
 
-/* —— 浮层：命令面板、对话框、菜单 —— */
-@keyframes zz-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
+/* —— 浮层：命令面板、对话框、菜单（复用 primitives-feedback.css 的 zz-pop-in） —— */
 .zz-menu,
 .zz-dialog,
 .zz-palette {

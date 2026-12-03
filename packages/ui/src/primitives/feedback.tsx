@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
   cx,
   dialogClasses,
@@ -30,6 +30,7 @@ export function Dialog({
   children,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pointerDownOnBackdrop = useRef(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -51,41 +52,55 @@ export function Dialog({
     }
   }, [open]);
 
+  const titleId = useId();
   return (
     <dialog
       ref={ref}
-      aria-label={title}
+      aria-labelledby={title ? titleId : undefined}
+      aria-label={title ? undefined : closeLabel}
       data-testid={testId}
       className={dialogClasses({ size, className })}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
+      onPointerDown={(event) => {
+        pointerDownOnBackdrop.current = event.target === ref.current;
+      }}
       onClick={(event) => {
-        if (event.target === ref.current) {
+        if (pointerDownOnBackdrop.current && event.target === ref.current) {
           onClose();
         }
+        pointerDownOnBackdrop.current = false;
       }}
     >
       <div className="zz-dialog__surface">
-        {closeLabel ? (
+        {title || closeLabel ? (
           <header className="zz-dialog__header">
-            <h2 className="zz-dialog__title">{title}</h2>
-            <button
-              type="button"
-              className="zz-icon-btn zz-btn--ghost zz-icon-btn--sm zz-dialog__close"
-              aria-label={closeLabel}
-              onClick={onClose}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M6 6l12 12M18 6L6 18"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
+            {title ? (
+              <h2 id={titleId} className="zz-dialog__title">
+                {title}
+              </h2>
+            ) : (
+              <span />
+            )}
+            {closeLabel ? (
+              <button
+                type="button"
+                className="zz-icon-btn zz-btn--ghost zz-icon-btn--sm zz-dialog__close"
+                aria-label={closeLabel}
+                onClick={onClose}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M6 6l12 12M18 6L6 18"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
           </header>
         ) : null}
         {description ? <p className="zz-dialog__desc">{description}</p> : null}

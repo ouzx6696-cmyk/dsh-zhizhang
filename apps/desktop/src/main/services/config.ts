@@ -106,15 +106,15 @@ export async function createConfigService(opts: {
   }
 
   async function persistSettings(next: AppSettings): Promise<void> {
-    current = next;
     await atomicWrite(settingsFile, `${JSON.stringify(next, null, 2)}\n`);
+    current = next;
     for (const listener of listeners) listener(next);
   }
 
-  async function persistSecrets(): Promise<void> {
+  async function persistSecrets(source: ReadonlyMap<string, string> = keys): Promise<void> {
     if (!opts.cipher.available()) return;
     const out: Record<string, string> = {};
-    for (const [id, key] of keys) out[id] = opts.cipher.encrypt(key);
+    for (const [id, key] of source) out[id] = opts.cipher.encrypt(key);
     await atomicWrite(secretsFile, JSON.stringify({ format: FORMAT_VERSION, keys: out }, null, 2), {
       mode: 0o600,
     });
@@ -172,6 +172,7 @@ export async function createConfigService(opts: {
             });
           }
         }
+        const nextKeys = new Map(keys);
         for (const conn of input.connections) {
           if (conn.apiKey === undefined) {
             const prev = current.models.connections.find((c) => c.id === conn.id);
@@ -183,19 +184,21 @@ export async function createConfigService(opts: {
                 sameOrigin = false;
               }
               if (!sameOrigin || conn.provider !== prev.provider) {
-                keys.delete(conn.id);
+                nextKeys.delete(conn.id);
               }
             }
             continue;
           }
-          if (conn.apiKey === "") keys.delete(conn.id);
-          else keys.set(conn.id, conn.apiKey.trim());
+          if (conn.apiKey === "") nextKeys.delete(conn.id);
+          else nextKeys.set(conn.id, conn.apiKey.trim());
         }
-        for (const id of [...keys.keys()]) {
-          if (!connections.some((c) => c.id === id)) keys.delete(id);
+        for (const id of [...nextKeys.keys()]) {
+          if (!connections.some((c) => c.id === id)) nextKeys.delete(id);
         }
-        await persistSecrets();
+        await persistSecrets(nextKeys);
         await persistSettings(next);
+        keys.clear();
+        for (const [id, value] of nextKeys) keys.set(id, value);
         return publicSettings();
       });
     },

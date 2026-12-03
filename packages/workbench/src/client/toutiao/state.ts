@@ -27,12 +27,15 @@ export type ToutiaoAction =
   | { type: "busy"; action: string }
   | { type: "delivered"; deliveryPath: string };
 
-export function initialToutiaoState(): ToutiaoState {
+export function initialToutiaoState(initialRoot?: string): ToutiaoState {
+  const savedRoot = readPref(PREF.ttRoot, "");
+  const root = initialRoot || savedRoot;
+  const selectedId = !initialRoot || initialRoot === savedRoot ? readPref(PREF.ttArticle, "") : "";
   return {
     phase: "boot",
-    root: readPref(PREF.ttRoot, ""),
+    root,
     rowSnapshot: createRowSnapshotState<ArticleRowView>(),
-    selectedId: readPref(PREF.ttArticle, ""),
+    selectedId,
     loading: false,
     error: null,
     busyAction: "",

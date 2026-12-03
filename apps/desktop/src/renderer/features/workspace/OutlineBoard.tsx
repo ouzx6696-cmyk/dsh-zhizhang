@@ -4,6 +4,7 @@ import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, StatusChip } from "@zhizhang/ui/primitives";
 import { statusChipTone, statusLabel } from "@zhizhang/ui/status";
+import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { BookVolume, ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
@@ -37,15 +38,17 @@ export function OutlineBoard({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<OutlineEditTarget | null>(null);
   const [busy, setBusy] = useState("");
+  const planGuard = useRequestGuard(target.path);
 
   const loadPlan = useCallback(async () => {
+    const isCurrent = planGuard();
     try {
       const next = await desktop.workbench("fanqie.plan.get", { work: target.path });
-      setPlan(next);
+      if (isCurrent()) setPlan(next);
     } catch {
-      setPlan({ volumes: [], outlines: [] });
+      if (isCurrent()) setPlan({ volumes: [], outlines: [] });
     }
-  }, [target.path]);
+  }, [target.path, planGuard]);
 
   useEffect(() => {
     void loadPlan();
@@ -106,7 +109,7 @@ export function OutlineBoard({
         position,
       });
       notify({ tone: "success", text: C.outlineBoard.chapterCreated(position) });
-      onRefreshChapters();
+      await Promise.resolve(onRefreshChapters());
       onOpen(res.id);
     } catch (err) {
       notifyError(err);

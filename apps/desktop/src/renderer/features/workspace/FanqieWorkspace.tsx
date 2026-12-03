@@ -1,6 +1,6 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Columns2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button, Dialog, Empty, IconButton } from "@zhizhang/ui/primitives";
 import { ChapterList, Dialogs, Reader, useFanqie } from "@zhizhang/workbench/client";
@@ -13,9 +13,7 @@ import { notifyError, run } from "../../format";
 import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
 import { ChapterActions } from "./ChapterActions";
 import { InlinePatchBanner } from "./InlinePatchBanner";
-import { OutlineBoard } from "./OutlineBoard";
 import { SelectionToolbar } from "./SelectionToolbar";
-import { FanqieSplitReference } from "./SplitReferencePane";
 import { TextField } from "./TextField";
 
 const C = DESKTOP_COPY;
@@ -24,6 +22,15 @@ const set = desktopStore.set;
 
 const CompareView = lazy(() =>
   import("../workflow/DraftCompare").then((m) => ({ default: m.CompareView })),
+);
+const OutlineBoard = lazy(() =>
+  import("./OutlineBoard").then((m) => ({ default: m.OutlineBoard })),
+);
+const BibleCenter = lazy(() =>
+  import("../bible/BibleCenter").then((m) => ({ default: m.BibleCenter })),
+);
+const FanqieSplitReference = lazy(() =>
+  import("./SplitReferencePane").then((m) => ({ default: m.FanqieSplitReference })),
 );
 
 /** 下一个章节编号：ch-001 起按已有最大序号递增。 */
@@ -110,7 +117,8 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   const fanqie = useFanqie(target.path);
   const { state, view, dispatch, refresh } = fanqie;
   const mainView = useDesktop((s) => s.view);
-  const revisions = useDesktop((s) => s.revisions);
+  const rowsRev = useDesktop((s) => s.revisions.rows);
+  const chapterRev = useDesktop((s) => s.revisions.chapter);
   const workTitle = useDesktop((s) => s.selected?.label ?? "");
   const zenMode = useDesktop((s) => s.zenMode);
   const splitRefOpen = useDesktop((s) => s.splitRefOpen);
@@ -126,7 +134,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       return;
     }
     void refresh();
-  }, [revisions.rows, revisions.chapter, refresh]);
+  }, [rowsRev, chapterRev, refresh]);
 
   useEffect(() => {
     const id = pendingSelect.current;
@@ -189,12 +197,17 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     [],
   );
 
-  const selectChapter = (id: string) =>
-    run(async () => {
-      if (id !== state.chapterId && !(await canLeave())) return;
-      dispatch({ type: "selectChapter", id });
-      set({ view: "writing" });
-    });
+  const chapterIdRef = useRef(state.chapterId);
+  chapterIdRef.current = state.chapterId;
+  const selectChapter = useCallback(
+    (id: string) =>
+      run(async () => {
+        if (id !== chapterIdRef.current && !(await canLeave())) return;
+        dispatch({ type: "selectChapter", id });
+        set({ view: "writing" });
+      }),
+    [dispatch],
+  );
 
   const current = view.current;
   const compare = useDesktop((s) => s.compare);
@@ -266,15 +279,21 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
           <Suspense fallback={null}>
             <CompareView request={comparing} kind={compareKind ?? "fanqie.chapter"} />
           </Suspense>
+        ) : mainView === "bible" ? (
+          <Suspense fallback={null}>
+            <BibleCenter target={target} />
+          </Suspense>
         ) : mainView === "board" ? (
           <div className="zz-center-scroll">
-            <OutlineBoard
-              target={target}
-              chapters={view.chapters}
-              readonly={readonly}
-              onOpen={selectChapter}
-              onRefreshChapters={() => void refresh()}
-            />
+            <Suspense fallback={null}>
+              <OutlineBoard
+                target={target}
+                chapters={view.chapters}
+                readonly={readonly}
+                onOpen={selectChapter}
+                onRefreshChapters={() => void refresh()}
+              />
+            </Suspense>
           </div>
         ) : state.error && !view.chapters.length ? (
           <Empty title={C.fanqie.loadFailed} description={state.error} />
@@ -303,35 +322,29 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 onEditState={trackEditor}
                 actions={
                   current ? (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        data-testid="toggle-split-ref"
-                        aria-pressed={splitRefOpen}
-                        onClick={() => set({ splitRefOpen: !splitRefOpen })}
-                      >
-                        <Columns2 size={14} aria-hidden="true" />
-                        {C.split.toggle}
-                      </Button>
-                      <ChapterActions
-                        chapterId={current.id}
-                        status={current.status}
-                        readonly={readonly}
-                        busy={Boolean(state.busyAction)}
-                        onFinalize={() =>
-                          dispatch({
-                            type: "openDialog",
-                            dialog: { kind: "finalize", chapterId: current.id },
-                          })
-                        }
-                      />
-                    </>
+                    <ChapterActions
+                      chapterId={current.id}
+                      status={current.status}
+                      readonly={readonly}
+                      busy={Boolean(state.busyAction)}
+                      splitRefOpen={splitRefOpen}
+                      onToggleSplitRef={() => set({ splitRefOpen: !splitRefOpen })}
+                      onFinalize={() =>
+                        dispatch({
+                          type: "openDialog",
+                          dialog: { kind: "finalize", chapterId: current.id },
+                        })
+                      }
+                    />
                   ) : null
                 }
               />
             </div>
-            {splitRefOpen ? <FanqieSplitReference work={target.path} /> : null}
+            {splitRefOpen ? (
+              <Suspense fallback={null}>
+                <FanqieSplitReference work={target.path} />
+              </Suspense>
+            ) : null}
             <SelectionToolbar containerRef={centerRef} />
           </div>
         )}

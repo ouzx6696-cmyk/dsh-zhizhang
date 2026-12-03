@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists, sha256 } from "@zhizhang/core/fs";
+import { atomicWrite, normalizePathKey, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import { computeSerialBuffer } from "@zhizhang/fanqie/view";
 import { wordDocument } from "../exports.js";
@@ -17,7 +17,7 @@ import {
 const learningTailByWork = new Map<string, Promise<void>>();
 
 function scheduleEditLearning(work: string, task: () => Promise<void>): void {
-  const key = process.platform === "win32" ? path.resolve(work).toLowerCase() : path.resolve(work);
+  const key = normalizePathKey(work);
   const prev = learningTailByWork.get(key) ?? Promise.resolve();
   const next = prev
     .catch(() => undefined)

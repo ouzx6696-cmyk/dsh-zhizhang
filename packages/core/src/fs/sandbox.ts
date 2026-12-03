@@ -5,6 +5,12 @@ import { AppError } from "../errors/app-error.js";
 
 const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
+/** 规范化路径比较键：Windows 大小写不敏感路径统一转小写。 */
+export function normalizePathKey(p: string): string {
+  const resolved = path.resolve(p);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 function isReservedSegment(seg: string): boolean {
   const trimmed = seg.replace(/[\s.]+$/g, "");
   return !trimmed || WIN_RESERVED.test(trimmed);

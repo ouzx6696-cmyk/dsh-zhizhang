@@ -11,6 +11,7 @@ import type { Focus, RunSummary, SessionIntent, Target } from "../../shared/view
 import { askConfirm } from "./confirm";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
+import { clearRunStream } from "./runStreamStore";
 import { desktopStore, scopeKey, type CreateKind, type DockTab, type MainView } from "./store";
 
 const set = desktopStore.set;
@@ -80,7 +81,7 @@ export async function boot(): Promise<void> {
     desktop.running(),
     app.workspace.configured ? refreshTargets() : Promise.resolve(),
   ]);
-  set({ running, boot: "ready" });
+  set({ boot: "ready" });
   const last = app.recent[0];
   if (last && app.workspace.configured) {
     await select(last.target).catch(() => undefined);
@@ -104,14 +105,19 @@ export async function boot(): Promise<void> {
 }
 
 export async function refreshTargets(): Promise<void> {
-  const workspace = desktopStore.get().workspace;
-  set({ targets: workspace?.configured ? await desktop.targets() : [] });
+  const { workspace, selected } = desktopStore.get();
+  const targets = workspace?.configured ? await desktop.targets() : [];
+  const nextSelected = selected
+    ? (targets.find((t) => scopeKey(t.target) === scopeKey(selected.target)) ?? selected)
+    : null;
+  set({ targets, ...(selected ? { selected: nextSelected } : {}) });
 }
 
 export async function chooseWorkspace(): Promise<boolean> {
   if (!(await canLeave())) return false;
   const status = await desktop.chooseWorkspace();
   if (!status) return false;
+  clearRunStream();
   set({
     workspace: status,
     selected: null,
@@ -121,7 +127,6 @@ export async function chooseWorkspace(): Promise<boolean> {
     pendingPatch: null,
     pendingBrief: null,
     adoptedUndo: null,
-    runStream: null,
     pipelineChapter: "",
     pipelineKind: "",
   });
@@ -191,7 +196,7 @@ export async function switchView(
 export async function select(target: Target, focus: Focus = {}, guard = true): Promise<void> {
   const current = desktopStore.get().selected;
   if (current && scopeKey(current.target) === scopeKey(target)) {
-    set({ focus });
+    set({ focus, view: "writing", compare: null });
     return;
   }
   const seq = ++selectSeq;
@@ -199,6 +204,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
   if (seq !== selectSeq) return;
   const item = await desktop.select(target);
   if (seq !== selectSeq) return;
+  clearRunStream();
   set({
     selected: item,
     focus,
@@ -208,7 +214,6 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     pendingPatch: null,
     pendingBrief: null,
     adoptedUndo: null,
-    runStream: null,
     pipelineChapter: "",
     pipelineKind: "",
   });
@@ -324,13 +329,12 @@ export async function sendMessage(text: string, intent?: SessionIntent): Promise
   const value = text.trim();
   if (!target || !value) return false;
   const focus = desktopStore.get().focus;
+  const scope = scopeKey(target);
+  const optimisticId = `local-${++localId}`;
   chatStore.set((chat) => ({
     busy: true,
     ended: null,
-    messages: [
-      ...chat.messages,
-      { id: `local-${++localId}`, role: "user", text: value, at: Date.now() },
-    ],
+    messages: [...chat.messages, { id: optimisticId, role: "user", text: value, at: Date.now() }],
     total: chat.total + 1,
   }));
   try {
@@ -339,10 +343,18 @@ export async function sendMessage(text: string, intent?: SessionIntent): Promise
       focus,
       ...(intent ? { intent } : {}),
     });
-    chatStore.set({ conversationId });
+    if (chatStore.get().scope === scope) {
+      chatStore.set({ conversationId });
+    }
     return true;
   } catch (error) {
-    chatStore.set({ busy: false });
+    if (chatStore.get().scope === scope) {
+      chatStore.set((chat) => ({
+        busy: false,
+        messages: chat.messages.filter((m) => m.id !== optimisticId),
+        total: Math.max(0, chat.total - 1),
+      }));
+    }
     throw error;
   }
 }

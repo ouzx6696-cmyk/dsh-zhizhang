@@ -169,6 +169,7 @@ export function fanqieWorkspaceTools(work: string): ToolDefinition[] {
     params: PrefillBriefArgs,
     roles: ["assistant"],
     readonly: true,
+    hostOnly: true,
     async run(args: Infer<typeof PrefillBriefArgs>, ctx: ToolCtx) {
       if (!ctx.host?.prefillBrief) {
         throw new AppError("gate.denied", "当前会话不支持预填写作任务单");
@@ -185,6 +186,7 @@ export function fanqieWorkspaceTools(work: string): ToolDefinition[] {
     params: SuggestPatchArgs,
     roles: ["assistant"],
     readonly: true,
+    hostOnly: true,
     async run(args: Infer<typeof SuggestPatchArgs>, ctx: ToolCtx) {
       if (!ctx.host?.suggestPatch) {
         throw new AppError("gate.denied", "当前会话不支持推送局部改写建议");

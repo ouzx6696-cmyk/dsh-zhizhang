@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, isAppError } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists, resolveInside } from "@zhizhang/core/fs";
+import { atomicWrite, normalizePathKey, readTextIfExists, resolveInside } from "@zhizhang/core/fs";
 import type { Lease, LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import { FORMAT_VERSION, isReadableFormat, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
@@ -115,7 +115,13 @@ export function createWorkspaceService(deps: {
       const root = path.resolve(input);
       if (lease && lease.root === root) return state;
       const previous = lease;
-      await fs.mkdir(root, { recursive: true });
+      const exists = await fs
+        .stat(root)
+        .then((s) => s.isDirectory())
+        .catch(() => false);
+      if (!exists) {
+        await fs.mkdir(root, { recursive: true });
+      }
       const next = await claim(root);
       await previous?.release();
       if (!next.readonly) {
@@ -132,7 +138,11 @@ export function createWorkspaceService(deps: {
           owner: state.owner ?? "",
         });
       }
-      return claim(state.root, owner);
+      const next = await claim(state.root, owner);
+      if (!next.readonly) {
+        await ensureLayout(state.root);
+      }
+      return next;
     },
     assertWritable() {
       if (!state.configured) {
@@ -149,8 +159,8 @@ export function createWorkspaceService(deps: {
       if (!state.root)
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });
       const resolved = path.resolve(target);
-      const base = process.platform === "win32" ? state.root.toLowerCase() : state.root;
-      const check = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+      const base = normalizePathKey(state.root);
+      const check = normalizePathKey(resolved);
       const rel = path.relative(base, check);
       if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
         throw new AppError("input.invalid", "目标不在写作文件夹内", { path: resolved });
