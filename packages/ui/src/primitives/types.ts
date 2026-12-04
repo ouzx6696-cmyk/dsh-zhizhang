@@ -9,7 +9,7 @@ export function toneClass(tone: SemanticTone): string {
   return `zz-tone-${tone}`;
 }
 
-/** decide/primary = 赭橙（只给作者拍板）；soft/secondary = 暖灰次按钮；ghost = 轻透明；text = 纯文字；strong = 深墨实底。 */
+/** decide = 赭橙（只给作者拍板）；primary/strong = 深墨实底；soft/secondary = 暖灰描边；ghost = 轻透明；text = 纯文字。 */
 export type ButtonVariant =
   "decide" | "primary" | "soft" | "strong" | "secondary" | "ghost" | "text" | "danger";
 export type ButtonSize = "xs" | "sm" | "md" | "lg";

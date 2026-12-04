@@ -1,6 +1,6 @@
 /**
  * 唯一的 PI SDK 边界：
- *  - ModelPort（流水线阶段调用）：直接调用 @earendil-works/pi-ai 的 streamSimple，支持会话亲和与 Prompt Caching；
+ *  - ModelPort（统一模型流式调用）：直接调用 @earendil-works/pi-ai 的 streamSimple，支持会话亲和与 Prompt Caching；
  *  - AssistantPort（助手会话）：流式输出正文 + 思考链，并经 validateToolArguments 纠偏工具参数；
  *  - 连接测试、PI 内置模型目录与配置变更后的模型缓存失效。
  * PI 的类型不出本文件；SDK 自带重试一律关闭（maxRetries: 0），由 ModelGateway / SessionManager 统一退避。

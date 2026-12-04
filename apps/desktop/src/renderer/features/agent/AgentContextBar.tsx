@@ -15,7 +15,6 @@ export function AgentContextBar() {
   const conversationId = useChat((c) => c.conversationId);
   const activeLeafId = useChat((c) => c.activeLeafId);
   const compactionEpoch = useChat((c) => c.compactionEpoch);
-  const cachedTokens = useChat((c) => c.task?.cachedTokens ?? 0);
 
   useEffect(() => {
     if (!busy && conversationId) refreshUsage().catch(() => undefined);
@@ -50,11 +49,6 @@ export function AgentContextBar() {
       <span className="zz-context__label">{C.agent.contextUsage(usage.percent)}</span>
       {compactionEpoch > 0 ? (
         <span className="zz-context__cache">{C.agent.compactionEpochBadge(compactionEpoch)}</span>
-      ) : null}
-      {cachedTokens > 0 ? (
-        <span className="zz-context__cache" data-testid="agent-cache-hit">
-          {C.agent.cacheHit(cachedTokens)}
-        </span>
       ) : null}
       <Button
         size="sm"

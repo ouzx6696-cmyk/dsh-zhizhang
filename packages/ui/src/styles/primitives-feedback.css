@@ -1,52 +1,6 @@
-/* @zhizhang/ui 卡片、数字、步骤、品牌章印与反馈。只用 --zz-* 令牌。 */
+/* @zhizhang/ui 步骤、品牌章印与反馈。只用 --zz-* 令牌。 */
 
-/* —— 卡片 / 数字 / 步骤 —— */
-.zz-card {
-  padding: var(--zz-space-5);
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-card-radius);
-  background: var(--zz-surface-2);
-}
-
-.zz-card > footer {
-  display: flex;
-  gap: var(--zz-space-2);
-  margin-top: var(--zz-space-4);
-}
-
-.zz-card__title {
-  margin: 0 0 var(--zz-space-2);
-  color: var(--zz-text-1);
-  font-size: var(--zz-text-strong);
-  line-height: var(--zz-leading-strong);
-}
-
-.zz-card__desc {
-  margin: 0 0 var(--zz-space-3);
-  color: var(--zz-text-2);
-  font-size: var(--zz-text-meta);
-}
-
-.zz-stat {
-  display: flex;
-  flex-direction: column;
-  gap: var(--zz-space-1);
-  min-width: 0;
-}
-
-.zz-stat > span,
-.zz-stat small {
-  color: var(--zz-text-3);
-  font-size: var(--zz-text-meta);
-}
-
-.zz-stat strong {
-  color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-display);
-  font-variant-numeric: tabular-nums;
-}
-
+/* —— 步骤 —— */
 .zz-steps {
   display: flex;
   flex-wrap: wrap;

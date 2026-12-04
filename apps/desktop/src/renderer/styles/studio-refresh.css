@@ -1,5 +1,5 @@
 /*
- * 织章 · 纸感极简（3.1）：平铺三栏 + 细线分隔，墨色胶囊主按钮，下划线标签，正文直接写在纸面上。
+ * 织章 · 纸感极简 3.0：平铺三栏 + 细线分隔，墨色胶囊主按钮，下划线标签，正文直接写在纸面上。
  * 外壳级样式在此统一收口、最后导入以覆盖各模块旧样式；表单与浮层见 studio-refresh-forms.css。只用 --zz-* 令牌。
  */
 
@@ -267,13 +267,11 @@
 }
 
 .zz-hub-stat strong,
-.zz-board__stat strong,
-.zz-stat strong {
+.zz-board__stat strong {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 
-.zz-card,
 .zz-hub-card,
 .zz-entity-card {
   transition:
@@ -281,7 +279,6 @@
     border-color var(--zz-dur-2) var(--zz-ease);
 }
 
-.zz-card:hover,
 .zz-hub-card:hover,
 .zz-entity-card:hover {
   box-shadow: var(--zz-shadow-2);

@@ -8,4 +8,5 @@ export * from "./dissect.js";
 export * from "./pace.js";
 export * from "./inspect.js";
 export * from "./diagnostics.js";
+export * from "./lifecycle.js";
 export * from "./builtin-techniques.js";

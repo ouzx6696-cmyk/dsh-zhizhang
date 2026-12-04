@@ -9,8 +9,8 @@ import { desktopStore } from "../../state/store";
 const set = desktopStore.set;
 
 /**
- * 极简纸面 3.0 统一右栏（Agent 指挥舱）：
- * 移除旧版“流水线 / 本章”多标签页，全部创作流统一通过 Lead Agent + Skill + 子代理对话驱动。
+ * 纸感极简 3.0 统一右栏（Agent 指挥舱）：
+ * 全部创作流统一通过 Lead Agent + SKILL.md + 子代理对话驱动。
  */
 export function RightDock({ target }: { target: Target }) {
   return (

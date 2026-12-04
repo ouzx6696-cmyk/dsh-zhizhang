@@ -3,6 +3,7 @@ import type { ContextBlock } from "@zhizhang/core/agent";
 import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import { hotStateAsOf } from "../bible/view.js";
 import { PACE_LABELS } from "../domain/pace.js";
+import { RHYTHM_INTENT_LABELS, type ChapterRhythmIntent } from "../domain/plan-fields.js";
 import {
   fitItemsByBudget,
   formatRollupLine,
@@ -22,6 +23,7 @@ export interface ChapterContextInput {
   chapterId: string;
   position: number;
   purpose?: ContextPurpose;
+  rhythmIntent?: ChapterRhythmIntent;
   outlineText: string;
   outlineSource?: "chapter-override" | "book-outline" | "none";
   authorNote?: string;
@@ -114,9 +116,11 @@ export function buildStaticCoreText(input: ChapterContextInput): string {
     .slice(0, 4)
     .map((s) => (s.length > 320 ? `${s.slice(0, 320)}…` : s));
   if (samples.length > 0) {
-    styleLines.push(
-      `本书黄金原生品味样段（校准活人语感，不照搬）：\n${samples.map((s) => `> ${s}`).join("\n")}`,
-    );
+    const lockNote =
+      samples.length >= 2
+        ? "本书原生品味样段已锁定（只对齐本书原声，严禁再读取外部流派范例）："
+        : "本书原生品味样段（校准活人语感，不照搬）：";
+    styleLines.push(`${lockNote}\n${samples.map((s) => `> ${s}`).join("\n")}`);
   }
   if (styleLines.length > 0) sections.push(`【叙事风格与文风锚点】\n${styleLines.join("\n")}`);
   return sections.join("\n\n");
@@ -205,6 +209,11 @@ export function buildL0TaskBlock(input: ChapterContextInput): ContextBlock {
     const act = input.bookPlan.currentAct;
     coordParts.push(`幕「${act.title}」${act.progressText ? `(${act.progressText})` : ""}`);
   }
+  if (input.rhythmIntent) {
+    coordParts.push(
+      `戏剧呼吸：${RHYTHM_INTENT_LABELS[input.rhythmIntent]}（章长服从戏剧，不硬凑均质字数）`,
+    );
+  }
   const noteBlock = input.authorNote ? `\n\n【作者要求】\n${input.authorNote}` : "";
   const briefParts: string[] = [];
   if (input.brief?.goal) briefParts.push(`目标：${input.brief.goal}`);
@@ -259,8 +268,15 @@ export function buildL3Block(input: ChapterContextInput): ContextBlock | undefin
   const knowledge = selectL3Knowledge(input);
   if (knowledge.length > 0) {
     l3Parts.push(
-      "【知情边界（严禁角色说出不知情事实）】\n" +
-        knowledge.map((k) => `- ${k.holder} 对「${k.fact}」：${k.level}`).join("\n"),
+      "【四层知情边界（严禁角色开天眼或无凭仗强行认罪）】\n" +
+        knowledge
+          .map((k) => {
+            const readerTag =
+              k.readerSeen === true ? "｜读者已见" : k.readerSeen === false ? "｜读者未见" : "";
+            const evTag = k.provableEvidence ? `｜可核验凭仗：${k.provableEvidence}` : "";
+            return `- ${k.holder} 对「${k.fact}」：${k.level}${readerTag}${evTag}`;
+          })
+          .join("\n"),
     );
   }
   const threads = selectL3Threads(input);
@@ -335,14 +351,9 @@ export function buildL1BlockWithQuota(
     let bestBlock: ContextBlock | undefined = metaOnly;
     while (lo <= hi) {
       let mid = (lo + hi) >> 1;
-      let startIdx = origLen - mid;
-      if (startIdx > 0 && startIdx < origLen) {
-        const code = prevText.charCodeAt(startIdx);
-        if (code >= 0xdc00 && code <= 0xdfff) {
-          startIdx += 1;
-          mid = origLen - startIdx;
-        }
-      }
+      const startIdx = origLen - mid;
+      const code = startIdx > 0 && startIdx < origLen ? prevText.charCodeAt(startIdx) : 0;
+      if (code >= 0xdc00 && code <= 0xdfff) mid -= 1;
       const rawTail = mid > 0 ? prevText.slice(origLen - mid) : "";
       const candidateTail = rawTail ? snapTailStartToSentence(rawTail) : "";
       const candidateBlock = makeL1(candidateTail);

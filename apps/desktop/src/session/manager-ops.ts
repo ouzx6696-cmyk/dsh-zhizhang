@@ -39,6 +39,7 @@ export function inferKindFromSkill(skillCommand?: string): ConversationKind | un
       return "review";
     case "plan-book":
     case "plan-outline":
+    case "takeover-book":
     case "tt-plan":
       return "plan";
     case "extract-ledger":

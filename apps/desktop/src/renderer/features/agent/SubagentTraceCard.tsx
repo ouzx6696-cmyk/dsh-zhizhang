@@ -14,8 +14,24 @@ export function SubagentTraceCard({
   live?: boolean;
 }) {
   const focusChapter = useDesktop((s) => s.focus.chapter ?? "");
+  const stagedChapters = useDesktop((s) => s.stagedChapters);
   const roleLabel = C.agent.subagentKinds[trace.kind];
   const statusLabel = C.agent.subagentStatus[trace.status];
+
+  const resolveBranchChapter = (branch: {
+    candidateId?: string;
+    label: string;
+    summary?: string;
+  }): string => {
+    if (branch.candidateId) {
+      for (const [chapterId, cid] of Object.entries(stagedChapters)) {
+        if (cid === branch.candidateId) return chapterId;
+      }
+    }
+    const text = `${branch.label} ${branch.summary ?? ""} ${trace.title ?? ""}`;
+    const matched = /\b(ch-\d+)\b/i.exec(text);
+    return matched ? matched[1].toLowerCase() : focusChapter;
+  };
 
   return (
     <details
@@ -39,9 +55,6 @@ export function SubagentTraceCard({
           <strong>{trace.title || roleLabel}</strong>
         </span>
         <span className="zz-subagent-card__meta">
-          {trace.cacheHitRate !== undefined && trace.cacheHitRate > 0 ? (
-            <span className="zz-cache-tag">{C.agent.subagentCache(trace.cacheHitRate)}</span>
-          ) : null}
           <span className="zz-subagent-card__status">{statusLabel}</span>
         </span>
       </summary>
@@ -55,11 +68,13 @@ export function SubagentTraceCard({
                   <strong>{branch.label}</strong>
                 </span>
                 {branch.summary ? <span className="zz-muted">{branch.summary}</span> : null}
-                {branch.candidateId && focusChapter ? (
+                {branch.candidateId && resolveBranchChapter(branch) ? (
                   <button
                     type="button"
                     className="zz-link"
-                    onClick={() => openCompare(focusChapter, branch.candidateId)}
+                    onClick={() =>
+                      void openCompare(resolveBranchChapter(branch), branch.candidateId)
+                    }
                   >
                     {C.agent.artifactOpenCompare}
                   </button>

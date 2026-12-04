@@ -4,7 +4,9 @@
 
 ## 验证
 
-- [ ] `npm run verify`
-- [ ] 其他（写明命令与结果）：
+- [ ] `npm run check`
+- [ ] `npm run assets -- check`
+- [ ] `npm test`
+- [ ] `npm run test:e2e:web` / `npm run test:e2e`（如涉及界面或打包）
 
 ## 遗留问题

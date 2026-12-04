@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { ArrowRightLeft, ChevronRight, Cpu, GitBranch, PenTool, Plus, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Cpu, GitBranch, PenTool, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
+import { bindingFor } from "../../../shared/roles";
 import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
 import { useChat } from "../../state/chatStore";
@@ -50,6 +51,7 @@ export function AgentPanel({
   const chapters = useDesktop((s) => s.chapters);
   const listRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  const lastSentRef = useRef<{ text: string; skillCommand?: string } | null>(null);
   const ready = modelReady(settings);
   const chatting = messages.length > 0 || streaming;
 
@@ -83,6 +85,7 @@ export function AgentPanel({
   const send = useCallback(async (text: string, skillCommand?: string): Promise<boolean> => {
     try {
       pinnedRef.current = true;
+      lastSentRef.current = { text, skillCommand };
       return await sendMessage(text, skillCommand);
     } catch (error) {
       notifyError(error);
@@ -106,9 +109,12 @@ export function AgentPanel({
 
   const handleDeleteCurrent = useCallback(async () => {
     if (busy || readonly || !conversationId) return;
-    if (!(await askConfirm(C.agent.deleteSessionConfirm))) return;
+    if (!(await askConfirm({ message: C.agent.deleteSessionConfirm, danger: true }))) return;
     await manageConversation({ action: "delete", conversationId });
   }, [busy, readonly, conversationId]);
+
+  const activeModel = settings ? bindingFor(settings.models.roles, "primary")?.model : "";
+  const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
 
   const where = [focus.workTitle, focus.title || focus.chapter || focus.article]
     .filter(Boolean)
@@ -123,6 +129,11 @@ export function AgentPanel({
         <div className="zz-agent__title-bar">
           <div className="zz-agent__heading-group">
             <strong className="zz-agent__heading">{C.dock.assistantHead}</strong>
+            {activeModel ? (
+              <span className="zz-meta-tag" title={activeModel}>
+                {activeModel}
+              </span>
+            ) : null}
             {cache.inputTokens > 0 ? (
               <span
                 className="zz-cache-pill"
@@ -240,13 +251,12 @@ export function AgentPanel({
                     className="zz-suggest__item"
                     data-testid={`agent-quick-${q.skill}`}
                     disabled={busy || !ready}
+                    title={q.text}
                     onClick={() => void send(q.text, q.skill)}
                   >
                     <span className="zz-suggest__text">
                       <strong>{q.label}</strong>
-                      <span>{q.text}</span>
                     </span>
-                    <ChevronRight size={14} aria-hidden="true" />
                   </button>
                 </li>
               ))}
@@ -268,7 +278,30 @@ export function AgentPanel({
           data-reason={ended.reason}
           data-tone={ended.reason === "cancelled" ? "neutral" : "bad"}
         >
-          {ended.reason === "cancelled" ? C.agent.stopped : (ended.message ?? C.agent.failed)}
+          <span>
+            {ended.reason === "cancelled" ? C.agent.stopped : (ended.message ?? C.agent.failed)}
+          </span>
+          {ended.reason !== "cancelled" && lastUserMessage && ready ? (
+            <button
+              type="button"
+              className="zz-link"
+              data-testid="agent-retry-last"
+              onClick={() => {
+                const retryText = lastSentRef.current?.text || lastUserMessage.text;
+                const retrySkill =
+                  lastSentRef.current?.skillCommand ||
+                  /^\/([\w-]+)/.exec(retryText.trimStart())?.[1];
+                void send(retryText, retrySkill);
+              }}
+            >
+              <RotateCcw size={12} aria-hidden="true" /> {C.agent.retryLast}
+            </button>
+          ) : null}
+          {ended.reason !== "cancelled" ? (
+            <button type="button" className="zz-link" onClick={() => openSettings("models")}>
+              {C.agent.checkModels}
+            </button>
+          ) : null}
         </p>
       ) : null}
 

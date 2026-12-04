@@ -83,6 +83,7 @@ export function ToutiaoDraftPanel({
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
+  const [savedTitle, setSavedTitle] = useState("");
   const editingRef = useRef(false);
   editingRef.current = editing;
   const guard = useRequestGuard(articleDir);
@@ -127,20 +128,22 @@ export function ToutiaoDraftPanel({
     if (!editingRef.current) void load();
   }, [revision, load]);
 
-  const save = async (text: string, base: string) => {
+  const save = async (text: string, base: string, opts?: { stayEditing?: boolean }) => {
+    const nextTitle = title.trim();
     const saved = await desktop.workbench("toutiao.draft.save", {
       articleDir,
-      title: title.trim() || undefined,
+      title: nextTitle || undefined,
       body: text,
       ...(base ? { revision: base } : {}),
     });
     setDraft((cur) => ({
       ...cur,
-      title: title.trim(),
-      body: text.trim(),
+      title: nextTitle,
+      body: opts?.stayEditing ? text : text.trim(),
       revision: saved.revision,
     }));
-    setEditing(false);
+    setSavedTitle(nextTitle);
+    if (!opts?.stayEditing) setEditing(false);
   };
 
   const status = row.status;
@@ -252,7 +255,17 @@ export function ToutiaoDraftPanel({
                   </div>
                 }
                 initial={draft.body}
-                extraDirty={title.trim() !== (draft.title || row.title).trim()}
+                extraDirty={title.trim() !== savedTitle.trim()}
+                editActions={
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label={splitRefOpen ? C.split.close : C.split.toggle}
+                    pressed={splitRefOpen}
+                    icon={<Columns2 size={15} />}
+                    onClick={() => set({ splitRefOpen: !splitRefOpen })}
+                  />
+                }
                 title={C.toutiao.draft}
                 lead={lead}
                 draftKey={articleDraftKey({ root: articleDir, id: row.id })}
@@ -290,7 +303,9 @@ export function ToutiaoDraftPanel({
                     }
                     onClick={() => {
                       reading.enter();
-                      setTitle(draft.title || row.title);
+                      const initialTitle = draft.title || row.title;
+                      setTitle(initialTitle);
+                      setSavedTitle(initialTitle);
                       setEditing(true);
                     }}
                   >
@@ -337,7 +352,9 @@ export function ToutiaoDraftPanel({
                     return;
                   }
                   reading.enter();
-                  setTitle(draft.title || row.title);
+                  const initialTitle = draft.title || row.title;
+                  setTitle(initialTitle);
+                  setSavedTitle(initialTitle);
                   setEditing(true);
                 }}
               >

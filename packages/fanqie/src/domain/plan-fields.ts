@@ -5,7 +5,19 @@
  */
 import { arr, int, lit, obj, opt, str } from "@zhizhang/core/schema";
 
+/** 章纲自然戏剧呼吸意图：取代全书单一字数盒，允许短切悬停与重场爆发自然伸缩。 */
+export const RHYTHM_INTENTS = ["short_cliff", "steady", "buildup", "climax"] as const;
+export type ChapterRhythmIntent = (typeof RHYTHM_INTENTS)[number];
+
+export const RHYTHM_INTENT_LABELS: Record<ChapterRhythmIntent, string> = {
+  short_cliff: "短切悬停",
+  steady: "常规推进",
+  buildup: "闲笔蓄势",
+  climax: "重场爆发",
+};
+
 const actStatusField = opt(lit("planned", "writing", "completed"));
+const rhythmIntentField = opt(lit(...RHYTHM_INTENTS));
 
 function createActSchema(bounded: boolean) {
   const s = (max: number) => (bounded ? str({ min: 1, max }) : str({ min: 1 }));
@@ -60,6 +72,7 @@ function createOutlineSchema(bounded: boolean) {
       synopsis: s(4000),
       conflict: s(2000),
       hook: s(2000),
+      rhythmIntent: rhythmIntentField,
       emotionBeat: opt(str({ max: 120 })),
       involvedEntities: opt(arr(str({ min: 1, max: 60 }), { max: 20 })),
       payoffThreads: opt(arr(str({ min: 1, max: 120 }), { max: 12 })),

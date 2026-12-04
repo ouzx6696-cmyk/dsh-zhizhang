@@ -3,16 +3,18 @@
  * 1. 自动为缺省起止章号或 id 的幕推导稳定区间与唯一标识；
  * 2. 以“单章覆盖 > 全局 plan/outline.json > 无”的单一真源规则定位任意章节的卷、幕、章纲与下章预告。
  */
-import type {
-  ActStatus,
-  BookAct,
-  BookCardOutput,
-  BookFoundationOutput,
-  BookVolume,
-  ChapterOutlineItem,
+import {
+  RHYTHM_INTENT_LABELS,
+  type ActStatus,
+  type BookAct,
+  type BookCardOutput,
+  type BookFoundationOutput,
+  type BookVolume,
+  type ChapterOutlineItem,
+  type ChapterRhythmIntent,
 } from "./plan-schemas.js";
 
-export type { ActStatus, BookAct, BookVolume, ChapterOutlineItem };
+export type { ActStatus, BookAct, BookVolume, ChapterOutlineItem, ChapterRhythmIntent };
 
 export interface NormalizedAct {
   id: string;
@@ -132,6 +134,9 @@ export function formatChapterOutlineItem(item: ChapterOutlineItem): string {
     `核心冲突：${item.conflict}`,
     `章末钩子：${item.hook}`,
   ];
+  if (item.rhythmIntent) {
+    lines.push(`戏剧呼吸：${RHYTHM_INTENT_LABELS[item.rhythmIntent]}`);
+  }
   if (item.emotionBeat) lines.push(`情绪节拍：${item.emotionBeat}`);
   if (item.involvedEntities?.length) {
     lines.push(`预计出场：${item.involvedEntities.join("、")}`);

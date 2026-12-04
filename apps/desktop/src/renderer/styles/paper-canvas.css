@@ -1,26 +1,46 @@
 /*
- * Paper-Minimal 2.0（Wave 3）：
+ * 纸感极简画布交互层：
  * 1. 阅读↔编辑无缝同版式纸面 + 助手行内局部改写浮条
- * 2. 流水线阶段按步重跑条
- * 3. 三级纲要拖拽/排序与设定声线展示
- * 4. 窄屏响应式断点（≤1280px / ≤960px）
+ * 2. 三级纲要拖拽/排序与设定声线展示
+ * 3. 窄屏响应式断点（≤1280px / ≤960px）
  * 仅使用 --zz-* 令牌。
  */
 
 /* —— 无缝阅读 ↔ 编辑纸面 —— */
 .wb-editor-paper-head {
-  width: min(calc(100% - 48px), var(--zz-sheet-width));
+  width: min(100%, var(--zz-sheet-width));
   margin: 0 auto;
-  padding: 36px 32px 18px;
+  padding: 44px 32px 18px;
 }
 
 .wb-editor-paper-kicker {
   margin: 0 0 8px;
   font-size: 12px;
+  letter-spacing: 0.3em;
 }
 
-.wb-editor-paper-title {
+.wb-editor-paper-title,
+.wb-editor-paper-title-input {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--zz-title);
+  font-family: var(--zz-font-paper);
   font-size: 34px;
+  font-weight: var(--zz-weight-strong);
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  outline: none;
+}
+
+.wb-editor-paper-title-input::placeholder {
+  color: var(--zz-text-3);
+}
+
+.wb-editor-paper-title-input:focus-visible {
+  border-bottom: 1px solid var(--zz-border-strong);
 }
 
 .wb-source-field {
@@ -32,7 +52,8 @@
 .wb-source-backdrop {
   top: 0;
   height: 100%;
-  padding: 24px 32px 32vh;
+  width: min(100%, var(--zz-sheet-width));
+  padding: 20px 32px 32vh;
   border: 0;
   border-radius: 0;
 }
@@ -222,5 +243,16 @@
   .zz-hub__stats,
   .zz-board__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .zz-board__stat:nth-child(3n + 1),
+  .zz-board__stat:not(:nth-child(3n + 1)) {
+    padding-left: var(--zz-space-5);
+    border-left: 1px solid var(--zz-border);
+  }
+
+  .zz-board__stat:nth-child(2n + 1) {
+    padding-left: 0;
+    border-left: 0;
   }
 }

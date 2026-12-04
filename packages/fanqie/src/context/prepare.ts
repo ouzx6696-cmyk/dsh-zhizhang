@@ -263,6 +263,9 @@ export async function assembleChapterContext(
     chapterId: req.chapterId,
     position,
     ...(req.purpose ? { purpose: req.purpose } : {}),
+    ...(resolvedPlan.outlineItem?.rhythmIntent
+      ? { rhythmIntent: resolvedPlan.outlineItem.rhythmIntent }
+      : {}),
     outlineText,
     outlineSource: resolvedPlan.outlineSource,
     authorNote: req.note,

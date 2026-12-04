@@ -105,33 +105,28 @@
 
 .zz-btn--decide:hover:not(:disabled) {
   background: var(--zz-decide-hover);
-  transform: translateY(-0.5px);
 }
 
 .zz-btn--decide:active:not(:disabled) {
   background: var(--zz-decide);
   box-shadow: none;
-  transform: translateY(0.5px);
+  transform: scale(0.98);
 }
 
-/* 品牌主按钮：靛紫渐变（新建、保存、发起等非拍板动作，绝不用橙色） */
+/* 墨色主按钮（新建、保存、发起等非拍板动作，绝不用橙色） */
 .zz-btn--primary,
 .zz-btn--strong {
   border-color: transparent;
-  background: var(--zz-accent-grad);
+  background: var(--zz-accent);
   color: var(--zz-on-accent);
-  font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-accent-glow);
+  font-weight: var(--zz-weight-medium);
+  box-shadow: none;
 }
 
 .zz-btn--primary:hover:not(:disabled),
 .zz-btn--strong:hover:not(:disabled) {
-  background: var(--zz-accent-grad);
-  filter: brightness(1.06);
-  box-shadow:
-    var(--zz-accent-glow),
-    0 10px 24px -10px color-mix(in srgb, var(--zz-accent) 70%, transparent);
-  transform: translateY(-1px);
+  background: var(--zz-accent-hover);
+  box-shadow: 0 6px 16px -10px var(--zz-accent);
 }
 
 .zz-btn--primary:active:not(:disabled),
@@ -271,21 +266,4 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
-}
-
-.zz-kbd-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--zz-space-1);
-}
-
-.zz-kbd {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 5px;
-  border: 1px solid var(--zz-border-strong);
-  border-radius: var(--zz-radius-xs);
-  background: var(--zz-paper);
-  color: var(--zz-text-2);
-  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
 }

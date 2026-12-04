@@ -12,7 +12,6 @@
   --zz-surface-3: var(--zz-raw-night-s3);
   --zz-paper: var(--zz-raw-night-paper);
   --zz-desk: var(--zz-raw-night-desk);
-  --zz-sheet-shadow: var(--zz-raw-night-paper-shadow-b);
   --zz-sheet-edge: var(--zz-raw-night-sheet-edge);
   --zz-border: var(--zz-raw-night-border);
   --zz-border-strong: var(--zz-raw-night-border-strong);
@@ -36,23 +35,17 @@
   --zz-bad: var(--zz-raw-bad-night);
   --zz-accent: var(--zz-raw-accent-night);
   --zz-accent-hover: var(--zz-raw-accent-night-hover);
-  --zz-accent-2: var(--zz-raw-accent-night-2);
   --zz-on-accent: var(--zz-raw-accent-ink-night);
   --zz-highlight: var(--zz-raw-highlight-night);
-  --zz-glass: var(--zz-raw-glass-night);
   --zz-focus: var(--zz-accent);
-  --zz-soft-mix: 14%;
 
-  --zz-shadow-1: 0 1px 2px var(--zz-raw-night-shadow-1), 0 0 0 1px var(--zz-raw-night-border);
-  --zz-shadow-2:
-    0 0 0 1px var(--zz-raw-night-border), 0 12px 28px -8px var(--zz-raw-night-shadow-2);
-  --zz-shadow-3:
-    0 0 0 1px var(--zz-raw-night-border-strong), 0 32px 72px -16px var(--zz-raw-night-shadow-3);
+  --zz-shadow-1: 0 1px 2px var(--zz-raw-night-shadow-1);
+  --zz-shadow-2: 0 12px 28px -8px var(--zz-raw-night-shadow-2);
+  --zz-shadow-3: 0 32px 72px -16px var(--zz-raw-night-shadow-3);
   --zz-paper-shadow:
     0 1px 2px var(--zz-raw-night-paper-shadow-a),
     0 16px 40px -10px var(--zz-raw-night-paper-shadow-b);
-  --zz-card-shadow:
-    0 0 0 1px var(--zz-raw-night-border), 0 8px 24px -12px var(--zz-raw-night-shadow-2);
+  --zz-card-shadow: 0 8px 24px -12px var(--zz-raw-night-shadow-2);
   --zz-decide-inset: var(--zz-raw-decide-inset-night);
 }
 
@@ -65,7 +58,6 @@
   --zz-surface-3: var(--zz-raw-day-s3);
   --zz-paper: var(--zz-raw-day-paper);
   --zz-desk: var(--zz-raw-day-desk);
-  --zz-sheet-shadow: var(--zz-raw-day-paper-shadow-b);
   --zz-sheet-edge: var(--zz-raw-day-sheet-edge);
   --zz-border: var(--zz-raw-day-border);
   --zz-border-strong: var(--zz-raw-day-border-strong);
@@ -89,26 +81,18 @@
   --zz-bad: var(--zz-raw-bad-day);
   --zz-accent: var(--zz-raw-accent-day);
   --zz-accent-hover: var(--zz-raw-accent-day-hover);
-  --zz-accent-2: var(--zz-raw-accent-day-2);
   --zz-on-accent: var(--zz-raw-accent-ink);
   --zz-highlight: var(--zz-raw-highlight-day);
-  --zz-glass: var(--zz-raw-glass-day);
   --zz-focus: var(--zz-accent);
-  --zz-soft-mix: 11%;
 
-  --zz-shadow-1: 0 1px 2px var(--zz-raw-day-shadow-1), 0 0 0 1px var(--zz-raw-day-border);
-  --zz-shadow-2:
-    0 0 0 1px var(--zz-raw-day-border), 0 2px 4px var(--zz-raw-day-shadow-1),
-    0 12px 28px -8px var(--zz-raw-day-shadow-2);
+  --zz-shadow-1: 0 1px 2px var(--zz-raw-day-shadow-1);
+  --zz-shadow-2: 0 2px 4px var(--zz-raw-day-shadow-1), 0 12px 28px -8px var(--zz-raw-day-shadow-2);
   --zz-shadow-3:
-    0 0 0 1px var(--zz-raw-day-border), 0 4px 10px var(--zz-raw-day-shadow-1),
-    0 32px 72px -16px var(--zz-raw-day-shadow-3);
+    0 4px 10px var(--zz-raw-day-shadow-1), 0 32px 72px -16px var(--zz-raw-day-shadow-3);
   --zz-paper-shadow:
-    0 0 0 1px var(--zz-raw-day-sheet-edge), 0 1px 2px var(--zz-raw-day-paper-shadow-a),
-    0 20px 48px -20px var(--zz-raw-day-paper-shadow-b);
+    0 1px 2px var(--zz-raw-day-paper-shadow-a), 0 20px 48px -20px var(--zz-raw-day-paper-shadow-b);
   --zz-card-shadow:
-    0 0 0 1px var(--zz-raw-day-border), 0 1px 2px var(--zz-raw-day-shadow-1),
-    0 8px 24px -12px var(--zz-raw-day-shadow-2);
+    0 1px 2px var(--zz-raw-day-shadow-1), 0 8px 24px -12px var(--zz-raw-day-shadow-2);
   --zz-decide-inset: var(--zz-raw-decide-inset-day);
 }
 
@@ -120,9 +104,6 @@
   --zz-warn-soft: color-mix(in srgb, var(--zz-warn) 14%, transparent);
   --zz-bad-soft: color-mix(in srgb, var(--zz-bad) 10%, transparent);
   --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 12%, transparent);
-  --zz-accent-line: color-mix(in srgb, var(--zz-accent) 32%, transparent);
-  --zz-accent-grad: linear-gradient(var(--zz-accent), var(--zz-accent-2));
-  --zz-accent-glow: 0 1px 2px var(--zz-hover);
   --zz-decide-glow:
     0 1px 0 var(--zz-decide-inset) inset,
     0 6px 14px -4px color-mix(in srgb, var(--zz-decide) 45%, transparent);
@@ -168,13 +149,11 @@
   --zz-paper-track: 0.02em;
   --zz-paper-indent: 2em;
   --zz-paper-gap: 0.35em;
-  --zz-paper-width: calc(var(--zz-paper-measure) * (1em + var(--zz-paper-track)));
   --zz-sheet-font: var(--zz-body-size);
   --zz-sheet-margin: 56px;
   --zz-sheet-width: calc(
     var(--zz-paper-measure) * var(--zz-sheet-font) * 1.02 + 2 * var(--zz-sheet-margin)
   );
-  --zz-sheet-bg: var(--zz-bg);
 
   /* 间距（4 基数） */
   --zz-space-half: 2px;
@@ -197,9 +176,7 @@
   --zz-radius-pill: 999px;
 
   /* 层级 */
-  --zz-z-base: 1;
   --zz-z-sticky: 10;
-  --zz-z-drawer: 40;
   --zz-z-popover: 60;
   --zz-z-modal: 80;
   --zz-z-toast: 100;
@@ -208,10 +185,7 @@
   --zz-dur-1: 140ms;
   --zz-dur-2: 200ms;
   --zz-dur-3: 240ms;
-  --zz-dur-flow: 1800ms;
   --zz-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --zz-ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  --zz-flow-play: running;
 }
 
 [data-theme="night"] {
@@ -227,6 +201,10 @@
   --zz-paper-gap: 0.9em;
 }
 
+:root[data-transparency="reduced"] {
+  --zz-mask: color-mix(in srgb, var(--zz-bg) 82%, var(--zz-title) 18%);
+}
+
 @media (forced-colors: active) {
   :root,
   [data-theme] {
@@ -237,7 +215,6 @@
     --zz-surface-3: Canvas;
     --zz-paper: Canvas;
     --zz-desk: Canvas;
-    --zz-sheet-bg: Canvas;
     --zz-text-1: CanvasText;
     --zz-text-2: CanvasText;
     --zz-text-3: GrayText;
@@ -262,7 +239,6 @@
     --zz-dur-1: 0ms;
     --zz-dur-2: 0ms;
     --zz-dur-3: 0ms;
-    --zz-flow-play: paused;
   }
   *,
   *::before,

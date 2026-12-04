@@ -1,11 +1,37 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { PREF, readPref, writePref } from "@zhizhang/workbench/client";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
-import type { ContextMention, FocusSelection } from "../../../shared/views";
+import type { ContextMention, Focus, FocusSelection, Target } from "../../../shared/views";
+
+export interface AgentComposerProps {
+  target: Target;
+  focus: Focus;
+  chapters: readonly { id: string; title: string }[];
+  busy: boolean;
+  ready: boolean;
+  where: string;
+  onSend(text: string, skillCommand?: string): Promise<boolean>;
+}
+
+/** 输入草稿按作用目标暂存，在 AgentComposer 内闭环持有以免击键重渲染整个消息列表。 */
+export function useComposerDraft(scope: string): [string, (value: string) => void] {
+  const key = PREF.agentDraft + scope;
+  const [draft, setDraft] = useState(() => readPref(key));
+  useEffect(() => setDraft(readPref(key)), [key]);
+  return [
+    draft,
+    (value: string) => {
+      setDraft(value);
+      writePref(key, value);
+    },
+  ];
+}
 
 export function ComposerAttachments({
   selectedSkill,
+  selectedSkillLabel,
   selection,
   mentions,
   onClearSkill,
@@ -13,6 +39,7 @@ export function ComposerAttachments({
   onRemoveMention,
 }: {
   selectedSkill: string;
+  selectedSkillLabel?: string;
   selection?: FocusSelection;
   mentions?: ContextMention[];
   onClearSkill: () => void;
@@ -24,7 +51,7 @@ export function ComposerAttachments({
     <div className="zz-composer__attachments">
       {selectedSkill ? (
         <span className="zz-attach-tag zz-attach-tag--skill" data-testid="agent-skill-chip">
-          /{selectedSkill}
+          {selectedSkillLabel || `/${selectedSkill}`}
           <button type="button" aria-label={C.selection.clear} onClick={onClearSkill}>
             <X size={11} />
           </button>
@@ -61,11 +88,17 @@ export function ComposerSlashPopover({
   onHover: (idx: number) => void;
   onPick: (skill: SkillSummaryView) => void;
 }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>('button[data-active="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx, skills.length]);
   return (
     <div className="zz-mention-popover zz-slash-popover" data-testid="agent-slash-popover">
       <strong>{C.agent.slashTitle}</strong>
       {skills.length ? (
-        <ul>
+        <ul ref={listRef}>
           {skills.map((skill, idx) => (
             <li key={skill.id}>
               <button
@@ -91,19 +124,34 @@ export function ComposerSlashPopover({
 
 export function ComposerMentionPopover({
   candidates,
+  activeIdx,
+  onHover,
   onAdd,
 }: {
   candidates: ContextMention[];
+  activeIdx: number;
+  onHover: (idx: number) => void;
   onAdd: (mention: ContextMention) => void;
 }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>('button[data-active="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx, candidates.length]);
   return (
     <div className="zz-mention-popover" data-testid="agent-mention-popover">
       <strong>{C.cowriter.mentionTitle}</strong>
       {candidates.length ? (
-        <ul>
-          {candidates.map((item) => (
+        <ul ref={listRef}>
+          {candidates.map((item, idx) => (
             <li key={`${item.kind}:${item.id}`}>
-              <button type="button" onClick={() => onAdd(item)}>
+              <button
+                type="button"
+                data-active={idx === activeIdx}
+                onMouseEnter={() => onHover(idx)}
+                onClick={() => onAdd(item)}
+              >
                 {item.label}
               </button>
             </li>

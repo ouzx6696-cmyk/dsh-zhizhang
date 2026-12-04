@@ -97,6 +97,8 @@ const KnowledgeRowSchema: Parser<KnowledgeRow> = obj(
     holder: str(),
     level: lit("不知", "怀疑", "误认", "知情", "公开"),
     since: int(),
+    readerSeen: opt(bool),
+    provableEvidence: opt(str({ max: 400 })),
     evidence: opt(EvidenceSchema),
   },
   { strict: false },

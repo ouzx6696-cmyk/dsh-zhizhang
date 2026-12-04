@@ -1,4 +1,4 @@
-/** 应用外壳状态（V4.0 Agent-Native）：移除旧流水线 tab 与 runs，收口为统一指挥舱与沙箱暂存态。 */
+/** 应用外壳状态：统一管理工作区、当前作品/视图、Agent 指挥舱与沙箱暂存态。 */
 import type { PublicSettings } from "../../shared/settings";
 import type { AppStateView, Focus, Target, TargetItem, WorkspaceStatus } from "../../shared/views";
 import { createStore, useStoreSelector } from "./createStore";

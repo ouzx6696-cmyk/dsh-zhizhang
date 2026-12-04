@@ -42,9 +42,7 @@ export function SettingsDialog() {
           }}
         />
         <div {...tabPanelProps(base, tab, tab)} className="zz-settings__panel">
-          {tab === "models" ? (
-            <ModelsTab key={settings.models.connections.length} settings={settings} />
-          ) : null}
+          {tab === "models" ? <ModelsTab settings={settings} /> : null}
           {tab === "engine" ? <EngineTab settings={settings} /> : null}
           {tab === "appearance" ? <AppearanceTab settings={settings} /> : null}
           {tab === "workspace" ? <WorkspaceTab /> : null}

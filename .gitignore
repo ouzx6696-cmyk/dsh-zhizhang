@@ -1,27 +1,15 @@
+# Dependencies
 node_modules/
-build/
-__pycache__/
-outputs/
 
+# Build & TypeScript outputs
+dist/
+*.tsbuildinfo
 apps/desktop/out/
 apps/desktop/release/
 apps/desktop/resources/
-apps/desktop/out-test/
+release-artifacts/
+
+# Local test & runtime caches
+.cache/
 test-results/
 playwright-report/
-
-acceptance-results/
-
-# 本地下载缓存（Electron 运行时等），可随时删除
-/.cache/
-
-# 构建产物
-dist/
-*.tsbuildinfo
-
-# 本地预览与辅助工具产物
-.aistudio/
-.playwright-cli/
-.zhizhang-web/
-bun.lock
-参考素材/

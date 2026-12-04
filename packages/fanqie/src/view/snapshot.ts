@@ -12,6 +12,7 @@ export interface ChapterRowView {
 
 export interface SerialBufferMetrics {
   publishedThrough: string | null;
+  dailyTargetChars?: number;
   continuousFinalCount: number;
   continuousFinalChars: number;
   publishableDays: number | null;
@@ -85,6 +86,9 @@ export function computeSerialBuffer(
 
   return {
     publishedThrough: published,
+    ...(typeof dailyTarget === "number" && dailyTarget > 0
+      ? { dailyTargetChars: dailyTarget }
+      : {}),
     continuousFinalCount,
     continuousFinalChars,
     publishableDays,

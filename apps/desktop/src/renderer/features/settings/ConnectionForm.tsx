@@ -17,6 +17,66 @@ import { errorText } from "../../format";
 import { TextField } from "../workspace/TextField";
 import { NumberField } from "./fields";
 
+const PROVIDER_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  api: ModelApi;
+  baseUrl: string;
+  model: string;
+  keyless?: boolean;
+  contextWindow?: number;
+}> = [
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    api: "openai-completions",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    contextWindow: 128000,
+  },
+  {
+    id: "claude",
+    label: "Claude",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    model: "claude-sonnet-4-5",
+    contextWindow: 200000,
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    api: "openai-completions",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4.1",
+    contextWindow: 128000,
+  },
+  {
+    id: "kimi",
+    label: "Kimi",
+    api: "openai-completions",
+    baseUrl: "https://api.moonshot.cn/v1",
+    model: "kimi-k2-0905-preview",
+    contextWindow: 256000,
+  },
+  {
+    id: "qwen",
+    label: C.models.presetQwen,
+    api: "openai-completions",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model: "qwen-plus",
+    contextWindow: 128000,
+  },
+  {
+    id: "ollama",
+    label: C.models.presetOllama,
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "qwen2.5:14b",
+    keyless: true,
+    contextWindow: 32768,
+  },
+];
+
 export interface ConnectionDraft {
   id: string;
   label: string;
@@ -37,6 +97,9 @@ export function draftFrom(
   const binding = settings.models.roles[role];
   const id = connectionId ?? binding?.connection;
   const existing = settings.models.connections.find((c) => c.id === id);
+  const anyBound = existing
+    ? Object.values(settings.models.roles).find((b) => b?.connection === existing.id)
+    : undefined;
   return {
     id: existing?.id ?? `c-${Date.now().toString(36)}`,
     label: existing?.label ?? "",
@@ -44,7 +107,7 @@ export function draftFrom(
     baseUrl: existing?.baseUrl ?? "",
     apiKey: "",
     keyless: existing?.keyless ?? false,
-    model: binding && binding.connection === existing?.id ? binding.model : "",
+    model: binding && binding.connection === existing?.id ? binding.model : (anyBound?.model ?? ""),
     contextWindow: existing?.contextWindow ?? 128000,
     maxTokens: existing?.maxTokens ?? 8192,
   };
@@ -118,10 +181,9 @@ export function ConnectionForm({
       draftProvider !== existing.provider),
   );
   const configured = Boolean(existing?.configured && !endpointChanged);
-  const valid =
-    draft.baseUrl.trim() !== "" &&
-    draft.model.trim() !== "" &&
-    (draft.keyless || configured || draft.apiKey.trim() !== "");
+  const authReady = draft.keyless || configured || draft.apiKey.trim() !== "";
+  const valid = draft.baseUrl.trim() !== "" && authReady && (!bind || draft.model.trim() !== "");
+  const canTest = draft.baseUrl.trim() !== "" && authReady && draft.model.trim() !== "";
 
   const save = async () => {
     setBusy("save");
@@ -169,9 +231,35 @@ export function ConnectionForm({
       data-testid="model-connection-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) void save();
+        if (valid && busy === "") void save();
       }}
     >
+      {!existing ? (
+        <div className="zz-field">
+          <span className="zz-field__label">{C.models.presetsLabel}</span>
+          <div className="zz-row">
+            {PROVIDER_PRESETS.map((preset) => (
+              <Button
+                key={preset.id}
+                size="xs"
+                variant="soft"
+                onClick={() =>
+                  patch({
+                    label: preset.label,
+                    api: preset.api,
+                    baseUrl: preset.baseUrl,
+                    model: preset.model,
+                    keyless: Boolean(preset.keyless),
+                    contextWindow: preset.contextWindow ?? 128000,
+                  })
+                }
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <TextField
         label={C.models.label}
         value={draft.label}
@@ -223,22 +311,26 @@ export function ConnectionForm({
         onChange={(model) => patch({ model })}
         testId="connection-model"
         placeholder={C.models.modelHint}
-        required
+        hint={!bind ? C.models.modelTestOnlyHint : undefined}
+        required={bind}
       />
-      <div className="zz-row zz-connection-form__pair">
-        <NumberField
-          label={C.models.contextWindow}
-          value={draft.contextWindow}
-          onChange={(contextWindow) => patch({ contextWindow })}
-          testId="connection-context-window"
-        />
-        <NumberField
-          label={C.models.maxTokens}
-          value={draft.maxTokens}
-          onChange={(maxTokens) => patch({ maxTokens })}
-          testId="connection-max-tokens"
-        />
-      </div>
+      <details className="zz-act-wall-details">
+        <summary>{C.models.advancedParams}</summary>
+        <div className="zz-row zz-connection-form__pair" style={{ marginTop: 8 }}>
+          <NumberField
+            label={C.models.contextWindow}
+            value={draft.contextWindow}
+            onChange={(contextWindow) => patch({ contextWindow })}
+            testId="connection-context-window"
+          />
+          <NumberField
+            label={C.models.maxTokens}
+            value={draft.maxTokens}
+            onChange={(maxTokens) => patch({ maxTokens })}
+            testId="connection-max-tokens"
+          />
+        </div>
+      </details>
       {result ? (
         <div data-testid="connection-result" data-ok={result.ok}>
           <Notice tone={result.ok ? "ok" : "bad"} message={result.text} />
@@ -248,7 +340,7 @@ export function ConnectionForm({
         <Button
           data-testid="connection-test"
           loading={busy === "test"}
-          disabled={!valid || busy !== ""}
+          disabled={!canTest || busy !== ""}
           onClick={() => void test()}
         >
           {C.models.test}

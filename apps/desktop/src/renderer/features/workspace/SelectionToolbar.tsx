@@ -56,7 +56,8 @@ export function SelectionToolbar({
         return;
       }
       const top = Math.max(58, rect.top - 46);
-      const left = Math.min(window.innerWidth - 260, Math.max(260, rect.left + rect.width / 2));
+      const half = Math.max(110, Math.min(240, Math.floor(window.innerWidth / 2) - 16));
+      const left = Math.min(window.innerWidth - half, Math.max(half, rect.left + rect.width / 2));
       setBox({ text, top, left });
     };
 

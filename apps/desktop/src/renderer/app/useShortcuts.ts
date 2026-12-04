@@ -13,15 +13,27 @@ export function useShortcuts(): void {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isImeEvent(event)) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const key = event.key.toLowerCase();
+      const paletteOpen = desktopStore.get().paletteOpen;
       if (key === "k" && !event.shiftKey) {
+        if (
+          !paletteOpen &&
+          document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
+        ) {
+          return;
+        }
         event.preventDefault();
         desktopStore.set((state) => ({ paletteOpen: !state.paletteOpen }));
         return;
       }
-      if (desktopStore.get().paletteOpen) return;
+      if (paletteOpen) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       if (event.key === "\\" && !event.shiftKey) {
+        const cur = desktopStore.get();
+        if (!cur.selected || cur.view === "hub" || cur.view === "warehouse") {
+          if (cur.zenMode) desktopStore.set({ zenMode: false });
+          return;
+        }
         event.preventDefault();
         desktopStore.set((state) => ({ zenMode: !state.zenMode }));
       } else if (event.key === "," && !event.shiftKey) {

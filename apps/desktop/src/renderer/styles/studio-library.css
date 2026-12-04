@@ -198,13 +198,6 @@
   gap: var(--zz-space-3);
 }
 
-.zz-segmented__item[aria-selected="true"] {
-  background: var(--zz-paper);
-  color: var(--zz-text-1);
-  font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-shadow-1);
-}
-
 .zz-report-box {
   padding: var(--zz-space-3) var(--zz-space-4);
   border: 1px solid var(--zz-border);

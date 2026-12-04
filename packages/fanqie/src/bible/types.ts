@@ -62,6 +62,10 @@ export interface KnowledgeRow {
   holder: string;
   level: "不知" | "怀疑" | "误认" | "知情" | "公开";
   since: number;
+  /** 四层知情边界（第2层）：读者截至本章是否已在正文亲眼见到该线索。 */
+  readerSeen?: boolean;
+  /** 四层知情边界（第4层）：当场能拿出来逼对手改口/定罪的可核验凭仗。 */
+  provableEvidence?: string;
   evidence?: Evidence;
 }
 

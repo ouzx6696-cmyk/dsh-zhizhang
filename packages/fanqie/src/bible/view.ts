@@ -1,6 +1,5 @@
 import type {
   Bible,
-  BibleHotState,
   BibleOp,
   BibleView,
   Entity,
@@ -12,23 +11,12 @@ import type {
   Thread,
 } from "./types.js";
 
-/** 单一时间片热态读取：仅返回截至目标章（asOfChapter <= position）有效的动态热态账，杜绝未来信息泄露。 */
-export function hotStateAsOf(
-  bible: Pick<Bible, "hotState"> | undefined,
-  position: number,
-): BibleHotState | undefined {
-  const hot = bible?.hotState;
-  return hot && hot.asOfChapter <= position ? hot : undefined;
-}
-
-/** 精确接缝跨多日跳跃警示：仅当热态账恰好记录在上一章（asOfChapter === prevPosition）时生效，避免整幕误污染。 */
-export function seamTimeJumpWarning(
-  bible: Pick<Bible, "hotState"> | undefined,
-  prevPosition: number,
-): string | undefined {
-  const hot = bible?.hotState;
-  return hot && hot.asOfChapter === prevPosition ? hot.timeJumpWarning : undefined;
-}
+export {
+  assessHotStateHealth,
+  hotStateAsOf,
+  seamTimeJumpWarning,
+  type HotStateHealth,
+} from "./hot-state.js";
 
 export type BibleDataFile =
   | "entities.json"

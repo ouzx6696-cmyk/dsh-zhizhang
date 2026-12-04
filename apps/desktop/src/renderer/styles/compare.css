@@ -21,6 +21,7 @@
   justify-content: space-between;
   gap: var(--zz-space-3) var(--zz-space-5);
   padding: 14px 18px 14px 22px;
+  border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
   box-shadow: var(--zz-card-shadow);
@@ -205,10 +206,11 @@
 .zz-compare-sheet {
   display: grid;
   grid-template-rows: subgrid;
-  padding: 16px 30px 28px 46px;
-  border-radius: var(--zz-radius-lg);
+  padding: 20px 30px 32px 46px;
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-md);
   background: var(--zz-paper);
-  box-shadow: var(--zz-paper-shadow);
+  box-shadow: none;
 }
 
 .zz-compare-sheet__head {
@@ -248,8 +250,10 @@
   padding: 4px 8px;
   border-radius: var(--zz-radius-sm);
   color: var(--zz-ink);
-  font: var(--zz-weight-regular) 17px / 2 var(--zz-font-paper);
+  font: var(--zz-weight-regular) var(--zz-body-size) / var(--zz-paper-leading) var(--zz-font-body);
+  letter-spacing: var(--zz-paper-track);
   text-align: justify;
+  text-justify: inter-character;
   transition: background-color var(--zz-dur-1) var(--zz-ease);
 }
 
@@ -268,8 +272,8 @@
 }
 
 .zz-sheet-p {
-  margin: 0;
-  text-indent: 2em;
+  margin: 0 0 var(--zz-paper-gap);
+  text-indent: var(--zz-paper-indent);
   white-space: pre-wrap;
 }
 

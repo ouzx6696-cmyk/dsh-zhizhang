@@ -2,8 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, Empty, StatusChip } from "@zhizhang/ui/primitives";
-import { statusChipTone, statusLabel } from "@zhizhang/ui/status";
+import { Button, Empty } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { BookVolume, ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
@@ -14,6 +13,8 @@ import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
+import type { ActReadRequest } from "./ActContinuousReader";
+import { BoardChapterTable, BoardPulseBar } from "./BoardPulseBar";
 import { OutlineEditDialog, type OutlineEditTarget } from "./OutlineEditDialog";
 import { OutlineTreeView, outlinesForAct } from "./OutlineTreeView";
 
@@ -25,12 +26,14 @@ export function OutlineBoard({
   chapters,
   readonly,
   onOpen,
+  onReadAct,
   onRefreshChapters,
 }: {
   target: Target;
   chapters: readonly ChapterRowView[];
   readonly: boolean;
   onOpen: (id: string) => void;
+  onReadAct?: (req: ActReadRequest) => void;
   onRefreshChapters: () => void;
 }) {
   const rowsRev = useDesktop((s) => s.revisions.rows);
@@ -46,8 +49,8 @@ export function OutlineBoard({
     try {
       const next = await desktop.workbench("fanqie.plan.get", { work: target.path });
       if (isCurrent()) setPlan(next);
-    } catch {
-      if (isCurrent()) setPlan({ volumes: [], outlines: [] });
+    } catch (err) {
+      if (isCurrent()) notifyError(err);
     }
   }, [target.path, planGuard]);
 
@@ -188,6 +191,16 @@ export function OutlineBoard({
         ))}
       </header>
 
+      <BoardPulseBar
+        workPath={target.path}
+        chapters={chapters}
+        volumesCount={plan.volumes.length}
+        readonly={readonly}
+        onTriggerSkill={(skill, prompt) =>
+          void dispatchActPrompt(`pulse-${skill}`, prompt, skill, C.outlineBoard.pulseStarted)
+        }
+      />
+
       <div className="zz-board__toolbar">
         <div className="zz-seg" role="tablist" aria-label={C.topbar.viewBoard}>
           <button
@@ -262,48 +275,7 @@ export function OutlineBoard({
       </div>
 
       {mode === "table" ? (
-        chapters.length ? (
-          <div className="zz-board__sheet">
-            <table className="zz-table">
-              <thead>
-                <tr>
-                  <th className="zz-table__num">{C.fanqie.index}</th>
-                  <th>{C.fanqie.chapterTitle}</th>
-                  <th className="zz-table__num">{C.fanqie.words}</th>
-                  <th>{C.fanqie.status}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {chapters.map((c, index) => (
-                  <tr
-                    key={c.id}
-                    data-testid="board-row"
-                    data-chapter-id={c.id}
-                    data-status={c.status}
-                  >
-                    <td className="zz-table__num zz-table__muted">
-                      {String(index + 1).padStart(2, "0")}
-                    </td>
-                    <td>
-                      <button type="button" className="zz-link" onClick={() => onOpen(c.id)}>
-                        {c.title || c.id}
-                      </button>
-                    </td>
-                    <td className="zz-table__num">{c.wordCount.toLocaleString("zh-CN")}</td>
-                    <td>
-                      <StatusChip
-                        tone={statusChipTone("fanqie", c.status)}
-                        label={statusLabel("fanqie", c.status)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty title={C.fanqie.emptyBoard} />
-        )
+        <BoardChapterTable chapters={chapters} onOpen={onOpen} />
       ) : plan.volumes.length === 0 && plan.outlines.length === 0 ? (
         <Empty title={C.outlineBoard.emptyPlan} description={C.outlineBoard.emptyPlanHint} />
       ) : (
@@ -322,6 +294,7 @@ export function OutlineBoard({
           onCreateFromOutline={(pos) => void createFromOutline(pos)}
           onRollAct={(vol, actId) => void rollActOutline(vol, actId)}
           onAcceptAct={(vol, act) => void acceptAct(vol, act)}
+          onReadAct={onReadAct}
           onReorderOutlines={(nextOutlines) => void persistPlan({ outlines: nextOutlines })}
         />
       )}
@@ -372,14 +345,14 @@ export function OutlineBoard({
             void persistPlan({ outlines: next.sort((a, b) => a.position - b.position) });
           }}
           onDelete={() => {
-            if (editing.kind === "chapter") {
-              void persistPlan({
-                outlines: plan.outlines.filter((o) => o.position !== editing.value.position),
-              });
-              return;
-            }
             void askConfirm(C.outlineBoard.deleteConfirm).then((ok) => {
               if (!ok) return;
+              if (editing.kind === "chapter") {
+                void persistPlan({
+                  outlines: plan.outlines.filter((o) => o.position !== editing.value.position),
+                });
+                return;
+              }
               void persistPlan({
                 volumes:
                   editing.kind === "volume"

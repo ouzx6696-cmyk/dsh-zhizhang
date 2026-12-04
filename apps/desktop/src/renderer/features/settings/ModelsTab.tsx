@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Select } from "@zhizhang/ui/primitives";
@@ -63,6 +63,9 @@ export function ModelsTab({ settings }: { settings: PublicSettings }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [roles, setRoles] = useState<RoleBindings>(settings.models.roles);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setRoles(settings.models.roles);
+  }, [settings.models.roles]);
   const connections = settings.models.connections.map(keepConnection);
 
   const saveRoles = async () => {
@@ -78,7 +81,7 @@ export function ModelsTab({ settings }: { settings: PublicSettings }) {
   };
 
   const remove = async (id: string) => {
-    if (!(await askConfirm(C.models.removeConfirm))) return;
+    if (!(await askConfirm({ message: C.models.removeConfirm, danger: true }))) return;
     const nextRoles: RoleBindings = { ...roles };
     for (const tier of MODEL_TIERS)
       if (nextRoles[tier]?.connection === id) nextRoles[tier] = undefined;

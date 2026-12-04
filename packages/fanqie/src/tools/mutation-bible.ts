@@ -5,7 +5,7 @@
  */
 import crypto from "node:crypto";
 import { AppError } from "@zhizhang/core/errors";
-import { arr, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import type { BibleOp, Provenance } from "../bible/types.js";
 
 export const BibleEntryInput = obj({
@@ -34,6 +34,8 @@ export const BibleEntryInput = obj({
   fact: opt(str({ min: 1, max: 400 })),
   holder: opt(str({ min: 1, max: 80 })),
   knowledgeLevel: opt(lit("不知", "怀疑", "误认", "知情", "公开")),
+  readerSeen: opt(bool),
+  provableEvidence: opt(str({ max: 400 })),
   rollupScope: opt(lit("volume", "act")),
   volume: opt(int({ min: 1 })),
   actId: opt(str({ min: 1, max: 60 })),
@@ -156,6 +158,10 @@ export function buildBibleOpsFromEntries(
           holder,
           level,
           since,
+          ...(entry.readerSeen !== undefined ? { readerSeen: entry.readerSeen } : {}),
+          ...(entry.provableEvidence?.trim()
+            ? { provableEvidence: entry.provableEvidence.trim() }
+            : {}),
         },
       });
       fields.push({ label: `知情 · ${holder}`, value: `「${fact}」→ ${level}（第${since}章）` });

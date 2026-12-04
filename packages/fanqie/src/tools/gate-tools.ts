@@ -101,9 +101,14 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         const body = args.text?.trim() ?? "";
         if (!body)
           throw new AppError("input.invalid", "scope=text 需要提供 text", { field: "text" });
+        const plan = args.chapterId ? await readWorkPlan(work).catch(() => undefined) : undefined;
+        const posMatch = args.chapterId ? /(\d+)$/.exec(args.chapterId) : null;
+        const rhythmIntent = posMatch
+          ? plan?.outlines.find((o) => o.position === Number(posMatch[1]))?.rhythmIntent
+          : undefined;
         const gate = gateDraft(
           { title: args.title?.trim() || "未命名", body },
-          { targetWords, pace },
+          { targetWords, pace, rhythmIntent },
         );
         const inspected = inspectChapterText(body, { pace });
         let prefixOk = true;

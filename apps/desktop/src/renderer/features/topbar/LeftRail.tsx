@@ -5,6 +5,7 @@ import {
   FolderKanban,
   Library,
   Moon,
+  Newspaper,
   Search,
   Settings as SettingsIcon,
   Sparkles,
@@ -146,7 +147,7 @@ export function LeftRail() {
         <button
           type="button"
           role="tab"
-          aria-selected={mode === "fanqie"}
+          aria-selected={inStudio && mode === "fanqie"}
           data-testid="mode-fanqie"
           className="zz-rail__mode-btn"
           onClick={() => switchMode("fanqie")}
@@ -156,7 +157,7 @@ export function LeftRail() {
         <button
           type="button"
           role="tab"
-          aria-selected={mode === "toutiao"}
+          aria-selected={inStudio && mode === "toutiao"}
           data-testid="mode-toutiao"
           className="zz-rail__mode-btn"
           onClick={() => switchMode("toutiao")}
@@ -199,6 +200,8 @@ export function LeftRail() {
                   </>
                 ) : null}
               </span>
+            ) : selected?.kind === "article" ? (
+              <Newspaper size={14} />
             ) : (
               <BookOpen size={14} />
             )}
@@ -342,7 +345,7 @@ export function LeftRail() {
         </button>
       </nav>
 
-      {/* 7. 底部：静默本地保存状态（发起流水线入口统一在章节栏、右栏与命令面板） */}
+      {/* 7. 底部：静默本地保存状态 */}
       <footer className="zz-rail__foot">
         <QuietFooter />
       </footer>

@@ -3,7 +3,14 @@ import { arr, lit, obj, opt, str } from "@zhizhang/core/schema";
 import { BOOK_PACES, type BookPace } from "./pace.js";
 import type { WorkScale } from "../storage/work.js";
 
-export { BookActSchema, BookVolumeSchema, ChapterOutlineSchema } from "./plan-fields.js";
+export {
+  BookActSchema,
+  BookVolumeSchema,
+  ChapterOutlineSchema,
+  RHYTHM_INTENTS,
+  RHYTHM_INTENT_LABELS,
+  type ChapterRhythmIntent,
+} from "./plan-fields.js";
 export type { BookPace, WorkScale };
 
 export interface BookCardOutput {
@@ -74,6 +81,7 @@ export interface ChapterOutlineItem {
   hook: string;
   volume?: number;
   actId?: string;
+  rhythmIntent?: import("./plan-fields.js").ChapterRhythmIntent;
   emotionBeat?: string;
   involvedEntities?: string[];
   payoffThreads?: string[];

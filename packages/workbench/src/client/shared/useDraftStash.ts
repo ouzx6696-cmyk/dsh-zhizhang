@@ -113,6 +113,19 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
     }
   }, [key]);
 
+  const markSaved = useCallback(
+    (savedText: string) => {
+      try {
+        clearDraft(key);
+        setStashed(savedText);
+        setFailure("");
+      } catch (error) {
+        setFailure(messageOf(error));
+      }
+    },
+    [key],
+  );
+
   return {
     offer,
     failure,
@@ -130,5 +143,6 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
       store(latest.current.text);
     }, [store]),
     settle,
+    markSaved,
   };
 }

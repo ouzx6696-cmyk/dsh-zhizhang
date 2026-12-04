@@ -218,9 +218,11 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .zz-segmented__item[aria-checked="true"],
-.zz-segmented__item[aria-pressed="true"] {
-  background: var(--zz-surface-2);
-  color: var(--zz-text-1);
+.zz-segmented__item[aria-pressed="true"],
+.zz-segmented__item[aria-selected="true"] {
+  background: var(--zz-surface);
+  color: var(--zz-title);
+  font-weight: var(--zz-weight-medium);
   box-shadow: var(--zz-shadow-1);
 }
 

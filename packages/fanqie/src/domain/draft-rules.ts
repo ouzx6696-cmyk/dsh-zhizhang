@@ -5,6 +5,7 @@ import type { PreviousTextMode } from "../context/builder.js";
 import { countChineseWords } from "./chapter.js";
 import { inspectChapterText } from "./inspect.js";
 import type { BookPace } from "./pace.js";
+import type { ChapterRhythmIntent } from "./plan-fields.js";
 import {
   DraftJsonSchema,
   type DraftOutput,
@@ -93,6 +94,23 @@ export function parsePlainDraft(raw: string): DraftOutput {
   return { title, body };
 }
 
+function resolveBreathingRatios(rhythmIntent?: ChapterRhythmIntent): {
+  minRatio: number;
+  maxRatio: number;
+  floorWords: number;
+} {
+  switch (rhythmIntent) {
+    case "short_cliff":
+      return { minRatio: 0.28, maxRatio: 1.6, floorWords: 600 };
+    case "buildup":
+      return { minRatio: 0.4, maxRatio: 1.9, floorWords: 800 };
+    case "climax":
+      return { minRatio: 0.55, maxRatio: 2.5, floorWords: 1200 };
+    default:
+      return { minRatio: 0.45, maxRatio: 2.0, floorWords: 800 };
+  }
+}
+
 export function gateDraft(
   draft: DraftOutput,
   opts: {
@@ -101,11 +119,16 @@ export function gateDraft(
     maxRatio?: number;
     baselineWords?: number;
     pace?: BookPace;
+    rhythmIntent?: ChapterRhythmIntent;
   } = {},
 ): GateReport {
   const target = opts.targetWords ?? 3000;
-  const minWords = Math.floor(target * (opts.minRatio ?? 0.5));
-  const maxWords = Math.ceil(target * (opts.maxRatio ?? 1.8));
+  const breath = resolveBreathingRatios(opts.rhythmIntent);
+  const ratioMin = Math.floor(target * breath.minRatio);
+  const floor = target >= breath.floorWords * 2 ? breath.floorWords : ratioMin;
+  const minWords =
+    opts.minRatio !== undefined ? Math.floor(target * opts.minRatio) : Math.max(floor, ratioMin);
+  const maxWords = Math.ceil(target * (opts.maxRatio ?? breath.maxRatio));
   const wordCount = countChineseWords(draft.body);
   const reasons: string[] = [];
   const hits: string[] = [];

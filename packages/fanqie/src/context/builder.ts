@@ -90,7 +90,10 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
   // 3. Dynamic L2 entities allocated BEFORE L6 macro cards so cast canon is never starved
   let l2EntitiesBlock: ContextBlock | undefined;
   if (input.hits.length > 0) {
-    const header = "【在场、关联与全局实体】";
+    const header =
+      input.purpose === "draft"
+        ? "【在场、关联与全局实体（被动不变量：仅初登场/更换/相关时不写错，常态直呼简称，禁每章打卡贴纸）】"
+        : "【在场、关联与全局实体】";
     const fitted = fitItemsByBudget(
       header,
       input.hits,

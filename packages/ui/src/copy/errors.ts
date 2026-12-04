@@ -7,7 +7,7 @@ export const ERROR_COPY: Record<ErrorCode, string> = {
   "storage.conflict": "内容已被修改，请先对照差异后再保存",
   "storage.format_unsupported": "文件格式不受当前版本支持",
   "storage.io": "磁盘读写失败，请检查权限或空间",
-  "gate.denied": "未满足当前阶段的门禁条件",
+  "gate.denied": "未满足当前阶段的审校条件",
   "model.rate_limited": "模型请求频率受限，正在自动退避重试",
   "model.unavailable": "模型服务暂时不可用",
   "model.stalled": "模型流式响应超时",

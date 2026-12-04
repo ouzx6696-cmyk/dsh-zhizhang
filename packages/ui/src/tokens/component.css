@@ -1,15 +1,8 @@
 /* 组件令牌：只引用语义令牌；组件样式见 styles/。 */
 :root {
-  --zz-topbar-height: 0px;
-  --zz-bar-height: 44px;
-  --zz-statusbar-height: 32px;
   --zz-nav-width: 248px;
   --zz-dock-width: 348px;
-  --zz-dock-min: 320px;
-  --zz-dock-max: 520px;
   --zz-dock-handle: 6px;
-  --zz-scrollbar: 8px;
-  --zz-paper-size-compact: 15.5px;
 
   /* 按钮：高度 36 / sm 30 / xs 28，圆角 10 */
   --zz-btn-height-xs: 28px;
@@ -33,11 +26,6 @@
 
   --zz-dot-size: 7px;
   --zz-status-dot: 6px;
-  --zz-nav-item-on: var(--zz-paper);
-  --zz-icon-sm: 14px;
-  --zz-icon-md: 16px;
-  --zz-rail-height: 4px;
-  --zz-global-rail-height: 2px;
   --zz-skeleton-bg: var(--zz-surface-2);
   --zz-ring: 0 0 0 3px color-mix(in srgb, var(--zz-focus) 12%, transparent);
 

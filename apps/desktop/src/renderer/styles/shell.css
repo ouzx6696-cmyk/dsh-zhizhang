@@ -51,6 +51,7 @@ body,
   gap: var(--zz-space-3);
   margin: var(--zz-space-5);
   padding: var(--zz-space-8);
+  border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
   box-shadow: var(--zz-paper-shadow);
@@ -190,7 +191,7 @@ body,
   gap: 7px;
   padding: 0 6px;
   color: var(--zz-text-3);
-  font-size: 11.5px;
+  font-size: var(--zz-text-caption);
   line-height: 1.4;
 }
 
@@ -258,6 +259,7 @@ body,
   width: min(400px, 100%);
   padding: var(--zz-space-6);
   border: 1px solid var(--zz-border);
+  border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
   box-shadow: var(--zz-paper-shadow);
@@ -309,20 +311,27 @@ body,
 
 .zz-zen-toast {
   position: fixed;
-  right: 20px;
-  bottom: 16px;
+  inset: auto 20px 16px auto;
+  margin: 0;
   z-index: var(--zz-z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(440px, calc(100vw - 40px));
+  padding: 10px 14px;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-shadow-2);
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-meta);
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-zen-toast__row {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: min(360px, calc(100vw - 40px));
-  padding: 8px 12px;
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-md);
-  background: var(--zz-paper);
-  box-shadow: var(--zz-paper-shadow);
-  color: var(--zz-text-1);
-  font-size: var(--zz-text-meta);
 }
 
 .zz-zen-toast[data-tone="bad"] {
@@ -334,7 +343,20 @@ body,
 }
 
 .zz-zen-toast__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.zz-zen-toast__detail {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-surface-2);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }

@@ -93,12 +93,21 @@ export function BibleCenter({ target }: { target: Target }) {
     }
   };
 
-  const acceptAllLocated = async () => {
-    if (!bible) return;
-    const targets = bible.pending.filter((item) => item.located !== false);
-    if (!targets.length) return;
-    setBusy("accept-all");
+  const withBusy = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
     try {
+      await fn();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const acceptAllLocated = () => {
+    const targets = bible?.pending.filter((item) => item.located !== false) ?? [];
+    if (!targets.length) return;
+    return withBusy("accept-all", async () => {
       await desktop.workbench("fanqie.bible.decideMany", {
         work,
         ids: targets.map((item) => item.id),
@@ -106,43 +115,24 @@ export function BibleCenter({ target }: { target: Target }) {
       });
       await load();
       notify({ tone: "success", text: C.bible.acceptAllDone(targets.length) });
-    } catch (err) {
-      notifyError(err);
-    } finally {
-      setBusy("");
-    }
+    });
   };
 
-  const runAudit = async () => {
-    setBusy("audit");
-    try {
+  const runAudit = () =>
+    withBusy("audit", async () => {
       const res = await desktop.workbench("fanqie.bible.audit", {
         work,
         upTo: Math.max(1, maxChapter),
       });
       setFindings(res.findings);
-    } catch (err) {
-      notifyError(err);
-    } finally {
-      setBusy("");
-    }
-  };
+    });
 
-  const runTrace = async (traceQuery: string, includeBody: boolean) => {
-    setBusy("trace");
-    try {
-      const res = await desktop.workbench("fanqie.bible.trace", {
-        work,
-        query: traceQuery,
-        includeBody,
-      });
-      setTraceResult(res);
-    } catch (err) {
-      notifyError(err);
-    } finally {
-      setBusy("");
-    }
-  };
+  const runTrace = (traceQuery: string, includeBody: boolean) =>
+    withBusy("trace", async () => {
+      setTraceResult(
+        await desktop.workbench("fanqie.bible.trace", { work, query: traceQuery, includeBody }),
+      );
+    });
 
   const jumpChapter = (chapterIndex: number, chapterId?: string) => {
     const ch = chapterId ? chapters.find((c) => c.id === chapterId) : chapters[chapterIndex - 1];
@@ -303,8 +293,14 @@ export function BibleCenter({ target }: { target: Target }) {
       <BibleHotStateCard
         hotState={bible.hotState}
         voiceSamplesCount={bible.style.voiceSamples.length}
+        latestChapterPos={maxChapter}
         canSync={!readonly && modelReady(settings)}
         onSync={() => void askSyncHotState()}
+        onSettle={() => {
+          openDock();
+          if (!modelReady(settings)) return;
+          void sendMessage(C.bibleCenter.hotStateSettlePrompt, "extract-ledger").catch(notifyError);
+        }}
       />
 
       <nav className="zz-page-tabs" role="tablist">

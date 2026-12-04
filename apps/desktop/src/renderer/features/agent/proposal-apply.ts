@@ -2,6 +2,7 @@
  * ProposalCard 落盘执行器：覆盖全 13 类结构化提案（番茄 10 类 + 头条 3 类）。
  * 严禁静默 return：任何必填载荷缺失均显式抛错，杜绝空跑并误标“已确认写入”。
  */
+import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
 import type { TechniqueCard } from "@zhizhang/fanqie/domain";
 import { BIBLE_OP_TYPES } from "@zhizhang/fanqie/schemas";
@@ -45,8 +46,8 @@ function readStrings(obj: Record<string, unknown>, key: string): string[] {
     : [];
 }
 
-function failMissing(kind: string, detail: string): never {
-  throw new Error(`提案 ${kind} 缺少必要参数：${detail}`);
+function failMissing(_kind: string, detail: string): never {
+  throw new Error(C.proposal.missingParam(detail));
 }
 
 export async function applyProposal(target: Target, proposal: ActionProposal): Promise<void> {
@@ -114,14 +115,33 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
     case "fanqie.chapter": {
       const chapter = readString(payload, "chapter") || readString(payload, "chapterId");
       const title = readString(payload, "title");
-      if (!chapter) failMissing(proposal.kind, "chapterId");
+      if (!chapter) failMissing(proposal.kind, "章节编号");
+      let base = readString(payload, "base");
+      let undoSnapshot: { target: Target; chapter: string; title: string; body: string } | null =
+        null;
+      try {
+        const existing = await desktop.workbench("fanqie.chapter.get", {
+          work: target.path,
+          chapter,
+        });
+        if (!base) base = existing.revision;
+        undoSnapshot = {
+          target,
+          chapter,
+          title: existing.title,
+          body: existing.body,
+        };
+      } catch {
+        // 新建或尚未落盘的章节无需回退快照
+      }
       await desktop.workbench("fanqie.chapter.save", {
         work: target.path,
         chapter,
-        base: "",
+        base,
         body: readString(payload, "body"),
         title: title || undefined,
       });
+      if (undoSnapshot) desktopStore.set({ adoptedUndo: undoSnapshot });
       await switchView("writing", { jumpChapterId: chapter });
       return;
     }
@@ -215,10 +235,12 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
       const profile = readString(payload, "profile") || readString(payload, "stylePack");
       const tagsRaw = readStrings(payload, "tags");
       const targetWords = readNumber(payload, "targetWords");
+      const publishedThrough = readString(payload, "publishedThrough");
       const dailyTargetChars = readNumber(payload, "dailyTargetChars");
       const targetTotalWords = readNumber(payload, "targetTotalWords");
       const patch: {
         targetWords?: number;
+        publishedThrough?: string;
         dailyTargetChars?: number;
         targetTotalWords?: number;
         grade?: "economy" | "standard" | "premium";
@@ -228,6 +250,7 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
         tags?: string[];
       } = {};
       if (targetWords !== undefined) patch.targetWords = targetWords;
+      if (publishedThrough) patch.publishedThrough = publishedThrough;
       if (dailyTargetChars !== undefined) patch.dailyTargetChars = dailyTargetChars;
       if (targetTotalWords !== undefined) patch.targetTotalWords = targetTotalWords;
       if (gradeRaw === "economy" || gradeRaw === "standard" || gradeRaw === "premium") {

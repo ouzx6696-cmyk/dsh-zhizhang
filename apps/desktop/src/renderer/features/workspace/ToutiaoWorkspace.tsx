@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Plus } from "lucide-react";
 import { DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { Empty } from "@zhizhang/ui/primitives";
+import { Empty, IconButton } from "@zhizhang/ui/primitives";
 import {
   ArticleList,
   ArticleProgress,
@@ -9,7 +10,7 @@ import {
   type ToutiaoAction,
 } from "@zhizhang/workbench/client";
 import type { Target } from "../../../shared/views";
-import { canLeave, select, trackEditor } from "../../state/controller";
+import { canLeave, select, startCreate, trackEditor } from "../../state/controller";
 import { baseName, desktopStore, joinPath, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
@@ -83,6 +84,15 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
           {C.topbar.articles}
           <span className="zz-nav-head__count">{rows.length}</span>
         </h2>
+        <IconButton
+          size="xs"
+          variant="ghost"
+          label={C.create.newArticle}
+          disabled={readonly}
+          data-testid="new-article-rail"
+          icon={<Plus size={14} />}
+          onClick={() => startCreate("toutiao")}
+        />
       </header>
       <div className="zz-nav-body">
         <ArticleList state={state} rows={rows} dispatch={routed} />
@@ -101,7 +111,12 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
         {mainView === "board" ? (
           <div className="zz-center-scroll">
             <Suspense fallback={null}>
-              <ToutiaoLedger rows={rows} onOpen={open} />
+              <ToutiaoLedger
+                rows={rows}
+                readonly={readonly}
+                onOpen={open}
+                onCreate={() => startCreate("toutiao")}
+              />
             </Suspense>
           </div>
         ) : selected ? (

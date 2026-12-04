@@ -1,9 +1,18 @@
 import React, { useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Edit3, Plus, Sparkles } from "lucide-react";
+import {
+  BookOpenText,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Edit3,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
+import type { ActReadRequest } from "./ActContinuousReader";
 import { moveOutlineToAct } from "./outline-reorder";
 import { OutlineChapterCard } from "./OutlineChapterCard";
 import type { OutlineEditTarget } from "./OutlineEditDialog";
@@ -40,6 +49,7 @@ export function OutlineTreeView({
   onCreateFromOutline,
   onRollAct,
   onAcceptAct,
+  onReadAct,
   onReorderOutlines,
 }: {
   volumes: WorkPlanView["volumes"];
@@ -56,6 +66,7 @@ export function OutlineTreeView({
   onCreateFromOutline: (position: number) => void;
   onRollAct: (volume: number, actId?: string) => void;
   onAcceptAct?: (volume: number, act: WorkPlanView["volumes"][number]["acts"][number]) => void;
+  onReadAct?: (req: ActReadRequest) => void;
   onReorderOutlines: (nextOutlines: ChapterOutlineItem[]) => void;
 }) {
   const [dragPos, setDragPos] = useState<number | null>(null);
@@ -128,12 +139,16 @@ export function OutlineTreeView({
                   disabled={readonly}
                   onClick={() => {
                     const lastAct = vol.acts.at(-1);
+                    const maxActIndex = vol.acts.reduce((max, item) => {
+                      const matched = /-a(\d+)$/.exec(item.id);
+                      return matched ? Math.max(max, Number(matched[1])) : max;
+                    }, vol.acts.length);
                     onEdit({
                       kind: "act",
                       volume: vol.volume,
                       isNew: true,
                       value: {
-                        id: `v${vol.volume}-a${vol.acts.length + 1}`,
+                        id: `v${vol.volume}-a${maxActIndex + 1}`,
                         title: "",
                         startChapter: lastAct ? lastAct.endChapter + 1 : vol.startChapter,
                         endChapter: vol.endChapter,
@@ -149,6 +164,8 @@ export function OutlineTreeView({
                   size="sm"
                   variant="ghost"
                   disabled={readonly}
+                  aria-label={C.outlineBoard.editVolume}
+                  title={C.outlineBoard.editVolume}
                   onClick={() => onEdit({ kind: "volume", value: vol, isNew: false })}
                 >
                   <Edit3 size={13} aria-hidden="true" />
@@ -219,6 +236,26 @@ export function OutlineTreeView({
                             </span>
                           </button>
                           <div className="zz-row">
+                            {onReadAct && writtenCount > 0 ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                data-testid={`read-act-${act.id}`}
+                                onClick={() =>
+                                  onReadAct({
+                                    title: act.title,
+                                    goal: act.goal,
+                                    actId: act.id,
+                                    volume: vol.volume,
+                                    startChapter: act.startChapter,
+                                    endChapter: act.endChapter,
+                                  })
+                                }
+                              >
+                                <BookOpenText size={13} aria-hidden="true" />
+                                {C.outlineBoard.readActContinuously}
+                              </Button>
+                            ) : null}
                             {onAcceptAct && writtenCount > 0 ? (
                               <Button
                                 size="sm"
@@ -248,6 +285,8 @@ export function OutlineTreeView({
                               size="sm"
                               variant="ghost"
                               disabled={readonly}
+                              aria-label={C.outlineBoard.editAct}
+                              title={C.outlineBoard.editAct}
                               onClick={() =>
                                 onEdit({
                                   kind: "act",

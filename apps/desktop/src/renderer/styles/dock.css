@@ -1,4 +1,4 @@
-/* 柔和纸面 C2 右栏（344px）：两张静谧 --zz-surface 浮卡（流水线卡 + 只读助手卡）。只用 --zz-* 令牌。 */
+/* 纸感极简右栏容器与卡片壳层。只用 --zz-* 令牌。 */
 .zz-dock {
   display: flex;
   flex: 1;
@@ -37,44 +37,4 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.zz-bible {
-  display: flex;
-  flex-direction: column;
-  gap: var(--zz-space-3);
-}
-
-.zz-bible h3 {
-  margin: var(--zz-space-2) 0 0;
-  color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title)
-    var(--zz-font-display);
-}
-
-.zz-bible h3 + .zz-muted {
-  margin-top: calc(var(--zz-space-2) * -1);
-}
-
-.zz-bible h4 {
-  margin: var(--zz-space-2) 0 0;
-  color: var(--zz-text-2);
-  font-size: var(--zz-text-meta);
-  font-weight: var(--zz-weight-strong);
-}
-
-.zz-bible .zz-empty {
-  padding: var(--zz-space-4);
-  border: 1px dashed var(--zz-border-strong);
-  border-radius: var(--zz-radius-md);
-}
-
-.zz-bible .zz-empty__title {
-  color: var(--zz-text-3);
-  font-size: var(--zz-text-meta);
-  font-weight: var(--zz-weight-regular);
-}
-
-.zz-bible > .zz-btn {
-  align-self: flex-start;
 }

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
+import { notify } from "@zhizhang/ui/notify";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
 import { isImeEvent } from "../../app/useShortcuts";
+import { chatStore } from "../../state/chatStore";
 import {
   modelReady,
   openDock,
@@ -75,6 +77,10 @@ export function CommandPalette() {
           detail: skill.description,
           action: () => {
             openDock();
+            if (chatStore.get().busy) {
+              notify({ tone: "warning", text: C.agent.busyGuard });
+              return;
+            }
             void run(() => sendMessage(`/${skill.command} ${skill.description}`, skill.id));
           },
         });
@@ -153,7 +159,11 @@ export function CommandPalette() {
         id: "act-zen",
         group: C.palette.groupActions,
         label: C.palette.actionZen,
-        action: () => desktopStore.set((s) => ({ zenMode: !s.zenMode })),
+        action: () => {
+          const cur = desktopStore.get();
+          if (!cur.selected || cur.view === "hub" || cur.view === "warehouse") return;
+          desktopStore.set((s) => ({ zenMode: !s.zenMode }));
+        },
       },
       {
         id: "act-dock",
@@ -180,7 +190,7 @@ export function CommandPalette() {
 
   if (!open) return null;
 
-  const visibleItems = items.slice(0, 14);
+  const visibleItems = items.slice(0, 60);
   const safeIndex = Math.min(activeIndex, Math.max(0, visibleItems.length - 1));
   const execute = (item: PaletteItem | undefined) => {
     if (!item) return;

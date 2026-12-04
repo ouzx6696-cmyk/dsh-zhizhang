@@ -55,7 +55,13 @@ export type FanqieAction =
   | { type: "selectChapter"; id: string }
   | { type: "edit"; value: boolean }
   | { type: "body"; value: Partial<BodySlotState> & { key: string } }
-  | { type: "chapterSaved"; body: string; revision: string; row: ChapterRowView }
+  | {
+      type: "chapterSaved";
+      body: string;
+      revision: string;
+      row: ChapterRowView;
+      stayEditing?: boolean;
+    }
   | { type: "reloadBodies" }
   | { type: "openDialog"; dialog: FanqieDialogState }
   | { type: "closeDialog" }
@@ -159,7 +165,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
       };
       const baseNext: FanqieState = {
         ...state,
-        edit: false,
+        edit: action.stayEditing ? state.edit : false,
         lastRefresh: new Date().toISOString(),
         rowSnapshot: nextSnapshot,
       };

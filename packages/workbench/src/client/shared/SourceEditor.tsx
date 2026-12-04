@@ -16,7 +16,7 @@ import { FindBar, isShortcut, typingElsewhere } from "./FindBar.js";
 import { applyScrollRatio, readScrollRatio } from "./reading-position.js";
 import { useDraftStash } from "./useDraftStash.js";
 import { selectionSeed, useSourceFind } from "./useSourceFind.js";
-import { canLeaveEdit, type EditorGuardSnapshot } from "./useSourceGuard.js";
+import { type EditorGuardSnapshot } from "./useSourceGuard.js";
 
 const c = WORKBENCH_COPY.editor;
 const WHITESPACE = /\s+/g;
@@ -56,6 +56,14 @@ export interface SourceEditorProps {
   lead?: React.ReactNode;
   /** 编辑条下方的附加栏（例如头条的标题输入）。 */
   extra?: React.ReactNode;
+  /** 编辑条右侧的附加动作（例如双栏参考开关）。 */
+  editActions?: React.ReactNode;
+  /** 纸面章标题行内可编辑配置（番茄长篇正文直接改章名）。 */
+  titleEditable?: {
+    value: string;
+    placeholder?: string;
+    onChange: (next: string) => void;
+  };
   /** 附加栏自身是否已修改（如头条标题改动但正文未改）。 */
   extraDirty?: boolean;
   note?: string;
@@ -64,7 +72,7 @@ export interface SourceEditorProps {
   baseRevision: string;
   saveConfirm?: string;
   position: React.MutableRefObject<number>;
-  onSave: (text: string, baseRevision: string) => Promise<void>;
+  onSave: (text: string, baseRevision: string, opts?: { stayEditing?: boolean }) => Promise<void>;
   onCancel: () => void;
   onStateChange?: (state: EditorGuardSnapshot | null) => void;
 }
@@ -76,6 +84,8 @@ export function SourceEditor({
   autoFocus = true,
   lead,
   extra,
+  editActions,
+  titleEditable,
   extraDirty = false,
   note,
   hint = "",
@@ -88,6 +98,7 @@ export function SourceEditor({
   onStateChange,
 }: SourceEditorProps) {
   const [text, setText] = useState(initial);
+  const [savedText, setSavedText] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
@@ -97,20 +108,19 @@ export function SourceEditor({
   const backdrop = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<TextareaSurface | null>(null);
 
-  const stash = useDraftStash(draftKey, initial, text, baseRevision);
+  const stash = useDraftStash(draftKey, savedText, text, baseRevision);
   const { find, matches, active, replaced, step, replaceCurrent, replaceAll } = useSourceFind(
     text,
     surfaceRef,
   );
   const { open: openFind, close: closeFind } = find;
 
-  const dirty = text !== initial || extraDirty;
-  const confirming = useRef(false);
+  const dirty = text !== savedText || extraDirty;
   const latest = useRef({ saving, dirty, discard, hasOffer: !!stash.offer, findOpen: !!find.mode });
   latest.current = { saving, dirty, discard, hasOffer: !!stash.offer, findOpen: !!find.mode };
 
   const leaveRef = useRef<() => void>(() => {});
-  const saveRef = useRef<() => Promise<void>>(async () => {});
+  const saveRef = useRef<(opts?: { stayEditing?: boolean }) => Promise<void>>(async () => {});
 
   leaveRef.current = () => {
     if (!latest.current.hasOffer) stash.settle();
@@ -144,18 +154,22 @@ export function SourceEditor({
     }
   }, [position, autoFocus]);
 
-  const save = async () => {
+  const save = async (opts?: { stayEditing?: boolean }) => {
+    const stayEditing = Boolean(opts?.stayEditing);
     if (saving) return;
     if (!dirty) {
-      leaveRef.current();
+      if (!stayEditing) leaveRef.current();
       return;
     }
     if (saveConfirm && !(await confirmAction(saveConfirm))) return;
     setSaving(true);
     setError("");
     try {
-      await onSave(text, stash.base);
-      stash.settle();
+      await onSave(text, stash.base || baseRevision, { stayEditing });
+      setSavedText(text);
+      setDiscard(false);
+      if (stayEditing) stash.markSaved(text);
+      else stash.settle();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -171,7 +185,7 @@ export function SourceEditor({
       if (isShortcut(event, "s")) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        void saveRef.current();
+        void saveRef.current({ stayEditing: true });
         return;
       }
       const findMode = isShortcut(event, "f") ? "find" : isShortcut(event, "h") ? "replace" : "";
@@ -183,15 +197,6 @@ export function SourceEditor({
     return () => window.removeEventListener("keydown", keyboard, true);
   }, [openFind]);
 
-  const confirmDiscard = async () => {
-    confirming.current = true;
-    try {
-      if (await canLeaveEdit(latest.current, confirmAction)) leaveRef.current();
-    } finally {
-      confirming.current = false;
-    }
-  };
-
   const escape = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
@@ -202,10 +207,10 @@ export function SourceEditor({
       surfaceRef.current?.focus();
       return;
     }
-    if (state.saving || confirming.current) return;
+    if (state.saving) return;
     if (!state.dirty) leaveRef.current();
     else if (!state.discard) setDiscard(true);
-    else void confirmDiscard();
+    else leaveRef.current();
   };
 
   const deferred = useDeferredValue(text);
@@ -230,6 +235,7 @@ export function SourceEditor({
             <Icon name="search" size={14} />
             {c.findOpen}
           </Button>
+          {editActions}
           <Button
             size="sm"
             data-testid="source-editor-cancel"
@@ -248,7 +254,7 @@ export function SourceEditor({
             variant="strong"
             size="sm"
             data-testid="source-editor-save"
-            onClick={() => void save()}
+            onClick={() => void save({ stayEditing: false })}
             disabled={saving}
           >
             {saving ? c.saving : c.save}
@@ -259,7 +265,19 @@ export function SourceEditor({
       {kicker ? (
         <div className="wb-editor-paper-head">
           <p className="wb-editor-paper-kicker">{kicker}</p>
-          {title ? <h2 className="wb-editor-paper-title">{title}</h2> : null}
+          {titleEditable ? (
+            <input
+              type="text"
+              className="wb-editor-paper-title-input"
+              data-testid="chapter-title-input"
+              aria-label={titleEditable.placeholder || title || c.title}
+              placeholder={titleEditable.placeholder}
+              value={titleEditable.value}
+              onChange={(event) => titleEditable.onChange(event.target.value)}
+            />
+          ) : title ? (
+            <h2 className="wb-editor-paper-title">{title}</h2>
+          ) : null}
         </div>
       ) : null}
       {note ? <p className="wb-editor-note">{note}</p> : null}

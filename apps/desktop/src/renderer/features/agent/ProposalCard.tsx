@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { ArrowRight, Check, FileCheck2, X } from "lucide-react";
+import { ArrowRight, Check, FileCheck2, RotateCcw, X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
+import { askConfirm } from "../../state/confirm";
 import { switchView } from "../../state/controller";
 import { scopeKey, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
@@ -13,7 +14,12 @@ import { applyProposal, readString } from "./proposal-apply";
 type ProposalStatus = "pending" | "applied" | "dismissed";
 
 const STORAGE_KEY = "zz.proposal.decisions.v1";
-const MAX_STORED_DECISIONS = 200;
+const MAX_STORED_DECISIONS = 2000;
+const DESTRUCTIVE_PROPOSALS = new Set<ActionProposal["kind"]>([
+  "fanqie.chapter.merge",
+  "fanqie.chapter.finalize",
+  "toutiao.deliver",
+]);
 
 function readDecisionMap(): Record<string, ProposalStatus> {
   try {
@@ -47,7 +53,7 @@ function writeStatus(target: Target, id: string, status: ProposalStatus): void {
     const map = readDecisionMap();
     const key = decisionKey(target, id);
     delete map[key];
-    map[key] = status;
+    if (status !== "pending") map[key] = status;
     const keys = Object.keys(map);
     if (keys.length > MAX_STORED_DECISIONS) {
       for (const drop of keys.slice(0, keys.length - MAX_STORED_DECISIONS)) delete map[drop];
@@ -66,6 +72,14 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
   const [busy, setBusy] = useState(false);
 
   const onConfirm = async () => {
+    if (DESTRUCTIVE_PROPOSALS.has(proposal.kind)) {
+      const ok = await askConfirm({
+        message: C.proposal.destructiveConfirm(proposal.title),
+        confirmLabel: C.proposal.confirm,
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     try {
       await applyProposal(target, proposal);
@@ -84,10 +98,20 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
     setStatus("dismissed");
   };
 
+  const onReopen = () => {
+    writeStatus(target, proposal.id, "pending");
+    setStatus("pending");
+  };
+
   const openAfterApply = () => {
     if (proposal.kind === "fanqie.bible") {
       run(() => switchView("bible"));
-    } else if (proposal.kind === "fanqie.outline" || proposal.kind === "fanqie.plan.promote") {
+    } else if (
+      proposal.kind === "fanqie.outline" ||
+      proposal.kind === "fanqie.plan.promote" ||
+      proposal.kind === "fanqie.chapter.merge" ||
+      proposal.kind === "fanqie.work.settings"
+    ) {
       run(() => switchView("board"));
     } else if (
       proposal.kind === "fanqie.chapter" ||
@@ -99,19 +123,34 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
       run(() => switchView("writing", chapter ? { jumpChapterId: chapter } : undefined));
     } else if (proposal.kind === "fanqie.library.bind" || proposal.kind === "fanqie.library.save") {
       run(() => switchView("warehouse"));
+    } else if (
+      proposal.kind === "toutiao.source" ||
+      proposal.kind === "toutiao.transition" ||
+      proposal.kind === "toutiao.deliver"
+    ) {
+      run(() => switchView("writing"));
     }
   };
 
   const viewLinkLabel =
     proposal.kind === "fanqie.bible"
       ? C.proposal.openBible
-      : proposal.kind === "fanqie.outline" || proposal.kind === "fanqie.plan.promote"
+      : proposal.kind === "fanqie.outline" ||
+          proposal.kind === "fanqie.plan.promote" ||
+          proposal.kind === "fanqie.chapter.merge" ||
+          proposal.kind === "fanqie.work.settings"
         ? C.proposal.openBoard
         : proposal.kind === "fanqie.chapter" ||
             proposal.kind === "fanqie.chapter.review" ||
             proposal.kind === "fanqie.chapter.finalize"
           ? C.proposal.openChapter
-          : "";
+          : proposal.kind === "fanqie.library.bind" || proposal.kind === "fanqie.library.save"
+            ? C.proposal.openWarehouse
+            : proposal.kind === "toutiao.source" ||
+                proposal.kind === "toutiao.transition" ||
+                proposal.kind === "toutiao.deliver"
+              ? C.proposal.openDraft
+              : "";
 
   return (
     <aside
@@ -169,6 +208,11 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
               {C.proposal.dismiss}
             </Button>
           </>
+        ) : status === "dismissed" ? (
+          <Button size="xs" variant="ghost" onClick={onReopen}>
+            <RotateCcw size={12} aria-hidden="true" />
+            {C.proposal.reopen}
+          </Button>
         ) : status === "applied" && viewLinkLabel ? (
           <button type="button" className="zz-cite-card__link" onClick={openAfterApply}>
             {viewLinkLabel}

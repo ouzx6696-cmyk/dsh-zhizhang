@@ -2,9 +2,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { ArrowUp, AtSign, CornerDownRight, Slash, Square } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
-import { PREF, readPref, writePref } from "@zhizhang/workbench/client";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
-import type { ContextMention, Focus, Target } from "../../../shared/views";
+import type { ContextMention } from "../../../shared/views";
 import { steerAssistant, stopAssistant } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, scopeKey, useDesktop } from "../../state/store";
@@ -13,35 +12,13 @@ import {
   ComposerAttachments,
   ComposerMentionPopover,
   ComposerSlashPopover,
+  useComposerDraft,
+  type AgentComposerProps,
 } from "./ComposerPopovers";
 
 const INPUT_MAX_HEIGHT = 200;
 
-interface AgentComposerProps {
-  target: Target;
-  focus: Focus;
-  chapters: readonly { id: string; title: string }[];
-  busy: boolean;
-  ready: boolean;
-  where: string;
-  onSend(text: string, skillCommand?: string): Promise<boolean>;
-}
-
-/** 输入草稿按作用目标暂存，在 AgentComposer 内闭环持有以免击键重渲染整个消息列表。 */
-function useDraft(scope: string): [string, (value: string) => void] {
-  const key = PREF.agentDraft + scope;
-  const [draft, setDraft] = useState(() => readPref(key));
-  useEffect(() => setDraft(readPref(key)), [key]);
-  return [
-    draft,
-    (value: string) => {
-      setDraft(value);
-      writePref(key, value);
-    },
-  ];
-}
-
-/** V4.0 Agent 指挥舱输入区：/ 技能键盘导航、@ 引用章节与设定实体、选区附着与执行中实时纠偏（Steer）。 */
+/** 创作搭档输入区：/ 技能与 @ 引用键盘导航、选区附着与执行中实时纠偏（Steer）。 */
 export function AgentComposer({
   target,
   focus,
@@ -51,15 +28,23 @@ export function AgentComposer({
   where,
   onSend,
 }: AgentComposerProps) {
-  const [draft, setDraft] = useDraft(scopeKey(target));
+  const targetScope = scopeKey(target);
+  const [draft, setDraft] = useComposerDraft(targetScope);
   const [mentionForced, setMentionForced] = useState(false);
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [slashForced, setSlashForced] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [activeSlashIdx, setActiveSlashIdx] = useState(0);
+  const [activeMentionIdx, setActiveMentionIdx] = useState(0);
   const [skills, setSkills] = useState<SkillSummaryView[]>([]);
   const [entities, setEntities] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedSkill, setSelectedSkill] = useState<string>("");
+
+  useEffect(() => {
+    setSelectedSkill("");
+    setSlashForced(false);
+    setMentionForced(false);
+  }, [targetScope]);
   const skillsRev = useDesktop((s) => s.revisions.skills);
   const bibleRev = useDesktop((s) => s.revisions.bible);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -108,6 +93,13 @@ export function AgentComposer({
     };
   }, [mentionOpen, target.mode, target.path, bibleRev]);
 
+  const closePopovers = () => {
+    setSlashForced(false);
+    setSlashDismissed(true);
+    setMentionForced(false);
+    setMentionDismissed(true);
+  };
+
   useEffect(() => {
     if (!slashOpen && !mentionOpen) return;
     const onDocDown = (event: MouseEvent) => {
@@ -115,12 +107,8 @@ export function AgentComposer({
         formRef.current &&
         event.target instanceof Node &&
         !formRef.current.contains(event.target)
-      ) {
-        setSlashForced(false);
-        setSlashDismissed(true);
-        setMentionForced(false);
-        setMentionDismissed(true);
-      }
+      )
+        closePopovers();
     };
     document.addEventListener("mousedown", onDocDown);
     return () => document.removeEventListener("mousedown", onDocDown);
@@ -157,6 +145,10 @@ export function AgentComposer({
   }, [chapters, entities, mentionQuery]);
 
   const safeSlashIdx = Math.min(activeSlashIdx, Math.max(0, filteredSkills.length - 1));
+  const safeMentionIdx = Math.min(activeMentionIdx, Math.max(0, mentionCandidates.length - 1));
+  const selectedSkillLabel =
+    skills.find((s) => s.id === selectedSkill || s.command === selectedSkill)?.name ??
+    selectedSkill;
 
   const pickSkill = (skill: SkillSummaryView) => {
     setSelectedSkill(skill.id);
@@ -182,18 +174,16 @@ export function AgentComposer({
     input.current?.focus();
   };
 
-  const removeMention = (mention: ContextMention) => {
-    const prev = desktopStore.get().focus;
-    const next = (prev.mentions ?? []).filter(
-      (m) => !(m.kind === mention.kind && m.id === mention.id),
-    );
-    desktopStore.set({ focus: { ...prev, mentions: next.length ? next : undefined } });
-  };
+  const removeMention = (mention: ContextMention) =>
+    desktopStore.set((s) => {
+      const next = (s.focus.mentions ?? []).filter(
+        (m) => !(m.kind === mention.kind && m.id === mention.id),
+      );
+      return { focus: { ...s.focus, mentions: next.length ? next : undefined } };
+    });
 
-  const clearSelection = () => {
-    const prev = desktopStore.get().focus;
-    desktopStore.set({ focus: { ...prev, selection: undefined } });
-  };
+  const clearSelection = () =>
+    desktopStore.set((s) => ({ focus: { ...s.focus, selection: undefined } }));
 
   const handleSubmit = async () => {
     const trimmed = draft.trim();
@@ -238,6 +228,7 @@ export function AgentComposer({
 
       <ComposerAttachments
         selectedSkill={selectedSkill}
+        selectedSkillLabel={selectedSkillLabel}
         selection={focus.selection}
         mentions={focus.mentions}
         onClearSkill={() => setSelectedSkill("")}
@@ -253,7 +244,12 @@ export function AgentComposer({
         />
       ) : null}
       {mentionOpen ? (
-        <ComposerMentionPopover candidates={mentionCandidates} onAdd={addMention} />
+        <ComposerMentionPopover
+          candidates={mentionCandidates}
+          activeIdx={safeMentionIdx}
+          onHover={setActiveMentionIdx}
+          onAdd={addMention}
+        />
       ) : null}
 
       <textarea
@@ -268,32 +264,45 @@ export function AgentComposer({
           setSlashDismissed(false);
           setMentionDismissed(false);
           setActiveSlashIdx(0);
+          setActiveMentionIdx(0);
           setDraft(event.target.value);
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
-            setSlashForced(false);
-            setSlashDismissed(true);
-            setMentionForced(false);
-            setMentionDismissed(true);
+            closePopovers();
             return;
           }
-          if (slashOpen && filteredSkills.length > 0) {
-            if (event.key === "ArrowDown") {
+          const navList =
+            slashOpen && filteredSkills.length > 0
+              ? {
+                  len: filteredSkills.length,
+                  setIdx: setActiveSlashIdx,
+                  pick: () => {
+                    const chosen = filteredSkills[safeSlashIdx];
+                    if (chosen) pickSkill(chosen);
+                  },
+                }
+              : mentionOpen && mentionCandidates.length > 0
+                ? {
+                    len: mentionCandidates.length,
+                    setIdx: setActiveMentionIdx,
+                    pick: () => {
+                      const chosen = mentionCandidates[safeMentionIdx];
+                      if (chosen) addMention(chosen);
+                    },
+                  }
+                : null;
+          if (navList) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
-              setActiveSlashIdx((idx) => (idx + 1) % filteredSkills.length);
-              return;
-            }
-            if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setActiveSlashIdx((idx) => (idx - 1 + filteredSkills.length) % filteredSkills.length);
+              const delta = event.key === "ArrowDown" ? 1 : navList.len - 1;
+              navList.setIdx((idx) => (idx + delta) % navList.len);
               return;
             }
             if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
               event.preventDefault();
-              const chosen = filteredSkills[safeSlashIdx];
-              if (chosen) pickSkill(chosen);
+              navList.pick();
               return;
             }
           }
@@ -315,27 +324,34 @@ export function AgentComposer({
             onClick={() => {
               setMentionForced(false);
               setSlashDismissed(false);
+              setActiveSlashIdx(0);
               setSlashForced((v) => !v);
+              input.current?.focus();
             }}
           >
             <Slash size={12} aria-hidden="true" />
           </Button>
           {target.mode === "fanqie" ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              data-testid="agent-mention-btn"
-              onClick={() => {
-                setSlashForced(false);
-                setMentionDismissed(false);
-                setMentionForced((v) => !v);
-              }}
-            >
-              <AtSign size={12} aria-hidden="true" />
-              {C.cowriter.mentionBtn}
-            </Button>
+            <>
+              <Button
+                size="xs"
+                variant="ghost"
+                data-testid="agent-mention-btn"
+                onClick={() => {
+                  setSlashForced(false);
+                  setMentionDismissed(false);
+                  setActiveMentionIdx(0);
+                  setMentionForced((v) => !v);
+                  input.current?.focus();
+                }}
+              >
+                <AtSign size={12} aria-hidden="true" />
+                {C.cowriter.mentionBtn}
+              </Button>
+              <span className="zz-composer__hint">{C.agent.sendHint}</span>
+            </>
           ) : (
-            <span className="zz-composer__hint">{C.agent.sendHint}</span>
+            <span className="zz-composer__hint">{C.agent.sendHintToutiao}</span>
           )}
         </div>
         <div className="zz-composer__actions">

@@ -155,6 +155,7 @@
 .zz-board__stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  row-gap: var(--zz-space-4);
   padding: var(--zz-space-3) 0;
   border-bottom: 1px solid var(--zz-border);
 }
@@ -166,11 +167,11 @@
   padding: var(--zz-space-1) var(--zz-space-5);
 }
 
-.zz-board__stat:first-child {
+.zz-board__stat:nth-child(3n + 1) {
   padding-left: 0;
 }
 
-.zz-board__stat + .zz-board__stat {
+.zz-board__stat:not(:nth-child(3n + 1)) {
   border-left: 1px solid var(--zz-border);
 }
 

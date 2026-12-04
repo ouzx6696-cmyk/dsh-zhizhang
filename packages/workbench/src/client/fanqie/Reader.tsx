@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { IconButton } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
@@ -15,10 +15,16 @@ export interface ReaderProps {
   state: FanqieState;
   view: FanqieDerived;
   dispatch: React.Dispatch<FanqieAction>;
-  onSaveChapter: (body: string, base: string) => Promise<void>;
+  onSaveChapter: (
+    body: string,
+    base: string,
+    opts?: { title?: string; stayEditing?: boolean },
+  ) => Promise<void>;
   onEditState?: (snapshot: EditorGuardSnapshot | null) => void;
-  /** 章节条右侧的写作台动作（发起流水线、定稿）；编辑态不显示。 */
+  /** 章节条右侧的写作台动作（按幕连读、双栏参考、定稿等）。 */
   actions?: React.ReactNode;
+  /** 编辑态下保留的轻量动作（例如双栏参考切换）。 */
+  editActions?: React.ReactNode;
 }
 
 const LEADING_CHAPTER_ORDINAL = /^第\s*[零一二三四五六七八九十百千万\d]+\s*[章回节]\s*/;
@@ -40,11 +46,14 @@ export function Reader({
   onSaveChapter,
   onEditState,
   actions,
+  editActions,
 }: ReaderProps) {
   const readyText = state.chapter.status === "ready" && !state.edit ? state.chapter.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
   const find = useReaderFind(reading.body, !state.edit && state.chapter.status === "ready");
   const { setText: setFindText } = find;
+  const [editTitle, setEditTitle] = useState("");
+  const [savedTitle, setSavedTitle] = useState("");
 
   useEffect(() => {
     setFindText(state.chapter.body);
@@ -71,6 +80,8 @@ export function Reader({
   const enterEdit = () => {
     if (state.chapter.status !== "ready") return;
     reading.enter();
+    setEditTitle(title);
+    setSavedTitle(title);
     dispatch({ type: "edit", value: true });
   };
 
@@ -79,7 +90,14 @@ export function Reader({
       <SourceEditor
         initial={state.chapter.body}
         kicker={W.reader.chapterKicker(ordinal || 1)}
-        title={title}
+        title={editTitle || title}
+        titleEditable={{
+          value: editTitle,
+          placeholder: title,
+          onChange: setEditTitle,
+        }}
+        extraDirty={Boolean(editTitle.trim()) && editTitle.trim() !== savedTitle.trim()}
+        editActions={editActions}
         lead={lead}
         draftKey={chapterDraftKey({
           work: state.work,
@@ -88,7 +106,15 @@ export function Reader({
         })}
         baseRevision={state.chapter.revision || current.revision}
         position={reading.position}
-        onSave={onSaveChapter}
+        onSave={async (body, base, opts) => {
+          const nextTitle = editTitle.trim();
+          await onSaveChapter(body, base, {
+            stayEditing: opts?.stayEditing,
+            ...(nextTitle && nextTitle !== savedTitle.trim() ? { title: nextTitle } : {}),
+          });
+          if (nextTitle) setSavedTitle(nextTitle);
+          else setEditTitle(savedTitle);
+        }}
         onCancel={() => {
           reading.leave();
           dispatch({ type: "edit", value: false });

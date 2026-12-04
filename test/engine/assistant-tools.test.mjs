@@ -106,10 +106,11 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
     };
 
     // 全部只读工具均成功且零写盘
-    assert.equal(
-      (await desk.executeTool(byName("work_read"), { scope: "overview" }, ctx)).ok,
-      true,
-    );
+    const overviewRes = await desk.executeTool(byName("work_read"), { scope: "overview" }, ctx);
+    assert.equal(overviewRes.ok, true);
+    assert.equal(typeof overviewRes.voiceSamplesCount, "number");
+    assert.equal(overviewRes.lifecyclePulse?.stage, "golden_three");
+    assert.equal(overviewRes.hotStateHealth?.present, false);
     assert.equal((await desk.executeTool(byName("chapter_read"), { scope: "list" }, ctx)).ok, true);
     const chRes = await desk.executeTool(
       byName("chapter_read"),
@@ -215,12 +216,38 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
             entryType: "voice_sample",
             sample: "林川推开门，雨气扑面而来，檐角铜铃轻晃。",
           },
+          {
+            entryType: "knowledge",
+            fact: "码头铁门刚刷过蓝漆",
+            holder: "林川",
+            knowledgeLevel: "知情",
+            since: 1,
+            readerSeen: true,
+            provableEvidence: "袖口蹭着湿蓝漆",
+          },
         ],
       },
       ctx,
     );
     assert.equal(voicePropRes.ok, true);
     assert.equal(voicePropRes.proposal.kind, "fanqie.bible");
+    const knowOp = voicePropRes.proposal.payload.ops.find((o) => o.type === "knowledge.set");
+    assert.equal(knowOp?.row?.readerSeen, true);
+    assert.equal(knowOp?.row?.provableEvidence, "袖口蹭着湿蓝漆");
+
+    const settingsPropRes = await desk.executeTool(
+      byName("propose_mutation"),
+      {
+        kind: "work.settings",
+        publishedThrough: "ch-001",
+        dailyTargetChars: 4000,
+      },
+      ctx,
+    );
+    assert.equal(settingsPropRes.ok, true);
+    assert.equal(settingsPropRes.proposal.kind, "fanqie.work.settings");
+    assert.equal(settingsPropRes.proposal.payload.publishedThrough, "ch-001");
+    assert.equal(settingsPropRes.proposal.payload.dailyTargetChars, 4000);
 
     // patch_propose 精确校验原句，不改盘
     const badPatch = await desk.executeTool(

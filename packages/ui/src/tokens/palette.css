@@ -29,9 +29,9 @@
   --zz-raw-day-paper-shadow-b: rgba(28, 27, 25, 0.08);
   --zz-raw-day-sheet-edge: rgba(28, 27, 25, 0.07);
 
-  /* 暖夜深色（Night）：深暖咖底 + 抬升暖炭浮卡 + 温润夜读稿纸 */
+  /* 暖夜深色（Night）：深暖咖底 + 退后侧栏 + 抬升暖炭浮卡 + 温润夜读稿纸 */
   --zz-raw-night-bg: #171614;
-  --zz-raw-night-desk: #1d1c19;
+  --zz-raw-night-desk: #12110f;
   --zz-raw-night-surface: #211f1c;
   --zz-raw-night-s1: #1f1d1a;
   --zz-raw-night-s2: #2a2825;
@@ -74,8 +74,9 @@
   --zz-raw-warn-day: #7a4c0c;
   --zz-raw-warn-night: #e3b65f;
 
-  --zz-raw-highlight-day: #28589a;
-  --zz-raw-highlight-night: #7fa8e0;
+  /* 导航选中高亮（温润深褐墨 / 暖羊皮纸，与机器运行蓝严格解耦） */
+  --zz-raw-highlight-day: #5c4632;
+  --zz-raw-highlight-night: #d8c7ad;
 
   /* 作品封面书脊与按钮微光（原始值仅集中于此） */
   --zz-raw-cover-a: #33413b;
@@ -88,13 +89,9 @@
   /* 主操作色（墨）：主按钮、选中态、焦点环；在深色下反白 */
   --zz-raw-accent-day: #1c1b19;
   --zz-raw-accent-day-hover: #000000;
-  --zz-raw-accent-day-2: #1c1b19;
   --zz-raw-accent-night: #ece8e1;
   --zz-raw-accent-night-hover: #ffffff;
-  --zz-raw-accent-night-2: #ece8e1;
   --zz-raw-accent-ink: #fbfaf7;
   --zz-raw-accent-ink-night: #171614;
-  --zz-raw-glass-day: rgba(251, 250, 247, 0.86);
-  --zz-raw-glass-night: rgba(23, 22, 20, 0.86);
   --zz-raw-decide-inset-night: rgba(255, 255, 255, 0.22);
 }

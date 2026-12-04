@@ -228,8 +228,10 @@
   cursor: pointer;
 }
 
-.zz-mention-popover button:hover {
+.zz-mention-popover button:hover,
+.zz-mention-popover button[data-active="true"] {
   background: var(--zz-hover);
+  color: var(--zz-title);
 }
 
 .zz-brief-field {

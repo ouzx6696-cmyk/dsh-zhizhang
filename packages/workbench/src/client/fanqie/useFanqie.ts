@@ -91,7 +91,7 @@ export function useFanqie(workPath?: string) {
   }, [chapterBodyKey, activeWork, state.chapterId]);
 
   const saveChapter = useCallback(
-    async (body: string, base: string) => {
+    async (body: string, base: string, opts?: { title?: string; stayEditing?: boolean }) => {
       const current = stateRef.current;
       const work = workPath ?? current.work;
       if (!work || !current.chapterId) return;
@@ -102,12 +102,14 @@ export function useFanqie(workPath?: string) {
           chapter: current.chapterId,
           base,
           body,
+          ...(opts?.title ? { title: opts.title } : {}),
         });
         dispatch({
           type: "chapterSaved",
           body,
           revision: saved.revision,
           row: saved.row,
+          stayEditing: opts?.stayEditing,
         });
       } finally {
         dispatch({ type: "busy", action: "" });

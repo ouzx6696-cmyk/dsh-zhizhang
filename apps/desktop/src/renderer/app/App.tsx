@@ -4,7 +4,7 @@ import "@zhizhang/ui/components.css";
 import "@zhizhang/workbench/styles.css";
 import "../styles/index.css";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Brand, Skeleton, Spinner } from "@zhizhang/ui/primitives";
+import { Brand, Button, Skeleton, Spinner } from "@zhizhang/ui/primitives";
 import { setConfirm } from "@zhizhang/workbench/client";
 import { askConfirm } from "../state/confirm";
 import { boot, hasUnsavedChanges } from "../state/controller";
@@ -136,6 +136,17 @@ function App() {
           <div className="zz-empty-page" role="alert" data-testid="boot-error">
             <h1>{C.shell.bootFailed}</h1>
             <p>{bootError}</p>
+            <Button
+              variant="primary"
+              onClick={() => {
+                boot().catch((error: unknown) => {
+                  notifyError(error);
+                  desktopStore.set({ boot: "error", bootError: errorText(error) });
+                });
+              }}
+            >
+              {C.shell.retry}
+            </Button>
           </div>
         ) : showWarehouse ? (
           <Suspense fallback={<StudioFallback />}>
@@ -163,7 +174,7 @@ function App() {
       <Suspense fallback={null}>{creating ? <NewTargetDialog kind={creating} /> : null}</Suspense>
       <CommandPalette />
       <ConfirmDialog />
-      {zenMode ? <ZenNoticeToast /> : null}
+      <ZenNoticeToast />
     </div>
   );
 }

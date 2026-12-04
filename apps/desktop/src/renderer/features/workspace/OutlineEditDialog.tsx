@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Button, Dialog } from "@zhizhang/ui/primitives";
+import { Button, Dialog, Select } from "@zhizhang/ui/primitives";
 import type { BookAct, BookVolume, ChapterOutlineItem } from "@zhizhang/fanqie";
+import type { ChapterRhythmIntent } from "@zhizhang/fanqie/studio";
 import { TextField } from "./TextField";
 
 const C = DESKTOP_COPY;
@@ -86,11 +87,29 @@ export function OutlineEditDialog({
   const [emotion, setEmotion] = useState(
     target.kind === "chapter" ? (target.value.emotionBeat ?? "") : "",
   );
+  const [rhythm, setRhythm] = useState<string>(
+    target.kind === "chapter" ? (target.value.rhythmIntent ?? "") : "",
+  );
   const [entitiesRaw, setEntitiesRaw] = useState(
     target.kind === "chapter" ? (target.value.involvedEntities ?? []).join(", ") : "",
   );
   const [threadsRaw, setThreadsRaw] = useState(
     target.kind === "chapter" ? (target.value.payoffThreads ?? []).join(", ") : "",
+  );
+  const [hookTrigger, setHookTrigger] = useState(
+    target.kind === "act" ? (target.value.hookTrigger ?? "") : "",
+  );
+  const [antagonistAgenda, setAntagonistAgenda] = useState(
+    target.kind === "act" ? (target.value.antagonistAgenda ?? "") : "",
+  );
+  const [focalMinorCast, setFocalMinorCast] = useState(
+    target.kind === "act" ? (target.value.focalMinorCast ?? "") : "",
+  );
+  const [stateLockIn, setStateLockIn] = useState(
+    target.kind === "act" ? (target.value.stateLockIn ?? "") : "",
+  );
+  const [stateLockOut, setStateLockOut] = useState(
+    target.kind === "act" ? (target.value.stateLockOut ?? "") : "",
   );
 
   const dialogTitle =
@@ -128,11 +147,26 @@ export function OutlineEditDialog({
         endChapter,
         ...(extraA.trim() ? { escalation: extraA.trim() } : { escalation: undefined }),
         ...(extraB.trim() ? { climax: extraB.trim() } : { climax: undefined }),
+        ...(hookTrigger.trim() ? { hookTrigger: hookTrigger.trim() } : { hookTrigger: undefined }),
+        ...(antagonistAgenda.trim()
+          ? { antagonistAgenda: antagonistAgenda.trim() }
+          : { antagonistAgenda: undefined }),
+        ...(focalMinorCast.trim()
+          ? { focalMinorCast: focalMinorCast.trim() }
+          : { focalMinorCast: undefined }),
+        ...(stateLockIn.trim() ? { stateLockIn: stateLockIn.trim() } : { stateLockIn: undefined }),
+        ...(stateLockOut.trim()
+          ? { stateLockOut: stateLockOut.trim() }
+          : { stateLockOut: undefined }),
       });
       return;
     }
     const entities = splitTags(entitiesRaw);
     const threads = splitTags(threadsRaw);
+    const rhythmIntent: ChapterRhythmIntent | undefined =
+      rhythm === "short_cliff" || rhythm === "steady" || rhythm === "buildup" || rhythm === "climax"
+        ? rhythm
+        : undefined;
     onSaveChapter({
       ...target.value,
       position: toPositiveInt(startCh, target.value.position),
@@ -141,6 +175,7 @@ export function OutlineEditDialog({
       synopsis: summary.trim(),
       conflict: extraA.trim(),
       hook: extraB.trim(),
+      ...(rhythmIntent ? { rhythmIntent } : { rhythmIntent: undefined }),
       ...(emotion.trim() ? { emotionBeat: emotion.trim() } : { emotionBeat: undefined }),
       ...(entities.length ? { involvedEntities: entities } : { involvedEntities: undefined }),
       ...(threads.length ? { payoffThreads: threads } : { payoffThreads: undefined }),
@@ -260,8 +295,58 @@ export function OutlineEditDialog({
           onChange={setExtraB}
           testId="outline-field-extra-b"
         />
+        {target.kind === "act" ? (
+          <details className="zz-act-wall-details">
+            <summary>{C.outlineBoard.actWallSection}</summary>
+            <div className="zz-outline-form">
+              <TextField
+                label={C.outlineBoard.fieldHookTrigger}
+                value={hookTrigger}
+                onChange={setHookTrigger}
+                testId="outline-field-hook-trigger"
+              />
+              <TextField
+                label={C.outlineBoard.fieldAntagonistAgenda}
+                value={antagonistAgenda}
+                onChange={setAntagonistAgenda}
+                testId="outline-field-antagonist-agenda"
+              />
+              <TextField
+                label={C.outlineBoard.fieldFocalMinorCast}
+                value={focalMinorCast}
+                onChange={setFocalMinorCast}
+                testId="outline-field-focal-minor-cast"
+              />
+              <TextField
+                label={C.outlineBoard.fieldStateLockIn}
+                value={stateLockIn}
+                onChange={setStateLockIn}
+                testId="outline-field-state-lock-in"
+              />
+              <TextField
+                label={C.outlineBoard.fieldStateLockOut}
+                value={stateLockOut}
+                onChange={setStateLockOut}
+                testId="outline-field-state-lock-out"
+              />
+            </div>
+          </details>
+        ) : null}
         {target.kind === "chapter" ? (
           <>
+            <Select
+              label={C.outlineBoard.fieldRhythmIntent}
+              value={rhythm}
+              testId="outline-field-rhythm"
+              options={[
+                { value: "", label: C.outlineBoard.rhythmAuto },
+                { value: "short_cliff", label: C.outlineBoard.rhythmShortCliff },
+                { value: "steady", label: C.outlineBoard.rhythmSteady },
+                { value: "buildup", label: C.outlineBoard.rhythmBuildup },
+                { value: "climax", label: C.outlineBoard.rhythmClimax },
+              ]}
+              onChange={setRhythm}
+            />
             <TextField
               label={C.outlineBoard.fieldEmotionBeat}
               value={emotion}

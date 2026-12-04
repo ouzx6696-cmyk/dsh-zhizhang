@@ -1,5 +1,25 @@
 # 更新日志
 
+## 4.2.0
+
+### 写作工作室演进、前端全量体验升级与全仓整理
+- **卸掉仪表盘写作惯性**（`packages/fanqie/src/{domain,bible,context,tools}/`）：
+  - `ChapterOutlineSchema` 单一真源新增 4 档自然呼吸意图 `rhythmIntent`（`short_cliff | steady | buildup | climax`），`gateDraft` 弹性放宽短切悬停与重场爆发章长窗口并兼容短篇测试字数；
+  - `KnowledgeRow` 新增 `readerSeen`（读者已见）与 `provableEvidence`（可核验凭仗）补齐四层知情边界；`context_build` 起稿态注入章纲呼吸提示、L2「被动不变量」防贴纸声明，以及本书原生品味样段满 2 段后的自动锁止声明。
+- **热态 60 行健康度、生命周期脉搏与零 `node:*` 工作室入口**（`packages/fanqie/src/{bible/hot-state,domain/lifecycle,studio}.ts`）：
+  - 新增 `assessHotStateHealth`（52 行预警 / 60 行红线 / 滞后 `≥ 3` 章沉降提醒）与 `computeWorkLifecyclePulse`（`cold_start | golden_three | takeover_pending | serializing` 阶段识别、已发红线存稿续航天数、2 万/8 万/10 万/15 万字与 30/80/150 章节点）；
+  - 新增浏览器安全出口 `@zhizhang/fanqie/studio`，`work_read(scope="overview")` 返回 `lifecyclePulse` 与 `hotStateHealth`，`propose_mutation(kind="work.settings")` 支持 `publishedThrough` 与 `dailyTargetChars`。
+- **以「幕」为中心的工作台协同 UI**（`apps/desktop/src/renderer/`）：
+  - 新增中栏「**去章题按幕连读 + 实时接缝透视**」视图（`ActContinuousReader.tsx`、`studio-reader.css`），接入 `ChapterActions` 与 `OutlineTreeView` 每一幕卡片；
+  - 新增 `BoardPulseBar.tsx`（发布进度下拉与日更目标弹窗、存稿续航胶囊、非侵入式脉搏提示条），补全 `OutlineEditDialog` 的 `rhythmIntent` 与幕级承重墙五要素折叠编辑，并在 `BibleHotStateCard` 增加 `X/60 行` 徽标与一键「幕末归档沉降」入口；严守零新增 IPC 通道与零新增工作台命令（维持 50 条契约）。
+- **前端与 UI 全量升级（美观程度 × 交互逻辑 × 设计理念）**：
+  - **视觉系统收口**：修复按幕连读字体变量、外观设置预览塌缩、模型档位 64px 首列挤爆、大纲 6 指标 3 列/2 列响应网格错位、`<Segmented>` 选中态与「减少透明效果」开关；修复夜间模式层级反转并统一项目中心/圣经中心/技法仓与侧栏图底层次；解耦导航高亮色与机器运行蓝、消除卡片/弹窗双层描边发糊、将大纲树改为无重套盒的书册目录质感并让候选对照跟随用户阅读字体配置；
+  - **写作心流与交互闭环**：`Ctrl+S` 升级为原地保存（不退出编辑态、保留 `Ctrl+Z` 撤销栈与光标，自动暂存与冲突基线持续有效），支持番茄编辑态行内改章名与开合双栏参考；修复看板切入连读自毁、跨章跳转取消守卫、打开对照未拦截脏稿、头条撤销采纳误调番茄 API、删幕后幕 ID 撞车、专注模式非工作台死胡同等全部 P0/P1 断层；全局通知升级为 `popover="manual"` 顶层胶囊，穿透原生 `<dialog>` 遮罩并支持展开详情；
+  - **AI 协作安全、引导与头条平权**：`ProposalCard` 写入前校验 revision 并挂载可撤销快照、高风险操作增加红色危险确认、支持撤销取消的提案；`AgentPanel` 展示当前主模型并新增失败重试（保留技能指令）与模型设置快捷入口，补齐 `/` 与 `@` 浮层高亮与键盘滚动导航；模型连接新增 6 大常用服务商一键预设、高级参数折叠与副连接编辑修复；离线跳过引导持久化防反复弹窗；头条工作台补齐左栏 `+` 新建、新建选填标题、台账搜索/统计/状态芯片；全仓 UI 文案统一 AI 称呼为「创作搭档」并全面去除底层工程黑话。
+- **灵感源高价值技能资产闭环与全仓深度清理**：
+  - 新增番茄第 9 套标准技能 `takeover-book`（`/takeover` 旧书/生肉 TXT 五步接管），升级 `revise-chapter`（Ⅰ–Ⅳ 级手术面 + Retcon 四步清查）、`book-health` 与 `plan-book` 共享 `platform.md`（同步至 `2026-11-29` 基线），并在 `write-chapter` 挂载 6 份流派冷启动样稿切片（`samples-{urban,system,fast,steady,slow,firstperson}.md`）；
+  - 清理约 830 MB 残留打包与测试缓存目录、全部未使用 UI 文案键、死 CSS 类与死令牌、过时工程注释，同步整理 `.gitignore`、PR 模板、发布工作流示例、收紧 `any-baseline.json`（`as: 14`），并全面重新归类刷新 6 份核心文档。
+
 ## 4.1.0
 
 ### 多会话运行槽隔离、按分支结构化纪元压缩、领域热态与 Skill 深度融合

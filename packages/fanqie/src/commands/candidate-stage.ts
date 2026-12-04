@@ -7,6 +7,7 @@ import { resolveWorkPace } from "../context/pace-resolve.js";
 import { gateDraft } from "../domain/draft-rules.js";
 import type { DerivedFrom, GateReport, ReviewResult } from "../domain/draft-schemas.js";
 import { readWorkMeta } from "../storage/work.js";
+import { readWorkPlan } from "./plan.js";
 
 export interface StageCandidateInput {
   chapterId: string;
@@ -44,11 +45,15 @@ export async function stageCandidateDraft(
   clock: Clock = systemClock,
 ): Promise<StagedCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
-    const [workMeta, pace] = await Promise.all([
+    const [workMeta, pace, plan] = await Promise.all([
       readWorkMeta(workPath).catch(() => undefined),
       resolveWorkPace(workPath),
+      readWorkPlan(workPath).catch(() => undefined),
     ]);
     const targetWords = workMeta?.settings.targetWords ?? 3000;
+    const posMatch = /(\d+)$/.exec(input.chapterId);
+    const chPos = posMatch ? Number(posMatch[1]) : 0;
+    const rhythmIntent = plan?.outlines.find((o) => o.position === chPos)?.rhythmIntent;
     const cleanTitle = input.title.trim();
     let normalizedBody = input.body.replace(/\r\n?/g, "\n").trim();
     const firstHeading = /^#\s+([^\n]+)\n+([\s\S]*)$/.exec(normalizedBody);
@@ -57,7 +62,7 @@ export async function stageCandidateDraft(
     }
     const gate = gateDraft(
       { title: cleanTitle, body: normalizedBody },
-      { targetWords, baselineWords: input.baselineWords, pace },
+      { targetWords, baselineWords: input.baselineWords, pace, rhythmIntent },
     );
     const candidateId =
       input.candidateId?.trim() ||

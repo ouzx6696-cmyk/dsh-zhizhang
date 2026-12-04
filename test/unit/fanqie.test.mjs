@@ -1569,4 +1569,192 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
       assert.equal(afterClear.hotState, undefined);
     });
   });
+
+  it("V4.2：自然呼吸意图门禁、四层信息墙、被动不变量、60 行热态账健康与生命周期脉搏", async () => {
+    const { parseCommandInput } = await importTs("packages/workbench/src/contract/index.ts");
+    const parsedPlan = parseCommandInput("fanqie.plan.save", {
+      work: "/tmp/book",
+      outlines: [
+        {
+          position: 1,
+          title: "断章短钩",
+          synopsis: "门外急叩留悬念",
+          conflict: "门外封锁与隐匿身份",
+          hook: "铜铃三响",
+          rhythmIntent: "short_cliff",
+        },
+        {
+          position: 2,
+          title: "大高潮收束",
+          synopsis: "火柱破炉公开反杀",
+          conflict: "三锤断煞对赌炉契",
+          hook: "新主立威",
+          rhythmIntent: "climax",
+        },
+      ],
+    });
+    assert.equal(parsedPlan.outlines?.[0]?.rhythmIntent, "short_cliff");
+    assert.equal(parsedPlan.outlines?.[1]?.rhythmIntent, "climax");
+
+    // 自然呼吸窗口：short_cliff 容忍 800 字断章，climax 容忍 6000 字长章，steady 维持 0.45x-2.0x
+    const shortBody = "他猛地攥住门把，铁门外传来三声沉重的叩击。".repeat(42);
+    assert.equal(
+      gateDraft(
+        { title: "第一章 断章", body: shortBody },
+        { targetWords: 2500, rhythmIntent: "short_cliff" },
+      ).passed,
+      true,
+    );
+    assert.equal(
+      gateDraft(
+        { title: "第一章 断章", body: shortBody },
+        { targetWords: 2500, rhythmIntent: "steady" },
+      ).passed,
+      false,
+    );
+    const climaxBody = "刀光劈开雨幕，人群瞬间散开，铁炉里的火柱冲天而起。".repeat(250);
+    assert.equal(
+      gateDraft(
+        { title: "第二章 破炉", body: climaxBody },
+        { targetWords: 2500, rhythmIntent: "climax" },
+      ).passed,
+      true,
+    );
+    assert.equal(
+      gateDraft(
+        { title: "第二章 破炉", body: climaxBody },
+        { targetWords: 2500, rhythmIntent: "steady" },
+      ).passed,
+      false,
+    );
+
+    // 被动不变量声明 + 四层信息边界 + 原生品味样段硬锁
+    const prov = { source: "author", at: "2026-12-04T00:00:00Z" };
+    const hero = {
+      id: "e-hero",
+      kind: "character",
+      name: "许长顺",
+      aliases: [],
+      summary: "老厨师长",
+      locked: ["左手虎口有烫疤"],
+      provenance: prov,
+    };
+    const bible = {
+      ...emptyBible(),
+      entities: [hero],
+      knowledge: [
+        {
+          id: "k-blue-paint",
+          fact: "扶栏蓝漆是下午两点刚刷的",
+          holder: "e-hero",
+          level: "已知",
+          since: 1,
+          readerSeen: true,
+          provableEvidence: "断扣棉线缝里蹭着未干蓝漆",
+        },
+      ],
+      style: {
+        contract: "市井手艺流",
+        rules: [],
+        voiceSamples: [
+          "啪的一声，一张A4纸拍在后厨案板上，压着一沓新得发脆的百元钞票。",
+          "梁启明没拿手机，抄起白瓷汤匙把勺背往狮子头上一按，丸子弹了起来。",
+        ],
+      },
+    };
+    const draftPacket = buildChapterContext({
+      chapterId: "ch-002",
+      position: 2,
+      purpose: "draft",
+      rhythmIntent: "short_cliff",
+      outlineText: "第二章：松鹤厅验货",
+      bible,
+      view: {
+        position: 2,
+        entities: bible.entities,
+        states: [],
+        threads: [],
+        knowledge: bible.knowledge,
+      },
+      hits: [{ entity: hero, count: 1, firstIndex: 0, matchedTerm: "许长顺" }],
+      recentSummaries: [],
+      previousTextMode: { kind: "tail", chars: 800 },
+      budget: 2400,
+    });
+    const renderedDraft = renderContextPacket(draftPacket);
+    const allText = `${renderedDraft.system}\n${renderedDraft.user}`;
+    assert.match(allText, /被动不变量/);
+    assert.match(allText, /读者已见/);
+    assert.match(allText, /断扣棉线缝里蹭着未干蓝漆/);
+    assert.match(allText, /原生品味样段已锁定/);
+    assert.match(allText, /短切悬停/);
+
+    // 浏览器安全入口 @zhizhang/fanqie/studio：热态账 60 行健康 + 生命周期脉搏
+    const studio = await importTs("packages/fanqie/src/studio.ts");
+    assert.equal(studio.parsePublishedPosition("ch-012"), 12);
+    assert.equal(studio.parsePublishedPosition("第 8 章"), 8);
+    assert.equal(studio.RHYTHM_INTENTS.length, 4);
+
+    const bloatedHot = {
+      asOfChapter: 5,
+      storyClock: "初秋夜",
+      freezeFrame: "雨停了",
+      presentCast: Array.from({ length: 16 }, (_, i) => `人物${i}`),
+      awayCast: Array.from({ length: 16 }, (_, i) => `留守${i}`),
+      resourceLedger: Array.from({ length: 26 }, (_, i) => `面板${i}: 100`),
+      recentHookCadence: ["线1", "线2", "线3"],
+      updatedAt: "2026-12-04T00:00:00Z",
+    };
+    const health = studio.assessHotStateHealth(bloatedHot, 10);
+    assert.equal(health.present, true);
+    assert.equal(health.needsSettlement, true);
+    assert.equal(health.staleChapters, 5);
+    assert.ok(health.estimatedLines > 60);
+
+    const takeoverPulse = studio.computeWorkLifecyclePulse({
+      chapters: Array.from({ length: 18 }, (_, i) => ({
+        id: `ch-${String(i + 1).padStart(3, "0")}`,
+        position: i + 1,
+        wordCount: 2200,
+        status: "draft",
+      })),
+      voiceSamplesCount: 0,
+      hotState: undefined,
+      volumesCount: 0,
+    });
+    assert.equal(takeoverPulse.stage, "takeover_pending");
+    assert.ok(takeoverPulse.reminders.some((r) => r.kind === "takeover"));
+
+    const serialPulse = studio.computeWorkLifecyclePulse({
+      chapters: Array.from({ length: 30 }, (_, i) => ({
+        id: `ch-${String(i + 1).padStart(3, "0")}`,
+        position: i + 1,
+        wordCount: 2800,
+        status: i < 20 ? "final" : "draft",
+      })),
+      publishedThrough: "ch-010",
+      dailyTargetChars: 4000,
+      voiceSamplesCount: 2,
+      hotState: bloatedHot,
+      volumesCount: 1,
+    });
+    assert.equal(serialPulse.stage, "serializing");
+    assert.equal(serialPulse.publishedPosition, 10);
+    assert.equal(serialPulse.bufferChapters, 20);
+    assert.equal(serialPulse.runwayDays, 14);
+    assert.ok(serialPulse.reminders.some((r) => r.kind === "settlement"));
+    assert.ok(serialPulse.reminders.some((r) => r.kind === "milestone_chapters"));
+
+    const wordMilestonePulse = studio.computeWorkLifecyclePulse({
+      chapters: Array.from({ length: 12 }, (_, i) => ({
+        id: `ch-${String(i + 1).padStart(3, "0")}`,
+        position: i + 1,
+        wordCount: 2500,
+        status: "final",
+      })),
+      voiceSamplesCount: 2,
+      volumesCount: 1,
+    });
+    assert.ok(wordMilestonePulse.reminders.some((r) => r.kind === "milestone_words"));
+  });
 });

@@ -65,6 +65,10 @@ const ProposeMutationArgs = obj({
   ),
   bindScope: desc(opt(lit("work", "chapter")), "kind=library.bind 时的绑定范围"),
   targetWords: desc(opt(int({ min: 500, max: 20000 })), "kind=work.settings 每章目标字数"),
+  publishedThrough: desc(
+    opt(str({ max: 60 })),
+    "kind=work.settings 已公开发布至的章节 ID（如 ch-030，用于合章硬件锁与存稿续航）",
+  ),
   dailyTargetChars: desc(opt(int({ min: 500, max: 50000 })), "kind=work.settings 日更目标"),
   targetTotalWords: desc(
     opt(int({ min: 1000, max: 20_000_000 })),
@@ -308,6 +312,7 @@ export function fanqieMutationTools(): ToolDefinition[] {
       const patch: Record<string, unknown> = {};
       const settingRows: Array<[string, string, unknown, string?]> = [
         ["targetWords", "每章目标字数", args.targetWords, `${args.targetWords} 字`],
+        ["publishedThrough", "已公开发布至", args.publishedThrough, args.publishedThrough],
         ["dailyTargetChars", "日更目标", args.dailyTargetChars, `${args.dailyTargetChars} 字`],
         ["targetTotalWords", "全书目标字数", args.targetTotalWords, `${args.targetTotalWords} 字`],
         ["grade", "写作档位", args.grade, args.grade],

@@ -25,6 +25,7 @@ import { readWorkPlan } from "../commands/plan.js";
 import { isBuiltinLibrarySource } from "../domain/builtin-techniques.js";
 import { countChineseWords } from "../domain/chapter.js";
 import { stratifiedSampleSource } from "../domain/dissect.js";
+import { computeWorkLifecyclePulse } from "../domain/lifecycle.js";
 import { alignParagraphs, createLearningStore } from "../learning/index.js";
 import { readWorkMeta } from "../storage/work.js";
 
@@ -89,7 +90,7 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
     maxResultChars: 18_000,
     async run(args: Infer<typeof WorkReadArgs>, ctx: ToolCtx) {
       if (args.scope === "overview") {
-        const [meta, plan, bible, chapters] = await Promise.all([
+        const [meta, plan, bible, chapters, healthEntries] = await Promise.all([
           readWorkMeta(work),
           readWorkPlan(work).catch(() => ({
             volumes: [],
@@ -101,7 +102,20 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
             .read(work)
             .catch(() => undefined),
           listChapters(work, ctx.readonly ? { readonly: true } : undefined).catch(() => []),
+          fs.readdir(path.join(work, "plan", "health")).catch(() => []),
         ]);
+        const lastHealthUpTo = healthEntries
+          .map((n) => Number(/^up-to-(\d+)\.json$/.exec(n)?.[1] ?? 0))
+          .reduce((m, v) => Math.max(m, v), 0);
+        const lifecyclePulse = computeWorkLifecyclePulse({
+          chapters,
+          publishedThrough: meta.publishedThrough,
+          dailyTargetChars: meta.dailyTargetChars,
+          voiceSamplesCount: bible?.style.voiceSamples.length ?? 0,
+          hotState: bible?.hotState,
+          volumesCount: plan.volumes.length,
+          lastHealthUpTo,
+        });
         return {
           title: meta.title,
           grade: meta.grade,
@@ -116,6 +130,9 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
           outlinesCount: plan.outlines.length,
           pendingBible: bible?.pending.length ?? 0,
           rollupsCount: bible?.rollups?.length ?? 0,
+          voiceSamplesCount: bible?.style.voiceSamples.length ?? 0,
+          hotStateHealth: lifecyclePulse.hotStateHealth,
+          lifecyclePulse,
           card: plan.card ?? null,
           foundation: plan.foundation ?? null,
         };

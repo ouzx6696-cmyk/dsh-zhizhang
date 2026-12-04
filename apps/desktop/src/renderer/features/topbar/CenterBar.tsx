@@ -104,17 +104,29 @@ export function CenterBar({ item }: { item: TargetItem }) {
     if (!adoptedUndo) return;
     setUndoing(true);
     try {
-      const current = await desktop.workbench("fanqie.chapter.get", {
-        work: adoptedUndo.target.path,
-        chapter: adoptedUndo.chapter,
-      });
-      await desktop.workbench("fanqie.chapter.save", {
-        work: adoptedUndo.target.path,
-        chapter: adoptedUndo.chapter,
-        base: current.revision,
-        body: adoptedUndo.body,
-        title: adoptedUndo.title || undefined,
-      });
+      if (adoptedUndo.target.mode === "toutiao") {
+        const current = await desktop.workbench("toutiao.draft.get", {
+          articleDir: adoptedUndo.target.path,
+        });
+        await desktop.workbench("toutiao.draft.save", {
+          articleDir: adoptedUndo.target.path,
+          body: adoptedUndo.body,
+          title: adoptedUndo.title || undefined,
+          ...(current.revision ? { revision: current.revision } : {}),
+        });
+      } else {
+        const current = await desktop.workbench("fanqie.chapter.get", {
+          work: adoptedUndo.target.path,
+          chapter: adoptedUndo.chapter,
+        });
+        await desktop.workbench("fanqie.chapter.save", {
+          work: adoptedUndo.target.path,
+          chapter: adoptedUndo.chapter,
+          base: current.revision,
+          body: adoptedUndo.body,
+          title: adoptedUndo.title || undefined,
+        });
+      }
       set({ adoptedUndo: null });
       notify({ tone: "success", text: C.rail.undoneAdopt });
     } catch (err) {

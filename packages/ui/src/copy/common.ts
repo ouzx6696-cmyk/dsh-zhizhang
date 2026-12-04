@@ -7,16 +7,8 @@ export const COMMON_COPY = {
   remove: "移除",
   loading: "加载中",
   "settings.title": "设置",
-  "shell.tab.assistant": "助手",
-  "shell.tab.pipeline": "流水线",
-  "shell.tab.chapter": "本章",
   "fanqie.action.finalize": "定稿",
   "toutiao.action.deliver": "生成交稿单",
-  "workflow.awaiting_author": "待你决定",
-  "workflow.action.pause": "暂停",
-  "workflow.action.resume": "恢复",
-  "workflow.action.stop": "停止",
-  "workflow.action.retry": "重试",
 } as const;
 
 export const API_LABELS: Record<string, string> = {

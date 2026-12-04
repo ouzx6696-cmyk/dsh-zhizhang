@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, Layers } from "lucide-react";
-import { DESKTOP_COPY } from "@zhizhang/ui/copy";
+import { BookOpen, Layers, X } from "lucide-react";
+import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, Skeleton } from "@zhizhang/ui/primitives";
+import { Button, IconButton, Skeleton } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
 import type { Bible } from "@zhizhang/fanqie/bible";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import { switchView } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { useDesktop } from "../../state/store";
+import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 
 const C = DESKTOP_COPY;
@@ -16,13 +16,19 @@ const C = DESKTOP_COPY;
 export function FanqieSplitReference({ work }: { work: string }) {
   const revision = useDesktop((s) => s.revisions.bible);
   const [bible, setBible] = useState<Bible | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     desktop
       .workbench("fanqie.bible.get", { work })
-      .then((value) => alive && setBible(value))
-      .catch(() => undefined);
+      .then((value) => {
+        if (alive) setBible(value);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     return () => {
       alive = false;
     };
@@ -46,10 +52,19 @@ export function FanqieSplitReference({ work }: { work: string }) {
             <Layers size={13} aria-hidden="true" />
             {C.split.openWarehouse}
           </Button>
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label={COPY.close}
+            icon={<X size={14} />}
+            onClick={() => desktopStore.set({ splitRefOpen: false })}
+          />
         </div>
       </header>
       <div className="zz-split-ref__body">
-        {!bible ? (
+        {failed ? (
+          <p className="zz-muted">{C.bibleCenter.loadFailed}</p>
+        ) : !bible ? (
           <Skeleton lines={6} />
         ) : (
           <>
@@ -141,10 +156,19 @@ export function ToutiaoSplitReference({
     >
       <header className="zz-split-ref__head">
         <h3>{C.split.toutiaoTitle}</h3>
-        <Button size="sm" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
-          <Layers size={13} aria-hidden="true" />
-          {C.split.openWarehouse}
-        </Button>
+        <div className="zz-split-ref__links">
+          <Button size="sm" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
+            <Layers size={13} aria-hidden="true" />
+            {C.split.openWarehouse}
+          </Button>
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label={COPY.close}
+            icon={<X size={14} />}
+            onClick={() => desktopStore.set({ splitRefOpen: false })}
+          />
+        </div>
       </header>
       <div className="zz-split-ref__body">
         <section className="zz-split-ref__section">

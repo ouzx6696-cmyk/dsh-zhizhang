@@ -2,7 +2,7 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论与创作内核](WRITING.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文档定义织章（Zhizhang）V4.0 的 **Monorepo 分层依赖边界、统一 PI Agent-Native 写作内核、4 层 KV-Cache 字节稳定前缀引擎、PI Tree 会话与子代理运行时、安全边界矩阵及测试/CI 发布基线**。
+本文档定义织章的 **Monorepo 分层依赖边界、统一 PI Agent-Native 运行时、4 层 KV-Cache 前缀引擎、多会话独立运行槽与分支纪元压缩、安全边界矩阵及测试/守卫工程基线**。
 
 ---
 
@@ -14,18 +14,20 @@
 L3   apps/desktop (@zhizhang/desktop)
        ├── main/       宿主无关组合根（app-runtime）、宿主抽象（platform）、50 条命令实现、IPC/RPC 与后台服务
        ├── server/     Web 预览宿主（127.0.0.1 HTTP RPC + SSE 单调重放环/鉴权撤销/背压 + gzip/ETag + Cookie 鉴权）
-       ├── session/    PI Agent 内核（4 层前缀引擎、PI Tree 会话、Mid-Stream Steer、专家子代理与 Fan-Out；
-       │               仅 pi-adapter.ts / pi-messages.ts 导入 @earendil-works/pi-ai）
-       └── renderer/   纸感极简 3.0 React 渲染层（统一 Agent 指挥舱 + 解耦画布对照 + 按需懒加载）
+       ├── session/    PI Agent 内核（多会话运行槽、4 层前缀引擎、按分支结构化纪元压缩与 Handoff、PI Tree、
+       │               Mid-Stream Steer、专家子代理与 Shared-Prefix Fan-Out；仅 pi-{adapter,messages}.ts 导入 pi-ai）
+       └── renderer/   纸感极简 3.0 React 渲染层（380px 统一指挥舱、按幕连读、解耦双稿纸对照与按需分包）
           │
 L2.5 packages/workbench (@zhizhang/workbench)
        └── 50 条单源命令注册表（COMMAND_SPECS 自动派生类型、校验与策略）、无缝稿纸阅读与源码编辑器、原子草稿暂存
           │
-L2   packages/fanqie (@zhizhang/fanqie)     packages/toutiao (@zhizhang/toutiao)
-       └── 番茄领域、8 Skill + 3 风格包、      └── 头条领域、4 Skill、7 正交原子工具、
-           10 正交原子工具与只读 MCP               纯 TS 内存规则引擎与台账
-       （两业务模式严格隔离、禁止互相依赖；内置技能资产真源位于各自 skills/ 目录）
-          │                                        │
+L2   packages/fanqie (@zhizhang/fanqie)            packages/toutiao (@zhizhang/toutiao)
+       ├── 9 Skill + 3 风格包 + 10 原子工具         └── 4 Skill + 7 原子工具 + 纯 TS 内存规则引擎与台账
+       ├── @zhizhang/fanqie/schemas（零 node:*）
+       ├── @zhizhang/fanqie/studio（零 node:*）
+       └── @zhizhang/fanqie/mcp（只读 stdio MCP）
+       （两业务模式严格隔离、禁止互相依赖；内置技能真源位于各自 skills/ 目录）
+          │                                               │
 L1   packages/ui (@zhizhang/ui)
        └── 三层 CSS 令牌（palette / semantic / component）、无障碍原语、状态语义与唯一中文文案门面（@zhizhang/ui/copy）
           │
@@ -36,35 +38,35 @@ L0   packages/core (@zhizhang/core)
 
 ---
 
-## 2. V4.0 PI Agent-Native 核心架构
+## 2. PI Agent-Native 核心运行时
 
 ### 2.1 4 层字节稳定 KV-Cache 前缀引擎（`session/prefix-engine.ts`）
-为在多轮工具调用、技能按需切换与长对话中最大化大模型 Prompt Caching（KV-Cache）命中率，系统严格将上下文划分为 4 个稳定度层级：
+为在多轮工具调用、按需加载技能与长对话中最大化 Prompt Caching 命中率，上下文严格划分为 4 个稳定度层级：
 
 | 层级 | 位置 | 变更频率 | 核心不变量 |
 | --- | --- | --- | --- |
-| **Tier 0（全局静态）** | `system` 首部 + `tools[]` | 永不变更 | `toolSpecs()` 按工具名严格字典序排序；Lead Agent 宪法 + 模式静态规则 + Level-1 轻量 Skill 目录索引（每条约 30 tokens） |
-| **Tier 1（会话冻结锚点）** | `system` 尾部 | 单会话永不变更 | 首次创建会话时由 `modeSpec.buildWorkAnchor()` 捕获作品基础锚点与作者长期偏好，持久化到 `conversation.frozenAnchor`，会话中途绝不原地重写 |
-| **Tier 2（增量追加）** | `messages[]` 历史流 | 按轮追加 | `skill_load` 返回的 Level-2/3 技法正文、专家子代理回执，以及磁盘状态变动时仅在用户消息前注入的 `<workspace_delta>` 增量块 |
+| **Tier 0（全局静态）** | `system` 首部 + `tools[]` | 永不变更 | `toolSpecs()` 严格按工具名排序；Lead Agent 宪法 + 模式静态规则 + Level-1 轻量 Skill 目录索引 |
+| **Tier 1（会话冻结锚点）** | `system` 尾部 | 单会话永不变更 | 建会话时由 `modeSpec.buildWorkAnchor()` 冻结作品基础锚点与长期偏好至 `conversation.frozenAnchor`，中途绝不原地重写 |
+| **Tier 2（增量追加）** | `messages[]` 历史流 | 按轮追加 | `skill_load` 返回的 Level-2/3 正文、子代理回执，以及磁盘状态变动时按活跃分支追踪的 `<workspace_delta>` 增量块 |
 | **Tier 3（易变尾注）** | 最新 `user` 消息尾部 | 每轮变化 | `/skill` 指令、当前章节焦点、划词选区与 `@` 引用列表，永不污染 `system` 前缀 |
 
-- **长驻缓存与收尾轮保护**：主会话与子代理默认传递 `cacheRetention: "long"`（1 小时缓存窗口）；工具轮次达上限（`MAX_TOOL_ROUNDS = 24`）进入收尾总结轮时，**严禁清空 `tools`**（始终传入同一份字典序 `ToolSpec[]`，改在尾部追加文本收束指令），避免破坏缓存前缀。
-- **实时遥测**：`computeCacheTelemetry()` 持续累计 `inputTokens`、`cachedTokens`、`cacheWriteTokens` 与 `hitRate`（百分比），通过 `cache_stats` 事件实时推送至指挥舱顶部胶囊。
+- **长驻缓存与收尾轮保护**：默认启用 `cacheRetention: "long"`（1 小时窗口）；工具轮次达上限（`MAX_TOOL_ROUNDS = 24`）进入收尾总结轮时，严禁清空 `tools`（始终传入同一份排序 `ToolSpec[]`，改以尾部文本指令收束）。
+- **实时遥测**：`computeCacheTelemetry()` 持续累计 `inputTokens`、`cachedTokens`、`cacheWriteTokens` 与 `hitRate`，通过 `cache_stats` 推送至指挥舱胶囊。
 
-### 2.2 专家子代理与 Shared-Prefix Fan-Out（`session/subagent-runner.ts`）
-- **5 类专家子代理**：`researcher`（快模型调研检索）、`reviewer`（主模型红笔审读）、`drafter`（主模型正文起稿与沙箱暂存）、`extractor`（快模型设定集抽取提议）与 `planner`（主模型全书规划与滚纲）。每个子代理仅获授白名单 `allowedTools`，绝不继承 `subagent_run` 防止无限递归。
-- **Shared-Prefix Fan-Out**：当 Lead Agent 调用 `subagent_run` 并传入 `branches[]`（如黄金三章多路线起稿或头条双切角）时，运行器通过 `buildSharedPrefixSystem()` 将子代理系统规则、冻结锚点、预加载技能与 `sharedContext` 拼装为**完全字节一致的共享 `system` + `tools` 前缀**；分支 0 率先起跑预热 KV-Cache，其余分支在首轮回包或错峰窗口（默认 1200ms）后并发启动，仅在各自的 `user` 尾部注入差异化路线指令，兼顾多方案创意分叉与高缓存命中率。
+### 2.2 同书多会话独立运行槽与按分支纪元压缩（`session/{manager,compact,compaction-state,tree}.ts`）
+- **多运行槽隔离**：`SessionManager` 按 `(target, conversationId)` 独立管理运行槽与网关并发键（`${targetKey}#${conv.id}`），同书多会话并发执行互不阻塞；全链路 `session.*` IPC 显式绑定 `conversationId`，`session.manage` 受只读模式与运行态双重门禁守护；删除当前会话自动维护 `current.json` 指针一致性；候选稿元数据记录 `sourceConversationId` 溯源；渲染层流缓冲以 `${scope}#${conversationId}` 键控并配合异步游标锁防止串台。
+- **结构化纪元压缩 + CoW ID 保留**：压缩前零模型确定性抽取 `loadedSkills`（并集保活）、番茄/头条双模沙箱产物 ID、待决提案 ID 与最新 `session_checkpoint`，折叠 `> 1200` 字只读工具载荷后按 `fast` 档位增量合并为 `StructuredCompactionState`（附安全 Markdown 回退）；压缩状态绑定至分支元数据（`ConversationBranchMeta`），`replaceActiveBranchWithSummary` 保留未共享尾部原节点 ID，严守 Tool Pair 切分边界。
+- **非破坏性跨会话交接（`session.handoff`）**：只读提炼 `≤ 400` 字交接胶囊并开启带 `handoffFrom` 的新会话，绝不篡改源会话纪元。
 
-### 2.3 PI Tree 会话与 Mid-Stream Steering（`session/{tree,history,turn-runner}.ts`）
-- **PI 树状会话（`zhizhang/4.0`）**：`ConversationFile` 以 `nodes: Record<string, AgentMessage>`、`activeLeafId` 与 `branches[]` 组织消息树；`forkAtMessage()` 允许作者从任意历史节点分叉出新剧情路线并保留原分支完整可切换；`compactConversation()` 优先调用 `fast` 档位模型将过长前缀摘要压缩，且仅替换当前活跃路径前缀、不破坏其他分支。
-- **执行中实时纠偏（`session.steer`）**：Lead Agent 运行多轮工具调用期间，作者可在输入框直接发送纠偏指令进入 `steeringQueue`，执行器在每批工具调用结束后立即将纠偏内容注入对话流，引导后续轮次即时转向。
-- **工具并发批处理与截断**：`executeToolBatch()` 自动并发执行连续 `readonly: true` 工具，其余写/暂存工具严格串行；输出超出 `maxResultChars`（默认 24,000 字符）时执行 Manus 边界截断并附带窄化重试提示。
+### 2.3 专家子代理、Shared-Prefix Fan-Out 与 PI Tree（`session/{subagent-runner,turn-runner}.ts`）
+- **5 类专家子代理**：`researcher`（快模型检索）、`reviewer`（主模型红笔审读）、`drafter`（主模型起稿暂存）、`extractor`（快模型设定记账）与 `planner`（主模型规划滚纲），仅授白名单 `allowedTools` 且禁止递归调用 `subagent_run`。
+- **Shared-Prefix Fan-Out**：多路线并行起稿时，通过 `buildSharedPrefixSystem()` 拼装逐字节一致的 `system + tools` 共享前缀；分支 0 先行预热缓存，其余分支错峰并发且仅在 `user` 尾部注入差异化路线指令。
+- **PI Tree 与 Mid-Stream Steering**：消息以树节点（`nodes` / `activeLeafId` / `branches`）存储，支持任意节点分叉；工具多轮执行期间支持 `session.steer` 注入实时纠偏；`executeToolBatch()` 自动并发 `readonly: true` 工具并严格串行写/暂存工具，超限输出执行边界截断。
 
-### 2.4 同核基元、2-Tier 模型路由与 50 条单源契约
-- **`@zhizhang/core/skills`**：实现 `SKILL.md` Frontmatter 解析（`parseSkillDocument`）、三级按需加载（`listSkills` / `loadSkill` / `readSkillReference`）、垂直风格包叠加（`styleOverlay`）、用户技能 CRUD/派生与目录完整性校验（`validateSkillDir`）。
-- **2-Tier 模型配置与双协作档位**：`MODEL_TIERS = ["primary", "fast"]`，`bindingFor(roles, "fast")` 在未配置轻快模型时自动无感回落至 `primary`；`engine.collaborationMode` 支持 `standard`（标准审慎）与 `flow`（心流流畅）。
-- **50 条单源命令契约**：`@zhizhang/workbench/contract` 统一声明 `COMMAND_SPECS`（`fanqie: 30` 含 `fanqie.plan.promote` 与 `fanqie.chapter.review`、`toutiao: 11`、`skills: 5`、`library: 4`），自动派生输入 Schema、只读/写权限策略与前端局部刷新域；旧 `workflow.*`、`profiles.*` 与 5 条冗余导出/列表接口全部清除。
-- **SQLite/FTS5 侧车与存储一致性**：`@zhizhang/core/index-db` 基于 Node 原生 `node:sqlite` 与 CJK 2-gram FTS5 提供章节检索侧车（`.zhizhang/index.sqlite`）与会话元数据索引（`state.sqlite`）；`ConfigService` 先原子写盘再提交内存状态；Electron 通过 `asarUnpack` 解包 `docx-worker.js` 支持真多线程 `.docx` 打包；Web 预览维持单调 SSE `id:` + 128 条 `Last-Event-ID` 重放环与 256 KB 背压断连。
+### 2.4 单一真源契约、浏览器安全出口与存储侧车
+- **50 条单源命令契约**：`@zhizhang/workbench/contract` 以 `COMMAND_SPECS` 统一声明 `fanqie: 30`、`toutiao: 11`、`skills: 5`、`library: 4`，自动派生入参 Schema、只读/写策略与前端刷新域。
+- **零 `node:*` 浏览器安全领域出口**：`@zhizhang/fanqie/schemas` 导出单一真源 `BIBLE_OP_TYPES` 与卷/幕/章纲输入 Schema（供 `workbench` 与 `proposal-apply.ts` 复用，杜绝双写白名单）；`@zhizhang/fanqie/studio` 导出 `inspectSeam`、`seamTimeJumpWarning`、`assessHotStateHealth`、`computeWorkLifecyclePulse` 与 `RHYTHM_INTENTS`，支撑渲染层 1ms 本地计算与零新增 `node:*` 外部化告警。
+- **2-Tier 模型路由与 SQLite/FTS5 侧车**：`MODEL_TIERS = ["primary", "fast"]`（`fast` 缺省自动回落 `primary`）；`@zhizhang/core/index-db` 基于原生 `node:sqlite` 与 CJK 2-gram FTS5 提供只读隔离的章节检索侧车（`.zhizhang/index.sqlite`）与 Schema v4 会话元数据索引（`state.sqlite`）；Electron 经 `asarUnpack` 解包 `docx-worker.js` 支持真多线程 `.docx` 打包。
 
 ---
 
@@ -72,29 +74,29 @@ L0   packages/core (@zhizhang/core)
 
 | 防护域 | 实现位置 | 核心安全不变量 |
 | --- | --- | --- |
-| **工具权限与 MCP 隔离** | `packages/core/src/tool/`<br>`packages/fanqie/src/mcp/server.ts` | 正式真源（`chapters/`、`bible/`、`plan/`、`work.json`、`交稿单.md`）严禁由工具静默改写；暂存工具仅写 `candidates/` / `plan/proposals/` / `drafts/`；高权操作仅由 `propose_mutation` / `tt_propose_mutation`（`readonly: true, hostOnly: true`）生成提案卡；无头 MCP Server 严格过滤所有写工具与 `hostOnly` 工具 |
-| **Web 预览监听与鉴权** | `apps/desktop/src/server/{web-server,auth,http-io}.ts` | 默认仅绑定 `127.0.0.1`；非回环地址强校验 `ZHIZHANG_WEB_PASSCODE`；`HttpOnly; SameSite=Strict` 会话 Cookie（禁 URL `?token=`）、登出吊销、爆破限流、`Origin` 同源校验、强制 `application/json` 与严格 CSP |
-| **SSRF 与路径沙箱** | `apps/desktop/src/network.ts`<br>`packages/core/src/fs/sandbox.ts` | `assertPublicEndpoint` 拦截私有/回环/Teredo/ORCHID/TEST-NET 地址；`resolveInsideAsync` 防护符号链接与路径穿越；拦截 Windows 保留设备名；`app.openExternal` 仅放行 `http:`/`https:` |
-| **密钥与 Electron 加固** | `apps/desktop/src/main/services/{config,diagnostics}.ts`<br>`apps/desktop/electron-builder.yml` | `secrets.bin` 强制 `0600` 权限（Electron `safeStorage` / Web 仅驻内存），改端点自动清密；诊断包全自动去敏；Electron Fuses 禁用 `RunAsNode` 与 `EnableNodeCliInspectArguments`，启用 `OnlyLoadAppFromAsar` |
+| **工具权限与 MCP 隔离** | `packages/core/src/tool/`<br>`packages/fanqie/src/mcp/server.ts` | 正式真源严禁工具静默改写；暂存工具仅写沙箱目录；高权操作仅由 `propose_mutation` / `tt_propose_mutation`（`readonly: true, hostOnly: true`）生成提案卡；只读 MCP 严格过滤所有写工具与 `hostOnly` 工具 |
+| **Web 预览监听与鉴权** | `apps/desktop/src/server/{web-server,auth,http-io,sse}.ts` | 默认绑定 `127.0.0.1`；非回环强校验 `ZHIZHANG_WEB_PASSCODE`；`HttpOnly; SameSite=Strict` 会话 Cookie、登出实时撤销 SSE 通道、最右代理头防伪造、限流缓存上界保护、`Origin` 同源校验、强制 `application/json` 与严格 CSP |
+| **SSRF 与路径沙箱** | `apps/desktop/src/network.ts`<br>`packages/core/src/fs/sandbox.ts` | `assertPublicEndpoint` + `createPinnedPublicFetch` 拦截内网/回环/IPv4-mapped IPv6/Teredo/ORCHID/TEST-NET 地址并固定解析 IP；`resolveInsideAsync` 防符号链接与穿越；拦截 Windows 保留设备名；`openExternal` 仅放行 `http:`/`https:` |
+| **密钥与 Electron 加固** | `apps/desktop/src/main/services/{config,diagnostics}.ts`<br>`apps/desktop/electron-builder.yml` | `secrets.bin` 强制 `0600` 权限，改端点自动清密；诊断包全自动去敏；Electron Fuses 禁用 `RunAsNode` / `EnableNodeCliInspectArguments` 并启用 `OnlyLoadAppFromAsar`；`[G-pack]` 禁止安装包带入 `out/web` 与 `out/server` |
 
 ---
 
-## 4. 纸感极简 3.0 与前端架构
+## 4. 纸感极简 3.0 前端架构
 
-- **三层 CSS 令牌与一色一意**（`packages/ui/src/tokens/`）：色值仅写于 `palette.css`（晨纸 `#fbfaf7` / 暗纸 `#171614`），零 `!important`，零非令牌十六进制色；墨色 `--zz-accent` 表主操作，赭橙 `--zz-decide` 专用于「待作者裁决」与导航点睛。
-- **高频流式隔离与按需懒加载**：`chatStore` 独立于 `desktopStore`，经 RAF 批处理隔离 60fps 文本流/思考流/子代理流；`DraftCompare`、`OutlineBoard`、`BibleCenter`、`TechniqueWarehouse`、`SkillsPanel`、`ToutiaoLedger` 与 `paper-fonts` CSS 全面按需分包；`.tsx` 零 JSX 中文硬编码（统一 `@zhizhang/ui/copy`），`≤ 960px` 视口自动切换右栏为抽屉浮层。
+- **三层 CSS 令牌与一色一意**（`packages/ui/src/tokens/`）：色值仅写于 `palette.css`（晨纸 `#fbfaf7` / 暗纸 `#171614`），零 `!important`，非令牌 CSS 零十六进制色；墨色 `--zz-accent` 表主操作，赭橙 `--zz-decide` 专用于「待作者裁决」与导航点睛。
+- **高频流式隔离与按需分包**：`chatStore` 独立于 `desktopStore`，经 RAF 批处理隔离 60fps 文本/思考/子代理流；`ActContinuousReader`、`DraftCompare`、`OutlineBoard`、`BibleCenter`、`TechniqueWarehouse`、`SkillsPanel`、`ToutiaoLedger` 与 `paper-fonts` CSS 全面懒加载；`.tsx` 零 JSX 中文硬编码（统一 `@zhizhang/ui/copy`）。
 
 ---
 
 ## 5. 测试架构与静态守卫
 
-测试统一由 `scripts/run-tests.mjs` 驱动（缓存落于 `.cache/zhizhang-test`，支持 `npm run test:coverage` 输出 TS 源码级 V8 覆盖率）：
+测试由 `scripts/run-tests.mjs` 驱动（缓存落于 `.cache/zhizhang-test`，支持 `npm run test:coverage` 输出 TS 源码级 V8 覆盖率）：
 
 | 层级 | 文件组织 | 校验范围 |
 | --- | --- | --- |
-| **单元测试** | `test/unit/*.test.mjs`（9 份） | `core`（错误/Schema/`core/skills` 三级加载与用户 CRUD/`core/agent` 缓存遥测/门禁/重试）、`index-db`（1000 章 FTS5 + PI Tree `state.sqlite` 索引）、`fanqie`（`zhizhang/4.0` 格式门禁/上下文引擎/L5 检索/双层记忆/MCP 隔离/70 技法库）、`toutiao`（状态机/CSV/纯 TS 规则/证据核验/反刷分）、`workbench-and-editor`（内置全部 `SKILL.md` 与 3 风格包校验/V4.0 IPC 契约/diff/快捷键）、`ui-and-tokens`、`network-and-drafts`、`agent-and-pi`（**4 层 KV-Cache 字节稳定、Shared-Prefix Fan-Out、PI Tree 分叉、Mid-Stream Steer**、压缩、溢出恢复与 `propose_mutation`）、`renderer-state-and-blindspots`（用户技能 CRUD、番茄 `plan_stage`+`promote`、`draft_stage`、`quality_gate` 与头条原子工具） |
-| **引擎集成测试** | `test/engine/*.test.mjs`（6 份） | `core-storage-and-locks`（原子意图/写锁/V4.0 RPC 安全边界/readonly 索引隔离与 `state-index` 复合主键）、`fanqie-engine`（规划暂存晋升、候选谱系、定稿门禁、安全合章、导出预检、旧书导入）、`toutiao-engine`（规则桥/S3 母体/台账/交稿幂等/`tt_draft_stage` 状态防护）、`assistant-tools`（番茄 10 工具 + 头条 7 工具 + Agent 会话持久化闭环）、`desktop-app`（设置校验/50 条命令全覆盖/`chapter.review` 定稿门禁/V4.0 `AppRuntime` 2-Tier 路由）、`web-and-security`（Web 鉴权/CORS/SSE 注销断流与重放/最右代理头/SSRF IPv4-mapped IPv6/备份与更新器） |
-| **Web 预览端 E2E** | `test/desktop/web.spec.mjs`（5 项） | 口令门禁、2-Tier 模型连接、番茄建书写章 + `propose_mutation` 提案卡一键入库、SSE `Last-Event-ID` 断线重放、`@axe-core/playwright` 零违规 |
-| **Electron 桌面端 E2E** | `test/desktop/ui.spec.mjs`（6 项） | 首启引导与 2-Tier 模型连接、番茄建书写章看板、**Agent `draft_stage` → 产物卡跳转对照 → 采纳落盘 + KV-Cache 胶囊**、`/` 技能面板 + 停止 + `propose_mutation` 入库、头条建文流转、`@axe-core/playwright` 零违规 |
+| **单元测试** | `test/unit/*.test.mjs`（9 份） | `core`（错误/Schema/`core/skills`/`core/agent`）、`index-db`（1000 章 FTS5 + `state.sqlite`）、`fanqie`（格式门禁、呼吸窗口、被动不变量、四层知情、原生样段锁、热态 60 行健康、生命周期脉搏、`@zhizhang/fanqie/{schemas,studio}`、纯 TS 诊断、MCP 隔离与 70 技法库）、`toutiao`（状态机/CSV/纯 TS 规则/证据核验/反刷分）、`workbench-and-editor`（内置全套 `SKILL.md` 与风格包校验、IPC 契约、diff 与快捷键）、`ui-and-tokens`、`network-and-drafts`、`agent-and-pi`（4 层 KV-Cache 稳定、Shared-Prefix Fan-Out、同书多会话隔离、分支纪元压缩/Handoff、PI Tree 与 Steer）、`renderer-state-and-blindspots` |
+| **引擎集成测试** | `test/engine/*.test.mjs`（6 份） | `core-storage-and-locks`、`fanqie-engine`、`toutiao-engine`、`assistant-tools`（番茄 10 工具含 `overview` 脉搏与 `work.settings` 提案 + 头条 7 工具 + Agent 持久化闭环）、`desktop-app`（设置/50 条命令全覆盖/2-Tier 路由）、`web-and-security`（Web 鉴权/SSE 撤销与重放/SSRF/备份与更新器） |
+| **Web 预览端 E2E** | `test/desktop/web.spec.mjs`（5 项） | 口令门禁、2-Tier 模型连接、番茄建书 + 提案卡入库、SSE `Last-Event-ID` 断线重放、`@axe-core/playwright` 零违规 |
+| **Electron 桌面端 E2E** | `test/desktop/ui.spec.mjs`（6 项） | 首启 2-Tier 引导、番茄建书写章看板、Agent `draft_stage` → 对照采纳 + KV-Cache 胶囊、`/` 技能面板 + 停止 + 提案入库、头条流转、`@axe-core/playwright` 零违规 |
 
-- **静态守卫（`npm run check` + `npm run assets -- check`）**：强制 `any = 0`、`! = 0`、`!: = 0`、AST 非 `const` `as ≤ 17`（当前 `14`）、`mainRawError = 0`（覆盖 `main`/`server`/`session`/`network`/`exports`）、`unusedExports = 0`、`[G-size] ≤ 400` 行零提示、`[G-pack]` 禁打包 `out/web` 与 `out/server`、零 JSX 中文、非令牌 CSS 零十六进制色、`docs` + 根目录 `.md` 严格 `≤ 6` 份。
+- **静态守卫（`npm run check` + `npm run assets -- check`）**：强制 `any = 0`、`! = 0`、`!: = 0`、AST 非 `const` `as ≤ 14`、`mainRawError = 0`、`unusedExports = 0`、`[G-size] ≤ 400` 行零提示、`[G-pack]`、`[G-assets]`、零 JSX 中文、非令牌 CSS 零十六进制色、`docs` + 根目录 `.md` 严格 `≤ 6` 份。

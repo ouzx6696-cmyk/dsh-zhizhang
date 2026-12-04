@@ -8,7 +8,7 @@ export function ConfirmDialog() {
   if (!request) return null;
   return (
     <Dialog
-      title={C.confirm.title}
+      title={request.title || C.confirm.title}
       closeLabel={COPY.close}
       size="sm"
       className="zz-confirm"
@@ -18,7 +18,11 @@ export function ConfirmDialog() {
           <Button autoFocus data-testid="confirm-cancel" onClick={() => settleConfirm(false)}>
             {request.cancelLabel || COPY.cancel}
           </Button>
-          <Button variant="primary" data-testid="confirm-ok" onClick={() => settleConfirm(true)}>
+          <Button
+            variant={request.danger ? "danger" : "primary"}
+            data-testid="confirm-ok"
+            onClick={() => settleConfirm(true)}
+          >
             {request.confirmLabel || C.confirm.ok}
           </Button>
         </>

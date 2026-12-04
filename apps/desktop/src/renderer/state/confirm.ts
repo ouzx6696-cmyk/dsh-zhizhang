@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
 
 type ConfirmRequest = {
+  title?: string;
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  danger?: boolean;
 };
 
 type Pending = ConfirmRequest & { id: number; resolve: (value: boolean) => void };

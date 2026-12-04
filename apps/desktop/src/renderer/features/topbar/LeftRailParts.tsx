@@ -37,7 +37,6 @@ export function targetMenu(targets: TargetItem[], current: TargetItem | null): M
 }
 
 export function QuietFooter() {
-  const latest = useLatestNotice();
   const lastSavedAt = useDesktop((s) => s.lastSavedAt);
   const workspace = useDesktop((s) => s.workspace);
 
@@ -63,44 +62,6 @@ export function QuietFooter() {
     );
   }
 
-  if (latest) {
-    const tone = latest.tone === "danger" ? "bad" : latest.tone === "warning" ? "warn" : "ok";
-    return (
-      <div
-        className="zz-rail__status"
-        data-tone={tone}
-        role={latest.tone === "danger" || latest.tone === "warning" ? "alert" : "status"}
-        aria-live="polite"
-      >
-        <span className="zz-rail__status-dot" aria-hidden="true" />
-        <span className="zz-rail__status-text" title={latest.detail || latest.text}>
-          {latest.text}
-        </span>
-        {latest.action ? (
-          <Button
-            size="xs"
-            variant="text"
-            onClick={() => {
-              void Promise.resolve(latest.action?.run()).finally(() => dismissNotice(latest.id));
-            }}
-          >
-            {latest.action.label}
-          </Button>
-        ) : null}
-        {latest.tone === "danger" || latest.tone === "warning" ? (
-          <button
-            type="button"
-            className="zz-rail__status-close"
-            aria-label={COPY.close}
-            onClick={() => dismissNotice(latest.id)}
-          >
-            <X size={12} aria-hidden="true" />
-          </button>
-        ) : null}
-      </div>
-    );
-  }
-
   return (
     <div className="zz-rail__status" data-testid="local-save-status">
       <span className="zz-rail__status-text">
@@ -112,38 +73,71 @@ export function QuietFooter() {
 
 export function ZenNoticeToast() {
   const latest = useLatestNotice();
+  const [expandedId, setExpandedId] = React.useState<number | null>(null);
+  const toastRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const el = toastRef.current;
+    if (!el || !latest || typeof el.showPopover !== "function") return;
+    try {
+      if (typeof el.hidePopover === "function") el.hidePopover();
+    } catch {
+      // 尚未处于打开态时忽略
+    }
+    try {
+      el.showPopover();
+    } catch {
+      // 忽略受限宿主环境
+    }
+  }, [latest]);
+
   if (!latest) return null;
   const tone = latest.tone === "danger" ? "bad" : latest.tone === "warning" ? "warn" : "ok";
+  const hasDetail = Boolean(latest.detail && latest.detail.trim() && latest.detail !== latest.text);
+  const expanded = expandedId === latest.id;
   return (
     <div
+      ref={toastRef}
+      popover="manual"
       className="zz-zen-toast"
       data-tone={tone}
+      data-testid="global-notice"
       role={latest.tone === "danger" || latest.tone === "warning" ? "alert" : "status"}
       aria-live="polite"
     >
-      <span className="zz-rail__status-dot" aria-hidden="true" />
-      <span className="zz-zen-toast__text" title={latest.detail || latest.text}>
-        {latest.text}
-      </span>
-      {latest.action ? (
-        <Button
-          size="xs"
-          variant="text"
-          onClick={() => {
-            void Promise.resolve(latest.action?.run()).finally(() => dismissNotice(latest.id));
-          }}
+      <div className="zz-zen-toast__row">
+        <span className="zz-rail__status-dot" aria-hidden="true" />
+        <span className="zz-zen-toast__text">{latest.text}</span>
+        {hasDetail ? (
+          <Button
+            size="xs"
+            variant="text"
+            onClick={() => setExpandedId(expanded ? null : latest.id)}
+          >
+            {C.agent.detailToggle}
+          </Button>
+        ) : null}
+        {latest.action ? (
+          <Button
+            size="xs"
+            variant="text"
+            onClick={() => {
+              void Promise.resolve(latest.action?.run()).finally(() => dismissNotice(latest.id));
+            }}
+          >
+            {latest.action.label}
+          </Button>
+        ) : null}
+        <button
+          type="button"
+          className="zz-rail__status-close"
+          aria-label={COPY.close}
+          onClick={() => dismissNotice(latest.id)}
         >
-          {latest.action.label}
-        </Button>
-      ) : null}
-      <button
-        type="button"
-        className="zz-rail__status-close"
-        aria-label={COPY.close}
-        onClick={() => dismissNotice(latest.id)}
-      >
-        <X size={12} aria-hidden="true" />
-      </button>
+          <X size={12} aria-hidden="true" />
+        </button>
+      </div>
+      {hasDetail && expanded ? <p className="zz-zen-toast__detail">{latest.detail}</p> : null}
     </div>
   );
 }

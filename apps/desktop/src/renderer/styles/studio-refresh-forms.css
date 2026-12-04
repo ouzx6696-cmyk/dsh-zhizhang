@@ -1,12 +1,12 @@
-/* 织章 · 纸感极简（3.1）：按钮、输入、开关、分段、折叠区与浮层。只用 --zz-* 令牌。 */
+/* 织章 · 纸感极简 3.0：按钮、输入、开关、分段、折叠区与浮层。只用 --zz-* 令牌。 */
 
-/* —— 按钮：主操作墨色胶囊，次操作描边胶囊，裁决橙色胶囊 —— */
+/* —— 按钮：统一温润圆角，主操作墨色、次操作描边、裁决赭橙 —— */
 .zz-btn--primary,
 .zz-btn--strong,
 .zz-btn--decide,
 .zz-btn--soft,
 .zz-btn--secondary {
-  border-radius: var(--zz-radius-pill);
+  border-radius: var(--zz-radius-sm);
 }
 
 .zz-btn--primary,
@@ -198,6 +198,11 @@ input[type="radio"] {
   backdrop-filter: blur(6px);
 }
 
+:root[data-transparency="reduced"] .zz-palette-backdrop,
+:root[data-transparency="reduced"] .zz-dialog::backdrop {
+  backdrop-filter: none;
+}
+
 .zz-palette__item {
   border-radius: 8px;
   transition: background-color var(--zz-dur-1) var(--zz-ease);
@@ -243,11 +248,6 @@ input[type="radio"] {
   background: var(--zz-hover);
   box-shadow: none;
   transform: none;
-}
-
-.zz-suggest__item svg,
-.zz-suggest__text > span {
-  display: none;
 }
 
 .zz-suggest__text strong {

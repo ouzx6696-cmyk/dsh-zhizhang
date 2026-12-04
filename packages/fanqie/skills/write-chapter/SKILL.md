@@ -15,13 +15,20 @@ references:
   - prose.md
   - examples-write.md
   - templates-write.md
+  - samples-urban.md
+  - samples-system.md
+  - samples-fast.md
+  - samples-steady.md
+  - samples-slow.md
+  - samples-firstperson.md
 ---
 
 # 章节共创起稿与续写
 
 ## 核心工艺纪律（把 Agent 当作现场小说家，不看仪表盘写小说）
 1. **写前 L0–L2 精准装包（严禁装入 L3 污染源）**：
-   - 先由主代理调用 `context_build(chapterId, purpose: "draft", renderText: true)` 装配高信噪上下文（L0 上章末 500–800 字 + 单一动态热态账 `hotState` + 本书 2–4 段原生品味样段；L1 所属完整幕纲承重墙 + 本章轻量章纲 + 在场与关联实体声线/知情边界；L2 按需 FTS5 检索与到期伏笔）。
+   - 先由主代理调用 `context_build(chapterId, purpose: "draft", renderText: true)` 装配高信噪上下文（L0 上章末 500–800 字 + 单一动态热态账 `hotState` + 本书 2–4 段原生品味样段；L1 所属完整幕纲承重墙 + 本章轻量章纲与 `rhythmIntent` 呼吸意图 + 在场与关联实体声线/四层知情边界；L2 按需 FTS5 检索与到期伏笔）。
+   - **冷启动品味锚点硬门槛**：仅当本书尚无足够作者原生样段（`voiceSamplesCount < 2`）时，可按题材/档位按需调用 `skill_load(skillId: "write-chapter", reference: "samples-*.md")` 读取对应的 1 份冷启动短切片校准体感；**一旦本书已沉淀满 2 段原生品味样段，严禁再加载任何外部范例，严格以本书原生样段为唯一声线标准**。
    - **写前严禁背诵审改诊所负面清单**（以免诱发合规反噬应试腔：机械刷光杆"说道："、把情绪压平或每章打卡外貌设定）；需要激活现场体感时优先加载 `skill_load(skillId: "write-chapter", reference: "scene-voice.md")`。
    - 委派 `drafter` 时将渲染结果传入 `sharedContext` 最大化共享前缀 KV-Cache 命中。
 2. **先对齐现场定格帧与节拍再动笔**：

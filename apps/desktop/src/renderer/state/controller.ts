@@ -59,12 +59,21 @@ export async function boot(): Promise<void> {
   const forceOnboarding = params?.get("onboarding") === "1";
   const skipOnboarding = params?.get("autostart") === "1";
   const isElectron = typeof window !== "undefined" && Boolean(window.zhizhangBridge);
+  const dismissedOnboarding =
+    typeof window !== "undefined" &&
+    (() => {
+      try {
+        return window.localStorage?.getItem("zz.onboarding.dismissed.v1") === "1";
+      } catch {
+        return false;
+      }
+    })();
   const needsOnboarding = forceOnboarding
     ? true
     : skipOnboarding
       ? !app.workspace.configured
       : isElectron
-        ? !app.workspace.configured || !modelReady(app.settings)
+        ? !app.workspace.configured || (!modelReady(app.settings) && !dismissedOnboarding)
         : !app.workspace.configured;
   set({
     app,
@@ -120,9 +129,10 @@ export const openSettings = (tab = desktopStore.get().settingsTab) =>
   set({ settingsOpen: true, settingsTab: tab });
 export const startCreate = (creating: CreateKind) => set({ creating });
 
-export function openCompare(chapter: string, candidateId?: string): void {
+export async function openCompare(chapter: string, candidateId?: string): Promise<void> {
   const target = desktopStore.get().selected?.target;
   if (!target || !chapter) return;
+  if (!(await canLeave())) return;
   set({ compare: { target, chapter, ...(candidateId ? { candidateId } : {}) }, view: "writing" });
 }
 
@@ -140,6 +150,7 @@ export async function switchView(
   set({
     view,
     compare: null,
+    ...(view === "hub" || view === "warehouse" ? { zenMode: false } : {}),
     ...(opts?.jumpChapterId ? { jumpChapterId: opts.jumpChapterId } : {}),
   });
   return true;
@@ -216,10 +227,20 @@ export async function importLegacyWork(input: {
   await select({ mode: "fanqie", path: res.workPath });
 }
 
-export async function createArticle(input: { genre: string; driver: string }) {
+export async function createArticle(input: { genre: string; driver: string; title?: string }) {
   const root = desktopStore.get().workspace?.roots.toutiao;
   if (!root) return;
-  const { articleDir } = await desktop.workbench("toutiao.article.create", { root, ...input });
+  const { articleDir } = await desktop.workbench("toutiao.article.create", {
+    root,
+    genre: input.genre,
+    driver: input.driver,
+  });
+  const title = input.title?.trim();
+  if (title) {
+    await desktop
+      .workbench("toutiao.draft.save", { articleDir, title, body: "" })
+      .catch(() => undefined);
+  }
   await refreshTargets();
   set({ creating: null });
   await select({ mode: "toutiao", path: articleDir });
@@ -240,7 +261,7 @@ export async function saveModels(input: ModelsInput): Promise<PublicSettings> {
 }
 
 export async function resetSettings(): Promise<void> {
-  if (!(await askConfirm(C.settings.resetConfirm))) return;
+  if (!(await askConfirm({ message: C.settings.resetConfirm, danger: true }))) return;
   set({ settings: await desktop.resetSettings() });
 }
 

@@ -77,7 +77,11 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
       } else if (fanqie) {
         await createWork({ title: title.trim(), premise, grade, scale });
       } else {
-        await createArticle({ genre: genre.trim(), driver: driver.trim() });
+        await createArticle({
+          genre: genre.trim(),
+          driver: driver.trim(),
+          ...(title.trim() ? { title: title.trim() } : {}),
+        });
       }
     } catch (error) {
       notifyError(error);
@@ -113,7 +117,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
           className="zz-stack"
           onSubmit={(event) => {
             event.preventDefault();
-            if (valid) void submit();
+            if (valid && !busy) void submit();
           }}
         >
           <Segmented<FanqieCreateMode>
@@ -268,9 +272,17 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
           className="zz-stack"
           onSubmit={(event) => {
             event.preventDefault();
-            if (valid) void submit();
+            if (valid && !busy) void submit();
           }}
         >
+          <TextField
+            label={C.toutiao.draftTitle}
+            value={title}
+            onChange={setTitle}
+            testId="new-article-title"
+            placeholder={C.toutiao.titleOptionalHint}
+            autoFocus
+          />
           <TextField
             label={C.create.genre}
             value={genre}
