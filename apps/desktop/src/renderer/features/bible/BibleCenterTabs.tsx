@@ -27,6 +27,10 @@ function opSummary(op: BibleOp): string {
       return `${C.bible.kind.chapter} · ${op.record.summary}`;
     case "rollup.upsert":
       return `${C.bible.kind.rollup} · ${op.rollup.title}：${op.rollup.summary}`;
+    case "hot_state.set":
+      return `${C.bible.kind.hot_state} · ${op.hotState.storyClock || op.hotState.freezeFrame}`;
+    case "style.voice_sample":
+      return `${C.bible.kind.voice_sample} · ${op.sample.slice(0, 80)}`;
   }
 }
 

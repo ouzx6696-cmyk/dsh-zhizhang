@@ -1,5 +1,6 @@
 import { arr, bool, int, lit, obj, opt, record, str, type Parser } from "@zhizhang/core/schema";
 import type {
+  BibleHotState,
   BibleOp,
   ChapterRecord,
   Entity,
@@ -137,6 +138,24 @@ export const StyleContractSchema: Parser<StyleContract> = obj(
       ),
     ),
     voiceSamples: arr(str()),
+    conversionLocks: opt(arr(str())),
+  },
+  { strict: false },
+);
+
+export const BibleHotStateSchema: Parser<BibleHotState> = obj(
+  {
+    asOfChapter: int({ min: 0 }),
+    storyClock: str(),
+    timeJumpWarning: opt(str()),
+    freezeFrame: str(),
+    presentCast: arr(str()),
+    awayCast: arr(str()),
+    resourceLedger: arr(
+      obj({ name: str({ min: 1 }), value: str(), rule: opt(str()) }, { strict: false }),
+    ),
+    recentHookCadence: arr(str()),
+    updatedAt: opt(str()),
   },
   { strict: false },
 );
@@ -165,17 +184,24 @@ export const KnowledgeFileSchema = arr(KnowledgeRowSchema);
 export const ChaptersFileSchema = arr(ChapterRecordSchema);
 export const RollupsFileSchema = arr(MemoryRollupSchema);
 
+const BIBLE_OP_TYPE_LIST = [
+  "entity.upsert",
+  "state.add",
+  "thread.upsert",
+  "knowledge.set",
+  "chapter.record",
+  "rollup.upsert",
+  "hot_state.set",
+  "style.voice_sample",
+] as const satisfies readonly BibleOp["type"][];
+
+/** 单一真源：全部合法 BibleOp 类型集合，供渲染层提案确认器与工作台契约共用。 */
+export const BIBLE_OP_TYPES: ReadonlySet<string> = new Set(BIBLE_OP_TYPE_LIST);
+
 export const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
   const head = obj(
     {
-      type: lit(
-        "entity.upsert",
-        "state.add",
-        "thread.upsert",
-        "knowledge.set",
-        "chapter.record",
-        "rollup.upsert",
-      ),
+      type: lit(...BIBLE_OP_TYPE_LIST),
     },
     { strict: false },
   )(value, at);
@@ -199,6 +225,15 @@ export const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
       value,
       at,
     );
+  }
+  if (head.type === "hot_state.set") {
+    return obj({ type: lit("hot_state.set"), hotState: BibleHotStateSchema }, { strict: false })(
+      value,
+      at,
+    );
+  }
+  if (head.type === "style.voice_sample") {
+    return obj({ type: lit("style.voice_sample"), sample: str({ min: 10, max: 1200 }) })(value, at);
   }
   return obj({ type: lit("chapter.record"), record: ChapterRecordSchema }, { strict: false })(
     value,

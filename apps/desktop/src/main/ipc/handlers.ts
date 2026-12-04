@@ -128,33 +128,42 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       s.workspace.assertInside(target.path);
       return s.sessions.send(target, message);
     },
-    "session.steer"(target, { text }) {
+    "session.steer"(target, { text, conversationId }) {
       s.workspace.assertInside(target.path);
-      return s.sessions.steer(target, text);
+      return s.sessions.steer(target, text, conversationId);
     },
-    "session.fork"(target, { fromMessageId, label }) {
+    "session.fork"(target, { fromMessageId, label, conversationId }) {
       s.workspace.assertInside(target.path);
-      return s.sessions.fork(target, fromMessageId, label);
+      return s.sessions.fork(target, fromMessageId, label, conversationId);
     },
-    "session.stop"(target) {
+    "session.stop"(target, options) {
       s.workspace.assertInside(target.path);
-      return s.sessions.stop(target);
+      return s.sessions.stop(target, options?.conversationId);
     },
     "session.list"(target) {
       s.workspace.assertInside(target.path);
       return s.sessions.list(target);
     },
-    "session.new"(target) {
+    "session.new"(target, options) {
       s.workspace.assertInside(target.path);
-      return s.sessions.newConversation(target);
+      return s.sessions.newConversation(target, options);
     },
-    "session.usage"(target) {
+    "session.manage"(target, action) {
+      s.workspace.assertWritable();
       s.workspace.assertInside(target.path);
-      return s.sessions.usage(target);
+      return s.sessions.manage(target, action);
+    },
+    "session.handoff"(target, options) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.handoff(target, options);
+    },
+    "session.usage"(target, options) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.usage(target, options?.conversationId);
     },
     "session.compact"(target, options) {
       s.workspace.assertInside(target.path);
-      return s.sessions.compact(target, options.instructions);
+      return s.sessions.compact(target, options.instructions, options.conversationId);
     },
     "session.running": () => s.sessions.running(),
 

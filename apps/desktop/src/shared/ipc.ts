@@ -12,6 +12,7 @@ import type {
   CompactResult,
   ContextUsageView,
   ConversationItem,
+  ConversationManageAction,
   DiagnosticsResult,
   ExportRequest,
   ExportResult,
@@ -23,6 +24,9 @@ import type {
   OpenedText,
   RecoverAction,
   RunningRow,
+  SessionHandoffOptions,
+  SessionHandoffResult,
+  SessionNewOptions,
   SessionSend,
   SessionView,
   StorageHealth,
@@ -55,16 +59,24 @@ export interface IpcMap {
     result: SessionView;
   };
   "session.send": { args: [Target, SessionSend]; result: { conversationId: string } };
-  "session.steer": { args: [Target, { text: string }]; result: { queued: boolean } };
+  "session.steer": {
+    args: [Target, { text: string; conversationId?: string }];
+    result: { queued: boolean };
+  };
   "session.fork": {
-    args: [Target, { fromMessageId: string; label?: string }];
+    args: [Target, { fromMessageId: string; label?: string; conversationId?: string }];
     result: SessionView;
   };
-  "session.stop": { args: [Target]; result: void };
+  "session.stop": { args: [Target, { conversationId?: string }?]; result: void };
   "session.list": { args: [Target]; result: ConversationItem[] };
-  "session.new": { args: [Target]; result: ConversationItem };
-  "session.usage": { args: [Target]; result: ContextUsageView };
-  "session.compact": { args: [Target, { instructions?: string }]; result: CompactResult };
+  "session.new": { args: [Target, SessionNewOptions?]; result: ConversationItem };
+  "session.manage": { args: [Target, ConversationManageAction]; result: ConversationItem[] };
+  "session.handoff": { args: [Target, SessionHandoffOptions?]; result: SessionHandoffResult };
+  "session.usage": { args: [Target, { conversationId?: string }?]; result: ContextUsageView };
+  "session.compact": {
+    args: [Target, { instructions?: string; conversationId?: string }];
+    result: CompactResult;
+  };
   "session.running": { args: []; result: RunningRow[] };
 
   "settings.get": { args: []; result: PublicSettings };
@@ -129,13 +141,23 @@ export interface DesktopApi {
     options?: { conversationId?: string; leafId?: string; branchId?: string; limit?: number },
   ): Promise<SessionView>;
   send(target: Target, message: SessionSend): Promise<{ conversationId: string }>;
-  steer(target: Target, text: string): Promise<{ queued: boolean }>;
-  fork(target: Target, fromMessageId: string, label?: string): Promise<SessionView>;
-  stop(target: Target): Promise<void>;
+  steer(target: Target, text: string, conversationId?: string): Promise<{ queued: boolean }>;
+  fork(
+    target: Target,
+    fromMessageId: string,
+    label?: string,
+    conversationId?: string,
+  ): Promise<SessionView>;
+  stop(target: Target, conversationId?: string): Promise<void>;
   conversations(target: Target): Promise<ConversationItem[]>;
-  newConversation(target: Target): Promise<ConversationItem>;
-  contextUsage(target: Target): Promise<ContextUsageView>;
-  compact(target: Target, instructions?: string): Promise<CompactResult>;
+  newConversation(target: Target, options?: SessionNewOptions): Promise<ConversationItem>;
+  manageConversation(target: Target, action: ConversationManageAction): Promise<ConversationItem[]>;
+  handoffConversation(
+    target: Target,
+    options?: SessionHandoffOptions,
+  ): Promise<SessionHandoffResult>;
+  contextUsage(target: Target, conversationId?: string): Promise<ContextUsageView>;
+  compact(target: Target, instructions?: string, conversationId?: string): Promise<CompactResult>;
   running(): Promise<RunningRow[]>;
 
   getSettings(): Promise<PublicSettings>;
@@ -181,15 +203,33 @@ export function createDesktopApi(bridge: () => DesktopBridge): DesktopApi {
     },
     sessionView: (target, options = {}) => call("session.view", target, options),
     send: (target, message) => call("session.send", target, message),
-    steer: (target, text) => call("session.steer", target, { text }),
-    fork: (target, fromMessageId, label) =>
-      call("session.fork", target, { fromMessageId, ...(label ? { label } : {}) }),
-    stop: (target) => call("session.stop", target),
+    steer: (target, text, conversationId) =>
+      call("session.steer", target, { text, ...(conversationId ? { conversationId } : {}) }),
+    fork: (target, fromMessageId, label, conversationId) =>
+      call("session.fork", target, {
+        fromMessageId,
+        ...(label ? { label } : {}),
+        ...(conversationId ? { conversationId } : {}),
+      }),
+    stop: (target, conversationId) =>
+      conversationId
+        ? call("session.stop", target, { conversationId })
+        : call("session.stop", target),
     conversations: (target) => call("session.list", target),
-    newConversation: (target) => call("session.new", target),
-    contextUsage: (target) => call("session.usage", target),
-    compact: (target, instructions) =>
-      call("session.compact", target, instructions === undefined ? {} : { instructions }),
+    newConversation: (target, options) =>
+      options ? call("session.new", target, options) : call("session.new", target),
+    manageConversation: (target, action) => call("session.manage", target, action),
+    handoffConversation: (target, options) =>
+      options ? call("session.handoff", target, options) : call("session.handoff", target),
+    contextUsage: (target, conversationId) =>
+      conversationId
+        ? call("session.usage", target, { conversationId })
+        : call("session.usage", target),
+    compact: (target, instructions, conversationId) =>
+      call("session.compact", target, {
+        ...(instructions !== undefined ? { instructions } : {}),
+        ...(conversationId ? { conversationId } : {}),
+      }),
     running: () => call("session.running"),
     getSettings: () => call("settings.get"),
     saveSettings: (patch) => call("settings.save", patch),

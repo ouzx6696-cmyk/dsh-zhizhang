@@ -90,6 +90,7 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
       const resolvedStylePack = await spec.resolveStylePack?.(runCtx.target).catch(() => undefined);
       const baseCtx: ToolCtx = {
         ...deps.baseToolCtx(runCtx.target),
+        sessionId: runCtx.conversationId,
         ...(resolvedStylePack ? { stylePack: resolvedStylePack } : {}),
       };
       const roots = deps.skillRoots(runCtx.target.mode);

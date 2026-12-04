@@ -1,5 +1,23 @@
 # 更新日志
 
+## 4.1.0
+
+### 多会话运行槽隔离、按分支结构化纪元压缩、领域热态与 Skill 深度融合
+- **同书多会话独立运行槽隔离与生命周期治理**（`apps/desktop/src/session/{manager,manager-ops,history,history-parse,turn-runner}.ts`、`packages/core/src/index-db/state-index.ts`）：
+  - `SessionManager` 从单槽模型升级为按 `(target, conversationId)` 隔离的多运行槽架构，支持同书多会话并发执行、非阻塞切换/新开、定向中止及无参全目标中止（覆盖后台运行槽与启动中任务）；主回合网关 `scope` 细化至槽粒度，同书多会话在低并发配置下亦不互斥；
+  - 全链路 `session.*` IPC 显式绑定 `conversationId`，新增 `session.manage`（重命名/归档/安全删除，受只读模式与运行态双重门禁守护）与 `session.handoff`；删除当前会话自动维护 `current.json` 指针一致性，杜绝已删会话 ID 复活；候选稿元数据记录 `sourceConversationId` 溯源；`state.sqlite` 升至 Schema v4；
+  - 渲染层 [events.ts](apps/desktop/src/renderer/state/events.ts) 升级 `${scope}#${conversationId}` 防串台流缓冲，[chat-actions.ts](apps/desktop/src/renderer/state/chat-actions.ts) 引入统一异步游标锁、`sendMessage` 集中防重与 `actionPending` 单飞保护。
+- **按分支结构化纪元压缩、CoW ID 保留与非破坏性跨会话 Handoff**（`apps/desktop/src/session/{compact,compaction-state,compaction-format,tree}.ts`）：
+  - 压缩前零模型确定性抽取 `loadedSkills`、番茄/头条双模沙箱产物 ID（含 `tt_draft_stage` `file`/`qa`）、待决提案 ID 与最新 `session_checkpoint`，并折叠 `>1200` 字只读工具载荷后按 `fast` 档位增量合并为 `StructuredCompactionState`（附安全 Markdown 回退）；
+  - `compactionState` 下沉至分支级（`ConversationBranchMeta`）避免分叉污染，`loadedSkills` 采用并集保活，`replaceActiveBranchWithSummary` 升级 Copy-on-Write 节点 ID 保留，`findSafeSplitIndex` 支持交接/压缩后首轮多工具溢出轮内切分；`buildHandoffSummary` 纯只读提炼 `<=400` 字跨会话交接胶囊而不篡改源会话纪元。
+- **番茄热态真相源、意图感知上下文、纯 TS 诊断与 7 项核心 Skill 融合**（`packages/fanqie/`、`packages/workbench/`）：
+  - 设定集新增 `BibleHotState`（`hot-state.json`）、`StyleContract.conversionLocks`、`hot_state.set` 与 `style.voice_sample`（去重 MRU 上限 4 条），由单一时间片助手 `hotStateAsOf` / `seamTimeJumpWarning` 贯穿查询、上下文与门禁；`BookAct` 扩展 6 项幕级承重墙字段；
+  - 新增纯 TypeScript 确定性诊断工具集（`inspectSeam` 跨章接缝含沙箱候选稿直检、`tracePanels` 面板单调回退追踪、`compareStyleProfile` 阶段文风 X 光片、`auditBookRefs` 溢出引用审计），接入 `quality_gate(scope: "seam" | "panels" | "profile_compare" | "audit_refs" | "act")`（含按幕 4 问验收清单）；`context_build` 新增 `purpose`（`draft` / `review` / `revise` / `plan`）意图分层，起稿态直注热态账与原生品味样段并隐藏负面禁令清单；
+  - 抽出零 `node:*` 浏览器安全单一真源出口 `@zhizhang/fanqie/schemas`（`BIBLE_OP_TYPES` 与同源卷/幕/章纲输入 Schema），统一供 `workbench` 契约与 `proposal-apply.ts` 复用；同步升级番茄 7 项核心技能并新增 5 份 Level-3 按需参考切片（含 35 题材读者契约与四层机制拆书指南）。
+- **工作台双向协同 UI**：
+  - 指挥舱解锁忙碌态切换/新开会话，展示会话类型标签、后台忙碌标记、压缩纪元徽章与一键交接/删除；划词工具栏新增番茄一键「存为品味样段」；设定集顶部新增可折叠 `BibleHotStateCard` 与 `/ledger` 同步入口；大纲看板展示幕级承重墙与一键「按幕验收」；
+  - 全量通过 `npm run check`（`367` 份 TS/TSX、`any=0`、`as=14`、`main=0`、`unused=0`、0 `[G-size]` 提示）、`npm run assets -- check`、`112/112` 单元与引擎集成测试、`5/5` Web E2E（含 axe-core）与 `6/6` Electron 桌面端 E2E（含 axe-core）。
+
 ## 4.0.0
 
 ### 破坏性代际升级：统一 PI Agent-Native 写作内核与 4 层 KV-Cache 缓存架构

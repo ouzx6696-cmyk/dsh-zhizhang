@@ -1,11 +1,15 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { ChevronRight, Cpu, GitBranch, PenTool, Plus } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Cpu, GitBranch, PenTool, Plus, Trash2 } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { notify } from "@zhizhang/ui/notify";
 import { IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
 import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
 import { useChat } from "../../state/chatStore";
+import { askConfirm } from "../../state/confirm";
 import {
+  handoffConversation,
+  manageConversation,
   modelReady,
   newConversation,
   openConversation,
@@ -39,7 +43,9 @@ export function AgentPanel({
   const branches = useChat((c) => c.branches);
   const activeBranchId = useChat((c) => c.activeBranchId);
   const cache = useChat((c) => c.cacheTelemetry);
+  const actionPending = useChat((c) => c.actionPending);
   const settings = useDesktop((s) => s.settings);
+  const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
   const focus = useDesktop((s) => s.focus);
   const chapters = useDesktop((s) => s.chapters);
   const listRef = useRef<HTMLDivElement>(null);
@@ -91,11 +97,25 @@ export function AgentPanel({
     void send(prompt, skill);
   }, [target.mode, send]);
 
+  const handleHandoff = useCallback(async () => {
+    if (busy || actionPending) return;
+    if (!(await askConfirm(C.agent.handoffConfirm))) return;
+    const ok = await handoffConversation();
+    if (ok) notify({ tone: "success", text: C.agent.handoffDone });
+  }, [busy, actionPending]);
+
+  const handleDeleteCurrent = useCallback(async () => {
+    if (busy || readonly || !conversationId) return;
+    if (!(await askConfirm(C.agent.deleteSessionConfirm))) return;
+    await manageConversation({ action: "delete", conversationId });
+  }, [busy, readonly, conversationId]);
+
   const where = [focus.workTitle, focus.title || focus.chapter || focus.article]
     .filter(Boolean)
     .join(" / ");
   const quick = target.mode === "fanqie" ? C.agent.quickFanqie : C.agent.quickToutiao;
   const branchValue = activeBranchId || branches.find((b) => b.active)?.id || "";
+  const visibleConversations = conversations.filter((c) => !c.archived || c.id === conversationId);
 
   return (
     <div className="zz-agent" data-testid="agent-panel">
@@ -119,31 +139,56 @@ export function AgentPanel({
             ) : null}
           </div>
           <div className="zz-agent__head-actions">
+            {messages.length > 0 ? (
+              <IconButton
+                label={C.agent.handoffConversation}
+                size="xs"
+                variant="ghost"
+                data-testid="agent-handoff-conversation"
+                disabled={busy || actionPending !== null}
+                icon={<ArrowRightLeft size={13} />}
+                onClick={() => run(handleHandoff)}
+              />
+            ) : null}
             <IconButton
               label={C.agent.newConversation}
               size="xs"
               variant="ghost"
               data-testid="agent-new-conversation"
-              disabled={busy}
               icon={<Plus size={14} />}
-              onClick={() => run(newConversation)}
+              onClick={() => run(() => newConversation())}
             />
+            {visibleConversations.length > 1 && conversationId && !readonly ? (
+              <IconButton
+                label={C.agent.deleteSession}
+                size="xs"
+                variant="ghost"
+                data-testid="agent-delete-conversation"
+                disabled={busy}
+                icon={<Trash2 size={13} />}
+                onClick={() => run(handleDeleteCurrent)}
+              />
+            ) : null}
             {closeButton}
           </div>
         </div>
-        {conversations.length > 1 || branches.length > 1 ? (
+        {visibleConversations.length > 1 || branches.length > 1 ? (
           <div className="zz-agent__head-row">
-            {conversations.length > 1 ? (
+            {visibleConversations.length > 1 ? (
               <Select
                 label={C.agent.conversations}
                 testId="agent-conversations"
                 className="zz-agent__conversations"
                 value={conversationId}
-                disabled={busy}
-                options={conversations.map((c) => ({
-                  value: c.id,
-                  label: c.title || C.agent.untitled,
-                }))}
+                options={visibleConversations.map((c) => {
+                  const tag = C.agent.sessionKindTag(c.kind);
+                  const base = c.title || C.agent.untitled;
+                  const prefixed = tag ? `[${tag}] ${base}` : base;
+                  return {
+                    value: c.id,
+                    label: c.busy ? `${prefixed}${C.agent.sessionBusySuffix}` : prefixed,
+                  };
+                })}
                 onChange={(id) => run(() => openConversation(id))}
               />
             ) : null}

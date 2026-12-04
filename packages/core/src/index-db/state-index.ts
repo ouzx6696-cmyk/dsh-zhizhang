@@ -11,9 +11,12 @@ export interface IndexedSessionMeta {
   filePath: string;
   mtimeMs: number;
   size: number;
+  kind?: string;
+  scopeRef?: string;
+  archived?: boolean;
 }
 
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 const STATE_INDEX_SQL = `
   DROP TABLE IF EXISTS runs_meta;
   DROP TABLE IF EXISTS sessions_meta;
@@ -26,6 +29,9 @@ const STATE_INDEX_SQL = `
     file_path TEXT NOT NULL,
     mtime_ms REAL NOT NULL,
     size INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    scope_ref TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (target_dir, id)
   );
   CREATE INDEX idx_sessions_target ON sessions_meta (target_dir, updated DESC);
@@ -36,15 +42,18 @@ const PARSE_BATCH = 32;
 const SESSION_IGNORED = new Set(["current.json"]);
 
 const SESSIONS_UPSERT_SQL = `INSERT INTO sessions_meta
-  (id, target_dir, title, updated, user_messages, file_path, mtime_ms, size)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  (id, target_dir, title, updated, user_messages, file_path, mtime_ms, size, kind, scope_ref, archived)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(target_dir, id) DO UPDATE SET
     title = excluded.title,
     updated = excluded.updated,
     user_messages = excluded.user_messages,
     file_path = excluded.file_path,
     mtime_ms = excluded.mtime_ms,
-    size = excluded.size
+    size = excluded.size,
+    kind = excluded.kind,
+    scope_ref = excluded.scope_ref,
+    archived = excluded.archived
   WHERE excluded.mtime_ms >= sessions_meta.mtime_ms`;
 
 function bindSessionMeta(
@@ -60,10 +69,16 @@ function bindSessionMeta(
     item.filePath,
     item.mtimeMs,
     item.size,
+    item.kind ?? "",
+    item.scopeRef ?? "",
+    item.archived ? 1 : 0,
   );
 }
 
 function rowToSessionMeta(row: SqlRow): IndexedSessionMeta {
+  const kind = strCol(row, "kind");
+  const scopeRef = strCol(row, "scope_ref");
+  const archived = numCol(row, "archived") === 1;
   return {
     id: strCol(row, "id"),
     targetDir: strCol(row, "target_dir"),
@@ -73,6 +88,9 @@ function rowToSessionMeta(row: SqlRow): IndexedSessionMeta {
     filePath: strCol(row, "file_path"),
     mtimeMs: numCol(row, "mtime_ms"),
     size: numCol(row, "size"),
+    ...(kind ? { kind } : {}),
+    ...(scopeRef ? { scopeRef } : {}),
+    ...(archived ? { archived: true } : {}),
   };
 }
 
@@ -170,5 +188,11 @@ export async function syncSessionsInDir(
 export function upsertSessionMeta(dbPath: string, item: IndexedSessionMeta): void {
   withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
     bindSessionMeta(db.prepare(SESSIONS_UPSERT_SQL), item);
+  });
+}
+
+export function deleteSessionMeta(dbPath: string, targetDir: string, id: string): void {
+  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    db.prepare("DELETE FROM sessions_meta WHERE target_dir = ? AND id = ?").run(targetDir, id);
   });
 }

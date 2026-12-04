@@ -354,6 +354,8 @@ test("BibleStore atomic decide and V4.0 createRpcHandlers enforce readonly/sandb
         stop: async () => {},
         list: async () => [],
         newConversation: async () => ({ id: "c2" }),
+        manage: async () => [],
+        handoff: async () => ({ conversation: { id: "c3" }, summary: "交接胶囊" }),
         usage: async () => ({ tokens: 0, window: 64000, percent: 0 }),
         compact: async () => ({ summary: "", tokensBefore: 0, tokensAfter: 0 }),
         running: () => [],
@@ -396,6 +398,12 @@ test("BibleStore atomic decide and V4.0 createRpcHandlers enforce readonly/sandb
       { command: "fanqie.chapter.save", input: {} },
     ]);
     assert.equal(blockedReply.error.code, "storage.locked");
+    const blockedManage = await rpc.invoke("session.manage", [
+      { mode: "fanqie", path: dir },
+      { conversationId: "c1", action: "delete" },
+    ]);
+    assert.equal(blockedManage.ok, false);
+    assert.equal(blockedManage.error.code, "storage.locked");
 
     readonly = false;
     await rpc.invoke("session.list", [{ mode: "fanqie", path: dir }]);
@@ -417,7 +425,18 @@ test("BibleStore atomic decide and V4.0 createRpcHandlers enforce readonly/sandb
     const openPathReply = await rpc.invoke("app.openPath", [dir]);
     assert.equal(openPathReply.ok, true);
     assert.deepEqual(openedPaths, [dir]);
-    assert.ok(insideCalls.filter((p) => p === dir).length >= 2);
+    const manageReply = await rpc.invoke("session.manage", [
+      { mode: "fanqie", path: dir },
+      { conversationId: "c1", action: "rename", title: "新标题" },
+    ]);
+    assert.equal(manageReply.ok, true);
+    const ho = await rpc.invoke("session.handoff", [
+      { mode: "fanqie", path: dir },
+      { conversationId: "c1" },
+    ]);
+    assert.equal(ho.ok, true);
+    assert.equal(ho.value.conversation.id, "c3");
+    assert.ok(insideCalls.filter((p) => p === dir).length >= 4);
   });
 });
 

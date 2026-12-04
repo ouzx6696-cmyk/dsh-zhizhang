@@ -5,7 +5,13 @@
 import type { AgentUsage } from "@zhizhang/core/agent";
 import type { ModelAnswer } from "@zhizhang/core/model";
 import type { FormatVersion } from "@zhizhang/core/paths";
-import type { Mode } from "../shared/views.js";
+import type {
+  ConversationHandoff,
+  ConversationKind,
+  ConversationScopeRef,
+  Mode,
+} from "../shared/views.js";
+import type { StructuredCompactionState } from "./compaction-state.js";
 
 export type JsonArgs = Record<string, unknown>;
 
@@ -93,6 +99,8 @@ export interface ConversationBranchMeta {
   at: number;
   /** 本分支最近一次写入的动态状态摘要，防止切换分叉后丢失 <workspace_delta>。 */
   lastDeltaSnapshot?: string;
+  /** 本分支专属的结构化纪元压缩账单，确保分叉间互不污染。 */
+  compactionState?: StructuredCompactionState;
 }
 
 /** V4.0 PI Tree Session 持久化文件：含冻结前缀锚点、树状节点与累计缓存遥测。 */
@@ -101,6 +109,15 @@ export interface ConversationFile {
   id: string;
   target: { mode: Mode; path: string };
   title: string;
+  kind?: ConversationKind;
+  scopeRef?: ConversationScopeRef;
+  archived?: boolean;
+  /** 本会话曾经通过 skill_load 加载过的 Skill id 列表（供结构化压缩保活）。 */
+  loadedSkills?: string[];
+  /** 最近一次结构化纪元压缩账单（增量合并防递归漂移）。 */
+  compactionState?: StructuredCompactionState;
+  /** 若由上一会话沉淀交接而来，记录交接胶囊与来源 id。 */
+  handoffFrom?: ConversationHandoff;
   created: string;
   updated: string;
   /** Tier 0 冻结技能索引：首轮捕获并持久化，避免中途增删用户技能破坏会话 KV-Cache。 */

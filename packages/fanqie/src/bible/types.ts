@@ -84,6 +84,26 @@ export interface StyleContract {
   contract: string;
   rules: Array<{ id: string; condition: string; change: string; why: string }>;
   voiceSamples: string[];
+  conversionLocks?: string[];
+}
+
+export interface HotResourceEntry {
+  name: string;
+  value: string;
+  rule?: string;
+}
+
+/** 单一动态热态账（<= 60 行精炼红线）：跨会话共享的"上一秒现场"与核心数值活状态。 */
+export interface BibleHotState {
+  asOfChapter: number;
+  storyClock: string;
+  timeJumpWarning?: string;
+  freezeFrame: string;
+  presentCast: string[];
+  awayCast: string[];
+  resourceLedger: HotResourceEntry[];
+  recentHookCadence: string[];
+  updatedAt?: string;
 }
 
 export interface MemoryRollup {
@@ -106,7 +126,9 @@ export type BibleOp =
   | { type: "thread.upsert"; thread: Thread }
   | { type: "knowledge.set"; row: KnowledgeRow }
   | { type: "chapter.record"; record: ChapterRecord }
-  | { type: "rollup.upsert"; rollup: MemoryRollup };
+  | { type: "rollup.upsert"; rollup: MemoryRollup }
+  | { type: "hot_state.set"; hotState: BibleHotState }
+  | { type: "style.voice_sample"; sample: string };
 
 export type SettlementKind = "resolve_short_term" | "settle_long_term" | "update_profile";
 
@@ -127,6 +149,7 @@ export interface Bible {
   knowledge: KnowledgeRow[];
   chapters: ChapterRecord[];
   rollups?: MemoryRollup[];
+  hotState?: BibleHotState;
   style: StyleContract;
   pending: PendingItem[];
 }

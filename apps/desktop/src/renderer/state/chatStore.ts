@@ -9,7 +9,10 @@ import type {
 import type {
   ContextUsageView,
   ConversationBranchItem,
+  ConversationHandoff,
   ConversationItem,
+  ConversationKind,
+  ConversationScopeRef,
 } from "../../shared/views";
 import { createStore, useStoreSelector } from "./createStore";
 
@@ -23,6 +26,13 @@ export const EMPTY_CACHE_TELEMETRY: CacheTelemetry = {
 export interface ChatState {
   scope: string;
   conversationId: string;
+  title: string;
+  kind?: ConversationKind;
+  scopeRef?: ConversationScopeRef;
+  archived: boolean;
+  loadedSkills: string[];
+  handoffFrom: ConversationHandoff | null;
+  compactionEpoch: number;
   activeLeafId: string;
   activeBranchId: string;
   branches: ConversationBranchItem[];
@@ -44,12 +54,18 @@ export interface ChatState {
   cacheTelemetry: CacheTelemetry;
   conversations: ConversationItem[];
   usage: ContextUsageView | null;
+  actionPending: "handoff" | "compact" | null;
   ended: { reason: "done" | "cancelled" | "failed"; message?: string } | null;
 }
 
 export const emptyChat: ChatState = {
   scope: "",
   conversationId: "",
+  title: "",
+  archived: false,
+  loadedSkills: [],
+  handoffFrom: null,
+  compactionEpoch: 0,
   activeLeafId: "",
   activeBranchId: "",
   branches: [],
@@ -66,6 +82,7 @@ export const emptyChat: ChatState = {
   cacheTelemetry: EMPTY_CACHE_TELEMETRY,
   conversations: [],
   usage: null,
+  actionPending: null,
   ended: null,
 };
 

@@ -1,8 +1,9 @@
 import { formatTag } from "@zhizhang/core/paths";
-import { arr, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { arr, lit, obj, opt, str } from "@zhizhang/core/schema";
 import { BOOK_PACES, type BookPace } from "./pace.js";
 import type { WorkScale } from "../storage/work.js";
 
+export { BookActSchema, BookVolumeSchema, ChapterOutlineSchema } from "./plan-fields.js";
 export type { BookPace, WorkScale };
 
 export interface BookCardOutput {
@@ -40,6 +41,13 @@ export interface BookAct {
   goal: string;
   escalation?: string;
   climax?: string;
+  /** 幕纲承重墙（可选）：入局诱因、对手私利算盘、大场面具名小人物落点、幕初/幕末双端状态锁与按幕验收戳。 */
+  hookTrigger?: string;
+  antagonistAgenda?: string;
+  focalMinorCast?: string;
+  stateLockIn?: string;
+  stateLockOut?: string;
+  acceptedAt?: string;
   status?: ActStatus;
 }
 
@@ -126,50 +134,6 @@ export const BookFoundationSchema = obj(
         response: opt(str()),
       }),
     ),
-  },
-  { strict: false },
-);
-
-export const BookActSchema = obj(
-  {
-    id: opt(str({ min: 1, max: 60 })),
-    title: str({ min: 1 }),
-    startChapter: opt(int({ min: 1 })),
-    endChapter: opt(int({ min: 1 })),
-    goal: str({ min: 1 }),
-    escalation: opt(str()),
-    climax: opt(str()),
-    status: opt(lit("planned", "writing", "completed")),
-  },
-  { strict: false },
-);
-
-export const BookVolumeSchema = obj(
-  {
-    volume: int({ min: 1 }),
-    title: str({ min: 1 }),
-    summary: str({ min: 1 }),
-    startChapter: int({ min: 1 }),
-    endChapter: int({ min: 1 }),
-    entryCondition: opt(str()),
-    exitGoal: opt(str()),
-    acts: opt(arr(BookActSchema, { max: 20 })),
-  },
-  { strict: false },
-);
-
-export const ChapterOutlineSchema = obj(
-  {
-    position: int({ min: 1 }),
-    title: str({ min: 1 }),
-    synopsis: str({ min: 1 }),
-    conflict: str({ min: 1 }),
-    hook: str({ min: 1 }),
-    volume: opt(int({ min: 1 })),
-    actId: opt(str({ min: 1, max: 60 })),
-    emotionBeat: opt(str({ max: 120 })),
-    involvedEntities: opt(arr(str({ min: 1, max: 60 }), { max: 20 })),
-    payoffThreads: opt(arr(str({ min: 1, max: 120 }), { max: 12 })),
   },
   { strict: false },
 );

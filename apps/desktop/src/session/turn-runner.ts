@@ -104,7 +104,7 @@ async function invokeRound(
   signal: AbortSignal,
 ): Promise<AssistantTurnAnswer> {
   const { deps } = host;
-  const scope = host.keyOf(state.target);
+  const scope = `${host.keyOf(state.target)}#${state.conversation.id}`;
   const callOnce = () =>
     runAssistantRound({
       clock: deps.clock,
@@ -181,7 +181,11 @@ export async function runSessionTurn(
   const tools: ToolDefinition[] = [
     ...modeSpec.tools("lead", state.target),
     ...createUniversalTools(state.target.mode, {
-      onSkillLoaded: (skillId, title) => host.emit(state, { type: "skill_loaded", skillId, title }),
+      onSkillLoaded(skillId, title) {
+        const list = conv.loadedSkills ?? [];
+        if (!list.includes(skillId)) conv.loadedSkills = [...list, skillId];
+        host.emit(state, { type: "skill_loaded", skillId, title });
+      },
     }),
   ];
   const specs = toolSpecs(tools);
@@ -221,6 +225,7 @@ export async function runSessionTurn(
 
   const ctx: ToolCtx = {
     ...baseCtx,
+    sessionId: conv.id,
     ...(resolvedStylePack ? { stylePack: resolvedStylePack } : {}),
     signal,
     host: baseHost

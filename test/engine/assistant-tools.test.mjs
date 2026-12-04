@@ -90,6 +90,7 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
     const ctx = {
       workspaceRoot: base,
       readonly: false,
+      sessionId: "conv-v41-src",
       lock: locks,
       clock,
       skillRoots: { builtinDir: path.join(ROOT, "packages/fanqie/skills") },
@@ -160,16 +161,66 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
       (await desk.executeTool(byName("context_build"), { chapterId: "ch-001" }, ctx)).ok,
       true,
     );
-    assert.equal(
-      (
-        await desk.executeTool(
-          byName("quality_gate"),
-          { scope: "chapter", chapterId: "ch-001" },
-          ctx,
-        )
-      ).ok,
-      true,
+    const draftCtxRes = await desk.executeTool(
+      byName("context_build"),
+      { chapterId: "ch-001", purpose: "draft", renderText: true },
+      ctx,
     );
+    assert.equal(draftCtxRes.ok, true);
+    assert.equal(typeof draftCtxRes.prefixText, "string");
+    assert.equal(typeof draftCtxRes.suffixText, "string");
+
+    for (const scope of ["chapter", "seam", "panels", "profile_compare", "audit_refs"]) {
+      const qg = await desk.executeTool(
+        byName("quality_gate"),
+        { scope, chapterId: "ch-001" },
+        ctx,
+      );
+      assert.equal(qg.ok, true, `quality_gate scope=${scope} should succeed`);
+    }
+    const actGate = await desk.executeTool(
+      byName("quality_gate"),
+      { scope: "act", actId: "act-1" },
+      ctx,
+    );
+    assert.equal(actGate.ok, true);
+    assert.equal(actGate.acceptanceFourQuestions.length, 4);
+
+    // propose_mutation 支持 hot_state 与 voice_sample
+    const hotPropRes = await desk.executeTool(
+      byName("propose_mutation"),
+      {
+        kind: "bible.upsert",
+        bibleEntries: [
+          {
+            entryType: "hot_state",
+            asOfChapter: 1,
+            storyClock: "雨夜子时",
+            freezeFrame: "老码头铁门刚被推开",
+            presentCast: ["林川"],
+          },
+        ],
+      },
+      ctx,
+    );
+    assert.equal(hotPropRes.ok, true);
+    assert.equal(hotPropRes.proposal.kind, "fanqie.bible");
+
+    const voicePropRes = await desk.executeTool(
+      byName("propose_mutation"),
+      {
+        kind: "bible.upsert",
+        bibleEntries: [
+          {
+            entryType: "voice_sample",
+            sample: "林川推开门，雨气扑面而来，檐角铜铃轻晃。",
+          },
+        ],
+      },
+      ctx,
+    );
+    assert.equal(voicePropRes.ok, true);
+    assert.equal(voicePropRes.proposal.kind, "fanqie.bible");
 
     // patch_propose 精确校验原句，不改盘
     const badPatch = await desk.executeTool(
@@ -216,6 +267,34 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
     );
     assert.equal(stagedRes.ok, true);
     assert.equal(staged.length, 1);
+    const metaJson = JSON.parse(
+      await fs.readFile(
+        path.join(workPath, "candidates", "ch-001", `${stagedRes.candidateId}.meta.json`),
+        "utf8",
+      ),
+    );
+    assert.equal(metaJson.sourceConversationId, "conv-v41-src");
+
+    // 沙箱新章（ch-002 尚未落盘正式 chapters/）可直接经 quality_gate(scope="seam", candidateId) 验接缝
+    const stagedCh2 = await desk.executeTool(
+      byName("draft_stage"),
+      {
+        chapterId: "ch-002",
+        title: "第二章 雨夜",
+        body: "清晨的阳光洒在旧城路面。林川推开门，檐角铜铃在雨夜里轻轻摇晃。".repeat(3),
+      },
+      ctx,
+    );
+    assert.equal(stagedCh2.ok, true);
+    const candSeam = await desk.executeTool(
+      byName("quality_gate"),
+      { scope: "seam", chapterId: "ch-002", candidateId: stagedCh2.candidateId },
+      ctx,
+    );
+    assert.equal(candSeam.ok, true);
+    assert.equal(candSeam.prevChapterId, "ch-001");
+    assert.ok(candSeam.issues.some((i) => i.kind === "weather_opener"));
+
     assert.equal(
       await fs.readFile(path.join(workPath, "chapters", "ch-001.md"), "utf8"),
       officialBefore,

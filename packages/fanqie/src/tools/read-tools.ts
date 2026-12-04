@@ -13,6 +13,7 @@ import { clipText } from "@zhizhang/core/text";
 import { defineTool, type Role, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { createBibleStore } from "../bible/store.js";
 import { traceEntityTimeline } from "../bible/trace.js";
+import { hotStateAsOf } from "../bible/view.js";
 import { listCandidates, readCandidate } from "../commands/candidate.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
 import {
@@ -337,6 +338,8 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
         threads: view.threads,
         knowledge: view.knowledge,
         rollups: view.rollups ?? [],
+        hotState: hotStateAsOf(all, pos) ?? null,
+        voiceSamplesCount: all.style.voiceSamples.length,
         pendingCount: all.pending.length,
       };
     },

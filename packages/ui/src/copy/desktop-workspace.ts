@@ -74,6 +74,8 @@ export const DESKTOP_WORKSPACE_COPY = {
       knowledge: "知情",
       chapter: "章节记录",
       rollup: "阶段记忆",
+      hot_state: "热态账",
+      voice_sample: "品味样段",
     },
   },
   agent: {
@@ -81,6 +83,23 @@ export const DESKTOP_WORKSPACE_COPY = {
     conversations: "对话",
     untitled: "新对话",
     newConversation: "新对话",
+    handoffConversation: "沉淀交接并开新会话",
+    handoffConfirm:
+      "将提炼当前会话的锁定决定与活跃产物为交接胶囊，并开启一条干净的新会话。继续吗？",
+    handoffDone: "已生成交接胶囊并开启新会话",
+    deleteSession: "删除当前会话",
+    deleteSessionConfirm: "确定删除当前对话记录？此操作不可撤销。",
+    sessionBusySuffix: " · 运行中",
+    sessionKindTag: (kind?: string): string =>
+      ({
+        plan: "规划",
+        write: "起稿",
+        review: "审修",
+        ledger: "记账",
+        health: "体检",
+        dissect: "拆书",
+      })[kind ?? ""] ?? "",
+    compactionEpochBadge: (epoch: number) => `已整理 ×${epoch}`,
     context: "上下文占用",
     contextUsage: (percent: number) => `上下文 ${Math.round(percent)}%`,
     compact: "整理上下文",

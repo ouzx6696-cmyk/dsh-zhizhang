@@ -16,6 +16,7 @@ import {
   setCachedBible,
 } from "./cache.js";
 import {
+  BibleHotStateSchema,
   BibleOpSchema,
   ChaptersFileSchema,
   EntitiesFileSchema,
@@ -78,6 +79,8 @@ function serializeDataFile(bible: Bible, file: BibleDataFile): string {
   if (file === "threads.json") return JSON.stringify(bible.threads, null, 2);
   if (file === "knowledge.json") return JSON.stringify(bible.knowledge, null, 2);
   if (file === "rollups.json") return JSON.stringify(bible.rollups ?? [], null, 2);
+  if (file === "hot-state.json") return JSON.stringify(bible.hotState ?? null, null, 2);
+  if (file === "style.json") return JSON.stringify(bible.style, null, 2);
   return JSON.stringify(bible.chapters, null, 2);
 }
 
@@ -89,7 +92,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     const sig = await bibleDirSignature(dir);
     const cached = getCachedBible(dir, sig);
     if (cached) return cached;
-    const [entities, states, threads, knowledge, chapters, rollups, style, pending] =
+    const [entities, states, threads, knowledge, chapters, rollups, hotState, style, pending] =
       await Promise.all([
         readBibleFile(path.join(dir, "entities.json"), EntitiesFileSchema, EMPTY_BIBLE.entities),
         readBibleFile(path.join(dir, "states.json"), StatesFileSchema, EMPTY_BIBLE.states),
@@ -97,6 +100,11 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         readBibleFile(path.join(dir, "knowledge.json"), KnowledgeFileSchema, EMPTY_BIBLE.knowledge),
         readBibleFile(path.join(dir, "chapters.json"), ChaptersFileSchema, EMPTY_BIBLE.chapters),
         readBibleFile(path.join(dir, "rollups.json"), RollupsFileSchema, []),
+        readBibleFile(
+          path.join(dir, "hot-state.json"),
+          (v, at) => (v === null ? undefined : BibleHotStateSchema(v, at)),
+          undefined,
+        ),
         readBibleFile(path.join(dir, "style.json"), StyleContractSchema, EMPTY_BIBLE.style),
         readBibleFile(path.join(dir, "pending.json"), PendingFileSchema, EMPTY_BIBLE.pending),
       ]);
@@ -107,6 +115,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       knowledge,
       chapters,
       rollups,
+      ...(hotState ? { hotState } : {}),
       style,
       pending,
     };
@@ -327,6 +336,9 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       knowledge: KnowledgeFileSchema(nextBible.knowledge, "bible.knowledge"),
       chapters: ChaptersFileSchema(nextBible.chapters, "bible.chapters"),
       rollups: RollupsFileSchema(nextBible.rollups ?? [], "bible.rollups"),
+      ...(nextBible.hotState
+        ? { hotState: BibleHotStateSchema(nextBible.hotState, "bible.hotState") }
+        : {}),
       style: StyleContractSchema(nextBible.style, "bible.style"),
       pending: PendingFileSchema(nextBible.pending, "bible.pending"),
     };
@@ -350,6 +362,10 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         makeIntentWrite(
           path.join(dir, "rollups.json"),
           JSON.stringify(validated.rollups ?? [], null, 2),
+        ),
+        makeIntentWrite(
+          path.join(dir, "hot-state.json"),
+          JSON.stringify(validated.hotState ?? null, null, 2),
         ),
         makeIntentWrite(path.join(dir, "style.json"), JSON.stringify(validated.style, null, 2)),
         makeIntentWrite(path.join(dir, "pending.json"), JSON.stringify(validated.pending, null, 2)),

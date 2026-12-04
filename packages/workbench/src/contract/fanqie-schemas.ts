@@ -1,6 +1,10 @@
 import { arr, int, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
-import { BibleOpSchema } from "@zhizhang/fanqie/schemas";
+import {
+  BibleOpSchema,
+  BookVolumeInputSchema,
+  ChapterOutlineInputSchema,
+} from "@zhizhang/fanqie/schemas";
 import { WORK_SCALES } from "@zhizhang/fanqie/status";
 
 export const workGradeField = lit("economy", "standard", "premium");
@@ -19,49 +23,9 @@ export const provenanceField: Parser<Provenance> = obj({
 export const decisionField: Parser<"accept" | "reject" | { edit: BibleOp }> = (value, at = "$") =>
   value === "accept" || value === "reject" ? value : obj({ edit: bibleOpField })(value, at);
 
-const actInputField = obj(
-  {
-    id: opt(str({ min: 1, max: 60 })),
-    title: str({ min: 1, max: 200 }),
-    startChapter: opt(int({ min: 1 })),
-    endChapter: opt(int({ min: 1 })),
-    goal: str({ min: 1, max: 2000 }),
-    escalation: opt(str({ max: 2000 })),
-    climax: opt(str({ max: 2000 })),
-    status: opt(lit("planned", "writing", "completed")),
-  },
-  { strict: false },
-);
-
-export const volumeInputField = obj(
-  {
-    volume: int({ min: 1 }),
-    title: str({ min: 1, max: 200 }),
-    summary: str({ min: 1, max: 4000 }),
-    startChapter: int({ min: 1 }),
-    endChapter: int({ min: 1 }),
-    entryCondition: opt(str({ max: 1000 })),
-    exitGoal: opt(str({ max: 1000 })),
-    acts: opt(arr(actInputField, { max: 20 })),
-  },
-  { strict: false },
-);
-
-export const outlineInputField = obj(
-  {
-    position: int({ min: 1 }),
-    volume: opt(int({ min: 1 })),
-    actId: opt(str({ min: 1, max: 60 })),
-    title: str({ min: 1, max: 200 }),
-    synopsis: str({ min: 1, max: 4000 }),
-    conflict: str({ min: 1, max: 2000 }),
-    hook: str({ min: 1, max: 2000 }),
-    emotionBeat: opt(str({ max: 120 })),
-    involvedEntities: opt(arr(str({ min: 1, max: 60 }), { max: 20 })),
-    payoffThreads: opt(arr(str({ min: 1, max: 120 }), { max: 12 })),
-  },
-  { strict: false },
-);
+/** 卷/幕/章纲输入直接复用 @zhizhang/fanqie/schemas 单一真源，防止契约与领域字段漂移。 */
+export const volumeInputField = BookVolumeInputSchema;
+export const outlineInputField = ChapterOutlineInputSchema;
 
 export const writingBriefField = obj({
   goal: opt(str({ max: 600 })),

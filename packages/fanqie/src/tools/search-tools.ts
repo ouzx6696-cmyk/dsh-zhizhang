@@ -39,6 +39,10 @@ const WorkSearchArgs = obj({
 
 const ContextBuildArgs = obj({
   chapterId: desc(str({ min: 1 }), "目标章节 ID，例如 ch-003"),
+  purpose: desc(
+    opt(lit("draft", "review", "revise", "plan")),
+    "装包意图：draft(默认，L0-L2高信噪装包并屏蔽L3负面清单)/review/revise/plan",
+  ),
   note: desc(opt(str({ max: 2000 })), "可选写作要求"),
   continueFromExisting: desc(opt(bool), "是否半章断点续写"),
   previousCandidateId: desc(opt(str({ min: 1 })), "可选上一章候选 ID"),
@@ -149,28 +153,25 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
     async run(args: Infer<typeof ContextBuildArgs>, ctx: ToolCtx) {
       const libraryRoot =
         ctx.libraryRoot ?? (ctx.workspaceRoot ? path.join(ctx.workspaceRoot, "拆书库") : undefined);
+      const req = {
+        chapterId: args.chapterId,
+        purpose: args.purpose ?? ("draft" as const),
+        ...(args.note ? { note: args.note } : {}),
+        ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
+        ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
+      };
       if (!args.renderText) {
-        return previewChapterContext(
-          work,
-          {
-            chapterId: args.chapterId,
-            ...(args.note ? { note: args.note } : {}),
-            ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
-            ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
-          },
-          { lock: ctx.lock, libraryRoot, readonly: ctx.readonly },
-        );
+        return previewChapterContext(work, req, {
+          lock: ctx.lock,
+          libraryRoot,
+          readonly: ctx.readonly,
+        });
       }
-      const prepared = await assembleChapterContext(
-        work,
-        {
-          chapterId: args.chapterId,
-          ...(args.note ? { note: args.note } : {}),
-          ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
-          ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
-        },
-        { lock: ctx.lock, libraryRoot, readonly: ctx.readonly },
-      );
+      const prepared = await assembleChapterContext(work, req, {
+        lock: ctx.lock,
+        libraryRoot,
+        readonly: ctx.readonly,
+      });
       const rendered = renderContextPacket(prepared.packet);
       return {
         chapterId: args.chapterId,

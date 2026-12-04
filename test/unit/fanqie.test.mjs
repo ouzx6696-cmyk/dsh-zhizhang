@@ -1408,4 +1408,165 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
       assert.ok(docs.some((d) => d.chapter === "arc1-intro" && d.position === 1));
     });
   });
+
+  it("V4.1 热态真相源、品味样段上限(4)、跨章接缝/面板/风格指纹/参考超载纯TS诊断", async () => {
+    const fanqieMod = await importTs("packages/fanqie/src/index.ts");
+    const { commands, inspectSeam, tracePanels, compareStyleProfile, auditBookRefs } = fanqieMod;
+    await withTempDir("zz-v41-domain-", async (tmp) => {
+      const workPath = path.join(tmp, "热态测试");
+      const clock = createFakeClock();
+      const lock = createLockService(clock);
+      await commands.createWork(workPath, { id: "w-hot", title: "热态测试", grade: "standard" });
+      const body1 =
+        "沈砚推开铁门，风灯骤灭，铜铃在雨里剧烈晃动。他摸向腰间，半块残玉已冰冷发烫。\n\n【修为：5层】门外传来脚步声，三长两短。";
+      const body2 =
+        "细雨绵绵，清晨的薄雾笼罩着旧城路面。昨天沈砚推开铁门，风灯骤灭，铜铃在雨里剧烈晃动。\n\n【修为：3层】“你怎么回来了？”陈伯压低声音。";
+      await commands.saveChapter(workPath, {
+        chapterId: "ch-001",
+        title: "第一章 雨夜",
+        body: body1,
+      });
+      await commands.saveChapter(workPath, {
+        chapterId: "ch-002",
+        title: "第二章 返潮",
+        body: body2,
+      });
+
+      const store = createBibleStore(lock, clock);
+      const pendingItems = await store.propose(
+        workPath,
+        [
+          {
+            type: "hot_state.set",
+            hotState: {
+              asOfChapter: 2,
+              storyClock: "初秋寅时",
+              timeJumpWarning: "距离上章已过七日，严禁写昨天",
+              freezeFrame: "旧城码头茶棚，三长两短的脚步声正逼近门外",
+              presentCast: ["沈砚", "陈伯"],
+              awayCast: ["白羽"],
+              resourceLedger: [{ name: "残玉", value: "半块·发烫" }],
+              recentHookCadence: ["雨夜门外暗语脚步声"],
+              updatedAt: "2026-12-04T00:00:00Z",
+            },
+          },
+          { type: "style.voice_sample", sample: "风灯骤灭，铜铃在雨里剧烈晃动。" },
+          { type: "style.voice_sample", sample: "风灯骤灭，铜铃在雨里剧烈晃动。" },
+          { type: "style.voice_sample", sample: "雨点斜打在旧木门上，发出低沉闷响。" },
+          { type: "style.voice_sample", sample: "他没有回头，只把掌心的半枚铜钱攥得发白。" },
+          { type: "style.voice_sample", sample: "茶棚外雾气漫过石阶，铁链声由远及近。" },
+          { type: "style.voice_sample", sample: "陈伯吹熄油灯，黑暗瞬间吞没了整条长巷。" },
+        ],
+        { source: "ledger", at: "2026-12-04T00:00:00Z" },
+      );
+      await store.decideMany(
+        workPath,
+        pendingItems.map((p) => p.id),
+        "accept",
+      );
+      const bible = await store.read(workPath);
+      assert.equal(bible.hotState?.asOfChapter, 2);
+      assert.equal(bible.hotState?.storyClock, "初秋寅时");
+      assert.equal(bible.style.voiceSamples.length, 4, "品味样段自动去重并保留最近 4 条");
+      assert.equal(bible.style.voiceSamples[0], "陈伯吹熄油灯，黑暗瞬间吞没了整条长巷。");
+
+      const seamNoJump = inspectSeam({
+        prevChapterId: "ch-001",
+        currChapterId: "ch-002",
+        prevBody: body1,
+        currBody: body2,
+      });
+      assert.equal(seamNoJump.prevChapterId, "ch-001");
+      assert.ok(seamNoJump.issues.some((i) => i.kind === "weather_opener"));
+      assert.ok(seamNoJump.issues.some((i) => i.kind === "micro_rewind"));
+
+      const seamWithJump = inspectSeam({
+        prevChapterId: "ch-001",
+        currChapterId: "ch-002",
+        prevBody: body1,
+        currBody: body2,
+        timeJumpWarning: bible.hotState?.timeJumpWarning,
+      });
+      assert.ok(seamWithJump.issues.some((i) => i.kind === "time_jump_yesterday"));
+      assert.equal(
+        seamWithJump.issues.some((i) => i.kind === "weather_opener"),
+        false,
+      );
+
+      const panels = tracePanels([
+        { chapterId: "ch-001", position: 1, body: body1 },
+        { chapterId: "ch-002", position: 2, body: body2 },
+      ]);
+      assert.equal(panels.totalPanels, 2);
+      assert.equal(panels.monotonicAlerts.length, 1);
+      assert.equal(panels.monotonicAlerts[0].key, "修为");
+
+      const styleCmp = compareStyleProfile([body1], [body2]);
+      assert.equal(typeof styleCmp.recent.dialogueRatio, "number");
+      assert.ok(styleCmp.note.includes("X 光片"));
+
+      const refsOk = auditBookRefs({ maxChapterPosition: 2, bible, volumes: [], outlines: [] });
+      assert.equal(refsOk.ok, true);
+      const refsOverflow = auditBookRefs({
+        maxChapterPosition: 1,
+        bible,
+        volumes: [],
+        outlines: [],
+      });
+      assert.equal(refsOverflow.ok, false);
+      assert.ok(refsOverflow.issues.some((i) => i.source === "hot_state"));
+
+      // 单一真源 Schema 与时间片不变量回归
+      const { BIBLE_OP_TYPES } = await importTs("packages/fanqie/src/schemas.ts");
+      assert.equal(BIBLE_OP_TYPES.has("hot_state.set"), true);
+      assert.equal(BIBLE_OP_TYPES.has("style.voice_sample"), true);
+      const { parseCommandInput } = await importTs("packages/workbench/src/contract/index.ts");
+      const parsedPlan = parseCommandInput("fanqie.plan.save", {
+        work: workPath,
+        volumes: [
+          {
+            volume: 1,
+            title: "第一卷",
+            summary: "开篇卷",
+            startChapter: 1,
+            endChapter: 30,
+            acts: [
+              {
+                id: "act-1",
+                title: "第一幕",
+                startChapter: 1,
+                endChapter: 10,
+                goal: "揭开封条",
+                hookTrigger: "铁匣响铃",
+                antagonistAgenda: "县衙灭口",
+                focalMinorCast: "陈伯",
+                stateLockIn: "身负残玉",
+                stateLockOut: "逃出旧城",
+                acceptedAt: "2026-12-04T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      });
+      const savedAct = parsedPlan.volumes?.[0]?.acts?.[0];
+      assert.equal(savedAct?.hookTrigger, "铁匣响铃");
+      assert.equal(savedAct?.antagonistAgenda, "县衙灭口");
+      assert.equal(savedAct?.focalMinorCast, "陈伯");
+      assert.equal(savedAct?.stateLockIn, "身负残玉");
+      assert.equal(savedAct?.stateLockOut, "逃出旧城");
+      assert.equal(savedAct?.acceptedAt, "2026-12-04T00:00:00Z");
+
+      // 时间片过滤 & BibleStore.replace 清理旧 hot-state.json
+      const { hotStateAsOf, seamTimeJumpWarning } = await importTs(
+        "packages/fanqie/src/bible/index.ts",
+      );
+      assert.equal(hotStateAsOf(bible, 1), undefined);
+      assert.equal(hotStateAsOf(bible, 2)?.storyClock, "初秋寅时");
+      assert.equal(seamTimeJumpWarning(bible, 1), undefined);
+      assert.ok(seamTimeJumpWarning(bible, 2)?.includes("严禁写昨天"));
+      await store.replace(workPath, { ...bible, hotState: undefined }, { reason: "clear-hot" });
+      const afterClear = await store.read(workPath);
+      assert.equal(afterClear.hotState, undefined);
+    });
+  });
 });

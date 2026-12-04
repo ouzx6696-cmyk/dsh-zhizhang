@@ -65,9 +65,21 @@ async function buildFanqieDeltaSnapshot(
     listChapters(target.path, options).catch(() => []),
   ]);
   const rules = (bible?.style.rules ?? []).slice(0, 6).map((r) => `${r.condition}→${r.change}`);
+  const hot = bible?.hotState;
+  const hotSummary = hot
+    ? [
+        `热态账(截至第${hot.asOfChapter}章)：${hot.storyClock || "未记时"}`,
+        hot.freezeFrame ? `定格=${hot.freezeFrame.slice(0, 60)}` : "",
+        hot.presentCast.length ? `在场=${hot.presentCast.slice(0, 5).join("/")}` : "",
+        hot.timeJumpWarning ? `跨多日警示=${hot.timeJumpWarning}` : "",
+      ]
+        .filter(Boolean)
+        .join("｜")
+    : "";
   const summary = [
     `当前章节总数：${chapters.length}（已定稿 ${chapters.filter((c) => c.status === "final").length}）`,
-    `设定集实体 ${bible?.entities.length ?? 0} 条、伏笔 ${bible?.threads.length ?? 0} 条、待决 ${bible?.pending.length ?? 0} 条`,
+    `设定集实体 ${bible?.entities.length ?? 0} 条、伏笔 ${bible?.threads.length ?? 0} 条、待决 ${bible?.pending.length ?? 0} 条、品味样段 ${bible?.style.voiceSamples.length ?? 0} 段`,
+    hotSummary,
     meta?.settings.targetWords ? `每章目标字数：${meta.settings.targetWords}` : "",
     meta?.profile ? `当前风格包：${meta.profile}` : "",
     rules.length > 0 ? `生效个人风格规则：${rules.join("；")}` : "",

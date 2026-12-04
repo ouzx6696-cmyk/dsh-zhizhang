@@ -9,7 +9,7 @@ import { arr, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema"
 import type { BibleOp, Provenance } from "../bible/types.js";
 
 export const BibleEntryInput = obj({
-  entryType: lit("entity", "thread", "state", "knowledge", "rollup"),
+  entryType: lit("entity", "thread", "state", "knowledge", "rollup", "hot_state", "voice_sample"),
   id: opt(str({ min: 1, max: 60 })),
   entityKind: opt(lit("character", "item", "place", "faction", "rule", "term")),
   name: opt(str({ min: 1, max: 120 })),
@@ -41,6 +41,26 @@ export const BibleEntryInput = obj({
   endChapter: opt(int({ min: 1 })),
   keyTurns: opt(arr(str({ min: 1, max: 300 }), { max: 12 })),
   openThreads: opt(arr(str({ min: 1, max: 160 }), { max: 12 })),
+  asOfChapter: opt(int({ min: 0 })),
+  storyClock: opt(str({ max: 200 })),
+  timeJumpWarning: opt(str({ max: 200 })),
+  freezeFrame: opt(str({ max: 500 })),
+  presentCast: opt(arr(str({ min: 1, max: 80 }), { max: 16 })),
+  awayCast: opt(arr(str({ min: 1, max: 80 }), { max: 16 })),
+  resourceLedger: opt(
+    arr(
+      obj({
+        name: str({ min: 1, max: 80 }),
+        value: str({ max: 200 }),
+        rule: opt(str({ max: 200 })),
+      }),
+      {
+        max: 16,
+      },
+    ),
+  ),
+  recentHookCadence: opt(arr(str({ min: 1, max: 120 }), { max: 6 })),
+  sample: opt(str({ min: 10, max: 1200 })),
 });
 
 export type BibleEntryArgs = Infer<typeof BibleEntryInput>;
@@ -167,6 +187,40 @@ export function buildBibleOpsFromEntries(
         label: `阶段摘要 · ${title}`,
         value: `第${start}-${end}章：${summary.slice(0, 100)}`,
       });
+    } else if (entry.entryType === "hot_state") {
+      const asOfChapter = entry.asOfChapter ?? entry.endChapter ?? entry.since ?? 1;
+      const storyClock = (entry.storyClock ?? "").trim();
+      const freezeFrame = (entry.freezeFrame ?? entry.summary ?? "").trim();
+      if (!storyClock && !freezeFrame) {
+        throw new AppError("input.invalid", "热态账更新至少需提供 storyClock 或 freezeFrame");
+      }
+      ops.push({
+        type: "hot_state.set",
+        hotState: {
+          asOfChapter,
+          storyClock,
+          ...(entry.timeJumpWarning?.trim()
+            ? { timeJumpWarning: entry.timeJumpWarning.trim() }
+            : {}),
+          freezeFrame,
+          presentCast: entry.presentCast ?? [],
+          awayCast: entry.awayCast ?? [],
+          resourceLedger: entry.resourceLedger ?? [],
+          recentHookCadence: entry.recentHookCadence ?? [],
+          updatedAt: nowIso,
+        },
+      });
+      fields.push({
+        label: `热态账 · 截至第${asOfChapter}章`,
+        value: [storyClock, freezeFrame].filter(Boolean).join("｜").slice(0, 120),
+      });
+    } else if (entry.entryType === "voice_sample") {
+      const sample = (entry.sample ?? entry.summary ?? "").trim().slice(0, 1200);
+      if (sample.length < 10) {
+        throw new AppError("input.invalid", "品味样段至少需 10 字原文", { field: "sample" });
+      }
+      ops.push({ type: "style.voice_sample", sample });
+      fields.push({ label: "原生品味样段", value: sample.slice(0, 100) });
     } else {
       const entity = (entry.entityId ?? entry.name ?? "").trim();
       const field = (entry.field ?? "").trim();

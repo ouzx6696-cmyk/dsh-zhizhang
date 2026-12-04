@@ -21,6 +21,7 @@ export interface StageCandidateInput {
   review?: ReviewResult;
   derivedFrom?: DerivedFrom;
   baselineWords?: number;
+  sourceConversationId?: string;
 }
 
 export interface StagedCandidateResult {
@@ -85,6 +86,9 @@ export async function stageCandidateDraft(
           ...(input.routeSummary ? { routeSummary: input.routeSummary } : {}),
           ...(input.isPrimary !== undefined ? { isPrimary: input.isPrimary } : {}),
           ...(input.derivedFrom ? { derivedFrom: input.derivedFrom } : {}),
+          ...(input.sourceConversationId
+            ? { sourceConversationId: input.sourceConversationId }
+            : {}),
           createdAt: clock.iso(),
         },
         null,

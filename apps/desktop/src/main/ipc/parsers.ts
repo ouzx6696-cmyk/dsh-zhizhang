@@ -7,7 +7,15 @@ import {
   parseModelsInput,
   parseSettingsPatch,
 } from "../../shared/settings.js";
-import type { Focus, RecoverAction, SessionSend, Target } from "../../shared/views.js";
+import type {
+  ConversationManageAction,
+  Focus,
+  RecoverAction,
+  SessionHandoffOptions,
+  SessionNewOptions,
+  SessionSend,
+  Target,
+} from "../../shared/views.js";
 import { isWorkbenchCommand } from "../commands.js";
 
 const mode = lit("fanqie", "toutiao");
@@ -42,11 +50,66 @@ const focus: Parser<Focus> = obj({
   mentions: opt(arr(contextMention, { max: 12 })),
 });
 
+const conversationKind = lit("general", "plan", "write", "review", "ledger", "health", "dissect");
+
+const scopeRef = obj({
+  volume: opt(int({ min: 1, max: 200 })),
+  actId: opt(str({ min: 1, max: 80 })),
+  chapterId: opt(str({ min: 1, max: 80 })),
+  articleId: opt(str({ min: 1, max: 80 })),
+});
+
 const sessionSend: Parser<SessionSend> = obj({
   text: str({ min: 1, max: 40000 }),
+  conversationId: opt(str({ min: 1, max: 80 })),
   focus: opt(focus),
   skillCommand: opt(str({ min: 1, max: 80 })),
 });
+
+const sessionNewOptions: Parser<SessionNewOptions> = obj({
+  title: opt(str({ max: 120 })),
+  kind: opt(conversationKind),
+  scopeRef: opt(scopeRef),
+  handoffFrom: opt(
+    obj({
+      fromConversationId: str({ min: 1, max: 80 }),
+      summary: str({ min: 1, max: 1200 }),
+      at: str({ min: 1, max: 80 }),
+    }),
+  ),
+});
+
+const sessionManageAction: Parser<ConversationManageAction> = (value, at = "$") => {
+  const head = obj({ action: lit("rename", "archive", "delete") }, { strict: false })(value, at);
+  if (head.action === "rename") {
+    return obj({
+      action: lit("rename"),
+      conversationId: str({ min: 1, max: 80 }),
+      title: str({ min: 1, max: 120 }),
+    })(value, at);
+  }
+  if (head.action === "archive") {
+    return obj({
+      action: lit("archive"),
+      conversationId: str({ min: 1, max: 80 }),
+      archived: bool,
+    })(value, at);
+  }
+  return obj({
+    action: lit("delete"),
+    conversationId: str({ min: 1, max: 80 }),
+  })(value, at);
+};
+
+const sessionHandoffOptions: Parser<SessionHandoffOptions> = obj({
+  conversationId: opt(str({ min: 1, max: 80 })),
+  title: opt(str({ max: 120 })),
+  kind: opt(conversationKind),
+  scopeRef: opt(scopeRef),
+  instructions: opt(str({ max: 2000 })),
+});
+
+const optionalConversationOpt = obj({ conversationId: opt(str({ min: 1, max: 80 })) });
 
 const draftConnection = ConnectionInputSchema;
 
@@ -86,6 +149,14 @@ const two =
     return [pa(args[0], "$args[0]"), pb(args[1], "$args[1]")];
   };
 
+const oneOrTwo =
+  <A, B>(pa: Parser<A>, pb: Parser<B>) =>
+  (args: unknown[]): [A, B?] => {
+    if (args.length > 2) throw new AppError("ipc.invalid_args", "参数数量过多");
+    if (args.length < 2 || args[1] === undefined) return [pa(args[0], "$args[0]")];
+    return [pa(args[0], "$args[0]"), pb(args[1], "$args[1]")];
+  };
+
 export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> } = {
   "workbench.call": one(workbenchCall),
   "session.view": two(
@@ -98,16 +169,31 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
     }),
   ),
   "session.send": two(target, sessionSend),
-  "session.steer": two(target, obj({ text: str({ min: 1, max: 8000 }) })),
+  "session.steer": two(
+    target,
+    obj({ text: str({ min: 1, max: 8000 }), conversationId: opt(str({ min: 1, max: 80 })) }),
+  ),
   "session.fork": two(
     target,
-    obj({ fromMessageId: str({ min: 1, max: 80 }), label: opt(str({ max: 60 })) }),
+    obj({
+      fromMessageId: str({ min: 1, max: 80 }),
+      label: opt(str({ max: 60 })),
+      conversationId: opt(str({ min: 1, max: 80 })),
+    }),
   ),
-  "session.stop": one(target),
+  "session.stop": oneOrTwo(target, optionalConversationOpt),
   "session.list": one(target),
-  "session.new": one(target),
-  "session.usage": one(target),
-  "session.compact": two(target, obj({ instructions: opt(str({ max: 4000 })) })),
+  "session.new": oneOrTwo(target, sessionNewOptions),
+  "session.manage": two(target, sessionManageAction),
+  "session.handoff": oneOrTwo(target, sessionHandoffOptions),
+  "session.usage": oneOrTwo(target, optionalConversationOpt),
+  "session.compact": two(
+    target,
+    obj({
+      instructions: opt(str({ max: 4000 })),
+      conversationId: opt(str({ min: 1, max: 80 })),
+    }),
+  ),
   "session.running": none,
   "settings.get": none,
   "settings.save": one(parseSettingsPatch),

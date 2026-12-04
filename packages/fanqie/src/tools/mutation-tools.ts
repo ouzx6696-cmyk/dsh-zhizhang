@@ -32,7 +32,7 @@ const ProposeMutationArgs = obj({
   title: desc(opt(str({ min: 1, max: 120 })), "提案标题，可省略自动生成"),
   bibleEntries: desc(
     opt(arr(BibleEntryInput, { max: 20 })),
-    "kind=bible.upsert 时的批量设定集条目（entity/thread/state/knowledge/rollup）",
+    "kind=bible.upsert 时的批量设定集条目（entity/thread/state/knowledge/rollup/hot_state/voice_sample）",
   ),
   outlines: desc(opt(arr(ChapterOutlineSchema, { max: 30 })), "kind=outline.upsert 时的批量章纲"),
   chapterId: desc(

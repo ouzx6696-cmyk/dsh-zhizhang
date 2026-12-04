@@ -27,21 +27,23 @@ function createStreamBuffer() {
   let frame = 0;
   let pendingText = "";
   let pendingThinking = "";
-  let scope = "";
-  const schedule = (nextScope: string) => {
-    if (nextScope !== scope) {
+  let streamKey = "";
+  const schedule = (nextKey: string) => {
+    if (nextKey !== streamKey) {
       pendingText = "";
       pendingThinking = "";
-      scope = nextScope;
+      streamKey = nextKey;
     }
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       const text = pendingText;
       const thinking = pendingThinking;
+      const key = streamKey;
       pendingText = "";
       pendingThinking = "";
-      if (chatStore.get().scope === scope) {
+      const current = chatStore.get();
+      if (`${current.scope}#${current.conversationId}` === key) {
         chatStore.set((chat) => ({
           ...(text ? { stream: chat.stream + text } : {}),
           ...(thinking ? { thinkingStream: chat.thinkingStream + thinking } : {}),
@@ -50,12 +52,12 @@ function createStreamBuffer() {
     });
   };
   return {
-    pushText(nextScope: string, delta: string) {
-      schedule(nextScope);
+    pushText(nextKey: string, delta: string) {
+      schedule(nextKey);
       pendingText += delta;
     },
-    pushThinking(nextScope: string, delta: string) {
-      schedule(nextScope);
+    pushThinking(nextKey: string, delta: string) {
+      schedule(nextKey);
       pendingThinking += delta;
     },
     clear() {
@@ -63,8 +65,17 @@ function createStreamBuffer() {
       frame = 0;
       pendingText = "";
       pendingThinking = "";
+      streamKey = "";
     },
   };
+}
+
+function updateBackgroundBusy(conversationId: string, busy: boolean): void {
+  chatStore.set((current) => ({
+    conversations: current.conversations.map((item) =>
+      item.id === conversationId ? { ...item, ...(busy ? { busy: true } : { busy: false }) } : item,
+    ),
+  }));
 }
 
 function handleSession(
@@ -74,20 +85,28 @@ function handleSession(
   stream: ReturnType<typeof createStreamBuffer>,
 ) {
   const chat = chatStore.get();
-  if (chat.conversationId && chat.conversationId !== conversationId) return;
+  if (chat.conversationId && chat.conversationId !== conversationId) {
+    if (event.type === "busy") updateBackgroundBusy(conversationId, event.busy);
+    else if (event.type === "end") updateBackgroundBusy(conversationId, false);
+    return;
+  }
   if (!chat.conversationId && !chat.busy) return;
+  const streamKey = `${scope}#${conversationId}`;
   switch (event.type) {
     case "busy":
-      chatStore.set({
+      chatStore.set((current) => ({
         busy: event.busy,
         ...(event.busy ? { ended: null, liveSkills: [], liveArtifacts: [] } : {}),
-      });
+        conversations: current.conversations.map((item) =>
+          item.id === conversationId ? { ...item, busy: event.busy } : item,
+        ),
+      }));
       return;
     case "text_delta":
-      stream.pushText(scope, event.delta);
+      stream.pushText(streamKey, event.delta);
       return;
     case "thinking_delta":
-      stream.pushThinking(scope, event.delta);
+      stream.pushThinking(streamKey, event.delta);
       return;
     case "stream_reset":
       stream.clear();
@@ -172,7 +191,7 @@ function handleSession(
       return;
     case "end":
       stream.clear();
-      chatStore.set({
+      chatStore.set((current) => ({
         busy: false,
         stream: "",
         thinkingStream: "",
@@ -182,7 +201,10 @@ function handleSession(
           reason: event.reason,
           ...(event.error ? { message: ERROR_COPY[event.error.code] } : {}),
         },
-      });
+        conversations: current.conversations.map((item) =>
+          item.id === conversationId ? { ...item, busy: false } : item,
+        ),
+      }));
       if (event.error)
         notify({ tone: "danger", text: ERROR_COPY[event.error.code], detail: event.error.message });
       return;

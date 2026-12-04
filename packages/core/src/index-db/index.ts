@@ -7,4 +7,9 @@ export {
   type ChapterIndexRow,
   type ParsedChapterIndexInput,
 } from "./workspace-index.js";
-export { syncSessionsInDir, upsertSessionMeta, type IndexedSessionMeta } from "./state-index.js";
+export {
+  deleteSessionMeta,
+  syncSessionsInDir,
+  upsertSessionMeta,
+  type IndexedSessionMeta,
+} from "./state-index.js";

@@ -73,6 +73,7 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
           ...(args.routeLabel ? { routeLabel: args.routeLabel } : {}),
           ...(args.routeSummary ? { routeSummary: args.routeSummary } : {}),
           ...(args.isPrimary !== undefined ? { isPrimary: args.isPrimary } : {}),
+          ...(ctx.sessionId ? { sourceConversationId: ctx.sessionId } : {}),
         },
         ctx.lock,
         clock,

@@ -10,6 +10,7 @@ const BIBLE_SIGNATURE_FILES = [
   "knowledge.json",
   "chapters.json",
   "rollups.json",
+  "hot-state.json",
   "style.json",
   "pending.json",
 ] as const;

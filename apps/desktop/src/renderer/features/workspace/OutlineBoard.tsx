@@ -119,7 +119,12 @@ export function OutlineBoard({
     }
   };
 
-  const rollActOutline = async (volume: number, actId?: string) => {
+  const dispatchActPrompt = async (
+    busyKey: string,
+    prompt: string,
+    skill: string,
+    doneText: string,
+  ) => {
     if (!modelReady(desktopStore.get().settings)) {
       notify({ tone: "warning", text: C.agent.noModel });
       return;
@@ -128,20 +133,33 @@ export function OutlineBoard({
       notify({ tone: "info", text: C.agent.busyGuard });
       return;
     }
-    setBusy(`roll-${actId ?? volume}`);
+    setBusy(busyKey);
     try {
       openDock();
-      await sendMessage(
-        `请使用 /plan-outline 为第 ${volume} 卷${actId ? `（幕 ${actId}）` : ""} 滚动生成接下来 5 章章纲草案。`,
-        "plan-outline",
-      );
-      notify({ tone: "success", text: C.outlineBoard.rollStarted });
+      await sendMessage(prompt, skill);
+      notify({ tone: "success", text: doneText });
     } catch (err) {
       notifyError(err);
     } finally {
       setBusy("");
     }
   };
+
+  const rollActOutline = (volume: number, actId?: string) =>
+    dispatchActPrompt(
+      `roll-${actId ?? volume}`,
+      `请使用 /plan-outline 为第 ${volume} 卷${actId ? `（幕 ${actId}）` : ""} 滚动生成接下来 5 章章纲草案。`,
+      "plan-outline",
+      C.outlineBoard.rollStarted,
+    );
+
+  const acceptAct = (volume: number, act: WorkPlanView["volumes"][number]["acts"][number]) =>
+    dispatchActPrompt(
+      `accept-${act.id}`,
+      C.outlineBoard.actAcceptPrompt(volume, act.id, act.title, act.startChapter, act.endChapter),
+      "review-chapter",
+      C.outlineBoard.actAcceptStarted,
+    );
 
   const nextVolumeNum = (plan.volumes.at(-1)?.volume ?? 0) + 1;
   const nextOutlinePos =
@@ -150,33 +168,24 @@ export function OutlineBoard({
       chapters.reduce((m, c) => Math.max(m, c.position), 0),
     ) + 1;
 
+  const stats = [
+    { id: "board-volumes", label: C.outlineBoard.statVolumes, val: plan.volumes.length },
+    { id: "board-acts", label: C.outlineBoard.statActs, val: actsTotal },
+    { id: "board-outlines", label: C.outlineBoard.statOutlines, val: plan.outlines.length },
+    { id: "board-chapters", label: C.fanqie.statChapters, val: chapters.length },
+    { id: "board-final", label: C.fanqie.statFinal, val: finals },
+    { id: "board-words", label: C.fanqie.statWords, val: words.toLocaleString("zh-CN") },
+  ];
+
   return (
     <section className="zz-board" data-testid="board" aria-label={C.topbar.viewBoard}>
       <header className="zz-board__stats">
-        <div className="zz-board__stat" data-testid="board-volumes">
-          <span>{C.outlineBoard.statVolumes}</span>
-          <strong className="zz-tabular">{plan.volumes.length}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-acts">
-          <span>{C.outlineBoard.statActs}</span>
-          <strong className="zz-tabular">{actsTotal}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-outlines">
-          <span>{C.outlineBoard.statOutlines}</span>
-          <strong className="zz-tabular">{plan.outlines.length}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-chapters">
-          <span>{C.fanqie.statChapters}</span>
-          <strong className="zz-tabular">{chapters.length}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-final">
-          <span>{C.fanqie.statFinal}</span>
-          <strong className="zz-tabular">{finals}</strong>
-        </div>
-        <div className="zz-board__stat" data-testid="board-words">
-          <span>{C.fanqie.statWords}</span>
-          <strong className="zz-tabular">{words.toLocaleString("zh-CN")}</strong>
-        </div>
+        {stats.map((s) => (
+          <div key={s.id} className="zz-board__stat" data-testid={s.id}>
+            <span>{s.label}</span>
+            <strong className="zz-tabular">{s.val}</strong>
+          </div>
+        ))}
       </header>
 
       <div className="zz-board__toolbar">
@@ -312,6 +321,7 @@ export function OutlineBoard({
           onOpenChapter={onOpen}
           onCreateFromOutline={(pos) => void createFromOutline(pos)}
           onRollAct={(vol, actId) => void rollActOutline(vol, actId)}
+          onAcceptAct={(vol, act) => void acceptAct(vol, act)}
           onReorderOutlines={(nextOutlines) => void persistPlan({ outlines: nextOutlines })}
         />
       )}
@@ -322,75 +332,65 @@ export function OutlineBoard({
           busy={busy === "save"}
           onClose={() => setEditing(null)}
           onSaveVolume={(nextVol) => {
-            const origVol = editing.kind === "volume" ? editing.value.volume : undefined;
-            if (
-              origVol !== nextVol.volume &&
-              plan.volumes.some((v) => v.volume === nextVol.volume)
-            ) {
+            const orig = editing.kind === "volume" ? editing.value.volume : undefined;
+            if (orig !== nextVol.volume && plan.volumes.some((v) => v.volume === nextVol.volume)) {
               notify({ tone: "warning", text: C.outlineBoard.positionConflict });
               return;
             }
-            const nextVolumes = (
-              origVol !== undefined && plan.volumes.some((v) => v.volume === origVol)
-                ? plan.volumes.map((v) => (v.volume === origVol ? nextVol : v))
-                : [...plan.volumes, nextVol]
-            ).sort((a, b) => a.volume - b.volume);
-            void persistPlan({ volumes: nextVolumes });
+            const next =
+              orig !== undefined && plan.volumes.some((v) => v.volume === orig)
+                ? plan.volumes.map((v) => (v.volume === orig ? nextVol : v))
+                : [...plan.volumes, nextVol];
+            void persistPlan({ volumes: next.sort((a, b) => a.volume - b.volume) });
           }}
           onSaveAct={(volumeNum, nextAct) => {
-            const nextVolumes = plan.volumes.map((v) => {
-              if (v.volume !== volumeNum) return v;
-              const exists = v.acts.some((a) => a.id === nextAct.id);
-              return {
-                ...v,
-                acts: exists
-                  ? v.acts.map((a) => (a.id === nextAct.id ? nextAct : a))
-                  : [...v.acts, nextAct],
-              };
-            });
+            const nextVolumes = plan.volumes.map((v) =>
+              v.volume !== volumeNum
+                ? v
+                : {
+                    ...v,
+                    acts: v.acts.some((a) => a.id === nextAct.id)
+                      ? v.acts.map((a) => (a.id === nextAct.id ? nextAct : a))
+                      : [...v.acts, nextAct],
+                  },
+            );
             void persistPlan({ volumes: nextVolumes });
           }}
           onSaveChapter={(nextChapter) => {
-            const origPos = editing.kind === "chapter" ? editing.value.position : undefined;
+            const orig = editing.kind === "chapter" ? editing.value.position : undefined;
             if (
-              origPos !== nextChapter.position &&
+              orig !== nextChapter.position &&
               plan.outlines.some((o) => o.position === nextChapter.position)
             ) {
               notify({ tone: "warning", text: C.outlineBoard.positionConflict });
               return;
             }
-            const nextOutlines = (
-              origPos !== undefined && plan.outlines.some((o) => o.position === origPos)
-                ? plan.outlines.map((o) => (o.position === origPos ? nextChapter : o))
-                : [...plan.outlines, nextChapter]
-            ).sort((a, b) => a.position - b.position);
-            void persistPlan({ outlines: nextOutlines });
+            const next =
+              orig !== undefined && plan.outlines.some((o) => o.position === orig)
+                ? plan.outlines.map((o) => (o.position === orig ? nextChapter : o))
+                : [...plan.outlines, nextChapter];
+            void persistPlan({ outlines: next.sort((a, b) => a.position - b.position) });
           }}
           onDelete={() => {
-            if (editing.kind === "volume") {
-              const volNum = editing.value.volume;
-              void askConfirm(C.outlineBoard.deleteConfirm).then((ok) => {
-                if (!ok) return;
-                void persistPlan({
-                  volumes: plan.volumes.filter((v) => v.volume !== volNum),
-                });
-              });
-            } else if (editing.kind === "act") {
-              const volNum = editing.volume;
-              const actId = editing.value.id;
-              void askConfirm(C.outlineBoard.deleteConfirm).then((ok) => {
-                if (!ok) return;
-                void persistPlan({
-                  volumes: plan.volumes.map((v) =>
-                    v.volume === volNum ? { ...v, acts: v.acts.filter((a) => a.id !== actId) } : v,
-                  ),
-                });
-              });
-            } else {
+            if (editing.kind === "chapter") {
               void persistPlan({
                 outlines: plan.outlines.filter((o) => o.position !== editing.value.position),
               });
+              return;
             }
+            void askConfirm(C.outlineBoard.deleteConfirm).then((ok) => {
+              if (!ok) return;
+              void persistPlan({
+                volumes:
+                  editing.kind === "volume"
+                    ? plan.volumes.filter((v) => v.volume !== editing.value.volume)
+                    : plan.volumes.map((v) =>
+                        v.volume === editing.volume
+                          ? { ...v, acts: v.acts.filter((a) => a.id !== editing.value.id) }
+                          : v,
+                      ),
+              });
+            });
           }}
         />
       ) : null}

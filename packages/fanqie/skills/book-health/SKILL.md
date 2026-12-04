@@ -1,19 +1,26 @@
 ---
 id: book-health
-name: 全书体检与接缝巡检
+name: 全书体检、阶段回检与接缝巡检
 command: health
-description: 跨章节扫描机械质检指标、伏笔到期风险、设定状态冲突与相邻章/跨卷接缝断层，输出可执行修复清单。
+description: 执行跨章机械质检、相邻章接缝直连(seam)、面板数值单调性(panels)、溢出引用审计(audit_refs)与 30/80/150 章实读优先的文风 X 光片回检。
 mode: fanqie
-when: 连载推进每 5–10 章、跨卷前或感觉节奏松散/伏笔遗忘时使用。
+when: 连载推进每 5–10 章、跨幕/跨卷前，或到达 30/80/150 章里程碑回检文风漂移与伏笔遗忘时使用。
 defaultSubagent: researcher
 references:
   - continuity.md
   - platform.md
 ---
 
-# 全书体检与接缝巡检
+# 全书体检、阶段回检与接缝巡检
 
-## 体检流程
-1. 派发 `subagent_run(kind: "researcher")` 批量调用 `quality_gate`（范围巡检）与 `bible_query(scope: "audit")`，汇总统计均字数、对话占比趋势、感叹号异常章、硬伤残留章、到期未兑现伏笔与状态冲突。
-2. 抽检跨卷/相邻章尾首衔接（`chapter_read` 读取章末与次章开头），识别时间差错位、情绪断档或未收口悬念。
-3. 按严重度（硬伤 > 伏笔逾期 > 接缝断层 > 节奏漂移）输出精炼体检报告，并主动给出下一步可执行的 `/revise` 或 `/plan-outline` 修复建议。
+## 体检与 30/80/150 章回检协议（实读为主，X 光片为辅）
+1. **确定性机械与连续性扫描**：派发 `subagent_run(kind: "researcher")` 依次调用：
+   - `quality_gate(scope: "range")`：硬伤残留、残废标点、字数与对话指标；
+   - `quality_gate(scope: "panels")`：按章序核查 `【…】` 面板与熟练度/等级单调守恒，拦截并发子状态倒退；
+   - `quality_gate(scope: "audit_refs")`：单点清查热态账、伏笔、阶段摘要与大纲中的溢出旧章号或重复章号；
+   - `bible_query(scope: "audit")`：核查到期未兑现伏笔、状态时间窗重叠与知情越界。
+2. **接缝直连巡检**：对跨幕与近期相邻章调用 `quality_gate(scope: "seam")`，排查微倒带、非跨多日章首报时天气模板与跨多日误用"昨天"。
+3. **30 / 80 / 150 章里程碑回检（绝不为凑统计数字改稿）**：
+   - 先像真实读者一样通读最近一幕，对照本书 L0 原生品味样段评估现场鲜活度；
+   - 再按需调用 `quality_gate(scope: "profile_compare")` 拍一次文风 X 光片（对照近期与早期基准的平均段长、光杆言说词密度与章长偏移），**仅在实读也确实发沉、滑向报告腔或合规反噬应试腔时才提出精修建议**。
+4. 按严重度（硬伤与数值倒退 > 溢出引用与伏笔逾期 > 接缝断层 > 节奏与文风漂移）输出可执行体检清单，并给出下一步 `/revise`、`/ledger` 或 `/plan-outline` 建议。

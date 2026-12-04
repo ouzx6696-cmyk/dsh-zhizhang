@@ -31,6 +31,7 @@ const CONTINUATION_ANCHOR_CHARS = 500;
 export interface ChapterContextRequest {
   chapterId: string;
   position?: number;
+  purpose?: "draft" | "review" | "revise" | "plan";
   grade?: "economy" | "standard" | "premium";
   note?: string;
   brief?: Partial<WritingBrief>;
@@ -99,6 +100,11 @@ function buildBookPlanContext(
       startChapter: act.startChapter,
       endChapter: act.endChapter,
       ...(act.climax ? { climax: act.climax } : {}),
+      ...(act.hookTrigger ? { hookTrigger: act.hookTrigger } : {}),
+      ...(act.antagonistAgenda ? { antagonistAgenda: act.antagonistAgenda } : {}),
+      ...(act.focalMinorCast ? { focalMinorCast: act.focalMinorCast } : {}),
+      ...(act.stateLockIn ? { stateLockIn: act.stateLockIn } : {}),
+      ...(act.stateLockOut ? { stateLockOut: act.stateLockOut } : {}),
       ...(actProgress ? { progressText: `第 ${actProgress.index}/${actProgress.total} 章` } : {}),
     },
     nextChapter: next && {
@@ -256,6 +262,7 @@ export async function assembleChapterContext(
   const { packet, diagnostics } = buildChapterContextWithDiagnostics({
     chapterId: req.chapterId,
     position,
+    ...(req.purpose ? { purpose: req.purpose } : {}),
     outlineText,
     outlineSource: resolvedPlan.outlineSource,
     authorNote: req.note,

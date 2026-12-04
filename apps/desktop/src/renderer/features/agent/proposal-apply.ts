@@ -4,6 +4,7 @@
  */
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
 import type { TechniqueCard } from "@zhizhang/fanqie/domain";
+import { BIBLE_OP_TYPES } from "@zhizhang/fanqie/schemas";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
 import { switchView } from "../../state/controller";
@@ -13,15 +14,6 @@ import { desktopStore } from "../../state/store";
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-const BIBLE_OP_TYPES = new Set([
-  "entity.upsert",
-  "state.add",
-  "thread.upsert",
-  "knowledge.set",
-  "chapter.record",
-  "rollup.upsert",
-]);
 
 function isBibleOp(value: unknown): value is BibleOp {
   return isRecord(value) && typeof value.type === "string" && BIBLE_OP_TYPES.has(value.type);

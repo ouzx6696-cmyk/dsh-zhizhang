@@ -50,12 +50,14 @@
 
 .zz-context {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--zz-space-2);
 }
 
 .zz-context__rail {
   flex: 1;
+  min-width: 48px;
   height: 3px;
   overflow: hidden;
   border-radius: var(--zz-radius-pill);

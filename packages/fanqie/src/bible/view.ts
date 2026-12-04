@@ -1,5 +1,6 @@
 import type {
   Bible,
+  BibleHotState,
   BibleOp,
   BibleView,
   Entity,
@@ -11,13 +12,33 @@ import type {
   Thread,
 } from "./types.js";
 
+/** 单一时间片热态读取：仅返回截至目标章（asOfChapter <= position）有效的动态热态账，杜绝未来信息泄露。 */
+export function hotStateAsOf(
+  bible: Pick<Bible, "hotState"> | undefined,
+  position: number,
+): BibleHotState | undefined {
+  const hot = bible?.hotState;
+  return hot && hot.asOfChapter <= position ? hot : undefined;
+}
+
+/** 精确接缝跨多日跳跃警示：仅当热态账恰好记录在上一章（asOfChapter === prevPosition）时生效，避免整幕误污染。 */
+export function seamTimeJumpWarning(
+  bible: Pick<Bible, "hotState"> | undefined,
+  prevPosition: number,
+): string | undefined {
+  const hot = bible?.hotState;
+  return hot && hot.asOfChapter === prevPosition ? hot.timeJumpWarning : undefined;
+}
+
 export type BibleDataFile =
   | "entities.json"
   | "states.json"
   | "threads.json"
   | "knowledge.json"
   | "chapters.json"
-  | "rollups.json";
+  | "rollups.json"
+  | "hot-state.json"
+  | "style.json";
 
 export function mergeUniqueStrings(base: readonly string[], extra: readonly string[]): string[] {
   return [...new Set([...base, ...extra].map((item) => item.trim()).filter(Boolean))];
@@ -349,6 +370,20 @@ export function applyBibleOp(
     list.sort((a, b) => a.startChapter - b.startChapter || a.endChapter - b.endChapter);
     bible.rollups = list;
     return "rollups.json";
+  }
+
+  if (op.type === "hot_state.set") {
+    bible.hotState = { ...op.hotState };
+    return "hot-state.json";
+  }
+
+  if (op.type === "style.voice_sample") {
+    const clean = op.sample.trim();
+    if (clean) {
+      const next = [clean, ...(bible.style.voiceSamples ?? []).filter((s) => s.trim() !== clean)];
+      bible.style = { ...bible.style, voiceSamples: next.slice(0, 4) };
+    }
+    return "style.json";
   }
 
   const idx = bible.chapters.findIndex((c) => c.chapter === op.record.chapter);

@@ -1,6 +1,7 @@
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock } from "@zhizhang/core/agent";
 import type { Bible, BibleView, EntityHit } from "../bible/types.js";
+import { hotStateAsOf } from "../bible/view.js";
 import { PACE_LABELS } from "../domain/pace.js";
 import {
   fitItemsByBudget,
@@ -15,9 +16,12 @@ import {
 import { selectL3Knowledge, selectL3Threads } from "./l3-rank.js";
 import type { EarlyChapterDoc } from "./retrieval.js";
 
+export type ContextPurpose = "draft" | "review" | "revise" | "plan";
+
 export interface ChapterContextInput {
   chapterId: string;
   position: number;
+  purpose?: ContextPurpose;
   outlineText: string;
   outlineSource?: "chapter-override" | "book-outline" | "none";
   authorNote?: string;
@@ -99,13 +103,20 @@ export function buildStaticCoreText(input: ChapterContextInput): string {
       `个人规则：\n${(style.rules ?? []).map((r) => `- ${r.condition} -> ${r.change}`).join("\n")}`,
     );
   }
+  if ((style?.conversionLocks ?? []).length > 0) {
+    styleLines.push(
+      `唯一数值/换算锁：\n${(style.conversionLocks ?? []).map((c) => `- ${c}`).join("\n")}`,
+    );
+  }
   const samples = (style?.voiceSamples ?? [])
     .map((s) => s.trim())
     .filter(Boolean)
-    .slice(0, 2)
-    .map((s) => (s.length > 180 ? `${s.slice(0, 180)}…` : s));
+    .slice(0, 4)
+    .map((s) => (s.length > 320 ? `${s.slice(0, 320)}…` : s));
   if (samples.length > 0) {
-    styleLines.push(`文风样句（学习语感，不照搬）：\n${samples.map((s) => `> ${s}`).join("\n")}`);
+    styleLines.push(
+      `本书黄金原生品味样段（校准活人语感，不照搬）：\n${samples.map((s) => `> ${s}`).join("\n")}`,
+    );
   }
   if (styleLines.length > 0) sections.push(`【叙事风格与文风锚点】\n${styleLines.join("\n")}`);
   return sections.join("\n\n");
@@ -119,16 +130,26 @@ export function buildPlanArcBlock(
   const vol = input.bookPlan?.currentVolume;
   const act = input.bookPlan?.currentAct;
   const arcLines: string[] = [];
-  if (vol) {
+  if (vol && (input.purpose !== "draft" || !act)) {
     arcLines.push(`当前卷：第${vol.volume}卷「${vol.title}」——${vol.summary}`);
     if (vol.entryCondition) arcLines.push(`- 卷入口：${vol.entryCondition}`);
     if (vol.exitGoal) arcLines.push(`- 卷终目标：${vol.exitGoal}`);
+  } else if (vol) {
+    arcLines.push(`当前卷：第${vol.volume}卷「${vol.title}」`);
   }
   if (act) {
     arcLines.push(
-      `当前幕：「${act.title}」第${act.startChapter}-${act.endChapter}章：${act.summary}`,
+      `当前幕承重墙：「${act.title}」第${act.startChapter}-${act.endChapter}章：${act.summary}`,
     );
+    if (act.hookTrigger) arcLines.push(`- 入局诱因：${act.hookTrigger}`);
+    if (act.antagonistAgenda) arcLines.push(`- 对手私利算盘：${act.antagonistAgenda}`);
+    if (act.focalMinorCast) arcLines.push(`- 具名小人物落点：${act.focalMinorCast}`);
     if (act.climax) arcLines.push(`- 本幕高潮目标：${act.climax}`);
+    if (act.stateLockIn || act.stateLockOut) {
+      arcLines.push(
+        `- 双端状态锁：幕初「${act.stateLockIn || "承接上幕"}」→ 幕末「${act.stateLockOut || "待锁"}」`,
+      );
+    }
   }
   if (arcLines.length > 0) {
     const arcText = `【卷/幕结构坐标】\n${arcLines.join("\n")}`;
@@ -197,16 +218,38 @@ export function buildL0TaskBlock(input: ChapterContextInput): ContextBlock {
       `必须保留原句：\n${input.brief.mustKeepQuotes.map((q) => `「${q}」`).join("\n")}`,
     );
   }
-  if (input.brief?.avoidPatterns?.length) {
+  if (input.brief?.avoidPatterns?.length && input.purpose !== "draft") {
     briefParts.push(`本轮规避：${input.brief.avoidPatterns.join("；")}`);
   }
   const briefBlock = briefParts.length ? `\n\n【写作任务单】\n${briefParts.join("\n")}` : "";
+  const hot = hotStateAsOf(input.bible, input.position);
+  const hotLines: string[] = [];
+  if (hot) {
+    if (hot.storyClock) hotLines.push(`- 时刻天色：${hot.storyClock}`);
+    if (hot.timeJumpWarning) {
+      hotLines.push(`- 【跨多日跳跃警示】${hot.timeJumpWarning}（严禁误用"昨天/昨晚/前天"）`);
+    }
+    if (hot.freezeFrame) hotLines.push(`- 上章末定格帧：${hot.freezeFrame}`);
+    if (hot.presentCast.length) hotLines.push(`- 在场随行：${hot.presentCast.join("、")}`);
+    if (hot.awayCast.length) hotLines.push(`- 留守/异地（禁瞬移）：${hot.awayCast.join("、")}`);
+    if (hot.resourceLedger.length) {
+      hotLines.push(
+        `- 核心数值余量：${hot.resourceLedger.map((r) => `${r.name}=${r.value}${r.rule ? `(${r.rule})` : ""}`).join("；")}`,
+      );
+    }
+    if (hot.recentHookCadence.length) {
+      hotLines.push(`- 近3章爽点/钩子轮换（防腻）：${hot.recentHookCadence.join(" → ")}`);
+    }
+  }
+  const hotBlock = hotLines.length
+    ? `\n\n【单一动态热态账（截至第${hot?.asOfChapter}章）】\n${hotLines.join("\n")}`
+    : "";
   return makeBlock(
     "l0-task",
     0,
-    `【本章坐标】${coordParts.join(" / ")}\n\n【本章章纲】\n${input.outlineText}${noteBlock}${briefBlock}`,
+    `【本章坐标】${coordParts.join(" / ")}${hotBlock}\n\n【本章章纲】\n${input.outlineText}${noteBlock}${briefBlock}`,
     true,
-    "本章任务目标与写作任务单",
+    "本章任务目标、单一热态账与写作任务单",
     { kind: "outline", ref: input.chapterId },
   );
 }

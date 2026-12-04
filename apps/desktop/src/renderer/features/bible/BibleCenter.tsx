@@ -26,6 +26,7 @@ import {
 } from "./BibleCenterTabs";
 import { BibleEntitiesTab } from "./BibleEntitiesTab";
 import { BibleEntityDialog } from "./BibleEntityDialog";
+import { BibleHotStateCard } from "./BibleHotStateCard";
 import { BibleRollupsTab } from "./BibleRollupsTab";
 import { BibleThreadsTab } from "./BibleThreadsTab";
 
@@ -261,6 +262,16 @@ export function BibleCenter({ target }: { target: Target }) {
     { id: "trace", label: C.bibleCenter.tabTrace, count: traceResult?.events.length },
   ];
 
+  const askSyncHotState = async () => {
+    openDock();
+    if (!modelReady(settings)) return;
+    try {
+      await sendMessage(C.bibleCenter.hotStateSyncPrompt, "extract-ledger");
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
   return (
     <section
       className="zz-center-page zz-bible-center"
@@ -288,6 +299,13 @@ export function BibleCenter({ target }: { target: Target }) {
           </label>
         ) : null}
       </header>
+
+      <BibleHotStateCard
+        hotState={bible.hotState}
+        voiceSamplesCount={bible.style.voiceSamples.length}
+        canSync={!readonly && modelReady(settings)}
+        onSync={() => void askSyncHotState()}
+      />
 
       <nav className="zz-page-tabs" role="tablist">
         {tabs.map((item) => (

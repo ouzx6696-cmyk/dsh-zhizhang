@@ -109,13 +109,56 @@ export interface AppStateView {
 
 export interface RunningRow {
   target: Target;
+  conversationId?: string;
   source: "agent";
   since: string;
   subagents?: number;
 }
 
+export type ConversationKind =
+  "general" | "plan" | "write" | "review" | "ledger" | "health" | "dissect";
+
+export interface ConversationScopeRef {
+  volume?: number;
+  actId?: string;
+  chapterId?: string;
+  articleId?: string;
+}
+
+export interface ConversationHandoff {
+  fromConversationId: string;
+  summary: string;
+  at: string;
+}
+
+export interface SessionNewOptions {
+  title?: string;
+  kind?: ConversationKind;
+  scopeRef?: ConversationScopeRef;
+  handoffFrom?: ConversationHandoff;
+}
+
+export type ConversationManageAction =
+  | { action: "rename"; conversationId: string; title: string }
+  | { action: "archive"; conversationId: string; archived: boolean }
+  | { action: "delete"; conversationId: string };
+
+export interface SessionHandoffOptions {
+  conversationId?: string;
+  title?: string;
+  kind?: ConversationKind;
+  scopeRef?: ConversationScopeRef;
+  instructions?: string;
+}
+
+export interface SessionHandoffResult {
+  conversation: ConversationItem;
+  summary: string;
+}
+
 export interface SessionSend {
   text: string;
+  conversationId?: string;
   focus?: Focus;
   /** 可选：通过 `/` 菜单显式触发的 Skill id（如 "write-chapter"）。 */
   skillCommand?: string;
@@ -127,6 +170,10 @@ export interface ConversationItem {
   updated: string;
   messages: number;
   current: boolean;
+  kind?: ConversationKind;
+  scopeRef?: ConversationScopeRef;
+  archived?: boolean;
+  busy?: boolean;
 }
 
 export interface ConversationBranchItem {
@@ -139,6 +186,13 @@ export interface ConversationBranchItem {
 
 export interface SessionView {
   conversationId: string;
+  title?: string;
+  kind?: ConversationKind;
+  scopeRef?: ConversationScopeRef;
+  archived?: boolean;
+  loadedSkills?: string[];
+  handoffFrom?: ConversationHandoff;
+  compactionEpoch?: number;
   activeLeafId: string;
   activeBranchId?: string;
   branches: ConversationBranchItem[];

@@ -7,6 +7,7 @@
  */
 import { AppError } from "@zhizhang/core/errors";
 import type { ConversationBranchItem } from "../shared/views.js";
+import type { StructuredCompactionState } from "./compaction-state.js";
 import type { AgentMessage, ConversationBranchMeta, ConversationFile } from "./types.js";
 
 /** 解析当前活跃分支对象（优先按 activeBranchId 匹配，兼容旧文件按 activeLeafId 回退）。 */
@@ -19,6 +20,49 @@ export function resolveActiveBranch(conv: ConversationFile): ConversationBranchM
     return conv.branches.find((b) => b.leafId === conv.activeLeafId);
   }
   return conv.branches[0];
+}
+
+function cloneCompactionState(
+  state: StructuredCompactionState | undefined,
+): StructuredCompactionState | undefined {
+  if (!state) return undefined;
+  return {
+    ...state,
+    loadedSkills: state.loadedSkills.map((s) => ({ ...s, references: [...s.references] })),
+    lockedDecisions: [...state.lockedDecisions],
+    stagedArtifacts: state.stagedArtifacts.map((a) => ({ ...a })),
+    pendingProposals: state.pendingProposals.map((p) => ({ ...p })),
+    continuityFacts: [...state.continuityFacts],
+    openNextSteps: [...state.openNextSteps],
+    ...(state.checkpoint
+      ? {
+          checkpoint: {
+            goal: state.checkpoint.goal,
+            completed: [...state.checkpoint.completed],
+            nextSteps: [...state.checkpoint.nextSteps],
+            ...(state.checkpoint.blockers ? { blockers: [...state.checkpoint.blockers] } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** 读取当前活跃分支的压缩账单（兼容旧版无分支级状态时回落 conv.compactionState）。 */
+export function resolveBranchCompactionState(
+  conv: ConversationFile,
+): StructuredCompactionState | undefined {
+  const active = resolveActiveBranch(conv);
+  return active?.compactionState ?? (conv.branches.length <= 1 ? conv.compactionState : undefined);
+}
+
+/** 将压缩账单写入当前活跃分支；多分支会话清除顶层镜像以防跨分支污染。 */
+export function setBranchCompactionState(
+  conv: ConversationFile,
+  state: StructuredCompactionState,
+): void {
+  const active = resolveActiveBranch(conv);
+  if (active) active.compactionState = state;
+  conv.compactionState = conv.branches.length <= 1 ? state : undefined;
 }
 
 /** 从 activeLeafId 沿 parentId 链回溯得到当前分支的线性消息序列（根 → 叶）。 */
@@ -88,6 +132,10 @@ export function forkAtMessage(
     });
   }
   const prevBranch = resolveActiveBranch(conv);
+  const inheritedCompaction = prevBranch?.compactionState ?? conv.compactionState;
+  if (prevBranch && inheritedCompaction && !prevBranch.compactionState) {
+    prevBranch.compactionState = cloneCompactionState(inheritedCompaction);
+  }
   if (conv.activeLeafId && !conv.branches.some((b) => b.leafId === conv.activeLeafId)) {
     const fallbackId = conv.branches.length === 0 ? "main" : `b-${conv.branches.length + 1}`;
     conv.branches.push({
@@ -96,19 +144,25 @@ export function forkAtMessage(
       leafId: conv.activeLeafId,
       at: now,
       ...(conv.lastDeltaSnapshot ? { lastDeltaSnapshot: conv.lastDeltaSnapshot } : {}),
+      ...(inheritedCompaction
+        ? { compactionState: cloneCompactionState(inheritedCompaction) }
+        : {}),
     });
   }
   conv.activeLeafId = fromMessageId;
   const branchNum = conv.branches.length + 1;
   const newId = `b-${branchNum}-${now.toString(36)}`;
   const inheritedDelta = prevBranch?.lastDeltaSnapshot ?? conv.lastDeltaSnapshot;
+  const clonedCompaction = cloneCompactionState(inheritedCompaction);
   conv.branches.push({
     id: newId,
     label: label?.trim() || `分支 ${branchNum}`,
     leafId: fromMessageId,
     at: now,
     ...(inheritedDelta ? { lastDeltaSnapshot: inheritedDelta } : {}),
+    ...(clonedCompaction ? { compactionState: clonedCompaction } : {}),
   });
+  conv.compactionState = undefined;
   conv.activeBranchId = newId;
 }
 
@@ -168,7 +222,11 @@ function pruneUnreachableNodes(conv: ConversationFile): void {
   }
 }
 
-/** 用压缩后的摘要替换当前活跃路径的前缀，保留树中其他分支节点完好，并回收孤儿节点。 */
+/**
+ * 用压缩后的摘要替换当前活跃路径的前缀，保留树中其他分支节点完好，并回收孤儿节点。
+ * Copy-on-Write 保 ID：未被其他分支共享的尾部节点保留原 ID（避免前端消息与提案卡 ID 闪跳），
+ * 仅当节点被其他分支共享时才按需克隆新 ID。
+ */
 export function replaceActiveBranchWithSummary(
   conv: ConversationFile,
   summaryNode: Extract<AgentMessage, { role: "summary" }>,
@@ -176,6 +234,18 @@ export function replaceActiveBranchWithSummary(
   nextId: (prefix: string) => string,
 ): void {
   const activeBranch = resolveActiveBranch(conv);
+  const otherReachable = new Set<string>();
+  for (const branch of conv.branches) {
+    if (activeBranch && branch.id === activeBranch.id) continue;
+    let cursor: string | undefined = branch.leafId || undefined;
+    while (cursor && !otherReachable.has(cursor)) {
+      const node: AgentMessage | undefined = conv.nodes[cursor];
+      if (!node) break;
+      otherReachable.add(cursor);
+      cursor = node.parentId;
+    }
+  }
+
   const cleanSummary: AgentMessage = {
     role: "summary",
     id: summaryNode.id,
@@ -186,10 +256,11 @@ export function replaceActiveBranchWithSummary(
   conv.nodes[cleanSummary.id] = cleanSummary;
   let parentId: string = cleanSummary.id;
   for (const msg of keptSuffix) {
-    const clonedId = nextId(msg.role[0] ?? "m");
-    const cloned: AgentMessage = { ...msg, id: clonedId, parentId };
-    conv.nodes[clonedId] = cloned;
-    parentId = clonedId;
+    const shared = otherReachable.has(msg.id);
+    const nodeId = shared ? nextId(msg.role[0] ?? "m") : msg.id;
+    const rebased: AgentMessage = { ...msg, id: nodeId, parentId };
+    conv.nodes[nodeId] = rebased;
+    parentId = nodeId;
   }
   conv.activeLeafId = parentId;
   if (activeBranch) {

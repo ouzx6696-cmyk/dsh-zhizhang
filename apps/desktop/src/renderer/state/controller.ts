@@ -8,6 +8,7 @@ import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/se
 import { bindingFor } from "../../shared/roles";
 import type { Focus, Target } from "../../shared/views";
 import { askConfirm } from "./confirm";
+import { loadChat } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
 import { desktopStore, scopeKey, type CreateKind, type MainView } from "./store";
@@ -243,152 +244,19 @@ export async function resetSettings(): Promise<void> {
   set({ settings: await desktop.resetSettings() });
 }
 
-// ── Agent 会话 ───────────────────────────────────────────────────────────────
+// ── Agent 会话（由 chat-actions.ts 统一承载并再导出） ─────────────────────────
 
-function selectedTarget(): Target | null {
-  return desktopStore.get().selected?.target ?? null;
-}
-
-function applyConversationView(
-  view: Awaited<ReturnType<typeof desktop.sessionView>>,
-  extra?: Partial<ReturnType<typeof chatStore.get>>,
-): void {
-  const activeBranchId =
-    view.activeBranchId ?? view.branches.find((b) => b.active)?.id ?? view.branches[0]?.id ?? "";
-  chatStore.set({
-    conversationId: view.conversationId,
-    activeLeafId: view.activeLeafId,
-    activeBranchId,
-    branches: view.branches,
-    messages: view.messages,
-    total: view.total,
-    cacheTelemetry: view.cacheTelemetry,
-    ...extra,
-  });
-}
-
-let chatSeq = 0;
-
-export async function loadChat(
-  target: Target,
-  options?: { conversationId?: string; leafId?: string; branchId?: string },
-): Promise<void> {
-  const scope = scopeKey(target);
-  const seq = ++chatSeq;
-  chatStore.set({ ...emptyChat, scope });
-  const [view, conversations] = await Promise.all([
-    desktop.sessionView(target, options ?? {}),
-    desktop.conversations(target),
-  ]);
-  if (seq !== chatSeq || chatStore.get().scope !== scope) return;
-  applyConversationView(view, {
-    busy: view.busy,
-    stream: view.stream,
-    thinkingStream: view.thinkingStream ?? "",
-    task: view.task ?? null,
-    activeSubagents: view.activeSubagents,
-    conversations,
-  });
-}
-
-let localId = 0;
-
-export async function sendMessage(text: string, skillCommand?: string): Promise<boolean> {
-  const target = selectedTarget();
-  const value = text.trim();
-  if (!target || !value) return false;
-  const focus = desktopStore.get().focus;
-  const scope = scopeKey(target);
-  const optimisticId = `local-${++localId}`;
-  set({ dockOpen: true });
-  chatStore.set((chat) => ({
-    busy: true,
-    ended: null,
-    messages: [...chat.messages, { id: optimisticId, role: "user", text: value, at: Date.now() }],
-    total: chat.total + 1,
-  }));
-  try {
-    const { conversationId } = await desktop.send(target, {
-      text: value,
-      focus,
-      ...(skillCommand ? { skillCommand } : {}),
-    });
-    if (chatStore.get().scope === scope) {
-      chatStore.set({ conversationId });
-    }
-    return true;
-  } catch (error) {
-    if (chatStore.get().scope === scope) {
-      chatStore.set((chat) => ({
-        busy: false,
-        messages: chat.messages.filter((m) => m.id !== optimisticId),
-        total: Math.max(0, chat.total - 1),
-      }));
-    }
-    throw error;
-  }
-}
-
-export async function steerAssistant(text: string): Promise<boolean> {
-  const target = selectedTarget();
-  const value = text.trim();
-  if (!target || !value) return false;
-  const res = await desktop.steer(target, value);
-  if (res.queued) {
-    notify({ tone: "info", text: C.agent.steeredToast });
-  }
-  return res.queued;
-}
-
-export async function forkConversation(fromMessageId: string, label?: string): Promise<void> {
-  const target = selectedTarget();
-  if (!target) return;
-  const scope = scopeKey(target);
-  const view = await desktop.fork(target, fromMessageId, label);
-  if (chatStore.get().scope !== scope) return;
-  applyConversationView(view);
-  notify({ tone: "success", text: C.agent.forkDone });
-}
-
-export async function switchBranch(branchId: string): Promise<void> {
-  const target = selectedTarget();
-  if (!target) return;
-  await loadChat(target, { conversationId: chatStore.get().conversationId, branchId });
-}
-
-export async function stopAssistant(): Promise<void> {
-  const target = selectedTarget();
-  if (target) await desktop.stop(target);
-}
-
-export async function newConversation(): Promise<void> {
-  const target = selectedTarget();
-  if (!target) return;
-  const item = await desktop.newConversation(target);
-  await loadChat(target, { conversationId: item.id });
-}
-
-export async function openConversation(id: string): Promise<void> {
-  const target = selectedTarget();
-  if (target) await loadChat(target, { conversationId: id });
-}
-
-let usageSeq = 0;
-
-export async function refreshUsage(): Promise<void> {
-  const target = selectedTarget();
-  if (!target) return;
-  const scope = scopeKey(target);
-  const seq = ++usageSeq;
-  const usage = await desktop.contextUsage(target);
-  if (seq !== usageSeq || chatStore.get().scope !== scope) return;
-  chatStore.set({ usage, cacheTelemetry: usage.cacheTelemetry });
-}
-
-export async function compactConversation(): Promise<void> {
-  const target = selectedTarget();
-  if (!target || !(await askConfirm(C.agent.compactConfirm))) return;
-  const result = await desktop.compact(target);
-  notify({ tone: "success", text: C.agent.compacted(result.tokensBefore, result.tokensAfter) });
-  await refreshUsage();
-}
+export {
+  compactConversation,
+  forkConversation,
+  handoffConversation,
+  loadChat,
+  manageConversation,
+  newConversation,
+  openConversation,
+  refreshUsage,
+  sendMessage,
+  steerAssistant,
+  stopAssistant,
+  switchBranch,
+} from "./chat-actions";

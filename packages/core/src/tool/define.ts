@@ -39,6 +39,7 @@ export interface ToolHost {
 export interface ToolCtx {
   workspaceRoot: string;
   readonly: boolean;
+  sessionId?: string;
   signal?: AbortSignal;
   skillRoots?: SkillRoots;
   stylePack?: string;

@@ -1,12 +1,10 @@
 /**
- * V4.0 统一 PI Agent 会话管理器：
- *  - 4 层 KV-Cache 字节稳定前缀引擎（Tier 0/1 冻结，Tier 2 分支级 <workspace_delta>，Tier 3 焦点尾注）；
- *  - PI Tree Session（显式 activeBranchId 追踪、任意节点 Fork 分叉与分支切换）；
- *  - Mid-Stream Steering（执行中实时纠偏注入）；
- *  - 专家子代理委派（含 Shared-Prefix Fan-Out）与缓存命中率实时遥测。
+ * V4.1 统一 PI Agent 多会话隔离管理器：
+ *  - 按 (target, conversationId) 独立维护运行时槽，同书多会话互不串台、互不阻塞；
+ *  - 全链路支持显式 conversationId（缺省平滑回落 activeByTarget / current.json）；
+ *  - 支持结构化纪元压缩（compact）、会话治理（manage）与跨会话交接（handoff）。
  */
 import { randomBytes } from "node:crypto";
-import { computeCacheTelemetry } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { normalizePathKey } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
@@ -15,28 +13,36 @@ import type {
   CompactResult,
   ContextUsageView,
   ConversationItem,
-  RunningRow,
+  ConversationManageAction,
+  SessionHandoffOptions,
+  SessionHandoffResult,
+  SessionNewOptions,
   SessionSend,
   SessionView,
   Target,
 } from "../shared/views.js";
 import { compactConversation, type CompactOptions } from "./compact.js";
+import { activeMessages, forkAtMessage } from "./history.js";
 import {
-  activeMessages,
-  appendMessage,
-  forkAtMessage,
-  listBranches,
-  resolveActiveBranch,
-  selectBranch,
-  selectLeaf,
-} from "./history.js";
+  applyViewSelection,
+  assertSlotIdle,
+  buildConversationItem,
+  buildSessionViewFromSlot,
+  buildUsageView,
+  collectRunningRows,
+  collectStopKeys,
+  disposeAllSlots,
+  executeHandoff,
+  executeManageAction,
+  listSlotsWithRuntime,
+  stampConversationTurnMeta,
+} from "./manager-ops.js";
 import {
   buildStableSystemPrompt,
   computeWorkspaceDelta,
   previewSystemPrompt,
 } from "./prefix-engine.js";
-import { contextTokens, toChatMessages } from "./projection.js";
-import { buildUserTurnText } from "./prompt.js";
+import { contextTokens } from "./projection.js";
 import { createSubagentRunner } from "./subagent-runner.js";
 import { toolSpecs } from "./tools.js";
 import {
@@ -45,18 +51,19 @@ import {
   type TargetState,
   type TurnRunnerHost,
 } from "./turn-runner.js";
+import type { ConversationFile } from "./types.js";
 import { createUniversalTools } from "./universal-tools.js";
 
 export { toChatMessages } from "./projection.js";
 export type { AgentBinding, SessionDeps } from "./turn-runner.js";
 
-const DEFAULT_VIEW_LIMIT = 80;
-const MAX_CACHED_STATES = 16;
-
+const MAX_CACHED_SLOTS = 32;
 const keyOf = (target: Target) => `${target.mode}:${normalizePathKey(target.path)}`;
+const slotKeyOf = (target: Target, conversationId: string) => `${keyOf(target)}#${conversationId}`;
 
 export function createSessionManager(deps: SessionDeps) {
   const states = new Map<string, TargetState>();
+  const activeByTarget = new Map<string, string>();
   const pendingStops = new Set<string>();
   const pendingSetups = new Map<string, Promise<unknown>>();
   const serial = createSerialRunner();
@@ -79,24 +86,16 @@ export function createSessionManager(deps: SessionDeps) {
     ...(deps.fanOutStaggerMs !== undefined ? { staggerMs: deps.fanOutStaggerMs } : {}),
   });
 
-  function evictIdleStates(): void {
-    if (states.size <= MAX_CACHED_STATES) return;
+  function evictIdleSlots(): void {
+    if (states.size <= MAX_CACHED_SLOTS) return;
     for (const [k, s] of states) {
-      if (states.size <= MAX_CACHED_STATES) break;
-      if (!s.busy) states.delete(k);
+      if (states.size <= MAX_CACHED_SLOTS) break;
+      if (!s.busy && activeByTarget.get(keyOf(s.target)) !== s.conversation.id) states.delete(k);
     }
   }
 
-  async function stateFor(target: Target): Promise<TargetState> {
-    const key = keyOf(target);
-    const hit = states.get(key);
-    if (hit) {
-      states.delete(key);
-      states.set(key, hit);
-      return hit;
-    }
-    const conversation = await deps.store.current(target);
-    const state: TargetState = {
+  function createSlot(target: Target, conversation: ConversationFile): TargetState {
+    const slot: TargetState = {
       target,
       conversation,
       busy: false,
@@ -106,9 +105,32 @@ export function createSessionManager(deps: SessionDeps) {
       activeSubagents: new Map(),
       steeringQueue: [],
     };
-    states.set(key, state);
-    evictIdleStates();
-    return state;
+    states.set(slotKeyOf(target, conversation.id), slot);
+    evictIdleSlots();
+    return slot;
+  }
+
+  async function resolveSlot(target: Target, explicitId?: string): Promise<TargetState> {
+    const tKey = keyOf(target);
+    const id = explicitId || activeByTarget.get(tKey);
+    if (id) {
+      const sKey = slotKeyOf(target, id);
+      const hit = states.get(sKey);
+      if (hit) {
+        states.delete(sKey);
+        states.set(sKey, hit);
+        return hit;
+      }
+      if (explicitId) return createSlot(target, await deps.store.open(target, explicitId));
+      try {
+        return createSlot(target, await deps.store.open(target, id));
+      } catch {
+        activeByTarget.delete(tKey);
+      }
+    }
+    const conv = await deps.store.current(target);
+    activeByTarget.set(tKey, conv.id);
+    return states.get(slotKeyOf(target, conv.id)) ?? createSlot(target, conv);
   }
 
   function emit(state: TargetState, event: SessionEvent): void {
@@ -142,53 +164,47 @@ export function createSessionManager(deps: SessionDeps) {
     collaborationMode: deps.collaborationMode,
   };
 
-  function leadToolSpecs(target: Target) {
-    const modeSpec = deps.modeSpec(target.mode);
-    return toolSpecs([...modeSpec.tools("lead", target), ...createUniversalTools(target.mode)]);
-  }
+  const leadToolSpecs = (target: Target) =>
+    toolSpecs([
+      ...deps.modeSpec(target.mode).tools("lead", target),
+      ...createUniversalTools(target.mode),
+    ]);
 
-  async function runCompact(
-    state: TargetState,
-    system: string,
-    options?: CompactOptions,
-  ): Promise<CompactResult> {
-    return compactConversation(
-      {
-        clock: deps.clock,
-        store: deps.store,
-        gateway: deps.gateway,
-        port: deps.port,
-        binding: () => deps.bindingForTier("fast"),
-        context: deps.context,
-        nextId,
-        emit: (event) => emit(state, event),
-      },
+  const compactCtxFor = (state: TargetState) => ({
+    clock: deps.clock,
+    store: deps.store,
+    gateway: deps.gateway,
+    port: deps.port,
+    binding: () => deps.bindingForTier("fast"),
+    context: deps.context,
+    nextId,
+    emit: (event: SessionEvent) => emit(state, event),
+  });
+
+  const runCompact = (state: TargetState, system: string, options?: CompactOptions) =>
+    compactConversation(
+      compactCtxFor(state),
       state.conversation,
-      keyOf(state.target),
+      slotKeyOf(state.target, state.conversation.id),
       system,
       options,
     );
-  }
 
-  function buildSessionView(state: TargetState, limit = DEFAULT_VIEW_LIMIT): SessionView {
-    const all = toChatMessages(activeMessages(state.conversation));
-    const activeBranch = resolveActiveBranch(state.conversation);
-    return {
-      conversationId: state.conversation.id,
-      activeLeafId: state.conversation.activeLeafId,
-      ...(activeBranch ? { activeBranchId: activeBranch.id } : {}),
-      branches: listBranches(state.conversation),
-      messages: all.slice(-limit),
-      total: all.length,
-      busy: state.busy,
-      stream: state.stream,
-      ...(state.thinkingStream ? { thinkingStream: state.thinkingStream } : {}),
-      ...(state.task ? { task: { ...state.task } } : {}),
-      cacheTelemetry: computeCacheTelemetry(state.conversation.usage),
-      activeSubagents: [...state.activeSubagents.values()],
-    };
-  }
+  const listWithRuntime = (target: Target) =>
+    listSlotsWithRuntime(deps, states, activeByTarget, keyOf, target);
 
+  const opsHost = {
+    deps,
+    states,
+    activeByTarget,
+    keyOf,
+    slotKeyOf,
+    nextId,
+    createSlot,
+    resolveSlot,
+    compactCtxFor,
+    listWithRuntime,
+  };
   const runnerHost: TurnRunnerHost = {
     deps,
     subagents,
@@ -205,160 +221,153 @@ export function createSessionManager(deps: SessionDeps) {
       target: Target,
       options: { conversationId?: string; leafId?: string; branchId?: string; limit?: number } = {},
     ): Promise<SessionView> {
-      return serial(keyOf(target), async () => {
-        const state = await stateFor(target);
-        if (options.conversationId && options.conversationId !== state.conversation.id) {
-          if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再切换对话");
-          state.conversation = await deps.store.select(target, options.conversationId);
-        }
-        if (options.branchId && options.branchId !== resolveActiveBranch(state.conversation)?.id) {
-          if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再切换分支");
-          selectBranch(state.conversation, options.branchId);
-          await deps.store.save(state.conversation);
-        } else if (options.leafId && options.leafId !== state.conversation.activeLeafId) {
-          if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再切换分支");
-          selectLeaf(state.conversation, options.leafId);
-          await deps.store.save(state.conversation);
-        }
-        return buildSessionView(state, options.limit);
+      const state = await resolveSlot(target, options.conversationId);
+      return serial(slotKeyOf(target, state.conversation.id), async () => {
+        activeByTarget.set(keyOf(target), state.conversation.id);
+        return applyViewSelection(deps, state, target, options);
       });
     },
 
     async send(target: Target, send: SessionSend): Promise<{ conversationId: string }> {
       const text = send.text.trim();
       if (!text) throw new AppError("input.invalid", "消息不能为空", { field: "text" });
-      const key = keyOf(target);
-      pendingStops.delete(key);
-      const setup = serial(key, async () => {
-        const state = await stateFor(target);
+      const state = await resolveSlot(target, send.conversationId);
+      const sKey = slotKeyOf(target, state.conversation.id);
+      pendingStops.delete(sKey);
+      const cancelIfStopped = (convId: string) => {
+        if (!pendingStops.delete(sKey)) return null;
+        emit(state, { type: "end", reason: "cancelled" });
+        setBusy(state, false);
+        return { conversationId: convId };
+      };
+      const setup = serial(sKey, async () => {
         if (state.busy) {
-          throw new AppError("gate.denied", "代理正在执行中，可直接发送实时纠偏或先停止", {
+          throw new AppError("gate.denied", "当前会话正在执行中，可直接发送实时纠偏或新开会话", {
             busy: true,
           });
         }
         deps.bindingForTier("primary");
         const conv = state.conversation;
-        if (pendingStops.delete(key)) {
-          emit(state, { type: "end", reason: "cancelled" });
-          setBusy(state, false);
-          return { conversationId: conv.id };
-        }
+        activeByTarget.set(keyOf(target), conv.id);
+        const earlyStop = cancelIfStopped(conv.id);
+        if (earlyStop) return earlyStop;
         const { system, freshlyFrozen } = await buildStableSystemPrompt(prefixDeps, conv);
         const workspaceDelta = await computeWorkspaceDelta(prefixDeps, conv, { freshlyFrozen });
-        if (pendingStops.delete(key)) {
-          emit(state, { type: "end", reason: "cancelled" });
-          setBusy(state, false);
-          return { conversationId: conv.id };
-        }
-        if (!conv.title) {
-          conv.title = (send.skillCommand ? `/${send.skillCommand} ` : "") + text.slice(0, 22);
-        }
-        appendMessage(conv, {
-          role: "user",
-          id: nextId("u"),
-          text: buildUserTurnText({
-            text,
-            ...(send.skillCommand ? { skillCommand: send.skillCommand } : {}),
-            ...(send.focus ? { focus: send.focus } : {}),
-            ...(workspaceDelta ? { workspaceDelta } : {}),
-          }),
-          at: deps.clock.now(),
-        });
-        conv.updated = deps.clock.iso();
+        const midStop = cancelIfStopped(conv.id);
+        if (midStop) return midStop;
+        stampConversationTurnMeta(conv, send, text, workspaceDelta, nextId, deps.clock);
         await deps.store.save(conv);
-        if (pendingStops.delete(key)) {
-          emit(state, { type: "end", reason: "cancelled" });
-          setBusy(state, false);
-          return { conversationId: conv.id };
-        }
+        const lateStop = cancelIfStopped(conv.id);
+        if (lateStop) return lateStop;
         const controller = new AbortController();
         state.controller = controller;
         setBusy(state, true);
         state.pending = runSessionTurn(runnerHost, state, send, system, controller.signal);
         return { conversationId: conv.id };
       });
-      pendingSetups.set(key, setup);
+      pendingSetups.set(sKey, setup);
       try {
         return await setup;
       } finally {
-        if (pendingSetups.get(key) === setup) pendingSetups.delete(key);
+        if (pendingSetups.get(sKey) === setup) pendingSetups.delete(sKey);
       }
     },
 
-    async steer(target: Target, text: string): Promise<{ queued: boolean }> {
+    async steer(
+      target: Target,
+      text: string,
+      conversationId?: string,
+    ): Promise<{ queued: boolean }> {
       const clean = text.trim();
       if (!clean) throw new AppError("input.invalid", "纠偏指令不能为空", { field: "text" });
-      const state = states.get(keyOf(target));
-      if (!state || !state.busy) {
-        return { queued: false };
-      }
+      const id = conversationId || activeByTarget.get(keyOf(target));
+      const state = id ? states.get(slotKeyOf(target, id)) : undefined;
+      if (!state || !state.busy) return { queued: false };
       state.steeringQueue.push(clean);
       return { queued: true };
     },
 
-    async fork(target: Target, fromMessageId: string, label?: string): Promise<SessionView> {
-      return serial(keyOf(target), async () => {
-        const state = await stateFor(target);
-        if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再分叉对话");
+    async fork(
+      target: Target,
+      fromMessageId: string,
+      label?: string,
+      conversationId?: string,
+    ): Promise<SessionView> {
+      const state = await resolveSlot(target, conversationId);
+      return serial(slotKeyOf(target, state.conversation.id), async () => {
+        assertSlotIdle(state, "分叉对话");
         forkAtMessage(state.conversation, fromMessageId, label, deps.clock.now());
         state.conversation.updated = deps.clock.iso();
         await deps.store.save(state.conversation);
-        return buildSessionView(state);
+        return buildSessionViewFromSlot(state);
       });
     },
 
-    async stop(target: Target): Promise<void> {
-      const key = keyOf(target);
-      if (pendingSetups.has(key)) pendingStops.add(key);
-      const state = states.get(key);
-      state?.controller?.abort();
-      await pendingSetups.get(key)?.catch(() => undefined);
-      await states.get(key)?.pending;
+    async stop(target: Target, conversationId?: string): Promise<void> {
+      const targetKeys = collectStopKeys(
+        target,
+        conversationId,
+        states,
+        pendingSetups,
+        keyOf,
+        slotKeyOf,
+      );
+      for (const sKey of targetKeys) {
+        if (pendingSetups.has(sKey)) pendingStops.add(sKey);
+        states.get(sKey)?.controller?.abort();
+      }
+      await Promise.allSettled(
+        targetKeys.flatMap((k) => [pendingSetups.get(k), states.get(k)?.pending]),
+      );
     },
 
-    async list(target: Target): Promise<ConversationItem[]> {
-      return deps.store.list(target);
+    list: listWithRuntime,
+
+    async newConversation(target: Target, options?: SessionNewOptions): Promise<ConversationItem> {
+      const conv = await deps.store.create(target, options);
+      createSlot(target, conv);
+      activeByTarget.set(keyOf(target), conv.id);
+      return buildConversationItem(conv);
     },
 
-    async newConversation(target: Target): Promise<ConversationItem> {
-      return serial(keyOf(target), async () => {
-        const state = await stateFor(target);
-        if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再开新对话");
-        state.conversation = await deps.store.create(target);
-        state.task = undefined;
-        state.activeSubagents.clear();
-        const conv = state.conversation;
-        return {
-          id: conv.id,
-          title: conv.title,
-          updated: conv.updated,
-          messages: 0,
-          current: true,
-        };
-      });
+    manage: (target: Target, action: ConversationManageAction) =>
+      serial(slotKeyOf(target, action.conversationId), () =>
+        executeManageAction(opsHost, target, action),
+      ),
+
+    async handoff(
+      target: Target,
+      options: SessionHandoffOptions = {},
+    ): Promise<SessionHandoffResult> {
+      const source = await resolveSlot(target, options.conversationId);
+      return serial(slotKeyOf(target, source.conversation.id), () =>
+        executeHandoff(opsHost, target, source, options),
+      );
     },
 
-    async usage(target: Target): Promise<ContextUsageView> {
-      const state = await stateFor(target);
+    async usage(target: Target, conversationId?: string): Promise<ContextUsageView> {
+      const state = await resolveSlot(target, conversationId);
       const binding = deps.bindingForTier("primary");
       const msgs = activeMessages(state.conversation);
       const system = await previewSystemPrompt(prefixDeps, state.conversation);
-      const specs = leadToolSpecs(target);
-      const tokens = contextTokens(system, msgs, specs, binding.model);
-      return {
+      const tokens = contextTokens(system, msgs, leadToolSpecs(target), binding.model);
+      return buildUsageView(
+        state.conversation,
         tokens,
-        window: binding.contextWindow,
-        percent: Math.min(100, Math.round((tokens / binding.contextWindow) * 100)),
-        messages: msgs.length,
-        compactAt: compactThreshold(binding.contextWindow),
-        cacheTelemetry: computeCacheTelemetry(state.conversation.usage),
-      };
+        binding.contextWindow,
+        compactThreshold(binding.contextWindow),
+        msgs.length,
+      );
     },
 
-    async compact(target: Target, instructions?: string): Promise<CompactResult> {
-      return serial(keyOf(target), async () => {
-        const state = await stateFor(target);
-        if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再压缩");
+    async compact(
+      target: Target,
+      instructions?: string,
+      conversationId?: string,
+    ): Promise<CompactResult> {
+      const state = await resolveSlot(target, conversationId);
+      return serial(slotKeyOf(target, state.conversation.id), async () => {
+        assertSlotIdle(state, "压缩");
         const binding = deps.bindingForTier("primary");
         const { system } = await buildStableSystemPrompt(prefixDeps, state.conversation);
         return runCompact(state, system, {
@@ -370,29 +379,20 @@ export function createSessionManager(deps: SessionDeps) {
       });
     },
 
-    running(): RunningRow[] {
-      return [...states.values()]
-        .filter((s) => s.busy)
-        .map((s) => ({
-          target: s.target,
-          source: "agent" as const,
-          since: s.since,
-          ...(s.activeSubagents.size > 0 ? { subagents: s.activeSubagents.size } : {}),
-        }));
+    running: () => collectRunningRows(states),
+
+    async idle(target: Target, conversationId?: string): Promise<void> {
+      if (conversationId) {
+        await states.get(slotKeyOf(target, conversationId))?.pending;
+        return;
+      }
+      const tKey = keyOf(target);
+      await Promise.allSettled(
+        [...states.values()].filter((s) => keyOf(s.target) === tKey).map((s) => s.pending),
+      );
     },
 
-    async idle(target: Target): Promise<void> {
-      await states.get(keyOf(target))?.pending;
-    },
-
-    async dispose(): Promise<void> {
-      for (const key of pendingSetups.keys()) pendingStops.add(key);
-      for (const state of states.values()) state.controller?.abort();
-      await Promise.allSettled([...pendingSetups.values()]);
-      for (const state of states.values()) state.controller?.abort();
-      await Promise.allSettled([...states.values()].map((s) => s.pending));
-      states.clear();
-    },
+    dispose: () => disposeAllSlots(states, activeByTarget, pendingSetups, pendingStops),
   };
 }
 

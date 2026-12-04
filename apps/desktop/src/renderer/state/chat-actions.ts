@@ -1,0 +1,259 @@
+/** Agent 会话动作（与外壳 controller 解耦，全链路显式绑定 conversationId）。 */
+import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { notify } from "@zhizhang/ui/notify";
+import type {
+  ConversationManageAction,
+  SessionHandoffOptions,
+  SessionNewOptions,
+  Target,
+} from "../../shared/views";
+import { askConfirm } from "./confirm";
+import { chatStore, emptyChat } from "./chatStore";
+import { desktop } from "./desktop";
+import { desktopStore, scopeKey } from "./store";
+
+const set = desktopStore.set;
+
+function selectedTarget(): Target | null {
+  return desktopStore.get().selected?.target ?? null;
+}
+
+function applyConversationView(
+  view: Awaited<ReturnType<typeof desktop.sessionView>>,
+  extra?: Partial<ReturnType<typeof chatStore.get>>,
+): void {
+  const activeBranchId =
+    view.activeBranchId ?? view.branches.find((b) => b.active)?.id ?? view.branches[0]?.id ?? "";
+  chatStore.set({
+    conversationId: view.conversationId,
+    title: view.title ?? "",
+    ...(view.kind ? { kind: view.kind } : { kind: undefined }),
+    ...(view.scopeRef ? { scopeRef: view.scopeRef } : { scopeRef: undefined }),
+    archived: Boolean(view.archived),
+    loadedSkills: view.loadedSkills ?? [],
+    handoffFrom: view.handoffFrom ?? null,
+    compactionEpoch: view.compactionEpoch ?? 0,
+    activeLeafId: view.activeLeafId,
+    activeBranchId,
+    branches: view.branches,
+    messages: view.messages,
+    total: view.total,
+    cacheTelemetry: view.cacheTelemetry,
+    ...extra,
+  });
+}
+
+let chatSeq = 0;
+
+interface ChatCursor {
+  scope: string;
+  conversationId: string;
+  seq: number;
+}
+
+function captureCursor(target: Target): ChatCursor {
+  return {
+    scope: scopeKey(target),
+    conversationId: chatStore.get().conversationId,
+    seq: chatSeq,
+  };
+}
+
+function isSameScope(cursor: ChatCursor): boolean {
+  const sel = selectedTarget();
+  return sel !== null && scopeKey(sel) === cursor.scope && chatStore.get().scope === cursor.scope;
+}
+
+function isSameConversation(cursor: ChatCursor): boolean {
+  return (
+    isSameScope(cursor) &&
+    cursor.seq === chatSeq &&
+    (!cursor.conversationId || chatStore.get().conversationId === cursor.conversationId)
+  );
+}
+
+export async function loadChat(
+  target: Target,
+  options?: { conversationId?: string; leafId?: string; branchId?: string },
+): Promise<void> {
+  const scope = scopeKey(target);
+  const seq = ++chatSeq;
+  chatStore.set({ ...emptyChat, scope });
+  const [view, conversations] = await Promise.all([
+    desktop.sessionView(target, options ?? {}),
+    desktop.conversations(target),
+  ]);
+  const sel = selectedTarget();
+  if (seq !== chatSeq || chatStore.get().scope !== scope || !sel || scopeKey(sel) !== scope) {
+    return;
+  }
+  applyConversationView(view, {
+    busy: view.busy,
+    stream: view.stream,
+    thinkingStream: view.thinkingStream ?? "",
+    task: view.task ?? null,
+    activeSubagents: view.activeSubagents,
+    conversations,
+  });
+}
+
+let localId = 0;
+
+export async function sendMessage(text: string, skillCommand?: string): Promise<boolean> {
+  const target = selectedTarget();
+  const value = text.trim();
+  if (!target || !value) return false;
+  if (chatStore.get().busy) {
+    notify({ tone: "info", text: C.agent.busyGuard });
+    return false;
+  }
+  const focus = desktopStore.get().focus;
+  const cursor = captureCursor(target);
+  const currentConvId = cursor.conversationId || undefined;
+  const optimisticId = `local-${++localId}`;
+  set({ dockOpen: true });
+  chatStore.set((chat) => ({
+    busy: true,
+    ended: null,
+    messages: [...chat.messages, { id: optimisticId, role: "user", text: value, at: Date.now() }],
+    total: chat.total + 1,
+  }));
+  try {
+    const { conversationId } = await desktop.send(target, {
+      text: value,
+      focus,
+      ...(currentConvId ? { conversationId: currentConvId } : {}),
+      ...(skillCommand ? { skillCommand } : {}),
+    });
+    if (isSameConversation(cursor)) chatStore.set({ conversationId });
+    return true;
+  } catch (error) {
+    if (isSameConversation(cursor)) {
+      chatStore.set((chat) => {
+        const hasOptimistic = chat.messages.some((m) => m.id === optimisticId);
+        if (!hasOptimistic) return {};
+        return {
+          busy: false,
+          messages: chat.messages.filter((m) => m.id !== optimisticId),
+          total: Math.max(0, chat.total - 1),
+        };
+      });
+    }
+    throw error;
+  }
+}
+
+export async function steerAssistant(text: string): Promise<boolean> {
+  const target = selectedTarget();
+  const value = text.trim();
+  if (!target || !value) return false;
+  const res = await desktop.steer(target, value, chatStore.get().conversationId || undefined);
+  if (res.queued) notify({ tone: "info", text: C.agent.steeredToast });
+  return res.queued;
+}
+
+export async function forkConversation(fromMessageId: string, label?: string): Promise<void> {
+  const target = selectedTarget();
+  if (!target) return;
+  const cursor = captureCursor(target);
+  const view = await desktop.fork(target, fromMessageId, label, cursor.conversationId || undefined);
+  if (!isSameConversation(cursor)) return;
+  applyConversationView(view);
+  notify({ tone: "success", text: C.agent.forkDone });
+}
+
+export async function switchBranch(branchId: string): Promise<void> {
+  const target = selectedTarget();
+  if (target) await loadChat(target, { conversationId: chatStore.get().conversationId, branchId });
+}
+
+export async function stopAssistant(): Promise<void> {
+  const target = selectedTarget();
+  if (target) await desktop.stop(target, chatStore.get().conversationId || undefined);
+}
+
+export async function newConversation(options?: SessionNewOptions): Promise<void> {
+  const target = selectedTarget();
+  if (!target) return;
+  const cursor = captureCursor(target);
+  const item = await desktop.newConversation(target, options);
+  if (!isSameScope(cursor)) return;
+  await loadChat(target, { conversationId: item.id });
+}
+
+export async function manageConversation(action: ConversationManageAction): Promise<void> {
+  const target = selectedTarget();
+  if (!target) return;
+  const cursor = captureCursor(target);
+  const conversations = await desktop.manageConversation(target, action);
+  if (!isSameScope(cursor)) return;
+  const curId = chatStore.get().conversationId;
+  if (action.action === "delete" && action.conversationId === curId) {
+    const next = conversations.find((c) => !c.archived) ?? conversations[0];
+    if (next) await loadChat(target, { conversationId: next.id });
+    else await newConversation();
+    return;
+  }
+  chatStore.set({ conversations });
+}
+
+export async function handoffConversation(options?: SessionHandoffOptions): Promise<boolean> {
+  const target = selectedTarget();
+  if (!target || chatStore.get().actionPending) return false;
+  const cursor = captureCursor(target);
+  chatStore.set({ actionPending: "handoff" });
+  try {
+    const result = await desktop.handoffConversation(target, {
+      ...(cursor.conversationId ? { conversationId: cursor.conversationId } : {}),
+      ...options,
+    });
+    if (!isSameScope(cursor)) return false;
+    await loadChat(target, { conversationId: result.conversation.id });
+    return true;
+  } finally {
+    if (chatStore.get().actionPending === "handoff") chatStore.set({ actionPending: null });
+  }
+}
+
+export async function openConversation(id: string): Promise<void> {
+  const target = selectedTarget();
+  if (target) await loadChat(target, { conversationId: id });
+}
+
+let usageSeq = 0;
+
+export async function refreshUsage(): Promise<void> {
+  const target = selectedTarget();
+  const convId = chatStore.get().conversationId;
+  if (!target || !convId) return;
+  const scope = scopeKey(target);
+  const seq = ++usageSeq;
+  const usage = await desktop.contextUsage(target, convId);
+  if (
+    seq !== usageSeq ||
+    chatStore.get().scope !== scope ||
+    chatStore.get().conversationId !== convId
+  ) {
+    return;
+  }
+  chatStore.set({ usage, cacheTelemetry: usage.cacheTelemetry });
+}
+
+export async function compactConversation(): Promise<void> {
+  const target = selectedTarget();
+  if (!target || chatStore.get().actionPending || !(await askConfirm(C.agent.compactConfirm))) {
+    return;
+  }
+  const cursor = captureCursor(target);
+  const convId = cursor.conversationId || undefined;
+  chatStore.set({ actionPending: "compact" });
+  try {
+    const result = await desktop.compact(target, undefined, convId);
+    notify({ tone: "success", text: C.agent.compacted(result.tokensBefore, result.tokensAfter) });
+    if (!isSameConversation(cursor)) return;
+    await loadChat(target, { ...(convId ? { conversationId: convId } : {}) });
+    await refreshUsage();
+  } finally {
+    if (chatStore.get().actionPending === "compact") chatStore.set({ actionPending: null });
+  }
+}

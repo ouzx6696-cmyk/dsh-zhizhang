@@ -269,6 +269,13 @@ function mapBibleOp(
         },
       };
     }
+    case "hot_state.set":
+      return {
+        type: "hot_state.set",
+        hotState: { ...op.hotState, asOfChapter: mapPos(op.hotState.asOfChapter) },
+      };
+    case "style.voice_sample":
+      return op;
   }
 }
 
@@ -351,6 +358,9 @@ export function remapChapterRefMap(
             };
           }),
         }
+      : {}),
+    ...(bible.hotState
+      ? { hotState: { ...bible.hotState, asOfChapter: mapPos(bible.hotState.asOfChapter) } }
       : {}),
     pending: bible.pending.map(mapPending),
   };

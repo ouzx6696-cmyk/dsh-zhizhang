@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronDown, ChevronRight, Edit3, Plus, Sparkles } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Edit3, Plus, Sparkles } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
@@ -39,6 +39,7 @@ export function OutlineTreeView({
   onOpenChapter,
   onCreateFromOutline,
   onRollAct,
+  onAcceptAct,
   onReorderOutlines,
 }: {
   volumes: WorkPlanView["volumes"];
@@ -54,6 +55,7 @@ export function OutlineTreeView({
   onOpenChapter: (id: string) => void;
   onCreateFromOutline: (position: number) => void;
   onRollAct: (volume: number, actId?: string) => void;
+  onAcceptAct?: (volume: number, act: WorkPlanView["volumes"][number]["acts"][number]) => void;
   onReorderOutlines: (nextOutlines: ChapterOutlineItem[]) => void;
 }) {
   const [dragPos, setDragPos] = useState<number | null>(null);
@@ -217,6 +219,21 @@ export function OutlineTreeView({
                             </span>
                           </button>
                           <div className="zz-row">
+                            {onAcceptAct && writtenCount > 0 ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={readonly}
+                                loading={busy === `accept-${act.id}`}
+                                data-testid={`accept-act-${act.id}`}
+                                onClick={() => onAcceptAct(vol.volume, act)}
+                              >
+                                <CheckCircle2 size={13} aria-hidden="true" />
+                                {act.acceptedAt
+                                  ? C.outlineBoard.actAcceptedBadge
+                                  : C.outlineBoard.acceptAct}
+                              </Button>
+                            ) : null}
                             <Button
                               size="sm"
                               disabled={readonly}
@@ -252,6 +269,25 @@ export function OutlineTreeView({
                                 <>
                                   {" · "}
                                   <em>{C.outlineBoard.actClimax}</em> {act.climax}
+                                </>
+                              ) : null}
+                              {act.hookTrigger ? (
+                                <>
+                                  {" · "}
+                                  <em>{C.outlineBoard.actHookTrigger}</em> {act.hookTrigger}
+                                </>
+                              ) : null}
+                              {act.antagonistAgenda ? (
+                                <>
+                                  {" · "}
+                                  <em>{C.outlineBoard.actAntagonist}</em> {act.antagonistAgenda}
+                                </>
+                              ) : null}
+                              {act.stateLockIn || act.stateLockOut ? (
+                                <>
+                                  {" · "}
+                                  <em>{C.outlineBoard.actLocks}</em> {act.stateLockIn || "—"} →{" "}
+                                  {act.stateLockOut || "—"}
                                 </>
                               ) : null}
                             </p>

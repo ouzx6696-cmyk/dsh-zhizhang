@@ -25,6 +25,11 @@ export interface BookPlanContext {
     startChapter: number;
     endChapter: number;
     climax?: string;
+    hookTrigger?: string;
+    antagonistAgenda?: string;
+    focalMinorCast?: string;
+    stateLockIn?: string;
+    stateLockOut?: string;
     progressText?: string;
   };
   nextChapter?: {

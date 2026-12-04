@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Bookmark, PenLine, Search, Sparkles, Wrench } from "lucide-react";
+import { Bookmark, Feather, PenLine, Search, Sparkles, Wrench } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { chatStore } from "../../state/chatStore";
 import { modelReady, openDock, sendMessage } from "../../state/controller";
+import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 
@@ -25,7 +26,9 @@ export function SelectionToolbar({
   containerRef: React.RefObject<HTMLElement | null>;
 }) {
   const settings = useDesktop((s) => s.settings);
-  const mode = useDesktop((s) => s.selected?.target.mode ?? "fanqie");
+  const selected = useDesktop((s) => s.selected);
+  const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
+  const mode = selected?.target.mode ?? "fanqie";
   const [box, setBox] = useState<SelectionBox | null>(null);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ export function SelectionToolbar({
         return;
       }
       const top = Math.max(58, rect.top - 46);
-      const left = Math.min(window.innerWidth - 220, Math.max(180, rect.left + rect.width / 2));
+      const left = Math.min(window.innerWidth - 260, Math.max(260, rect.left + rect.width / 2));
       setBox({ text, top, left });
     };
 
@@ -111,6 +114,35 @@ export function SelectionToolbar({
     }
   };
 
+  const collectVoiceSample = async () => {
+    const target = selected?.target;
+    if (!target || target.mode !== "fanqie" || readonly) return;
+    const sample = box.text.trim().slice(0, 1200);
+    if (sample.length < 10) {
+      notify({ tone: "warning", text: C.selection.voiceSampleTooShort });
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    setBox(null);
+    try {
+      const { items } = await desktop.workbench("fanqie.bible.propose", {
+        work: target.path,
+        ops: [{ type: "style.voice_sample", sample }],
+        from: { source: "author", at: new Date().toISOString() },
+      });
+      if (items[0]) {
+        await desktop.workbench("fanqie.bible.decide", {
+          work: target.path,
+          id: items[0].id,
+          decision: "accept",
+        });
+      }
+      notify({ tone: "success", text: C.selection.voiceSampleSaved });
+    } catch (error) {
+      notifyError(error);
+    }
+  };
+
   return (
     <div
       className="zz-sel-bar"
@@ -163,6 +195,17 @@ export function SelectionToolbar({
         <Bookmark size={13} aria-hidden="true" />
         {C.selection.keep}
       </button>
+      {mode === "fanqie" && !readonly ? (
+        <button
+          type="button"
+          className="zz-sel-bar__btn"
+          data-testid="selection-collect-voice-sample"
+          onClick={() => void collectVoiceSample()}
+        >
+          <Feather size={13} aria-hidden="true" />
+          {C.selection.collectVoiceSample}
+        </button>
+      ) : null}
     </div>
   );
 }

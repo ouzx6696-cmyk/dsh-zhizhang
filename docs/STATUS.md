@@ -2,26 +2,26 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论与创作内核](WRITING.md) ｜ [系统架构与工程基线](ARCHITECTURE.md) ｜ [更新日志](../CHANGELOG.md)
 
-当前版本：`4.0.0` ｜ 磁盘格式：`zhizhang/4.0`
+当前版本：`4.1.0` ｜ 磁盘格式：`zhizhang/4.0`
 
 ## 1. 本地验证矩阵
 
-> 以下为 `4.0.0` 统一 PI Agent-Native 写作内核、4 层 KV-Cache 前缀引擎、标准 `SKILL.md` 体系、纸感极简 3.0 指挥舱与全套验证后的实测基线：
+> 以下为 `4.1.0` 多会话独立运行槽隔离、按分支结构化纪元压缩与跨会话 Handoff、番茄热态真相源与纯 TS 确定性诊断、全套标准 `SKILL.md` 融合以及纸感极简 3.0 指挥舱协同验证后的实测基线：
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
 | 类型检查 + 代码规范 + 格式 + 架构守卫 | `npm run check` | 通过（`tsc -b` 零错误、`eslint --max-warnings=0` 零警告、`prettier` 全合规、`guard.mjs` 零错误零 `[G-size]` 提示） |
-| 技能资产清单与引用完整性 | `npm run assets -- check` | 通过（`schemaVersion: 4`，全部内置 `SKILL.md`、Frontmatter、`references/` 与风格包校验通过，零旧版 `profiles/`、`skill/` 与 `.py` 文件） |
-| 自动化测试（Node） | `npm test` | 通过（`15` 份聚合套件：单元测试 `9` 份 + 引擎集成测试 `6` 份，共 `109` 项测试，`0` 失败；含 4 层 KV-Cache 字节稳定、Shared-Prefix Fan-Out、PI Tree Fork/Compact 与 Wave 1–5 回归验证） |
+| 技能资产清单与引用完整性 | `npm run assets -- check` | 通过（`schemaVersion: 4`，番茄 `39` 份 / `167KB` + 头条 `33` 份 / `95KB`，全部 `SKILL.md`、Frontmatter、`references/` 与风格包校验通过） |
+| 自动化测试（Node） | `npm test` | 通过（`15` 份聚合套件：单元测试 `9` 份 + 引擎集成测试 `6` 份，共 `112` 项测试，`0` 失败；覆盖 KV-Cache 稳定、Shared-Prefix Fan-Out、同书多会话并发隔离、结构化纪元压缩/Handoff、热态时间片、沙箱接缝与 5 类不变量回归） |
 | Web 预览与全仓构建 | `npm run build` | 通过（全仓 TS 包 + `apps/desktop/out/web` + `out/server/web-server.mjs` + `out/server/docx-worker.js` + 预构建 `packages/fanqie/dist/mcp/zhizhang-mcp.mjs`） |
 | Electron 桌面端构建与暂存 | `npm run desktop:build` | 通过（主进程 + `asarUnpack` 独立 `docx-worker` + 预加载 + 渲染层 + 离线字体与内置技能资源 `resources/zhizhang/skills/` 暂存） |
 | Web 预览模式 E2E + 无障碍 | `npm run test:e2e:web` | 通过（`5/5` 用例全绿：口令门禁、2-Tier 模型连接、番茄建书 + `propose_mutation` 提案卡入库、SSE `Last-Event-ID` 重放、`@axe-core/playwright` zero critical/serious） |
 | Electron 桌面端 E2E + 无障碍 | `npm run test:e2e` | 通过（`6/6` 用例全绿：首启 2-Tier 模型连接、番茄建书写章看板、Agent `draft_stage` → 产物卡对照采纳 + KV-Cache 胶囊、`/` 技能面板 + 停止 + `propose_mutation` 入库、头条建文流转、`@axe-core/playwright` zero critical/serious） |
-| Windows 原生打包与启动烟雾 | `npm run release:verify` | 已在本地完成 Windows `electron-builder` NSIS/ZIP 打包与 `scripts/check-desktop-package.mjs`（`4.0.0` 启动与 Fuse 烟雾测试）实测通过，同时由 Windows CI `package` 流水线覆盖 |
+| Windows 原生打包与启动烟雾 | `npm run release:verify` | 由本地打包烟雾与 Windows CI `package` 流水线覆盖（含 `electron-builder` NSIS/ZIP 打包、`scripts/check-desktop-package.mjs` 启动与 Fuse 校验） |
 
 ## 2. 架构守卫基线
 
-由 `scripts/guard.mjs` 与 `scripts/any-baseline.json` 持续守卫（当前巡检范围：`358` 个 TS/TSX 文件、`38` 个 CSS 文件、`6` 份核心文档）：
+由 `scripts/guard.mjs` 与 `scripts/any-baseline.json` 持续守卫（当前巡检范围：`367` 个 TS/TSX 文件、`38` 个 CSS 文件、`6` 份核心文档）：
 
 - **类型安全**：`any = 0`、`! = 0`、`!: = 0`、`as = 14`（由 `guard.mjs` 基于 TypeScript AST 统计真实非 `const` 断言，低于 `any-baseline.json` 基线 `17`）
 - **错误与打包规范**：`packages/*/src/`、`apps/desktop/src/{main,server,session}/`、`network.ts` 与 `exports.ts` 裸 `throw new Error(` 为 `0`；`[G-pack]` 禁止安装包带入 `out/web` 与 `out/server`

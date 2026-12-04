@@ -24,6 +24,12 @@ export interface NormalizedAct {
   goal: string;
   escalation?: string;
   climax?: string;
+  hookTrigger?: string;
+  antagonistAgenda?: string;
+  focalMinorCast?: string;
+  stateLockIn?: string;
+  stateLockOut?: string;
+  acceptedAt?: string;
   status: ActStatus;
 }
 
@@ -86,6 +92,12 @@ function normalizeActsForVolume(volume: BookVolume): NormalizedAct[] {
       goal: act.goal,
       ...(act.escalation ? { escalation: act.escalation } : {}),
       ...(act.climax ? { climax: act.climax } : {}),
+      ...(act.hookTrigger ? { hookTrigger: act.hookTrigger } : {}),
+      ...(act.antagonistAgenda ? { antagonistAgenda: act.antagonistAgenda } : {}),
+      ...(act.focalMinorCast ? { focalMinorCast: act.focalMinorCast } : {}),
+      ...(act.stateLockIn ? { stateLockIn: act.stateLockIn } : {}),
+      ...(act.stateLockOut ? { stateLockOut: act.stateLockOut } : {}),
+      ...(act.acceptedAt ? { acceptedAt: act.acceptedAt } : {}),
       status: act.status ?? "planned",
     };
   });

@@ -1036,11 +1036,404 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
         "系统规则前缀",
         { force: true },
       );
-      assert.equal(compacted.summary, "摘要");
+      assert.ok(compacted.summary.includes("【结构化创作压缩账单 · 第 1 纪元】"));
+      assert.ok(compacted.summary.includes("摘要"));
+      assert.equal(conv.compactionState?.epoch, 1);
       const active = deskMod.activeMessages(conv);
       const nonSummary = active.filter((n) => n.role !== "summary");
       assert.ok(nonSummary.length >= 2);
       assert.notEqual(nonSummary[0].role, "tool", "切分后首条非摘要消息不能是孤立 tool");
+    });
+  });
+
+  it("V4.1 同书多会话独立运行槽隔离：并发互不阻塞、定向停止与会话治理", async () => {
+    const { createSessionManager, createConversationStore, defineTool, obj } = await desktop();
+    await withTempDir("zz-v41-multi-", async (dir) => {
+      const clock = createFakeClock(1_700_000_000_000);
+      const store = createConversationStore(dir, clock);
+      const gw = await makeGateway(clock);
+      let releaseA;
+      let markAStarted;
+      const aStarted = new Promise((r) => {
+        markAStarted = r;
+      });
+      const blockA = new Promise((r) => {
+        releaseA = r;
+      });
+      const slowA = defineTool({
+        name: "slow_a",
+        description: "阻塞会话A",
+        params: obj({}),
+        roles: ["lead"],
+        readonly: true,
+        async run(_input, ctx) {
+          markAStarted();
+          await Promise.race([
+            blockA,
+            new Promise((resolve) =>
+              ctx.signal?.addEventListener("abort", resolve, { once: true }),
+            ),
+          ]);
+          return { sessionId: ctx.sessionId, tag: "A" };
+        },
+      });
+      const fastB = defineTool({
+        name: "fast_b",
+        description: "快速会话B",
+        params: obj({}),
+        roles: ["lead"],
+        readonly: true,
+        async run(_input, ctx) {
+          return { sessionId: ctx.sessionId, tag: "B" };
+        },
+      });
+
+      const port = {
+        async turn(req) {
+          const allText = req.messages.map((m) => m.text).join("\n");
+          const hasTool = req.messages.some((m) => m.role === "tool");
+          if (allText.includes("任务A") && !hasTool) {
+            return {
+              text: "",
+              toolCalls: [{ id: "tc-a", name: "slow_a", args: {} }],
+              usage: { input: 50, cachedInput: 0, output: 10 },
+              cost: 0,
+            };
+          }
+          if (allText.includes("任务B") && !hasTool) {
+            return {
+              text: "",
+              toolCalls: [{ id: "tc-b", name: "fast_b", args: {} }],
+              usage: { input: 50, cachedInput: 0, output: 10 },
+              cost: 0,
+            };
+          }
+          return {
+            text: allText.includes("任务B") ? "会话B独立完成" : "会话A完成",
+            toolCalls: [],
+            usage: { input: 60, cachedInput: 0, output: 20 },
+            cost: 0,
+          };
+        },
+      };
+
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => port,
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([slowA, fastB]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+
+      const convA = await manager.newConversation(TARGET, { title: "起草席A", kind: "write" });
+      const convB = await manager.newConversation(TARGET, { title: "审稿席B", kind: "review" });
+
+      await manager.send(TARGET, { conversationId: convA.id, text: "执行任务A" });
+      await aStarted;
+
+      // 会话 A 仍在运行，切换到会话 B 并独立跑完完整回合，完全不阻塞
+      const viewB0 = await manager.view(TARGET, { conversationId: convB.id });
+      assert.equal(viewB0.conversationId, convB.id);
+      assert.equal(viewB0.busy, false);
+
+      await manager.send(TARGET, { conversationId: convB.id, text: "执行任务B" });
+      await manager.idle(TARGET, convB.id);
+
+      const viewB1 = await manager.view(TARGET, { conversationId: convB.id });
+      assert.ok(viewB1.messages.some((m) => m.text.includes("会话B独立完成")));
+
+      const listWhileABusy = await manager.list(TARGET);
+      assert.equal(listWhileABusy.find((c) => c.id === convA.id)?.busy, true);
+      assert.equal(listWhileABusy.find((c) => c.id === convB.id)?.busy ?? false, false);
+      assert.ok(manager.running().some((r) => r.conversationId === convA.id));
+
+      // 禁止删除运行中的会话 A
+      await assert.rejects(
+        () => manager.manage(TARGET, { conversationId: convA.id, action: "delete" }),
+        /正在运行/,
+      );
+      await assert.rejects(
+        () => manager.manage(TARGET, { conversationId: convA.id, action: "rename", title: "冲突" }),
+        /正在运行/,
+      );
+
+      // 无参 stop(TARGET) 即使当前焦点在空闲会话 B，也必须中止后台运行中的会话 A
+      await manager.stop(TARGET);
+      releaseA();
+      await manager.idle(TARGET, convA.id);
+
+      // 会话治理：重命名、归档、删除（且删除当前会话后 current.json 重指到剩余会话，绝不复活旧 ID）
+      const renamed = await manager.manage(TARGET, {
+        conversationId: convB.id,
+        action: "rename",
+        title: "审稿精修席",
+      });
+      assert.equal(renamed.find((c) => c.id === convB.id)?.title, "审稿精修席");
+      const archived = await manager.manage(TARGET, {
+        conversationId: convB.id,
+        action: "archive",
+        archived: true,
+      });
+      assert.equal(archived.find((c) => c.id === convB.id)?.archived, true);
+      await manager.view(TARGET, { conversationId: convA.id });
+      const afterDel = await manager.manage(TARGET, {
+        conversationId: convA.id,
+        action: "delete",
+      });
+      assert.equal(
+        afterDel.some((c) => c.id === convA.id),
+        false,
+      );
+      const afterDelView = await manager.view(TARGET);
+      assert.notEqual(afterDelView.conversationId, convA.id, "删除当前会话后不得复活已删 ID");
+      assert.equal(afterDelView.conversationId, convB.id);
+
+      await manager.dispose();
+    });
+  });
+
+  it("V4.1 结构化纪元压缩：零丢失确定性事实、折叠长工具结果、CoW ID 保留与跨会话 Handoff", async () => {
+    const deskMod = await desktop();
+    const {
+      compactConversation,
+      createSessionManager,
+      createConversationStore,
+      appendMessage,
+      activeMessages,
+    } = deskMod;
+    await withTempDir("zz-v41-compact-", async (dir) => {
+      const clock = createFakeClock(1_700_000_000_000);
+      const store = createConversationStore(dir, clock);
+      const gw = await makeGateway(clock);
+      const conv = await store.create(TARGET, { title: "第12章精修", kind: "write" });
+
+      appendMessage(conv, { id: "u1", role: "user", text: "按第12章大纲开写", at: 1 });
+      appendMessage(conv, {
+        id: "a1",
+        role: "assistant",
+        text: "",
+        toolCalls: [
+          { id: "tc-sk", name: "skill_load", args: { name: "write-chapter" } },
+          { id: "tc-ctx", name: "context_build", args: { chapterId: "ch-012" } },
+          { id: "tc-st", name: "draft_stage", args: { chapterId: "ch-012" } },
+          { id: "tc-pr", name: "propose_mutation", args: { kind: "bible.upsert" } },
+          { id: "tc-cp", name: "session_checkpoint", args: { summary: "完成初稿" } },
+        ],
+        at: 2,
+      });
+      appendMessage(conv, {
+        id: "t-sk",
+        role: "tool",
+        callId: "tc-sk",
+        name: "skill_load",
+        text: JSON.stringify({
+          ok: true,
+          skillId: "write-chapter",
+          reference: "references/scene-voice.md",
+        }),
+        isError: false,
+        at: 3,
+      });
+      appendMessage(conv, {
+        id: "t-ctx",
+        role: "tool",
+        callId: "tc-ctx",
+        name: "context_build",
+        text: "超长上下文正文".repeat(350),
+        isError: false,
+        at: 4,
+      });
+      appendMessage(conv, {
+        id: "t-st",
+        role: "tool",
+        callId: "tc-st",
+        name: "draft_stage",
+        text: JSON.stringify({
+          ok: true,
+          candidateId: "cand-ch12-a",
+          chapterId: "ch-012",
+          title: "夜雨封门",
+        }),
+        isError: false,
+        at: 5,
+      });
+      appendMessage(conv, {
+        id: "t-pr",
+        role: "tool",
+        callId: "tc-pr",
+        name: "propose_mutation",
+        text: JSON.stringify({
+          ok: true,
+          proposal: { id: "prop-hot-1", kind: "fanqie.bible", title: "同步热态" },
+        }),
+        isError: false,
+        at: 6,
+      });
+      appendMessage(conv, {
+        id: "t-cp",
+        role: "tool",
+        callId: "tc-cp",
+        name: "session_checkpoint",
+        text: JSON.stringify({
+          ok: true,
+          checkpoint: {
+            goal: "完成第12章精修",
+            completed: ["已暂存 ch-012 候选稿"],
+            nextSteps: ["审校章尾钩子"],
+          },
+        }),
+        isError: false,
+        at: 7,
+      });
+      appendMessage(conv, { id: "u-keep", role: "user", text: "接着微调最后一段节奏", at: 8 });
+      appendMessage(conv, {
+        id: "a-keep",
+        role: "assistant",
+        text: "好的，我来调整最后一段。",
+        at: 9,
+      });
+      conv.loadedSkills = ["write-chapter", "review-chapter"];
+      await store.save(conv);
+
+      let seenPrompt = "";
+      const jsonText = JSON.stringify({
+        activeTask: "精修第12章结尾钩子",
+        lockedDecisions: ["沈砚左手旧伤未愈", "禁止出现解释腔"],
+        continuityFacts: ["码头黑影身份待揭晓"],
+        openNextSteps: ["采纳热态提案并定稿"],
+      });
+      const jsonPort = {
+        async stream(req) {
+          seenPrompt = req.messages.map((m) => m.text).join("\n");
+          return { text: jsonText, usage: { input: 80, output: 40, cachedInput: 0 }, cost: 0 };
+        },
+        async turn(req) {
+          seenPrompt = req.messages.map((m) => m.text).join("\n");
+          return {
+            text: jsonText,
+            toolCalls: [],
+            usage: { input: 80, output: 40, cachedInput: 0 },
+            cost: 0,
+          };
+        },
+      };
+
+      const res1 = await compactConversation(
+        {
+          clock,
+          store,
+          gateway: () => gw,
+          port: () => jsonPort,
+          binding: () => ({
+            connection: "c1",
+            model: "fast-model",
+            maxTokens: 1024,
+            contextWindow: 8000,
+          }),
+          context: () => ({ keepRecentTokens: 80, compactThreshold: 0.7 }),
+          nextId: (p) => `${p}-${clock.now()}`,
+          emit: () => {},
+        },
+        conv,
+        "fanqie:/work#c1",
+        "系统前缀",
+        { force: true },
+      );
+
+      assert.ok(seenPrompt.includes("已折叠"), "超长只读工具输出应在摘要输入中被折叠");
+      assert.equal(conv.compactionState?.epoch, 1);
+      assert.ok(
+        conv.compactionState?.loadedSkills.some(
+          (s) =>
+            s.skillId === "write-chapter" && s.references.includes("references/scene-voice.md"),
+        ),
+      );
+      assert.ok(conv.compactionState?.stagedArtifacts.some((a) => a.id === "cand-ch12-a"));
+      assert.ok(conv.compactionState?.pendingProposals.some((p) => p.id === "prop-hot-1"));
+      assert.equal(conv.compactionState?.checkpoint?.goal, "完成第12章精修");
+      assert.ok(conv.compactionState?.lockedDecisions.includes("沈砚左手旧伤未愈"));
+      assert.ok(res1.summary.includes("cand-ch12-a"));
+      assert.ok(res1.summary.includes("prop-hot-1"));
+
+      // CoW 节点 ID 保留：未共享的尾部节点保持原 ID，且保留尾部已加载技能不被覆写清空
+      const keptIds = activeMessages(conv).map((n) => n.id);
+      assert.ok(keptIds.includes("u-keep"));
+      assert.ok(keptIds.includes("a-keep"));
+      assert.ok(conv.loadedSkills?.includes("review-chapter"), "压缩不应清空尾部已加载的技能");
+
+      // 头条 tt_draft_stage 真实返回字段 { file, title, qa } 确定性抽取回归
+      const { extractDeterministicFacts } = await importTs(
+        "apps/desktop/src/session/compaction-state.ts",
+      );
+      const ttFacts = extractDeterministicFacts([
+        {
+          id: "tt-1",
+          role: "tool",
+          callId: "c-tt",
+          name: "tt_draft_stage",
+          text: JSON.stringify({
+            file: "draft-02.md",
+            title: "头条二稿",
+            qa: { ok: true, passed: true },
+          }),
+          isError: false,
+          at: 10,
+        },
+      ]);
+      assert.equal(ttFacts.stagedArtifacts[0]?.id, "draft-02.md");
+      assert.equal(ttFacts.stagedArtifacts[0]?.status, "质检通过");
+
+      // 跨会话 Handoff：提炼交接胶囊并开启全新会话，且不篡改源会话 compactionEpoch
+      const epochBeforeHandoff = conv.branches[0]?.compactionState?.epoch;
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => jsonPort,
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+
+      const handoff = await manager.handoff(TARGET, { conversationId: conv.id });
+      assert.notEqual(handoff.conversation.id, conv.id);
+      assert.ok(handoff.summary.includes("精修第12章结尾钩子"));
+      const srcAfterHandoff = await manager.view(TARGET, { conversationId: conv.id });
+      assert.equal(
+        srcAfterHandoff.compactionEpoch,
+        epochBeforeHandoff,
+        "handoff 不应篡改源会话纪元",
+      );
+      const nextView = await manager.view(TARGET, { conversationId: handoff.conversation.id });
+      assert.equal(nextView.handoffFrom?.fromConversationId, conv.id);
+      assert.ok(
+        nextView.messages.some((m) => m.role === "system" && m.text.includes("跨会话交接胶囊")),
+      );
+      await manager.dispose();
     });
   });
 });

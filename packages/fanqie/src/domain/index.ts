@@ -7,4 +7,5 @@ export * from "./draft-rules.js";
 export * from "./dissect.js";
 export * from "./pace.js";
 export * from "./inspect.js";
+export * from "./diagnostics.js";
 export * from "./builtin-techniques.js";
