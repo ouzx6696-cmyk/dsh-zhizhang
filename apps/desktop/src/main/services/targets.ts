@@ -23,9 +23,10 @@ function articleRowToTargetItem(target: Target, row: ArticleRowView): TargetItem
 
 async function enrichWork(
   work: Awaited<ReturnType<typeof fanqie.listWorks>>[number],
+  options?: { readonly?: boolean },
 ): Promise<TargetItem> {
   const [chapters, bible] = await Promise.all([
-    fanqie.listChapters(work.workPath).catch(() => []),
+    fanqie.listChapters(work.workPath, options).catch(() => []),
     fanqie.readBible(work.workPath).catch(() => undefined),
   ]);
   const wordCount = chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
@@ -49,14 +50,14 @@ async function enrichWork(
 
 export async function listTargets(
   roots: WorkspaceRoots,
-  _options?: { readonly?: boolean },
+  options?: { readonly?: boolean },
 ): Promise<TargetItem[]> {
   if (!roots.fanqie) return [];
   const [works, { rows }] = await Promise.all([
     fanqie.listWorks(roots.fanqie),
     toutiao.listArticleRowsCommand(roots.toutiao),
   ]);
-  const enrichedWorks = await Promise.all(works.map(enrichWork));
+  const enrichedWorks = await Promise.all(works.map((work) => enrichWork(work, options)));
   return [
     ...enrichedWorks,
     ...rows.map((row) =>
@@ -65,25 +66,32 @@ export async function listTargets(
   ];
 }
 
-export async function describeTarget(target: Target, roots: WorkspaceRoots): Promise<TargetItem> {
+export async function describeTarget(
+  target: Target,
+  roots: WorkspaceRoots,
+  options?: { readonly?: boolean },
+): Promise<TargetItem> {
   if (target.mode === "fanqie") {
     if (path.resolve(target.path) === path.resolve(roots.library)) {
       return { target, label: path.basename(target.path), kind: "library" };
     }
     const meta = await fanqie.getWork(target.path);
-    return enrichWork({
-      id: meta.id,
-      title: meta.title,
-      workPath: target.path,
-      grade: meta.grade,
-      profile: meta.profile,
-      scale: meta.scale,
-      tags: meta.tags,
-      pinned: meta.pinned,
-      archived: meta.archived,
-      targetTotalWords: meta.targetTotalWords,
-      created: meta.created,
-    });
+    return enrichWork(
+      {
+        id: meta.id,
+        title: meta.title,
+        workPath: target.path,
+        grade: meta.grade,
+        profile: meta.profile,
+        scale: meta.scale,
+        tags: meta.tags,
+        pinned: meta.pinned,
+        archived: meta.archived,
+        targetTotalWords: meta.targetTotalWords,
+        created: meta.created,
+      },
+      options,
+    );
   }
   const { rows } = await toutiao.listArticleRowsCommand(path.dirname(target.path));
   const row = rows.find((r) => r.id === path.basename(target.path));
@@ -97,11 +105,14 @@ function isInsideWorkspace(workspaceRoot: string, entryPath: string): boolean {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
-export async function recentTargets(roots: WorkspaceRoots): Promise<TargetItem[]> {
+export async function recentTargets(
+  roots: WorkspaceRoots,
+  options?: { stateRoot?: string; readonly?: boolean },
+): Promise<TargetItem[]> {
   if (!roots.fanqie) return [];
   const workspaceRoot = path.dirname(roots.fanqie);
-  const entries = (await loadRecentTargets().catch(() => [])).filter((entry) =>
-    isInsideWorkspace(workspaceRoot, entry.path),
+  const entries = (await loadRecentTargets(undefined, options?.stateRoot).catch(() => [])).filter(
+    (entry) => isInsideWorkspace(workspaceRoot, entry.path),
   );
   const hasToutiao = entries.some((entry) => entry.mode === "toutiao");
   const toutiaoById = hasToutiao
@@ -119,15 +130,23 @@ export async function recentTargets(roots: WorkspaceRoots): Promise<TargetItem[]
         if (!row) return undefined;
         return articleRowToTargetItem({ mode: "toutiao", path: entry.path }, row);
       }
-      return describeTarget({ mode: entry.mode, path: entry.path }, roots).catch(() => undefined);
+      return describeTarget({ mode: entry.mode, path: entry.path }, roots, options).catch(
+        () => undefined,
+      );
     }),
   );
   return resolved.filter((item): item is TargetItem => item !== undefined);
 }
 
-export async function rememberTarget(item: TargetItem, clock: Clock): Promise<void> {
+export async function rememberTarget(
+  item: TargetItem,
+  clock: Clock,
+  stateRoot?: string,
+): Promise<void> {
   await recordRecentTarget(
     { mode: item.target.mode, path: item.target.path, title: item.label },
     clock.iso(),
+    undefined,
+    stateRoot,
   );
 }

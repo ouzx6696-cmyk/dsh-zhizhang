@@ -47,14 +47,29 @@ export function countStr(text: string, sub: string): number {
   return total;
 }
 
+const NUM_T_RE = new RegExp(NUM_T);
+const HOOK_T_RE = new RegExp(HOOK_T);
+const TITLE_BAN_RE = new RegExp(TITLE_BAN);
+const GLOBAL_RE_CACHE = new Map<string, RegExp>();
+
+function globalPattern(pattern: string | RegExp): RegExp {
+  const key = typeof pattern === "string" ? `s:${pattern}` : `r:${pattern.flags}:${pattern.source}`;
+  let compiled = GLOBAL_RE_CACHE.get(key);
+  if (!compiled) {
+    if (typeof pattern === "string") {
+      compiled = new RegExp(pattern, "g");
+    } else {
+      const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+      compiled = new RegExp(pattern.source, flags);
+    }
+    GLOBAL_RE_CACHE.set(key, compiled);
+  }
+  compiled.lastIndex = 0;
+  return compiled;
+}
+
 export function countMatches(text: string, pattern: string | RegExp): number {
-  const re =
-    typeof pattern === "string"
-      ? new RegExp(pattern, "g")
-      : new RegExp(
-          pattern.source,
-          pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
-        );
+  const re = globalPattern(pattern);
   let count = 0;
   while (re.exec(text) !== null) count += 1;
   return count;
@@ -109,9 +124,10 @@ export function punctIssues(chunks: string[]): Array<[string, string, string]> {
   const out: Array<[string, string, string]> = [];
   for (const [pat, label, fix] of PUNCT_RULES) {
     let found = 0;
+    const re = globalPattern(pat);
     for (const chunk of chunks) {
       const text = chunk ?? "";
-      const re = new RegExp(pat.source, pat.flags);
+      re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(text)) !== null) {
         const a = Math.max(0, m.index - 6);
@@ -181,14 +197,14 @@ export function titleScore(t: string, micro: boolean, names: readonly string[]):
   } else {
     hl += t.length >= 18 && t.length <= 28 ? 20 : t.length >= 14 ? 10 : 0;
   }
-  if (new RegExp(NUM_T).test(t)) hl += 6;
+  if (NUM_T_RE.test(t)) hl += 6;
   const person = validNames.length ? `${PERSON_T}|${validNames.join("|")}` : PERSON_T;
   if (new RegExp(person).test(t)) hl += 8;
-  if (new RegExp(HOOK_T).test(t)) hl += 6;
+  if (HOOK_T_RE.test(t)) hl += 6;
   if (new RegExp(`${NUM_T}|${person}|${HOOK_T}${HEAD8_EXTRA}`).test(t.slice(0, 8))) hl += 5;
   else hl -= 6;
   if (/[？！?!]/.test(t)) hl += 3;
-  if (new RegExp(TITLE_BAN).test(t)) hl -= 35;
+  if (TITLE_BAN_RE.test(t)) hl -= 35;
   return clamp(hl);
 }
 

@@ -83,7 +83,6 @@ export function createDesktopAdapter(transport: () => WorkbenchTransport): Workb
     finalizeChapter: (input, options) => call("fanqie.chapter.finalize", input, options),
     acceptCandidate: (input, options) => call("fanqie.candidate.accept", input, options),
     createWork: (input, options) => call("fanqie.work.create", input, options),
-    exportBook: (input, options) => call("fanqie.book.export", input, options),
   };
   const toutiao: ToutiaoData = {
     articles: readArticles,

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, IconButton, Menu } from "@zhizhang/ui/primitives";
-import type { RunSummary } from "../../../shared/views";
 import {
   modelReady,
   openSettings,
@@ -31,31 +30,22 @@ const set = desktopStore.set;
 /** 左栏中部章节 / 文章列表的挂载容器 ID（由 FanqieWorkspace / ToutiaoWorkspace Portal 渲染）。 */
 export const RAIL_LIST_SLOT_ID = "zz-rail-list-slot";
 
-/** 优先级最高的一条进行中流水线：等你决定 > 失败 > 运行中 > 暂停；同级取最近更新。 */
-export function headlineRun(runs: readonly RunSummary[]): RunSummary | null {
-  const rank = { "awaiting-author": 0, failed: 1, running: 2, paused: 3 } as const;
-  const scored = runs
-    .filter((r): r is RunSummary & { state: keyof typeof rank } => r.state in rank)
-    .sort((a, b) => rank[a.state] - rank[b.state] || b.updated.localeCompare(a.updated));
-  return scored[0] ?? null;
-}
-
 /**
- * 柔和纸面 C2 左栏（240px，平铺在 --zz-bg 上，不做卡片边框）：
- * 品牌（中性色）→ 番茄长篇/今日头条 分段切换 → 搜索（Ctrl K）→ 当前作品封面与进度 →
- * 章节/文章列表挂载区 → 资料与视图（设定集提醒数/看板/技法仓/项目）→ 底部新流水线按钮 + 本地保存状态。
+ * 极简纸面 3.0 左栏（240px，安静的目录树与按需检查器入口）：
+ * 品牌 → 番茄长篇/今日头条切换 → 搜索（Ctrl K）→ 当前作品封面与进度 →
+ * 章节/文章列表挂载区 → 资料与视图（写作 / 设定集 / 大纲看板 / 技能与技法库 / 项目）→ 本地保存状态。
  */
 export function LeftRail() {
   const selected = useDesktop((s) => s.selected);
   const targets = useDesktop((s) => s.targets);
   const view = useDesktop((s) => s.view);
-  const runs = useDesktop((s) => s.runs);
+  const stagedChapters = useDesktop((s) => s.stagedChapters);
   const workspace = useDesktop((s) => s.workspace);
   const settings = useDesktop((s) => s.settings);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const ready = modelReady(settings);
-  const awaiting = runs.some((r) => r.state === "awaiting-author");
+  const awaiting = Object.keys(stagedChapters).length > 0;
   const mode = selected?.target.mode ?? "fanqie";
   const inStudio = Boolean(selected && view !== "hub" && view !== "warehouse");
   const theme = settings?.appearance.theme ?? "light";

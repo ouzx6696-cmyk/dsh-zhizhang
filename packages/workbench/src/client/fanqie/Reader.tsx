@@ -44,10 +44,11 @@ export function Reader({
   const readyText = state.chapter.status === "ready" && !state.edit ? state.chapter.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
   const find = useReaderFind(reading.body, !state.edit && state.chapter.status === "ready");
+  const { setText: setFindText } = find;
 
   useEffect(() => {
-    find.setText(state.chapter.body);
-  }, [state.chapter.body, find]);
+    setFindText(state.chapter.body);
+  }, [state.chapter.body, setFindText]);
 
   const current = view.current;
   if (!current) {

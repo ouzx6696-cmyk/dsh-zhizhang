@@ -5,8 +5,10 @@ import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, Skeleton } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { TechniqueCardView } from "@zhizhang/workbench/contract";
+import { chatStore } from "../../state/chatStore";
+import { modelReady, openDock, sendMessage, switchView } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { useDesktop } from "../../state/store";
+import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { TechniqueCardTile } from "./TechniqueCardTile";
 
@@ -31,7 +33,6 @@ export function LibraryPanel({
   const selected = useDesktop((s) => s.selected);
   const focusChapter = useDesktop((s) => s.focus.chapter ?? "");
   const revision = useDesktop((s) => s.revisions.library);
-  const runs = useDesktop((s) => s.runs);
 
   const [sources, setSources] = useState<SourceRow[] | null>(null);
   const [activeId, setActiveId] = useState("");
@@ -43,15 +44,6 @@ export function LibraryPanel({
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState("");
-
-  const activeDissectRun = useMemo(
-    () =>
-      runs.find(
-        (r) =>
-          r.kind === "library.dissect" && r.target.path === libraryRoot && r.state === "running",
-      ) ?? null,
-    [runs, libraryRoot],
-  );
 
   const sourcesGuard = useRequestGuard(libraryRoot);
   const cardsGuard = useRequestGuard(`${libraryRoot}:${activeId}`);
@@ -120,15 +112,25 @@ export function LibraryPanel({
   };
 
   const dissect = async (source: SourceRow) => {
-    if (!libraryRoot) return;
+    if (!selected || selected.target.mode !== "fanqie") {
+      notify({ tone: "warning", text: C.warehouse.noActiveWork });
+      return;
+    }
+    if (!modelReady(desktopStore.get().settings)) {
+      notify({ tone: "warning", text: C.agent.noModel });
+      return;
+    }
+    if (chatStore.get().busy) {
+      notify({ tone: "info", text: C.agent.busyGuard });
+      return;
+    }
     setBusy(`dissect:${source.id}`);
     try {
-      await desktop.startRun(
-        { mode: "fanqie", path: libraryRoot },
-        {
-          kind: "library.dissect",
-          request: { sourceId: source.id, title: source.title },
-        },
+      await switchView("writing");
+      openDock();
+      await sendMessage(
+        `请使用 /dissect-source 技能拆解拆书库素材「${source.title}」（sourceId=${source.id}），提炼结构化技法参考卡。`,
+        "dissect-source",
       );
       notify({ tone: "info", text: C.warehouse.dissectStarted });
     } catch (err) {
@@ -272,12 +274,12 @@ export function LibraryPanel({
                 {!activeSource.builtin ? (
                   <Button
                     size="sm"
-                    loading={busy === `dissect:${activeSource.id}` || Boolean(activeDissectRun)}
-                    disabled={readonly || busy !== "" || Boolean(activeDissectRun)}
+                    loading={busy === `dissect:${activeSource.id}`}
+                    disabled={readonly || busy !== ""}
                     onClick={() => void dissect(activeSource)}
                   >
                     <Sparkles size={13} aria-hidden="true" />
-                    {activeDissectRun ? C.warehouse.dissectRunning : C.warehouse.dissectAction}
+                    {C.warehouse.dissectAction}
                   </Button>
                 ) : null}
                 {!activeSource.builtin && onOpenEditor ? (

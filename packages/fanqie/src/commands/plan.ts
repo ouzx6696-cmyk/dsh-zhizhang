@@ -17,7 +17,7 @@ import {
   ChapterOutlineSchema,
   type BookVolume,
   type ChapterOutlineItem,
-} from "../pipelines/book/schemas.js";
+} from "../domain/plan-schemas.js";
 import { saveChapter } from "./chapter.js";
 
 export async function readWorkPlan(workPath: string): Promise<WorkPlanView> {

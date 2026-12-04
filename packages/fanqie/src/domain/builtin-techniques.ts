@@ -1,4 +1,4 @@
-import { TechniqueCardSchema, type TechniqueCard } from "../pipelines/dissect/schemas.js";
+import { TechniqueCardSchema, type TechniqueCard } from "./dissect.js";
 import { BUILTIN_TECHNIQUES_PART_1 } from "./builtin-techniques-1.js";
 import { BUILTIN_TECHNIQUES_PART_2 } from "./builtin-techniques-2.js";
 import { BUILTIN_TECHNIQUES_PART_3 } from "./builtin-techniques-3.js";

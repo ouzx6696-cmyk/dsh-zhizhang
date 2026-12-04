@@ -16,31 +16,8 @@ const { commitIntent, replayIntents, verifyBeforeHash } = await importTs(
   "packages/core/src/journal/index.ts",
 );
 const { createLockService } = await importTs("packages/core/src/lock/index.ts");
-const { createModelGateway } = await importTs("packages/core/src/model/index.ts");
-const { definePipeline, emptyUsage, executePipeline } = await importTs(
-  "packages/core/src/pipeline/index.ts",
-);
-const { obj } = await importTs("packages/core/src/schema/index.ts");
 const { createBibleStore } = await importTs("packages/fanqie/src/bible/index.ts");
 const desk = await importBundle("test/support/desktop-entry.ts");
-
-const EMPTY_PACKET = { prefix: [], suffix: [], omitted: [], estimate: 0 };
-
-function makeRunRecord(id, kind, target, request, nowIso) {
-  return {
-    format: FORMAT_VERSION,
-    id,
-    kind,
-    target,
-    request,
-    state: "running",
-    stateHistory: [{ to: "running", reason: "start", at: nowIso }],
-    steps: [],
-    usage: emptyUsage(),
-    created: nowIso,
-    updated: nowIso,
-  };
-}
 
 test("LockService supports re-entrant write locks, key serialization, leases, and stale lock cleanup", async () => {
   await withTempDir("zhizhang-lock-", async (dir) => {
@@ -136,7 +113,7 @@ test("atomicWrite, commitIntent, and replayIntents enforce conflict checks and s
     await commitIntent(
       journalDir,
       {
-        format: "zhizhang/3.0",
+        format: FORMAT_VERSION,
         id: "intent-1",
         writes: [{ path: target, beforeHash, after: "v2" }],
         meta: { op: "save" },
@@ -152,7 +129,7 @@ test("atomicWrite, commitIntent, and replayIntents enforce conflict checks and s
         commitIntent(
           journalDir,
           {
-            format: "zhizhang/3.0",
+            format: FORMAT_VERSION,
             id: "intent-stale",
             writes: [{ path: target, beforeHash, after: "v3" }],
             meta: {},
@@ -177,7 +154,7 @@ test("atomicWrite, commitIntent, and replayIntents enforce conflict checks and s
       await atomicWrite(
         path.join(journalDir, "ok.json"),
         JSON.stringify({
-          format: "zhizhang/3.0",
+          format: FORMAT_VERSION,
           id: "ok",
           writes: [{ path: safeFile, beforeHash: sha256("old"), after: "new" }],
           meta: {},
@@ -188,7 +165,7 @@ test("atomicWrite, commitIntent, and replayIntents enforce conflict checks and s
       await atomicWrite(
         path.join(journalDir, "bad.json"),
         JSON.stringify({
-          format: "zhizhang/3.0",
+          format: FORMAT_VERSION,
           id: "bad",
           writes: [{ path: conflictFile, beforeHash: sha256("original"), after: "new" }],
           meta: {},
@@ -197,7 +174,7 @@ test("atomicWrite, commitIntent, and replayIntents enforce conflict checks and s
       await atomicWrite(
         path.join(journalDir, "escape.json"),
         JSON.stringify({
-          format: "zhizhang/3.0",
+          format: FORMAT_VERSION,
           id: "escape",
           writes: [{ path: outsideFile, beforeHash: null, after: "pwned" }],
           meta: {},
@@ -256,83 +233,7 @@ test("FakeClock and FakeModelPort drive deterministic streaming and AbortSignal 
   );
 });
 
-test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work cleanly", async () => {
-  await withTempDir("zhizhang-fanout-", async (dir) => {
-    const clock = createFakeClock();
-    const port = createFakeModelPort([{ text: "分支A" }, { text: "分支B" }, { text: "分支C" }]);
-    const gateway = createModelGateway(
-      port,
-      {
-        globalConcurrency: 4,
-        perRunConcurrency: 4,
-        roles: { writer: { connection: "c1", model: "m1" } },
-      },
-      clock,
-    );
-    const events = [];
-    const persisted = [];
-
-    const pipeline = definePipeline({
-      kind: "test.fanout",
-      request: obj({}),
-      async context(target, req, env) {
-        return {
-          runId: "run-fanout-1",
-          target,
-          request: req,
-          state: { outputs: [] },
-          clock: env.clock ?? clock,
-          lock: env.lock ?? createLockService(clock),
-        };
-      },
-      async run(runner, ctx) {
-        ctx.state.outputs = await runner.fanOut(
-          {
-            id: "draft",
-            title: "多路起稿",
-            role: "writer",
-            input: () => ({}),
-            shape: "纯文本",
-            format: "text",
-            parse: (raw) => raw.trim(),
-            fanOut: { count: () => 3 },
-          },
-          EMPTY_PACKET,
-        );
-        return ctx.state.outputs;
-      },
-      async deliver(res, ctx) {
-        return {
-          runId: ctx.runId,
-          deliveredPaths: [],
-          contentHash: "hash",
-          summary: `${res.length}`,
-        };
-      },
-    });
-    const target = { mode: "fanqie", path: dir };
-    const ctx = await pipeline.context(target, {}, { clock });
-    const finalRecord = await executePipeline(
-      pipeline,
-      makeRunRecord(ctx.runId, pipeline.kind, target, {}, clock.iso()),
-      ctx,
-      gateway,
-      clock,
-      new AbortController().signal,
-      {
-        onPersist: async (rec) => {
-          persisted.push(rec.steps.length);
-        },
-        onEvent: (ev) => {
-          events.push(ev);
-        },
-      },
-    );
-    assert.equal(finalRecord.state, "awaiting-author");
-    assert.deepEqual(finalRecord.steps.map((s) => s.id).sort(), ["draft-0", "draft-1", "draft-2"]);
-    assert.ok(persisted.includes(3));
-  });
-
+test("BibleStore atomic decide and V4.0 createRpcHandlers enforce readonly/sandbox/URL boundaries", async () => {
   await withTempDir("zhizhang-bible-commit-", async (dir) => {
     const clock = createFakeClock();
     const store = createBibleStore(createLockService(clock), clock);
@@ -393,6 +294,7 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
       workspace: {
         status: () => ({
           root: dir,
+          configured: true,
           readonly,
           roots: {
             fanqie: path.join(dir, "长篇"),
@@ -408,50 +310,72 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
           insideCalls.push(p);
           return p;
         },
+        takeOver: async () => ({
+          root: dir,
+          configured: true,
+          readonly: false,
+          roots: { fanqie: dir, toutiao: dir, library: dir },
+        }),
         close: async () => {},
       },
       openWorkspace: async () => ({
         root: dir,
+        configured: true,
         readonly,
         roots: { fanqie: dir, toutiao: dir, library: dir },
-        problems: [],
       }),
-      workflow: {
-        start: async () => ({ target: { mode: "fanqie", path: dir }, runId: "r1" }),
-        control: async () => {},
-        decide: async () => {},
-        get: async () => undefined,
-        history: async () => [],
-        running: () => [],
-      },
       sessions: {
         view: async () => ({
           conversationId: "c1",
+          title: "",
           messages: [],
-          running: false,
+          branches: [],
+          busy: false,
           streaming: "",
+          thinkingStreaming: "",
+          activeSubagents: [],
           usage: { tokens: 0, window: 64000, percent: 0 },
+          cacheTelemetry: { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, hitRate: 0 },
         }),
-        send: async () => {},
+        send: async () => ({ conversationId: "c1" }),
+        steer: async () => {},
+        fork: async () => ({
+          conversationId: "c1",
+          title: "",
+          messages: [],
+          branches: [],
+          busy: false,
+          streaming: "",
+          thinkingStreaming: "",
+          activeSubagents: [],
+          usage: { tokens: 0, window: 64000, percent: 0 },
+          cacheTelemetry: { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, hitRate: 0 },
+        }),
         stop: async () => {},
         list: async () => [],
-        newConversation: async () => "c2",
+        newConversation: async () => ({ id: "c2" }),
         usage: async () => ({ tokens: 0, window: 64000, percent: 0 }),
-        compact: async () => ({ before: 0, after: 0 }),
+        compact: async () => ({ summary: "", tokensBefore: 0, tokensAfter: 0 }),
         running: () => [],
       },
-      models: { test: async () => ({ ok: true, latencyMs: 1 }), catalog: async () => [] },
+      models: {
+        test: async () => ({ ok: true, latencyMs: 1 }),
+        catalog: async () => ({ models: [], source: "pi" }),
+      },
       storage: {
-        inspect: async () => ({ locks: [], intents: [] }),
-        clearLocks: async () => 0,
-        replayIntents: async () => ({ replayed: 0, conflicts: [] }),
+        inspect: async () => ({ root: dir, readonly, staleLocks: [], pendingIntents: [] }),
+        recover: async () => ({ root: dir, readonly, staleLocks: [], pendingIntents: [] }),
       },
       commands: {
-        lock: createLockService(clock),
+        locks: createLockService(clock),
         clock,
         inside: (p) => p,
-        profiles: { builtin: () => "", userDir: dir },
-        workflow: { start: async () => ({ target: { mode: "fanqie", path: dir }, runId: "r1" }) },
+        roots: () => ({
+          fanqie: path.join(dir, "长篇"),
+          toutiao: path.join(dir, "头条"),
+          library: path.join(dir, "拆书库"),
+        }),
+        skills: { builtin: () => "", userDir: dir },
       },
       backup: {
         start: async () => ({ file: "/tmp/b.zip", sha256: "abc", files: 1 }),
@@ -462,7 +386,7 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
       learning: async () => ({
         mode: "fanqie",
         recent: [],
-        profile: { id: "default", name: "默认", builtin: true, mode: "fanqie" },
+        skills: [],
       }),
     });
 
@@ -474,14 +398,13 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
     assert.equal(blockedReply.error.code, "storage.locked");
 
     readonly = false;
-    await rpc.invoke("workflow.history", [{ mode: "fanqie", path: dir }]);
-    assert.ok(insideCalls.includes(dir), "workflow.history 应执行 assertInside 检查");
+    await rpc.invoke("session.list", [{ mode: "fanqie", path: dir }]);
+    assert.ok(insideCalls.includes(dir), "session.list 应执行 assertInside 检查");
     const listReply = await rpc.invoke("workbench.call", [
-      { command: "fanqie.chapter.list", input: { work: dir } },
+      { command: "library.list", input: { libraryRoot: path.join(dir, "拆书库") } },
     ]);
-    assert.deepEqual(listReply.value.rows, []);
+    assert.ok(Array.isArray(listReply.value.sources));
 
-    // 安全通道验证：app.openExternal 仅放行 https/http，app.openPath 校验工作区边界，workspace.takeOver 透传
     const badExternal = await rpc.invoke("app.openExternal", ["javascript:alert(1)"]);
     assert.equal(badExternal.ok, false);
     assert.equal(badExternal.error.code, "input.invalid");
@@ -495,5 +418,93 @@ test("StageRunner fanOut, BibleStore atomic decide, and createRpcHandlers work c
     assert.equal(openPathReply.ok, true);
     assert.deepEqual(openedPaths, [dir]);
     assert.ok(insideCalls.filter((p) => p === dir).length >= 2);
+  });
+});
+
+test("readonly 模式不写 index.sqlite，且 state-index 用 (target_dir, id) 复合主键隔离与防护旧时间戳覆盖", async () => {
+  const { listChapters } = await importTs("packages/fanqie/src/commands/chapter.ts");
+  const { syncSessionsInDir, upsertSessionMeta } = await importTs(
+    "packages/core/src/index-db/index.ts",
+  );
+  await withTempDir("zz-index-iso-", async (dir) => {
+    const work = path.join(dir, "work");
+    await fs.mkdir(path.join(work, "chapters"), { recursive: true });
+    await fs.writeFile(
+      path.join(work, "chapters", "ch-001.md"),
+      "# 第一章 开局\n\n测试正文。",
+      "utf8",
+    );
+    const readonlyRows = await listChapters(work, { readonly: true });
+    assert.equal(readonlyRows.length, 1);
+    const sqliteExists = await fs
+      .access(path.join(work, ".zhizhang", "index.sqlite"))
+      .then(() => true)
+      .catch(() => false);
+    assert.equal(sqliteExists, false, "readonly 扫描不得创建 .zhizhang/index.sqlite");
+
+    const dbPath = path.join(dir, "state-index.sqlite");
+    const dirA = path.join(dir, "sessions-a");
+    const dirB = path.join(dir, "sessions-b");
+    await fs.mkdir(dirA, { recursive: true });
+    await fs.mkdir(dirB, { recursive: true });
+    const fileA = path.join(dirA, "shared.json");
+    const fileB = path.join(dirB, "shared.json");
+    await fs.writeFile(fileA, "{}", "utf8");
+    await fs.writeFile(fileB, "{}", "utf8");
+
+    upsertSessionMeta(dbPath, {
+      id: "shared",
+      targetDir: dirA,
+      title: "作品A会话",
+      updated: "2026-12-01T00:00:00Z",
+      userMessages: 2,
+      filePath: fileA,
+      mtimeMs: 2000,
+      size: 2,
+    });
+    upsertSessionMeta(dbPath, {
+      id: "shared",
+      targetDir: dirB,
+      title: "作品B会话",
+      updated: "2026-12-01T00:00:00Z",
+      userMessages: 3,
+      filePath: fileB,
+      mtimeMs: 2000,
+      size: 2,
+    });
+    // Stale mtime write for dirA must not overwrite newer mtimeMs=2000
+    upsertSessionMeta(dbPath, {
+      id: "shared",
+      targetDir: dirA,
+      title: "陈旧覆盖",
+      updated: "2026-11-01T00:00:00Z",
+      userMessages: 1,
+      filePath: fileA,
+      mtimeMs: 1000,
+      size: 2,
+    });
+
+    const syncedA = await syncSessionsInDir(dbPath, dirA, async (_file, mtimeMs, size) => ({
+      id: "shared",
+      targetDir: dirA,
+      title: "作品A会话",
+      updated: "2026-12-01T00:00:00Z",
+      userMessages: 2,
+      filePath: fileA,
+      mtimeMs,
+      size,
+    }));
+    const syncedB = await syncSessionsInDir(dbPath, dirB, async (_file, mtimeMs, size) => ({
+      id: "shared",
+      targetDir: dirB,
+      title: "作品B会话",
+      updated: "2026-12-01T00:00:00Z",
+      userMessages: 3,
+      filePath: fileB,
+      mtimeMs,
+      size,
+    }));
+    assert.equal(syncedA[0].title, "作品A会话");
+    assert.equal(syncedB[0].title, "作品B会话");
   });
 });

@@ -1,5 +1,6 @@
 /**
- * 宿主无关的组合根：装配核心服务（配置、写作区、模型、流水线、助手会话、健康与备份）。
+ * 宿主无关的 V4.0 组合根：
+ * 装配核心服务（配置、写作区、2 档模型网关、统一 PI Agent 会话与子代理内核、技能库、健康与备份）。
  * Electron 主进程与 Web 预览服务器共同复用此组合根，零 Electron 依赖。
  */
 import fs from "node:fs/promises";
@@ -7,10 +8,10 @@ import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
 import { createLockService, createSerialRunner } from "@zhizhang/core/lock";
-import { isRecord } from "@zhizhang/core/schema";
+import type { ToolHost } from "@zhizhang/core/tool";
 import { APP_VERSION } from "@zhizhang/core/version";
 import { commands as fanqie, createLearningStore } from "@zhizhang/fanqie";
-import type { DesktopEvent } from "../shared/events.js";
+import type { ChangeScope, DesktopEvent } from "../shared/events.js";
 import type {
   Focus,
   Mode,
@@ -21,41 +22,33 @@ import type {
 } from "../shared/views.js";
 import { createConversationStore } from "../session/history.js";
 import { createSessionManager } from "../session/manager.js";
-import { formatRunDebrief } from "../session/prompt.js";
 import type { CommandCtx } from "./commands.js";
-import { readActiveProfile } from "./commands-profiles.js";
+import { flushPendingLearning } from "./commands-fanqie.js";
+import { skillRootsFor, type SkillDirs } from "./commands-skills.js";
 import type { MainServices } from "./ipc/handlers.js";
 import { createModelServices } from "./models.js";
 import { ModeRegistry } from "./modes.js";
 import type { HostPlatform } from "./platform.js";
 import { createBackupController } from "./services/backup.js";
-import { flushPendingLearning } from "./commands-fanqie.js";
-import { loadTargetCreativeProfile } from "./services/book-profile.js";
 import { createConfigService } from "./services/config.js";
 import { createDiagnostics, toDiagnosticFields } from "./services/diagnostics.js";
-import { createRunStore, summarizeRun } from "./services/runs.js";
 import { createStorageHealth } from "./services/storage-health.js";
-import { createSessionToolHost } from "./services/workflow-control.js";
 import { createWorkspaceService } from "./services/workspace.js";
-import { createWorkflowService } from "./workflow.js";
 
 export interface AppRuntimeOptions {
   stateRoot: string;
-  builtinProfilesDir(mode: Mode): string;
-  toutiaoProfileDir: string;
+  builtinSkillsDir(mode: Mode): string;
   backupScriptPath: string;
   host: HostPlatform;
   emit(event: DesktopEvent): void;
   clock?: Clock;
   initialWorkspaceRoot?: string;
-  deferRecovery?: boolean;
 }
 
 export interface AppRuntime {
   services: MainServices;
   startupNotice?: DesktopEvent;
   openWorkspace(root: string): Promise<WorkspaceStatus>;
-  runStartupRecovery(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -69,6 +62,21 @@ function focusOf(raw: Record<string, string>): Focus {
       ? { source }
       : {}),
   };
+}
+
+function toChangeScope(raw: string): ChangeScope {
+  switch (raw) {
+    case "rows":
+    case "chapter":
+    case "bible":
+    case "article":
+    case "draft":
+    case "library":
+    case "skills":
+      return raw;
+    default:
+      return "rows";
+  }
 }
 
 export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRuntime> {
@@ -98,117 +106,82 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   });
   const unbindModels = config.onChange(() => models.rebuild());
 
-  const profileDirs = {
-    builtin: opts.builtinProfilesDir,
-    userDir: path.join(opts.stateRoot, "profiles"),
+  const skillDirs: SkillDirs = {
+    builtin: opts.builtinSkillsDir,
+    userDir: path.join(opts.stateRoot, "skills"),
   };
-  const profileRoots = (mode: Mode) => ({
-    builtinDir: profileDirs.builtin(mode),
-    userDir: profileDirs.userDir,
-  });
-
-  let sessionsRef: ReturnType<typeof createSessionManager> | undefined;
-  const runs = createRunStore(path.join(opts.stateRoot, "runs"), {
-    onCorrupt: (file, err) => diagnostics.write("run_record_corrupt", { file, code: err.code }),
-  });
-  const workflow = createWorkflowService({
-    clock,
-    locks,
-    runs,
-    gateway: () => models.gateway(),
-    profileRoots,
-    contextTokens: () => models.contextTokensForRole("writer"),
-    libraryRoot: () => workspace.status().roots.library,
-    async profileId(target) {
-      const bound = await ModeRegistry.get(target.mode).resolveProfileId?.(target);
-      if (bound) return bound;
-      return readActiveProfile(profileDirs, target.mode);
-    },
-    emit(event) {
-      opts.emit(event);
-      if (
-        event.kind === "run" &&
-        (event.run.state === "awaiting-author" || event.run.state === "failed")
-      ) {
-        const debrief = formatRunDebrief(event.run);
-        sessionsRef?.injectDebrief(event.target, debrief).catch(() => undefined);
-      }
-    },
-    onRunningChange: () =>
-      opts.emit({
-        kind: "running",
-        rows: [...workflow.running(), ...(sessionsRef?.running() ?? [])],
-      }),
-    prepareRequest(kind, request) {
-      if (kind !== "toutiao.article" || !isRecord(request)) return request;
-      const { profileDir: _ignoredProfile, ...safeRequest } = request;
-      const requestedLedger =
-        typeof safeRequest.ledgerPath === "string" && safeRequest.ledgerPath.trim()
-          ? workspace.assertInside(safeRequest.ledgerPath)
-          : path.join(workspace.status().roots.toutiao, "ledger.csv");
-      return {
-        ...safeRequest,
-        profileDir: opts.toutiaoProfileDir,
-        ledgerPath: requestedLedger,
-      };
-    },
-  });
 
   const commands: CommandCtx = {
     clock,
     locks,
     inside: (target) => workspace.assertInside(target),
+    readonly: () => workspace.status().readonly,
     ...(opts.host.exportDir ? { exportDir: opts.host.exportDir } : {}),
     roots: () => workspace.status().roots,
-    profiles: profileDirs,
-    workflow,
+    skills: skillDirs,
     log: (event, data) => diagnostics.write(event, toDiagnosticFields(data)),
   };
+
+  const createToolHost = (target: Target): ToolHost => ({
+    navigate(focus) {
+      opts.emit({ kind: "navigate", target, focus: focusOf(focus) });
+    },
+    stageArtifact(artifact) {
+      const scope: ChangeScope =
+        artifact.kind === "candidate" ? "chapter" : artifact.kind === "plan" ? "rows" : "article";
+      opts.emit({
+        kind: "workspace.changed",
+        target,
+        revision: `stage:${artifact.id}:${clock.now()}`,
+        scope,
+      });
+    },
+    suggestPatch(patch) {
+      opts.emit({ kind: "assistant.patch", target, patch });
+    },
+    spawnSubagent() {
+      return Promise.reject(new AppError("gate.denied", "子代理需在会话执行上下文中发起"));
+    },
+    notifyWorkspaceChanged(scope) {
+      opts.emit({
+        kind: "workspace.changed",
+        target,
+        revision: `agent:${clock.now()}`,
+        scope: toChangeScope(scope),
+      });
+    },
+  });
 
   const sessions = createSessionManager({
     clock,
     store: createConversationStore(path.join(opts.stateRoot, "sessions"), clock),
     gateway: () => models.gateway(),
     port: () => models.port(),
-    binding: () => models.assistantBinding(),
-    tools: (target) => ModeRegistry.get(target.mode).tools("assistant", target),
+    bindingForTier: (tier) => models.bindingForTier(tier),
+    modeSpec: (mode) => ModeRegistry.get(mode),
+    skillRoots: (mode) => skillRootsFor(skillDirs, mode),
     toolCtx: (target) => ({
       workspaceRoot: workspace.status().root,
       readonly: workspace.status().readonly,
-      profileRoots: profileRoots(target.mode),
+      skillRoots: skillRootsFor(skillDirs, target.mode),
       libraryRoot: workspace.status().roots.library,
+      collaborationMode: config.settings().engine.collaborationMode ?? "standard",
       lock: locks,
       clock,
-      host: createSessionToolHost({
-        target,
-        startRun: (t, k, r) => workflow.start(t, k, r),
-        getRun: (ref) => workflow.get(ref),
-        listRuns: (t) => runs.list(t),
-        emit: opts.emit,
-        focusOf,
-        assertWritable: () => workspace.assertWritable(),
-      }),
+      host: createToolHost(target),
     }),
     context: () => config.settings().context,
     preferences: () => config.settings().assistant.preferences,
     readonly: () => workspace.status().readonly,
-    async title(target) {
-      if (target.mode !== "fanqie") return undefined;
-      return (await fanqie.getWork(target.path).catch(() => undefined))?.title;
-    },
-    profile: (target) => loadTargetCreativeProfile(target, locks),
+    collaborationMode: () => config.settings().engine.collaborationMode ?? "standard",
     emit: opts.emit,
-    onBusyChange: () =>
-      opts.emit({ kind: "running", rows: [...workflow.running(), ...sessions.running()] }),
+    onBusyChange: () => opts.emit({ kind: "running", rows: sessions.running() }),
   });
-  sessionsRef = sessions;
 
   const storage = createStorageHealth({
     locks,
-    runs,
     clock,
     workspace: () => workspace.status(),
-    cancelRun: (action) => workflow.cancel({ runId: action.runId, target: action.target }),
   });
 
   const workspaceSerial = createSerialRunner();
@@ -222,10 +195,9 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
 
   async function openWorkspace(root: string): Promise<WorkspaceStatus> {
     return workspaceSerial("workspace-open", async () => {
-      await workflow.stopAll();
       await sessions.dispose();
       const status = await workspace.open(root);
-      if (!config.issue() && config.settings().workspaceRoot !== status.root) {
+      if (config.issue()?.path !== "$settings" && config.settings().workspaceRoot !== status.root) {
         await config.setWorkspaceRoot(status.root);
       }
       opts.emit({ kind: "workspace.status", status });
@@ -267,36 +239,16 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       startupNotice = { kind: "notice", code: appErr.code, message: appErr.message };
     }
   }
-  let startupRecovered = false;
-  async function runStartupRecovery(): Promise<void> {
-    if (startupRecovered) return;
-    startupRecovered = true;
-    try {
-      const interrupted = await workflow.recoverInterrupted();
-      if (interrupted.length) {
-        diagnostics.write("runs_interrupted", { count: interrupted.length });
-        for (const run of interrupted) {
-          opts.emit({ kind: "run", target: run.target, run });
-        }
-      }
-    } catch (err) {
-      diagnostics.write("runs_recovery_failed", { code: classify(err).code });
-    }
-  }
-
-  if (!opts.deferRecovery) {
-    await runStartupRecovery();
-  }
 
   const services: MainServices = {
     version: APP_VERSION,
+    stateRoot: opts.stateRoot,
     clock,
     host: opts.host,
     emit: opts.emit,
     config,
     workspace,
     openWorkspace,
-    workflow,
     sessions,
     models,
     storage,
@@ -304,15 +256,6 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     backup,
     async diagnostics(file) {
       const settings = config.publicSettings();
-      const allSummaries = runs.listAllSummaries
-        ? await runs.listAllSummaries()
-        : (await runs.listAll()).map(summarizeRun);
-      const recent = allSummaries.slice(0, 30).map((run) => ({
-        kind: run.kind,
-        state: run.state,
-        error: run.error?.code ?? null,
-        updated: run.updated,
-      }));
       await diagnostics.export(file, {
         version: APP_VERSION,
         platform: opts.host.platform,
@@ -333,7 +276,6 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
             .map(([role]) => role),
         },
         engine: settings.engine,
-        runs: recent,
       });
     },
     updates,
@@ -362,7 +304,6 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     const steps: Array<[string, () => Promise<void> | void]> = [
       ["config", () => unbindModels()],
       ["backup", () => backup.cancel()],
-      ["workflow", () => workflow.stopAll()],
       ["learning", () => flushPendingLearning()],
       ["sessions", () => sessions.dispose()],
       ["workspace", () => workspace.release()],
@@ -376,5 +317,5 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     }
   }
 
-  return { services, startupNotice, openWorkspace, runStartupRecovery, dispose };
+  return { services, startupNotice, openWorkspace, dispose };
 }

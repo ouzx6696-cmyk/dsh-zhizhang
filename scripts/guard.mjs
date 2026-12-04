@@ -44,13 +44,39 @@ function stripCommentsOnly(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 }
 
+function collectModuleSpecifiers(file, src) {
+  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const specifiers = [];
+  function visit(node) {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specifiers.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length === 1 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return specifiers;
+}
+
 // 1. G-core: packages/core only imports node: and contains zero mode business terms
 const coreFiles = walk(path.join(ROOT, "packages/core/src"), [".ts"]);
 for (const file of coreFiles) {
   const txt = fs.readFileSync(file, "utf8");
   const rel = toPosix(path.relative(ROOT, file));
-  if (/from\s+["'](?!(?:node:|\.))[^"']+["']/.test(txt)) {
-    errors.push(`[G-core] Forbidden non-node import in ${rel}`);
+  for (const spec of collectModuleSpecifiers(file, txt)) {
+    if (!spec.startsWith("node:") && !spec.startsWith(".")) {
+      errors.push(`[G-core] Forbidden non-node import '${spec}' in ${rel}`);
+    }
   }
   if (/\b(fanqie|toutiao)\b/.test(txt)) {
     errors.push(`[G-core] Business term found in ${rel}`);
@@ -183,7 +209,11 @@ let mainRawErrorCount = 0;
 for (const file of [
   ...walk(path.join(ROOT, "apps/desktop/src/main"), [".ts", ".tsx"]),
   ...walk(path.join(ROOT, "apps/desktop/src/server"), [".ts", ".tsx"]),
+  ...walk(path.join(ROOT, "apps/desktop/src/session"), [".ts", ".tsx"]),
+  path.join(ROOT, "apps/desktop/src/network.ts"),
+  path.join(ROOT, "apps/desktop/src/exports.ts"),
 ]) {
+  if (!fs.existsSync(file)) continue;
   const txt = fs.readFileSync(file, "utf8");
   const rel = toPosix(path.relative(ROOT, file));
   const matches = txt.match(/throw\s+new\s+Error\(/g) || [];
@@ -194,8 +224,19 @@ for (const file of [
 }
 if (typeof baseline.mainRawError === "number" && mainRawErrorCount > baseline.mainRawError) {
   errors.push(
-    `[G-error] main/server raw throw new Error() count ${mainRawErrorCount} exceeds baseline ${baseline.mainRawError}`,
+    `[G-error] main/server/session raw throw new Error() count ${mainRawErrorCount} exceeds baseline ${baseline.mainRawError}`,
   );
+}
+
+// 3b. G-pack: desktop installer must not bundle out/**/*, out/web, or out/server
+const builderCfgPath = path.join(ROOT, "apps/desktop/electron-builder.yml");
+if (fs.existsSync(builderCfgPath)) {
+  const builderCfg = fs.readFileSync(builderCfgPath, "utf8");
+  if (/^\s*-\s*["']?out\/(?:\*\*\/\*|web|server)/m.test(builderCfg)) {
+    errors.push(
+      "[G-pack] apps/desktop/electron-builder.yml must not bundle out/**/*, out/web, or out/server",
+    );
+  }
 }
 
 // 4. G-exports: verify package.json exports targets & track unreferenced non-barrel exports

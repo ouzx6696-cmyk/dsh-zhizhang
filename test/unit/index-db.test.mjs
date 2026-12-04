@@ -97,72 +97,48 @@ test("1000 章工作区走 SQLite 索引、同字节更新不陈旧、损坏自�
   });
 });
 
-test("state.sqlite 正确索引 RunStore 与 ConversationStore 并仅在恢复时读取 running 记录", async () => {
+test("state.sqlite 正确索引 V4.0 PI 树状 ConversationStore 并保持分支切换与消息计数同步", async () => {
   await withTempDir("zz-statedb-", async (dir) => {
     const clock = createFakeClock(1_700_000_000_000);
-    const runsRoot = path.join(dir, "runs");
     const sessionsRoot = path.join(dir, "sessions");
     const target = { mode: "fanqie", path: path.join(dir, "w1") };
-
-    const store = desk.createRunStore(runsRoot, { maxTerminalRuns: 2 });
-    const baseRun = {
-      format: desk.FORMAT_VERSION,
-      kind: "fanqie.chapter",
-      target,
-      request: { chapterId: "ch-001" },
-      stateHistory: [],
-      steps: [],
-      usage: { input: 10, cachedInput: 0, output: 5, cost: 0 },
-    };
-    await store.save({
-      ...baseRun,
-      id: "run-1",
-      state: "applied",
-      created: "2026-01-01T00:00:01.000Z",
-      updated: "2026-01-01T00:00:01.000Z",
-    });
-    await store.save({
-      ...baseRun,
-      id: "run-2",
-      state: "failed",
-      created: "2026-01-01T00:00:02.000Z",
-      updated: "2026-01-01T00:00:02.000Z",
-    });
-    await store.save({
-      ...baseRun,
-      id: "run-3",
-      state: "applied",
-      created: "2026-01-01T00:00:03.000Z",
-      updated: "2026-01-01T00:00:03.000Z",
-    });
-    await store.save({
-      ...baseRun,
-      id: "run-live",
-      state: "running",
-      created: "2026-01-01T00:00:04.000Z",
-      updated: "2026-01-01T00:00:04.000Z",
-    });
-
-    const summaries = await store.listSummaries(target);
-    assert.deepEqual(
-      summaries.map((s) => s.id),
-      ["run-live", "run-3", "run-2"],
-    );
-    const running = await store.listRunning();
-    assert.deepEqual(
-      running.map((r) => r.id),
-      ["run-live"],
-    );
 
     const convStore = desk.createConversationStore(sessionsRoot, clock);
     const conv = await convStore.create(target);
     conv.title = "首轮讨论";
-    conv.messages.push({ role: "user", id: "u1", text: "你好", at: 1 });
+    desk.appendMessage(conv, { role: "user", id: "u1", text: "你好", at: 1 });
+    desk.appendMessage(conv, {
+      role: "assistant",
+      id: "a1",
+      text: "你好，准备写哪章？",
+      toolCalls: [],
+      at: 2,
+    });
     await convStore.save(conv);
+
     const list = await convStore.list(target);
     assert.equal(list.length, 1);
     assert.equal(list[0].title, "首轮讨论");
     assert.equal(list[0].messages, 1);
     assert.equal(list[0].current, true);
+
+    // PI 树状分支：从 u1 分叉，保存后重载仍完整保留分支
+    desk.forkAtMessage(conv, "u1", "备选方向", 3);
+    desk.appendMessage(conv, {
+      role: "assistant",
+      id: "a2",
+      text: "换一个悬疑切入点",
+      toolCalls: [],
+      at: 4,
+    });
+    await convStore.save(conv);
+    const reloaded = await convStore.open(target, conv.id);
+    assert.ok(reloaded);
+    assert.equal(reloaded.activeLeafId, "a2");
+    assert.ok(reloaded.branches.some((b) => b.label === "备选方向"));
+    assert.deepEqual(
+      desk.activeMessages(reloaded).map((m) => m.id),
+      ["u1", "a2"],
+    );
   });
 });

@@ -8,6 +8,6 @@ export * from "./lock/index.js";
 export * from "./journal/index.js";
 export * from "./text/index.js";
 export * from "./tool/index.js";
-export * from "./pipeline/index.js";
+export * from "./agent/index.js";
 export * from "./model/index.js";
-export * from "./methods/index.js";
+export * from "./skills/index.js";

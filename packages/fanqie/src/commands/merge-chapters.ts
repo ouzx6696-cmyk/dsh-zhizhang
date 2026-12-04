@@ -20,7 +20,7 @@ import {
   serializeChapterMarkdown,
   type ChapterDocument,
 } from "../domain/chapter.js";
-import { BookVolumeSchema, ChapterOutlineSchema } from "../pipelines/book/schemas.js";
+import { BookVolumeSchema, ChapterOutlineSchema } from "../domain/plan-schemas.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { chapterDocToRow, listChapters, readChapter } from "./chapter.js";

@@ -183,6 +183,9 @@ export function getWebDesktopBridge(): DesktopBridge {
             };
             for (const fn of listeners) fn(event);
           }
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("zhizhang:sse-reconnect"));
+          }
         })
         .catch(() => undefined);
     };

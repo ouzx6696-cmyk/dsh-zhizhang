@@ -17,7 +17,6 @@ import type {
   PreviewLegacyWorkResult,
   StaleDownstreamCandidate,
   WorkPlanView,
-  WorkSummary,
 } from "@zhizhang/fanqie";
 import {
   bibleOpField,
@@ -37,10 +36,6 @@ export const FANQIE_COMMAND_SPECS = {
     input: obj({ work: pathField, since: opt(str()) }),
     access: "read",
   }),
-  "fanqie.chapter.list": defineCommand<{ rows: ChapterRowView[] }>()({
-    input: obj({ work: pathField }),
-    access: "read",
-  }),
   "fanqie.chapter.get": defineCommand<{
     id: string;
     title: string;
@@ -58,6 +53,21 @@ export const FANQIE_COMMAND_SPECS = {
       base: str(),
       body: str({ max: 2_000_000 }),
       title: opt(str({ max: 100, trim: true })),
+    }),
+    access: "write",
+    refresh: "chapter",
+  }),
+  "fanqie.chapter.review": defineCommand<{
+    status: "reviewed";
+    verdict: "pass" | "revise" | "reject";
+    revision: string;
+  }>()({
+    input: obj({
+      work: pathField,
+      chapter: idField,
+      verdict: lit("pass", "revise", "reject"),
+      quotes: opt(arr(str({ max: 400 }), { max: 20 })),
+      base: opt(str()),
     }),
     access: "write",
     refresh: "chapter",
@@ -100,6 +110,12 @@ export const FANQIE_COMMAND_SPECS = {
     }),
     access: "write",
     refresh: "rows",
+  }),
+  "fanqie.plan.promote": defineCommand<{ proposalId: string; promoted: string[] }>()({
+    input: obj({ work: pathField, proposalId: idField }),
+    access: "write",
+    refresh: "rows",
+    extraRefresh: ["bible"],
   }),
   "fanqie.context.preview": defineCommand<ContextPreviewResult>()({
     input: obj({
@@ -146,14 +162,6 @@ export const FANQIE_COMMAND_SPECS = {
     }),
     access: "write",
     refresh: "chapter",
-  }),
-  "fanqie.work.list": defineCommand<{ works: WorkSummary[] }>()({
-    input: obj({ root: pathField }),
-    access: "read",
-  }),
-  "fanqie.work.get": defineCommand<WorkMeta>()({
-    input: obj({ work: pathField }),
-    access: "read",
   }),
   "fanqie.work.create": defineCommand<{ workPath: string }>()({
     input: obj({
@@ -207,18 +215,6 @@ export const FANQIE_COMMAND_SPECS = {
     }),
     access: "write",
     refresh: "rows",
-  }),
-  "fanqie.book.export": defineCommand<{ outPath: string; chapterCount: number }>()({
-    input: obj({
-      work: pathField,
-      format: lit("txt", "docx"),
-      finalOnly: bool,
-      outPath: pathField,
-      numberFormat: opt(lit("chinese", "arabic")),
-      strict: opt(bool),
-      preview: opt(bool),
-    }),
-    access: "write",
   }),
   "fanqie.bible.get": defineCommand<Bible>()({
     input: obj({ work: pathField }),

@@ -6,10 +6,10 @@ export {
   type CommandPolicy,
   type CommandRefreshScope,
   type CommandResult,
-  type ProfileFileView,
-  type ProfileMethodView,
-  type ProfileSummaryView,
   type ReferenceBindingView,
+  type SkillDetailView,
+  type SkillSummaryView,
+  type StylePackView,
   type TechniqueCardView,
   type WorkbenchCommand,
 } from "./commands.js";

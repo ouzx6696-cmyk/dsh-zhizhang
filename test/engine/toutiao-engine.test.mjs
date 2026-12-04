@@ -188,7 +188,7 @@ test("toutiao pure-TS qa、ledgerAdd/Show/Status（含自定义列保留与只�
 
 test("toutiao S3 motifs read from table and writeDeliverySheet is idempotent", async () => {
   const { parseMotifsFromS3 } = await importBundle("packages/toutiao/src/domain/motifs.ts");
-  const md = readFileSync("packages/toutiao/profiles/default/s3-headline.md", "utf8");
+  const md = readFileSync("packages/toutiao/skills/tt-plan/references/s3-headline.md", "utf8");
   assert.deepEqual(
     parseMotifsFromS3(md).map((m) => m.name),
     ["数字反差", "身份点名", "悬念缺口", "原话现场", "时间坐标"],
@@ -226,5 +226,56 @@ test("toutiao S3 motifs read from table and writeDeliverySheet is idempotent", a
     );
     const { rows } = await listArticleRowsCommand(dir);
     assert.equal(rows[0].qaScore, 89);
+
+    // Wave 2 regression: tt_draft_stage gate failure does not transition status; passing draft rolls back 已验收
+    const articleDir2 = path.join(dir, "tt-002");
+    await createArticle(
+      articleDir2,
+      { id: "tt-002", genre: "短图文", driver: "账本型", rulesVersion: "2.0", nowIso: clock.iso() },
+      lock,
+    );
+    const { executeTool } = await importTs("packages/core/src/tool/index.ts");
+    const { toutiaoTools } = await importTs("packages/toutiao/src/tools/index.ts");
+    const tools = toutiaoTools("drafter", { mode: "toutiao", path: articleDir2 });
+    const stageTool = tools.find((t) => t.name === "tt_draft_stage");
+    assert.ok(stageTool);
+    const failStage = await executeTool(
+      stageTool,
+      {
+        title: "无门禁通过的极短标题",
+        body: "这是一段明显字数不够且没有数据与引语支撑的测试草稿，应当无法通过头条六维质检门禁，仅用来验证状态不会发生流转。".repeat(
+          2,
+        ),
+      },
+      { lock, clock },
+    );
+    assert.equal(failStage.ok, true);
+    assert.equal(failStage.qa.passed, false);
+    const metaAfterFail = JSON.parse(
+      await fs.readFile(path.join(articleDir2, "meta.json"), "utf8"),
+    );
+    assert.equal(metaAfterFail.status, "初稿待改", "门禁失败的草稿不应流转至待验收");
+
+    await transitionArticleStatus(articleDir2, "待验收", clock.iso(), lock);
+    await transitionArticleStatus(articleDir2, "已验收", clock.iso(), lock);
+    const { saveDraftCommand } = await importBundle("packages/toutiao/src/commands/article.ts");
+    await saveDraftCommand(
+      {
+        articleDir: articleDir2,
+        title: "2026年养老金调整：3类人群每月多领180元，账单明细说清",
+        body: [
+          "2026 年 3 月起，多地人社局公布新一轮城乡居民养老保险调整细则。据张先生反映：“去年每月到账 310 元，今年加上高龄补贴后达到 490 元，涨幅超过 58%。”",
+          "按人社部门 12 个地区抽样统计，2025 至 2026 年度基础养老金平均上调 20 元至 45 元不等，缴费年限超过 15 年的参保人每多缴一年每月再加 3 元至 6 元。",
+          "具体怎么算？第一笔是各地财政统筹的基础养老金（占比 68%），第二笔是个人账户积累除以 139 个计发月数（平均每月多领 120 元），第三笔是 70 岁以上高龄倾斜补贴。",
+          "李阿姨拿着存折核对了三次：“以前总怕算不清账，现在每季度明细直接发到手机上，买菜水电心里有底了。”专家建议缴费满 15 年仍可按较高档续缴。",
+          "对照你家里的存折，今年这三笔钱到账了吗？欢迎在评论区留下你所在的城市和实发金额。",
+        ].join("\n\n"),
+      },
+      lock,
+    );
+    const metaAfterSave = JSON.parse(
+      await fs.readFile(path.join(articleDir2, "meta.json"), "utf8"),
+    );
+    assert.equal(metaAfterSave.status, "初稿待改");
   });
 });

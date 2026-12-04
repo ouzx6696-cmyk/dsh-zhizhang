@@ -1,40 +1,13 @@
-import { AppError } from "@zhizhang/core/errors";
 import { arr, int, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
+import { BibleOpSchema } from "@zhizhang/fanqie/schemas";
 import { WORK_SCALES } from "@zhizhang/fanqie/status";
 
 export const workGradeField = lit("economy", "standard", "premium");
 export const workScaleField = lit(...WORK_SCALES);
 
-const BIBLE_OP_TYPES = [
-  "entity.upsert",
-  "state.add",
-  "thread.upsert",
-  "knowledge.set",
-  "chapter.record",
-  "rollup.upsert",
-] as const;
-
-const BIBLE_OP_KEYS: Record<(typeof BIBLE_OP_TYPES)[number], string> = {
-  "entity.upsert": "entity",
-  "state.add": "entry",
-  "thread.upsert": "thread",
-  "knowledge.set": "row",
-  "chapter.record": "record",
-  "rollup.upsert": "rollup",
-};
-
-/** 设定集增量只做结构校验（类型 + 载荷对象），字段语义由设定集存储在写入时裁定。 */
-export const bibleOpField: Parser<BibleOp> = (value, at = "$") => {
-  const shape = obj({ type: lit(...BIBLE_OP_TYPES) }, { strict: false })(value, at);
-  const key = BIBLE_OP_KEYS[shape.type];
-  const payload: unknown =
-    typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-    throw new AppError("input.invalid", `${at}.${key}: expected object`, { path: `${at}.${key}` });
-  }
-  return value as BibleOp;
-};
+/** 设定集增量严格经 BibleOpSchema 校验，杜绝畸形 op 写坏 pending.json 或设定集数据。 */
+export const bibleOpField: Parser<BibleOp> = (value, at = "$") => BibleOpSchema(value, at);
 
 export const provenanceField: Parser<Provenance> = obj({
   source: lit("plan", "ledger", "author"),

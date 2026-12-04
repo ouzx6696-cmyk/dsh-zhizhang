@@ -1,43 +1,39 @@
 /**
- * 助手工具的执行适配：core ToolDefinition → 模型可见的工具声明；执行一律经 executeTool。
- * executeTool 对业务错误返回 ok:false；对 infra/bug 抛出——此处记为 isError，任务步骤不计完成。
+ * Agent 工具执行适配：
+ * - toolSpecs 按工具名严格字典序排序，保障 Tier 0 工具清单字节稳定以命中 KV-Cache；
+ * - 遵守每个工具的 maxResultChars（Manus 双形态截断，默认 24000 字符）；
+ * - 连续 readonly 工具并发批处理，其余工具严格串行执行。
  */
 import { classify } from "@zhizhang/core/errors";
 import { executeTool, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import type { AgentToolCall, AssistantToolSpec } from "./types.js";
 
-export function toolSpecs(tools: ToolDefinition[]): AssistantToolSpec[] {
-  return tools.map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    parameters: tool.jsonSchema,
-  }));
+const DEFAULT_MAX_TOOL_OUTPUT_CHARS = 24_000;
+
+/** 生成确定性 UTF-16 码点字典序排序的 ToolSpec[]（KV-Cache Tier 0 核心不变量）。 */
+export function toolSpecs(tools: readonly ToolDefinition[]): AssistantToolSpec[] {
+  return [...tools]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.jsonSchema,
+    }));
 }
 
 export interface ToolOutcome {
   text: string;
   isError: boolean;
-  /** 发起流水线类工具返回的运行 id。 */
-  runId?: string;
-  pipeline?: string;
 }
 
-function runInfo(value: object): { runId?: string; pipeline?: string } {
-  const runId = "runId" in value && typeof value.runId === "string" ? value.runId : undefined;
-  const pipeline = "kind" in value && typeof value.kind === "string" ? value.kind : undefined;
-  return runId ? { runId, ...(pipeline ? { pipeline } : {}) } : {};
-}
-
-const MAX_TOOL_OUTPUT_CHARS = 24_000;
-
-function clipToolOutput(text: string): string {
-  if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
-  const omitted = text.length - MAX_TOOL_OUTPUT_CHARS;
-  return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n…（工具返回已截断，省略 ${omitted} 字符）`;
+function clipToolOutput(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const omitted = text.length - maxChars;
+  return `${text.slice(0, maxChars)}\n…（工具返回已按预算截断，省略 ${omitted} 字符；如需完整细节请用更窄的筛选参数重试）`;
 }
 
 export async function runTool(
-  tools: ToolDefinition[],
+  tools: readonly ToolDefinition[],
   call: AgentToolCall,
   ctx: ToolCtx,
 ): Promise<ToolOutcome> {
@@ -52,16 +48,20 @@ export async function runTool(
       isError: true,
     };
   }
+  const maxChars = def.maxResultChars ?? DEFAULT_MAX_TOOL_OUTPUT_CHARS;
   try {
     const result = await executeTool(def, call.args, ctx);
     if (!result.ok) {
-      return { text: clipToolOutput(JSON.stringify(result)), isError: true };
+      return { text: clipToolOutput(JSON.stringify(result), maxChars), isError: true };
     }
     const { ok: _ok, ...value } = result;
     const raw = def.render ? def.render(value) : JSON.stringify(value);
-    return { text: clipToolOutput(raw), isError: false, ...runInfo(value) };
+    return { text: clipToolOutput(raw, maxChars), isError: false };
   } catch (err) {
     const appErr = classify(err);
+    if (appErr.code === "run.stopped" || ctx.signal?.aborted) {
+      throw appErr;
+    }
     return {
       text: JSON.stringify({ ok: false, code: appErr.code, message: appErr.message }),
       isError: true,
@@ -77,7 +77,7 @@ export interface ToolBatchCallbacks {
 
 /** 连续无副作用只读工具并发批处理，其余工具严格串行执行。 */
 export async function executeToolBatch(
-  tools: ToolDefinition[],
+  tools: readonly ToolDefinition[],
   toolCalls: readonly AgentToolCall[],
   ctx: ToolCtx,
   cb: ToolBatchCallbacks,
@@ -86,6 +86,7 @@ export async function executeToolBatch(
   const isReadonly = (name: string) => toolMap.get(name)?.readonly === true;
   let idx = 0;
   while (idx < toolCalls.length) {
+    ctx.signal?.throwIfAborted();
     const first = toolCalls[idx];
     if (isReadonly(first.name)) {
       const batch = [first];
@@ -101,6 +102,7 @@ export async function executeToolBatch(
       const outcomes = await Promise.all(
         batch.map(async (call) => ({ call, outcome: await runTool(tools, call, ctx) })),
       );
+      ctx.signal?.throwIfAborted();
       for (const { call, outcome } of outcomes) cb.onToolEnd(call, outcome);
     } else {
       idx += 1;

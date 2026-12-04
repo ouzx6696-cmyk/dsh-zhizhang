@@ -109,8 +109,10 @@ export async function withWriteLock<T>(
     }
 
     const token = randomUUID();
+    const lockKeyDir = normalizePathKey(resolvedLockDir);
     const leaseToken: HeldLockToken = { active: true };
-    activeLockDirs.add(resolvedLockDir);
+    let ownerWritten = false;
+    activeLockDirs.add(lockKeyDir);
     try {
       await atomicWrite(
         ownerFile,
@@ -122,20 +124,21 @@ export async function withWriteLock<T>(
           acquiredAt: clock.iso(),
         }),
       );
+      ownerWritten = true;
       const next = new Map(held);
       next.set(key, leaseToken);
       return await activeLocks.run(next, fn);
     } finally {
       leaseToken.active = false;
-      activeLockDirs.delete(resolvedLockDir);
+      activeLockDirs.delete(lockKeyDir);
       const raw = await fs.readFile(ownerFile, "utf8").catch(() => undefined);
-      let ownedBySelf = raw === undefined;
+      let ownedBySelf = !ownerWritten && raw === undefined;
       if (raw !== undefined) {
         try {
           const parsed = LockOwnerSchema(JSON.parse(raw), ownerFile);
           ownedBySelf = parsed.token === token;
         } catch {
-          ownedBySelf = false;
+          ownedBySelf = !ownerWritten;
         }
       }
       if (ownedBySelf) {
@@ -186,7 +189,7 @@ export async function inspectStaleLocks(
       const parsed = LockOwnerSchema(JSON.parse(raw), ownerFileLabel(lockDir));
       const samePidLeaked =
         parsed.pid === process.pid &&
-        !activeLockDirs.has(path.resolve(lockDir)) &&
+        !activeLockDirs.has(normalizePathKey(lockDir)) &&
         ((await fs.stat(lockDir).catch(() => undefined))?.mtimeMs ?? nowMs) <= nowMs - graceMs;
       if (parsed.host === host && (!isPidAlive(parsed.pid) || samePidLeaked)) {
         results.push({
@@ -211,13 +214,9 @@ function ownerFileLabel(lockDir: string): string {
 }
 
 async function removeLockWithRetry(lockDir: string, clock: Clock): Promise<void> {
-  try {
-    await retryFsOp(() => fs.rm(lockDir, { recursive: true, force: true }), {
-      sleep: (ms) => clock.sleep(ms),
-    });
-  } catch {
-    await removeLockDirSafely(lockDir).catch(() => undefined);
-  }
+  await retryFsOp(() => removeLockDirSafely(lockDir), {
+    sleep: (ms) => clock.sleep(ms),
+  });
 }
 
 async function removeLockDirSafely(lockDir: string): Promise<void> {
@@ -226,9 +225,9 @@ async function removeLockDirSafely(lockDir: string): Promise<void> {
     await fs.rename(lockDir, tombstone);
     await fs.rm(tombstone, { recursive: true, force: true });
   } catch (err) {
-    if (typeof err === "object" && err !== null && Reflect.get(err, "code") === "ENOENT") {
-      return;
-    }
+    const code = typeof err === "object" && err !== null ? Reflect.get(err, "code") : undefined;
+    if (code === "ENOENT") return;
+    if (code === "EBUSY" || code === "EPERM" || code === "EACCES") throw err;
     await fs.rm(lockDir, { recursive: true, force: true });
   }
 }
@@ -279,7 +278,7 @@ export async function clearStaleLock(
     lock.orphan &&
     lock.host === host &&
     lock.pid === process.pid &&
-    !activeLockDirs.has(resolved)
+    !activeLockDirs.has(normalizePathKey(resolved))
   ) {
     if (raw) {
       try {
@@ -293,7 +292,7 @@ export async function clearStaleLock(
           });
         }
       } catch (err) {
-        if (err instanceof AppError) throw err;
+        if (err instanceof AppError && err.code === "storage.locked") throw err;
       }
     }
     await removeLockDirSafely(resolved);
@@ -311,7 +310,7 @@ export async function clearStaleLock(
           });
         }
       } catch (err) {
-        if (err instanceof AppError) throw err;
+        if (err instanceof AppError && err.code === "storage.locked") throw err;
       }
     }
     await removeLockDirSafely(resolved);

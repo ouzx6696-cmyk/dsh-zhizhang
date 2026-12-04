@@ -1,5 +1,5 @@
 import { estimateTokensRaw } from "@zhizhang/core/model";
-import type { ContextBlock } from "@zhizhang/core/pipeline";
+import type { ContextBlock } from "@zhizhang/core/agent";
 import type { ChapterRecord, EntityHit, MemoryRollup, StateEntry } from "../bible/types.js";
 import type { BookPace } from "../domain/pace.js";
 
@@ -163,12 +163,14 @@ export function fitItemsByBudget<T>(
   const kept: T[] = [];
   const lines: string[] = [];
   let dropped = 0;
+  let used = estimateTokensRaw(`${header}\n`);
   for (const item of items) {
     const line = format(item);
-    const candidate = `${header}\n${[...lines, line].join("\n")}`;
-    if (estimateTokensRaw(candidate) <= budget) {
+    const lineTokens = estimateTokensRaw(lines.length > 0 ? `\n${line}` : line);
+    if (used + lineTokens <= budget) {
       kept.push(item);
       lines.push(line);
+      used += lineTokens;
     } else {
       dropped += 1;
     }

@@ -1,9 +1,11 @@
 /**
- * 会话层自己的类型：助手对话的持久化格式与“可调用工具的模型端口”。
+ * 会话层自己的类型：PI Tree Session 持久化格式与“可调用工具的模型端口”。
  * PI SDK 的类型不出 pi-adapter.ts；这里的接口由 pi-adapter 实现，测试用假端口实现。
  */
+import type { AgentUsage } from "@zhizhang/core/agent";
 import type { ModelAnswer } from "@zhizhang/core/model";
 import type { FormatVersion } from "@zhizhang/core/paths";
+import type { Mode } from "../shared/views.js";
 
 export type JsonArgs = Record<string, unknown>;
 
@@ -14,10 +16,11 @@ export interface AgentToolCall {
 }
 
 export type AgentMessage =
-  | { role: "user"; id: string; text: string; at: number }
+  | { role: "user"; id: string; parentId?: string; text: string; at: number }
   | {
       role: "assistant";
       id: string;
+      parentId?: string;
       text: string;
       /** 推理模型的思考过程文本（仅供界面折叠展示，跨供应商回放时不作为正文发送）。 */
       thinking?: string;
@@ -30,13 +33,14 @@ export type AgentMessage =
   | {
       role: "tool";
       id: string;
+      parentId?: string;
       callId: string;
       name: string;
       text: string;
       isError: boolean;
       at: number;
     }
-  | { role: "summary"; id: string; text: string; at: number; replaced: number };
+  | { role: "summary"; id: string; parentId?: string; text: string; at: number; replaced: number };
 
 export interface AssistantToolSpec {
   name: string;
@@ -61,7 +65,8 @@ export interface AssistantTurnRequest {
 export type AssistantTurnEvent =
   | { type: "text_delta"; delta: string }
   | { type: "thinking_delta"; delta: string }
-  | { type: "tool_call"; name: string };
+  | { type: "tool_call"; name: string }
+  | { type: "activity" };
 
 export interface AssistantTurnAnswer {
   text: string;
@@ -81,12 +86,37 @@ export interface AssistantPort {
   ): Promise<AssistantTurnAnswer>;
 }
 
+export interface ConversationBranchMeta {
+  id: string;
+  label: string;
+  leafId: string;
+  at: number;
+  /** 本分支最近一次写入的动态状态摘要，防止切换分叉后丢失 <workspace_delta>。 */
+  lastDeltaSnapshot?: string;
+}
+
+/** V4.0 PI Tree Session 持久化文件：含冻结前缀锚点、树状节点与累计缓存遥测。 */
 export interface ConversationFile {
   format: FormatVersion;
   id: string;
-  target: { mode: "fanqie" | "toutiao"; path: string };
+  target: { mode: Mode; path: string };
   title: string;
   created: string;
   updated: string;
-  messages: AgentMessage[];
+  /** Tier 0 冻结技能索引：首轮捕获并持久化，避免中途增删用户技能破坏会话 KV-Cache。 */
+  frozenSkillIndex?: string;
+  /** Tier 1 会话冻结锚点：仅首次创建时捕获，会话中途绝不原地修改以维持 KV-Cache 前缀字节稳定。 */
+  frozenAnchor: string;
+  /** 上一轮磁盘/规则/只读状态摘要，用于计算增量 <workspace_delta>。 */
+  lastDeltaSnapshot: string;
+  /** 当前活跃叶节点 id；空串表示空对话。 */
+  activeLeafId: string;
+  /** 当前活跃分支 id（解决分叉点与父分支共享 leafId 时的歧义）。 */
+  activeBranchId?: string;
+  /** 节点表：按 node.id 索引，通过 parentId 形成树结构。 */
+  nodes: Record<string, AgentMessage>;
+  /** 命名分支（含主线与分叉线）。 */
+  branches: ConversationBranchMeta[];
+  /** 累计用量与缓存统计。 */
+  usage: AgentUsage;
 }

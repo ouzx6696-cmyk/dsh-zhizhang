@@ -165,7 +165,7 @@ export const KnowledgeFileSchema = arr(KnowledgeRowSchema);
 export const ChaptersFileSchema = arr(ChapterRecordSchema);
 export const RollupsFileSchema = arr(MemoryRollupSchema);
 
-const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
+export const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
   const head = obj(
     {
       type: lit(

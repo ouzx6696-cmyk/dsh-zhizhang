@@ -7,7 +7,7 @@ import {
   parseModelsInput,
   parseSettingsPatch,
 } from "../../shared/settings.js";
-import type { Focus, RecoverAction, RunRef, SessionSend, Target } from "../../shared/views.js";
+import type { Focus, RecoverAction, SessionSend, Target } from "../../shared/views.js";
 import { isWorkbenchCommand } from "../commands.js";
 
 const mode = lit("fanqie", "toutiao");
@@ -17,8 +17,6 @@ const target: Parser<Target> = obj({
   path: str({ min: 1, max: 1000 }),
   subId: opt(str({ max: 200 })),
 });
-
-const runRef: Parser<RunRef> = obj({ runId: str({ min: 1, max: 200 }), target });
 
 const focusSelection = obj({
   text: str({ min: 1, max: 8000 }),
@@ -47,23 +45,16 @@ const focus: Parser<Focus> = obj({
 const sessionSend: Parser<SessionSend> = obj({
   text: str({ min: 1, max: 40000 }),
   focus: opt(focus),
-  intent: opt(
-    lit("chat", "continue", "revise", "review", "plan", "check", "beats", "diagnose", "polish"),
-  ),
+  skillCommand: opt(str({ min: 1, max: 80 })),
 });
 
 const draftConnection = ConnectionInputSchema;
 
 const recoverAction: Parser<RecoverAction> = (value, at = "$") => {
-  const head = obj({ kind: lit("clear-lock", "replay-intents", "discard-run") }, { strict: false })(
-    value,
-    at,
-  );
+  const head = obj({ kind: lit("clear-lock", "replay-intents") }, { strict: false })(value, at);
   if (head.kind === "clear-lock")
     return obj({ kind: lit("clear-lock"), lockDir: str({ min: 1 }) })(value, at);
-  if (head.kind === "replay-intents")
-    return obj({ kind: lit("replay-intents"), dir: str({ min: 1 }) })(value, at);
-  return obj({ kind: lit("discard-run"), runId: str({ min: 1 }), target })(value, at);
+  return obj({ kind: lit("replay-intents"), dir: str({ min: 1 }) })(value, at);
 };
 
 const workbenchCall: Parser<WorkbenchCall> = (value, at = "$") => {
@@ -73,7 +64,6 @@ const workbenchCall: Parser<WorkbenchCall> = (value, at = "$") => {
       path: `${at}.command`,
     });
   }
-  // 命令输入的逐字段解析在 dispatchWorkbenchCommand 内按命令进行
   return { command: raw.command, input: raw.input } as WorkbenchCall;
 };
 
@@ -98,29 +88,27 @@ const two =
 
 export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> } = {
   "workbench.call": one(workbenchCall),
-  "workflow.start": two(
-    target,
-    obj({ kind: str({ min: 1, max: 80 }), request: (v: unknown) => v }),
-  ),
-  "workflow.control": two(runRef, lit("pause", "resume", "stop", "retry")),
-  "workflow.rerunFrom": two(
-    runRef,
-    obj({ fromStageId: str({ min: 1, max: 120 }), steeringNote: opt(str({ max: 4000 })) }),
-  ),
-  "workflow.decide": two(runRef, lit("apply", "discard")),
-  "workflow.get": one(runRef),
-  "workflow.history": one(target),
-  "workflow.running": none,
   "session.view": two(
     target,
-    obj({ conversationId: opt(str({ min: 1, max: 80 })), limit: opt(int({ min: 1, max: 2000 })) }),
+    obj({
+      conversationId: opt(str({ min: 1, max: 80 })),
+      leafId: opt(str({ min: 1, max: 80 })),
+      branchId: opt(str({ min: 1, max: 80 })),
+      limit: opt(int({ min: 1, max: 2000 })),
+    }),
   ),
   "session.send": two(target, sessionSend),
+  "session.steer": two(target, obj({ text: str({ min: 1, max: 8000 }) })),
+  "session.fork": two(
+    target,
+    obj({ fromMessageId: str({ min: 1, max: 80 }), label: opt(str({ max: 60 })) }),
+  ),
   "session.stop": one(target),
   "session.list": one(target),
   "session.new": one(target),
   "session.usage": one(target),
   "session.compact": two(target, obj({ instructions: opt(str({ max: 4000 })) })),
+  "session.running": none,
   "settings.get": none,
   "settings.save": one(parseSettingsPatch),
   "settings.reset": none,

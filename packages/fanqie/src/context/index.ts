@@ -14,3 +14,11 @@ export {
   type ReferenceCardContext,
   type RetrievedChapterHit,
 } from "./builder.js";
+export {
+  assembleChapterContext,
+  previewChapterContext,
+  type ChapterContextRequest,
+  type ContextPreviewResult,
+  type PreparedChapter,
+} from "./prepare.js";
+export { resolveWorkPace } from "./pace-resolve.js";

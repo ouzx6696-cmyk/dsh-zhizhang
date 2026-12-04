@@ -25,6 +25,7 @@ import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { InlinePatchBanner } from "./InlinePatchBanner";
 import { TextField } from "./TextField";
 
 const ToutiaoSplitReference = lazy(() =>
@@ -89,10 +90,11 @@ export function ToutiaoDraftPanel({
   const readyText = draft.status === "ready" && !editing ? draft.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
   const find = useReaderFind(reading.body, !editing && draft.status === "ready");
+  const { setText: setFindText } = find;
 
   useEffect(() => {
-    find.setText(draft.body);
-  }, [draft.body, find]);
+    setFindText(draft.body);
+  }, [draft.body, setFindText]);
 
   const load = useCallback(async () => {
     const isCurrent = guard();
@@ -301,6 +303,29 @@ export function ToutiaoDraftPanel({
               </header>
               {find.bar}
               {progress}
+              <InlinePatchBanner
+                target={{ mode: "toutiao", path: articleDir }}
+                docId={row.id}
+                docTitle={shownTitle}
+                docBody={draft.body}
+                docRevision={draft.revision}
+                docReady={draft.status === "ready"}
+                editing={editing}
+                readonly={readonly || status === TOUTIAO_DELIVERED}
+                onSaveDoc={async (nextBody, base) => {
+                  const saved = await desktop.workbench("toutiao.draft.save", {
+                    articleDir,
+                    title: shownTitle || undefined,
+                    body: nextBody,
+                    ...(base ? { revision: base } : {}),
+                  });
+                  setDraft((cur) => ({
+                    ...cur,
+                    body: nextBody.trim(),
+                    revision: saved.revision,
+                  }));
+                }}
+              />
               <div
                 className="wb-reader-body"
                 ref={reading.body}
@@ -316,7 +341,14 @@ export function ToutiaoDraftPanel({
                   setEditing(true);
                 }}
               >
-                <Manuscript text={draft.body} title={shownTitle} emptyText={C.toutiao.draftEmpty} />
+                <Manuscript
+                  text={draft.body}
+                  title={shownTitle}
+                  emptyText={C.toutiao.draftEmpty}
+                  query={find.find.mode ? find.find.query : ""}
+                  matchCase={find.find.matchCase}
+                  activeMatch={find.active}
+                />
               </div>
               <footer className="wb-statusbar">
                 <span className="wb-statusbar-item">{W.editor.words(words)}</span>

@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/core",
-  "version": "3.4.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,9 +12,9 @@
     "./lock": "./src/lock/index.ts",
     "./journal": "./src/journal/index.ts",
     "./tool": "./src/tool/index.ts",
-    "./pipeline": "./src/pipeline/index.ts",
+    "./agent": "./src/agent/index.ts",
     "./model": "./src/model/index.ts",
-    "./methods": "./src/methods/index.ts",
+    "./skills": "./src/skills/index.ts",
     "./index-db": "./src/index-db/index.ts",
     "./clock": "./src/clock.ts",
     "./paths": "./src/paths.ts",

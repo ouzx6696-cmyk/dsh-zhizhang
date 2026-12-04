@@ -94,6 +94,24 @@ function isPiAssistant(value: unknown): value is AssistantMessage {
   );
 }
 
+function rawToolCallsMatch(raw: AssistantMessage, calls: readonly AgentToolCall[]): boolean {
+  const rawIds = raw.content
+    .filter((part): part is ToolCall => part.type === "toolCall")
+    .map((part) => part.id);
+  if (rawIds.length !== calls.length) return false;
+  return rawIds.every((id, idx) => id === calls[idx]?.id);
+}
+
+function pushUserMessage(out: Message[], content: string, timestamp: number): void {
+  const prev = out[out.length - 1];
+  if (prev && prev.role === "user" && typeof prev.content === "string") {
+    prev.content = `${prev.content}\n\n${content}`;
+    prev.timestamp = timestamp;
+    return;
+  }
+  out.push({ role: "user", content, timestamp });
+}
+
 export function toPiMessages(
   messages: AgentMessage[],
   request: AssistantTurnRequest,
@@ -103,9 +121,9 @@ export function toPiMessages(
   const out: Message[] = [];
   for (const msg of repaired) {
     if (msg.role === "user") {
-      out.push({ role: "user", content: msg.text, timestamp: msg.at });
+      pushUserMessage(out, msg.text, msg.at);
     } else if (msg.role === "summary") {
-      out.push({ role: "user", content: `【此前对话摘要】\n${msg.text}`, timestamp: msg.at });
+      pushUserMessage(out, `【此前对话摘要】\n${msg.text}`, msg.at);
     } else if (msg.role === "tool") {
       out.push({
         role: "toolResult",
@@ -118,21 +136,22 @@ export function toPiMessages(
     } else {
       const sameOrigin =
         msg.origin?.connection === request.connection && msg.origin.model === request.model;
-      if (sameOrigin && isPiAssistant(msg.raw)) {
+      if (sameOrigin && isPiAssistant(msg.raw) && rawToolCallsMatch(msg.raw, msg.toolCalls)) {
         out.push(msg.raw);
         continue;
       }
+      const content = [
+        ...(msg.text ? [{ type: "text" as const, text: msg.text }] : []),
+        ...msg.toolCalls.map((call): ToolCall => ({
+          type: "toolCall",
+          id: call.id,
+          name: call.name,
+          arguments: toJsonObject(call.args),
+        })),
+      ];
       out.push({
         role: "assistant",
-        content: [
-          ...(msg.text ? [{ type: "text" as const, text: msg.text }] : []),
-          ...msg.toolCalls.map((call): ToolCall => ({
-            type: "toolCall",
-            id: call.id,
-            name: call.name,
-            arguments: toJsonObject(call.args),
-          })),
-        ],
+        content: content.length > 0 ? content : [{ type: "text" as const, text: "（继续）" }],
         api: model.api,
         provider: model.provider,
         model: model.id,

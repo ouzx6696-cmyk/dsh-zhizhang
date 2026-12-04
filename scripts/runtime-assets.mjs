@@ -6,7 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export async function copyRuntimeAssets(out) {
   for (const mode of ["toutiao", "fanqie"]) {
-    await cp(path.join(root, "packages", mode, "profiles"), path.join(out, "profiles", mode), {
+    await cp(path.join(root, "packages", mode, "skills"), path.join(out, "skills", mode), {
       recursive: true,
     });
   }

@@ -35,6 +35,16 @@ await Promise.all([
     external: ["electron", "electron-updater", "@earendil-works/*", "docx", "undici", "vite"],
   }),
   esbuild({
+    entryPoints: [path.join(repoRoot, "apps/desktop/src/docx-worker.ts")],
+    outfile: path.join(repoRoot, "apps/desktop/out/server/docx-worker.js"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node22",
+    nodePaths: [desktopNodeModules],
+    external: ["docx"],
+  }),
+  esbuild({
     entryPoints: [path.join(repoRoot, "packages/fanqie/src/mcp/index.ts")],
     outfile: path.join(repoRoot, "packages/fanqie/dist/mcp/zhizhang-mcp.mjs"),
     bundle: true,

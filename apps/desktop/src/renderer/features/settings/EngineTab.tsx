@@ -1,20 +1,33 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, Segmented, Toggle } from "@zhizhang/ui/primitives";
-import type { ContextSettings, EngineSettings, PublicSettings } from "../../../shared/settings";
+import { Button, Segmented, Select, Toggle } from "@zhizhang/ui/primitives";
+import type {
+  CollaborationMode,
+  ContextSettings,
+  EngineSettings,
+  PublicSettings,
+} from "../../../shared/settings";
 import { saveSettings } from "../../state/controller";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
 import { NumberField, Section } from "./fields";
 
 type Grade = EngineSettings["grade"];
+type CacheRetention = NonNullable<EngineSettings["cacheRetention"]>;
 
 export function EngineTab({ settings }: { settings: PublicSettings }) {
   const [engine, setEngine] = useState<EngineSettings>(settings.engine);
   const [context, setContext] = useState<ContextSettings>(settings.context);
   const [preferences, setPreferences] = useState(settings.assistant.preferences);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setEngine(settings.engine);
+    setContext(settings.context);
+    setPreferences(settings.assistant.preferences);
+  }, [settings]);
+
   const save = async () => {
     setBusy(true);
     try {
@@ -26,6 +39,7 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
       setBusy(false);
     }
   };
+
   return (
     <div className="zz-stack" data-testid="settings-engine">
       <Section title={C.engine.title}>
@@ -38,6 +52,34 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
             label: C.settings.grade[g],
           }))}
           onChange={(grade) => setEngine({ ...engine, grade })}
+        />
+        <Select
+          label={C.engine.collaborationMode}
+          testId="engine-collaboration-mode"
+          value={engine.collaborationMode ?? "standard"}
+          options={(["standard", "flow"] as const).map((m: CollaborationMode) => ({
+            value: m,
+            label: C.engine.collaborationModes[m],
+          }))}
+          onChange={(value) => {
+            if (value === "standard" || value === "flow") {
+              setEngine({ ...engine, collaborationMode: value });
+            }
+          }}
+        />
+        <Select
+          label={C.engine.cacheRetention}
+          testId="engine-cache-retention"
+          value={engine.cacheRetention ?? "long"}
+          options={(["long", "short", "none"] as const).map((r: CacheRetention) => ({
+            value: r,
+            label: C.engine.cacheRetentions[r],
+          }))}
+          onChange={(value) => {
+            if (value === "long" || value === "short" || value === "none") {
+              setEngine({ ...engine, cacheRetention: value });
+            }
+          }}
         />
         <div className="zz-row">
           <NumberField

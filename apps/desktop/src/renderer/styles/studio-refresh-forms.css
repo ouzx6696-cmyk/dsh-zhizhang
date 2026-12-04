@@ -106,22 +106,19 @@ input[type="radio"] {
 }
 
 /* —— 分段控件：纸灰底 + 白色选中块 —— */
-.zz-seg,
-.zz-kind-seg {
+.zz-seg {
   padding: 3px;
   border: 0;
   border-radius: 10px;
   background: var(--zz-surface-2);
 }
 
-.zz-seg__btn,
-.zz-kind-seg__btn {
+.zz-seg__btn {
   border-radius: 7px;
 }
 
 .zz-seg__btn[aria-selected="true"],
-.zz-seg__btn[aria-pressed="true"],
-.zz-kind-seg__btn[aria-pressed="true"] {
+.zz-seg__btn[aria-pressed="true"] {
   background: var(--zz-surface);
   color: var(--zz-title);
   box-shadow:
@@ -129,15 +126,9 @@ input[type="radio"] {
     0 1px 2px var(--zz-hover);
 }
 
-/* —— 右栏流水线表单：选项以细线分行、复选框呈现为墨色开关 —— */
-.zz-workflow__opts {
-  gap: 0;
-  padding: 0;
-  border-top: 1px solid var(--zz-border);
-  border-bottom: 1px solid var(--zz-border);
-}
-
-.zz-workflow__opt {
+/* —— 复选开关行（设定集实体编辑等） —— */
+.zz-check-row {
+  display: flex;
   flex-direction: row-reverse;
   align-items: center;
   justify-content: space-between;
@@ -146,19 +137,10 @@ input[type="radio"] {
   padding: 6px 0;
   color: var(--zz-text-1);
   font-size: var(--zz-text-body);
+  cursor: pointer;
 }
 
-.zz-workflow__opt + .zz-workflow__opt,
-.zz-workflow__auto-hint + .zz-workflow__opt {
-  border-top: 1px solid var(--zz-border);
-}
-
-.zz-workflow__auto-hint {
-  margin-top: -8px;
-  padding: 0 0 10px;
-}
-
-.zz-workflow__opt input[type="checkbox"] {
+.zz-check-row input[type="checkbox"] {
   position: relative;
   flex: none;
   width: 32px;
@@ -171,7 +153,7 @@ input[type="radio"] {
   transition: background-color var(--zz-dur-2) var(--zz-ease);
 }
 
-.zz-workflow__opt input[type="checkbox"]::before {
+.zz-check-row input[type="checkbox"]::before {
   position: absolute;
   top: 2px;
   left: 2px;
@@ -184,60 +166,17 @@ input[type="radio"] {
   transition: transform var(--zz-dur-2) var(--zz-ease);
 }
 
-.zz-workflow__opt input[type="checkbox"]:checked {
+.zz-check-row input[type="checkbox"]:checked {
   background: var(--zz-accent);
 }
 
-.zz-workflow__opt input[type="checkbox"]:checked::before {
+.zz-check-row input[type="checkbox"]:checked::before {
   transform: translateX(13px);
 }
 
-.zz-workflow__opt input[type="checkbox"]:focus-visible {
+.zz-check-row input[type="checkbox"]:focus-visible {
   outline: none;
   box-shadow: var(--zz-ring);
-}
-
-/* 写作任务单：一行入口 + 自定义箭头 */
-.zz-workflow__fold {
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid var(--zz-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.zz-workflow__fold > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  color: var(--zz-text-1);
-  font-size: var(--zz-text-body);
-  list-style: none;
-}
-
-.zz-workflow__fold > summary::-webkit-details-marker {
-  display: none;
-}
-
-.zz-workflow__fold > summary::after {
-  width: 6px;
-  height: 6px;
-  margin-right: 4px;
-  border-right: 1.5px solid var(--zz-text-3);
-  border-bottom: 1.5px solid var(--zz-text-3);
-  content: "";
-  transform: rotate(-45deg);
-  transition: transform var(--zz-dur-2) var(--zz-ease);
-}
-
-.zz-workflow__fold[open] > summary::after {
-  transform: rotate(45deg);
-}
-
-.zz-workflow__fold-body {
-  margin: 0;
-  padding: 0 0 var(--zz-space-4);
 }
 
 /* —— 浮层：命令面板、对话框、菜单（复用 primitives-feedback.css 的 zz-pop-in） —— */

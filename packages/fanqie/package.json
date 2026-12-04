@@ -1,11 +1,12 @@
 {
   "name": "@zhizhang/fanqie",
-  "version": "3.4.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./bible": "./src/bible/index.ts",
+    "./schemas": "./src/bible/schemas.ts",
     "./context": "./src/context/index.ts",
     "./domain": "./src/domain/index.ts",
     "./status": "./src/domain/status.ts",

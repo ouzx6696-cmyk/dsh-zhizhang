@@ -1,7 +1,7 @@
 import { estimateTokensRaw } from "@zhizhang/core/model";
-import type { ContextBlock } from "@zhizhang/core/pipeline";
+import type { ContextBlock } from "@zhizhang/core/agent";
 import type { Bible, BibleView, EntityHit } from "../bible/types.js";
-import type { BookPace } from "../domain/pace.js";
+import { PACE_LABELS } from "../domain/pace.js";
 import {
   fitItemsByBudget,
   formatRollupLine,
@@ -44,13 +44,6 @@ export interface ChapterContextInput {
   onIncludedCards?: (ids: string[]) => void;
   onDiagnostics?: (diagnostics: ContextDiagnostics) => void;
 }
-
-const PACE_LABELS: Record<BookPace, string> = {
-  fast: "快节奏",
-  steady: "稳步推进",
-  slow: "慢热铺陈",
-  layered: "叠档节奏",
-};
 
 function snapTailStartToSentence(text: string): string {
   const limit = Math.min(text.length, 120);

@@ -14,10 +14,10 @@ import type {
 } from "@zhizhang/fanqie/bible";
 import { asOfBible } from "@zhizhang/fanqie/view";
 import type { LearningView, Target } from "../../../shared/views";
-import { modelReady, openDock, sendMessage } from "../../state/controller";
+import { modelReady, openDock, sendMessage, switchView } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
-import { errorText, notifyError } from "../../format";
+import { useDesktop } from "../../state/store";
+import { errorText, notifyError, run } from "../../format";
 import {
   BibleKnowledgeTab,
   BibleLearningTab,
@@ -145,17 +145,14 @@ export function BibleCenter({ target }: { target: Target }) {
 
   const jumpChapter = (chapterIndex: number, chapterId?: string) => {
     const ch = chapterId ? chapters.find((c) => c.id === chapterId) : chapters[chapterIndex - 1];
-    desktopStore.set({
-      view: "writing",
-      ...(ch ? { jumpChapterId: ch.id } : {}),
-    });
+    run(() => switchView("writing", ch ? { jumpChapterId: ch.id } : undefined));
   };
 
   const askAssistantAudit = async () => {
-    openDock("assistant");
+    openDock();
     if (!modelReady(settings)) return;
     try {
-      await sendMessage(C.cowriter.quickDiagnoseText, "diagnose");
+      await sendMessage(C.bibleCenter.askAssistantAudit, "book-health");
     } catch (err) {
       notifyError(err);
     }

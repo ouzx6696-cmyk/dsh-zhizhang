@@ -31,11 +31,7 @@ export function WorkspaceTab() {
       setBackingUp(false);
     }
   };
-  const clean =
-    health &&
-    !health.staleLocks.length &&
-    !health.pendingIntents.length &&
-    !health.interruptedRuns.length;
+  const clean = health && !health.staleLocks.length && !health.pendingIntents.length;
   return (
     <div className="zz-stack" data-testid="settings-workspace">
       <Section title={C.workspace.folder}>
@@ -69,17 +65,6 @@ export function WorkspaceTab() {
             <span>{C.workspace.pendingIntent(intent.dir)}</span>
             <Button size="sm" onClick={() => recover({ kind: "replay-intents", dir: intent.dir })}>
               {C.workspace.replay}
-            </Button>
-          </div>
-        ))}
-        {health?.interruptedRuns.map((r) => (
-          <div key={r.id} className="zz-row" data-testid="interrupted-run">
-            <span>{C.workspace.interrupted(r.kind)}</span>
-            <Button
-              size="sm"
-              onClick={() => recover({ kind: "discard-run", runId: r.id, target: r.target })}
-            >
-              {C.workspace.discardRun}
             </Button>
           </div>
         ))}

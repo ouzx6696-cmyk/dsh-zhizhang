@@ -10,7 +10,7 @@ import type {
   BookFoundationOutput,
   BookVolume,
   ChapterOutlineItem,
-} from "../pipelines/book/schemas.js";
+} from "./plan-schemas.js";
 
 export type { ActStatus, BookAct, BookVolume, ChapterOutlineItem };
 

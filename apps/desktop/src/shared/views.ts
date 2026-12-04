@@ -4,9 +4,8 @@
  */
 import type { ErrorCode } from "@zhizhang/core/errors";
 import type { StaleLock } from "@zhizhang/core/lock";
-import type { RunRecord, RunState, UsageTotals } from "@zhizhang/core/pipeline";
 import type { PublicSettings } from "./settings.js";
-import type { ChatMessage, TaskState } from "./types.js";
+import type { CacheTelemetry, ChatMessage, SubagentTraceView, TaskState } from "./types.js";
 
 export type Mode = "fanqie" | "toutiao";
 
@@ -29,7 +28,7 @@ export interface ContextMention {
   label: string;
 }
 
-/** 作者当前关注的位置（随助手消息一起送达，不改变运行中的任务）。 */
+/** 作者当前关注的位置（随用户消息尾部注入 Tier 3，不破坏 System KV-Cache 前缀）。 */
 export interface Focus {
   chapter?: string;
   candidate?: string;
@@ -40,11 +39,6 @@ export interface Focus {
   dirty?: boolean;
   selection?: FocusSelection;
   mentions?: ContextMention[];
-}
-
-export interface RunRef {
-  runId: string;
-  target: Target;
 }
 
 export interface WorkspaceRoots {
@@ -113,53 +107,18 @@ export interface AppStateView {
   recent: TargetItem[];
 }
 
-export interface RunSummary {
-  id: string;
-  kind: string;
-  target: Target;
-  chapterId?: string;
-  state: RunState;
-  /** 最近一次状态转移原因（例如 author-stop、error）。 */
-  reason?: string;
-  /** 已完成的阶段 id，按完成顺序。 */
-  stages: string[];
-  usage: UsageTotals;
-  error?: { code: ErrorCode; message: string };
-  created: string;
-  updated: string;
-}
-
-export type RunDetail = RunRecord & { error?: { code: ErrorCode; message: string } };
-
 export interface RunningRow {
   target: Target;
-  source: "pipeline" | "assistant";
-  runId?: string;
-  kind?: string;
-  stage?: string;
+  source: "agent";
   since: string;
+  subagents?: number;
 }
-
-export type WorkflowAction = "pause" | "resume" | "stop" | "retry";
-export type WorkflowDecision = "apply" | "discard";
-
-export interface WorkflowRerunOptions {
-  fromStageId: string;
-  steeringNote?: string;
-}
-
-export interface WorkflowStart {
-  kind: string;
-  request: unknown;
-}
-
-export type SessionIntent =
-  "chat" | "continue" | "revise" | "review" | "plan" | "check" | "beats" | "diagnose" | "polish";
 
 export interface SessionSend {
   text: string;
   focus?: Focus;
-  intent?: SessionIntent;
+  /** 可选：通过 `/` 菜单显式触发的 Skill id（如 "write-chapter"）。 */
+  skillCommand?: string;
 }
 
 export interface ConversationItem {
@@ -170,16 +129,29 @@ export interface ConversationItem {
   current: boolean;
 }
 
+export interface ConversationBranchItem {
+  id: string;
+  leafId: string;
+  label: string;
+  at: number;
+  active: boolean;
+}
+
 export interface SessionView {
   conversationId: string;
+  activeLeafId: string;
+  activeBranchId?: string;
+  branches: ConversationBranchItem[];
   messages: ChatMessage[];
   total: number;
   busy: boolean;
-  /** 进行中的助手回复（尚未收尾的增量文本）。 */
+  /** 进行中的主 Agent 正文流式增量。 */
   stream: string;
-  /** 进行中的助手思考链增量。 */
+  /** 进行中的主 Agent 思考链增量。 */
   thinkingStream?: string;
   task?: TaskState;
+  cacheTelemetry: CacheTelemetry;
+  activeSubagents: SubagentTraceView[];
 }
 
 export interface ContextUsageView {
@@ -188,6 +160,7 @@ export interface ContextUsageView {
   percent: number;
   messages: number;
   compactAt: number;
+  cacheTelemetry: CacheTelemetry;
 }
 
 export interface CompactResult {
@@ -263,13 +236,10 @@ export interface StorageHealth {
   readonly: boolean;
   staleLocks: StaleLock[];
   pendingIntents: PendingIntentView[];
-  interruptedRuns: RunSummary[];
 }
 
 export type RecoverAction =
-  | { kind: "clear-lock"; lockDir: string }
-  | { kind: "replay-intents"; dir: string }
-  | { kind: "discard-run"; runId: string; target: Target };
+  { kind: "clear-lock"; lockDir: string } | { kind: "replay-intents"; dir: string };
 
 export interface OpenedText {
   path: string;

@@ -3,9 +3,8 @@ import { DESKTOP_COPY as C, ERROR_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import type { DesktopEvent, NoticeCode, SessionEvent } from "../../shared/events";
 import { chatStore } from "./chatStore";
-import { refreshTargets, select } from "./controller";
+import { loadChat, refreshTargets, select } from "./controller";
 import { desktop } from "./desktop";
-import { clearRunStream, pushRunDelta } from "./runStreamStore";
 import { desktopStore, scopeKey } from "./store";
 import { notifyError } from "../format";
 
@@ -79,7 +78,10 @@ function handleSession(
   if (!chat.conversationId && !chat.busy) return;
   switch (event.type) {
     case "busy":
-      chatStore.set({ busy: event.busy, ...(event.busy ? { ended: null } : {}) });
+      chatStore.set({
+        busy: event.busy,
+        ...(event.busy ? { ended: null, liveSkills: [], liveArtifacts: [] } : {}),
+      });
       return;
     case "text_delta":
       stream.pushText(scope, event.delta);
@@ -95,16 +97,72 @@ function handleSession(
       stream.clear();
       chatStore.set((current) => {
         const exists = current.messages.some((m) => m.id === event.message.id);
+        const nextBranches = current.branches.map((b) =>
+          b.id === current.activeBranchId || (!current.activeBranchId && b.active)
+            ? { ...b, leafId: event.message.id, at: event.message.at, active: true }
+            : b,
+        );
         return {
           messages: [...current.messages.filter((m) => m.id !== event.message.id), event.message],
+          activeLeafId: event.message.id,
+          branches: nextBranches,
           total: exists ? current.total : current.total + 1,
           stream: "",
           thinkingStream: "",
+          activeSubagents: [],
+          liveSkills: [],
+          liveArtifacts: [],
+          ...(event.message.cacheTelemetry ? { cacheTelemetry: event.message.cacheTelemetry } : {}),
         };
       });
       return;
     case "tool":
       chatStore.set({ tool: event.phase === "start" ? event.name : "" });
+      return;
+    case "skill_loaded":
+      chatStore.set((current) => ({
+        liveSkills: current.liveSkills.includes(event.skillId)
+          ? current.liveSkills
+          : [...current.liveSkills, event.skillId],
+      }));
+      return;
+    case "subagent":
+      chatStore.set((current) => {
+        const rest = current.activeSubagents.filter((item) => item.id !== event.trace.id);
+        return { activeSubagents: [...rest, event.trace] };
+      });
+      return;
+    case "artifact_staged":
+      chatStore.set((current) => ({
+        liveArtifacts: [
+          ...current.liveArtifacts.filter((item) => item.id !== event.artifact.id),
+          event.artifact,
+        ],
+      }));
+      if (event.artifact.kind === "candidate" && event.artifact.chapterId) {
+        const chapterId = event.artifact.chapterId;
+        const candId = event.artifact.candidateId ?? event.artifact.id;
+        set((state) => ({
+          stagedChapters: { ...state.stagedChapters, [chapterId]: candId },
+        }));
+      }
+      return;
+    case "cache_stats":
+      chatStore.set({ cacheTelemetry: event.telemetry });
+      return;
+    case "steered":
+      chatStore.set((current) => ({
+        messages: [
+          ...current.messages,
+          {
+            id: `local-steer-${Date.now()}`,
+            role: "user",
+            text: `${C.agent.steeredPrefix}${event.text}`,
+            at: Date.now(),
+          },
+        ],
+        total: current.total + 1,
+      }));
       return;
     case "task":
       chatStore.set({ task: event.task });
@@ -119,6 +177,7 @@ function handleSession(
         stream: "",
         thinkingStream: "",
         tool: "",
+        activeSubagents: [],
         ended: {
           reason: event.reason,
           ...(event.error ? { message: ERROR_COPY[event.error.code] } : {}),
@@ -148,28 +207,8 @@ export function subscribeDesktopEvents(): () => void {
   const unsubscribe = desktop.subscribe((event: DesktopEvent) => {
     const selected = desktopStore.get().selected?.target ?? null;
     switch (event.kind) {
-      case "run": {
-        const open = ["running", "paused", "failed", "awaiting-author"].includes(event.run.state);
-        if (event.run.state !== "running") clearRunStream(event.run.id);
-        set((state) => {
-          const rest = state.runs.filter((r) => r.id !== event.run.id);
-          const stale = state.runs.find((r) => r.id === event.run.id);
-          if (stale && stale.updated > event.run.updated) return {};
-          const closeCompare = !open && state.compare?.runId === event.run.id;
-          return {
-            runs: open ? [event.run, ...rest] : rest,
-            ...(closeCompare ? { compare: null } : {}),
-          };
-        });
+      case "running":
         return;
-      }
-      case "run.delta": {
-        pushRunDelta(event.runId, event.stageId, event.delta, Boolean(event.reset));
-        return;
-      }
-      case "running": {
-        return;
-      }
       case "session": {
         const scope = scopeKey(event.target);
         if (scope !== chatStore.get().scope) return;
@@ -180,7 +219,7 @@ export function subscribeDesktopEvents(): () => void {
         const sameMode = selected?.mode === event.target.mode;
         const relevant =
           event.scope === "library" ||
-          event.scope === "profiles" ||
+          event.scope === "skills" ||
           (selected !== null &&
             (scopeKey(selected) === scopeKey(event.target) ||
               (sameMode && event.target.mode === "toutiao")));
@@ -204,22 +243,40 @@ export function subscribeDesktopEvents(): () => void {
         set({ workspace: event.status });
         scheduleRefreshTargets();
         return;
-      case "navigate":
-        select(event.target, event.focus ?? {})
+      case "navigate": {
+        let navTarget = event.target;
+        if (event.target.mode === "toutiao" && event.focus?.article) {
+          const ttRoot = desktopStore.get().workspace?.roots.toutiao;
+          const tail = event.target.path.replace(/\\/g, "/").split("/").pop();
+          if (ttRoot && tail !== event.focus.article) {
+            const sep = ttRoot.includes("\\") ? "\\" : "/";
+            navTarget = {
+              mode: "toutiao",
+              path: `${ttRoot.replace(/[\\/]+$/, "")}${sep}${event.focus.article}`,
+            };
+          }
+        }
+        select(navTarget, event.focus ?? {})
           .then(() => {
-            if (event.focus?.candidate) set({ dockTab: "pipeline", dockOpen: true });
+            const openCompareView =
+              Boolean(event.focus?.chapter) &&
+              (event.focus?.source === "split" ||
+                event.focus?.source === "candidate" ||
+                Boolean(event.focus?.candidate));
+            if (openCompareView && event.focus?.chapter) {
+              set({
+                compare: {
+                  target: navTarget,
+                  chapter: event.focus.chapter,
+                  ...(event.focus.candidate ? { candidateId: event.focus.candidate } : {}),
+                },
+                view: "writing",
+              });
+            }
           })
           .catch(notifyError);
         return;
-      case "assistant.brief":
-        if (!selected || scopeKey(selected) !== scopeKey(event.target)) return;
-        set({
-          pendingBrief: event.brief,
-          ...(event.brief.chapterId ? { pipelineChapter: event.brief.chapterId } : {}),
-          dockTab: "pipeline",
-          dockOpen: true,
-        });
-        return;
+      }
       case "assistant.patch":
         if (!selected || scopeKey(selected) !== scopeKey(event.target)) return;
         set({ pendingPatch: event.patch });
@@ -240,10 +297,24 @@ export function subscribeDesktopEvents(): () => void {
       }
     }
   });
+  const onSseReconnect = () => {
+    const selected = desktopStore.get().selected?.target;
+    const chat = chatStore.get();
+    if (selected && chat.busy) {
+      loadChat(selected, {
+        ...(chat.conversationId ? { conversationId: chat.conversationId } : {}),
+      }).catch(() => undefined);
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("zhizhang:sse-reconnect", onSseReconnect);
+  }
   return () => {
     if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("zhizhang:sse-reconnect", onSseReconnect);
+    }
     stream.clear();
-    clearRunStream();
     unsubscribe();
   };
 }

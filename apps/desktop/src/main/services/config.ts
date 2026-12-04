@@ -58,6 +58,7 @@ export async function createConfigService(opts: {
   const serial = createSerialRunner();
   let current: AppSettings = DEFAULT_SETTINGS;
   let issue: SettingsIssue | undefined;
+  let secretsIssue: SettingsIssue | undefined;
   const keys = new Map<string, string>();
 
   const raw = await readTextIfExists(settingsFile);
@@ -95,7 +96,7 @@ export async function createConfigService(opts: {
           if (typeof value === "string") keys.set(id, opts.cipher.decrypt(value));
         }
       } catch (err) {
-        issue ??= isAppError(err)
+        secretsIssue = isAppError(err)
           ? issueOf(err)
           : {
               code: "storage.format_unsupported",
@@ -144,7 +145,7 @@ export async function createConfigService(opts: {
 
   return {
     settings: () => current,
-    issue: () => issue,
+    issue: () => issue ?? secretsIssue,
     publicSettings,
     apiKey: (id) => keys.get(id) ?? "",
     connection(id) {
@@ -196,9 +197,10 @@ export async function createConfigService(opts: {
           if (!connections.some((c) => c.id === id)) nextKeys.delete(id);
         }
         await persistSecrets(nextKeys);
-        await persistSettings(next);
+        secretsIssue = undefined;
         keys.clear();
         for (const [id, value] of nextKeys) keys.set(id, value);
+        await persistSettings(next);
         return publicSettings();
       });
     },
@@ -211,6 +213,7 @@ export async function createConfigService(opts: {
     async reset() {
       return serial("config", async () => {
         issue = undefined;
+        secretsIssue = undefined;
         keys.clear();
         await persistSecrets();
         await persistSettings({ ...DEFAULT_SETTINGS, workspaceRoot: current.workspaceRoot });

@@ -163,7 +163,7 @@ export function BibleEntityDialog({
           />
         </label>
 
-        <label className="zz-workflow__opt">
+        <label className="zz-check-row">
           <span>{C.bibleCenter.fieldGlobal}</span>
           <input
             type="checkbox"

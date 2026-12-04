@@ -136,6 +136,10 @@ async function readAllFallback(
   return sortRows(rows);
 }
 
+export interface IndexAccessOptions {
+  readonly?: boolean;
+}
+
 /**
  * 增量同步作品章节元数据与 FTS5 索引，返回按 position 升序排列的章节行视图。
  * 磁盘 Markdown 为唯一真源；只读目录或 SQLite 不可用时自动回退直接扫描。
@@ -143,8 +147,12 @@ async function readAllFallback(
 export async function syncChapterIndex(
   workPath: string,
   parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
+  options?: IndexAccessOptions,
 ): Promise<ChapterIndexRow[]> {
   const entries = await statChapterFiles(workPath);
+  if (options?.readonly) {
+    return readAllFallback(entries, parseFile);
+  }
   const dbPath = dbPathFor(workPath);
 
   try {
@@ -237,7 +245,9 @@ export async function upsertChapterIndexEntry(
   workPath: string,
   filePath: string,
   entry: ParsedChapterIndexInput,
+  options?: IndexAccessOptions,
 ): Promise<void> {
+  if (options?.readonly) return;
   try {
     const st = await fs.stat(filePath).catch(() => undefined);
     if (!st) return;
@@ -282,8 +292,9 @@ export async function upsertChapterIndexEntry(
 export async function removeChapterIndexEntries(
   workPath: string,
   ids: readonly string[],
+  options?: IndexAccessOptions,
 ): Promise<void> {
-  if (ids.length === 0) return;
+  if (options?.readonly || ids.length === 0) return;
   try {
     const dbPath = dbPathFor(workPath);
     withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) => {
@@ -314,7 +325,9 @@ export async function searchChapterIndex(
   terms: readonly string[],
   limit: number,
   parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
+  options?: IndexAccessOptions,
 ): Promise<string[] | null> {
+  if (options?.readonly) return null;
   const ftsQuery = buildCjkFtsQuery(terms);
   if (!ftsQuery) return null;
   await syncChapterIndex(workPath, parseFile);

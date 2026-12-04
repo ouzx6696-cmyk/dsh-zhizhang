@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 import { importBundle } from "../support/bundle.mjs";
 import { createFakeClock } from "../support/clock.mjs";
-import { createFakeModelPort } from "../support/fake-port.mjs";
 import { withTempDir } from "../support/fixtures.mjs";
 
 const ROOT = process.cwd();
@@ -27,7 +26,6 @@ async function setupCommands(base) {
   };
   for (const dir of Object.values(roots)) await fs.mkdir(dir, { recursive: true });
   const clock = createFakeClock();
-  const dissectCalls = [];
   const ctx = {
     clock,
     locks: desk.createLockService(clock),
@@ -40,23 +38,13 @@ async function setupCommands(base) {
       return resolved;
     },
     roots: () => roots,
-    profiles: {
-      builtin: (mode) => path.join(ROOT, "packages", mode, "profiles"),
-      userDir: path.join(base, "state", "profiles"),
+    skills: {
+      builtin: (mode) => path.join(ROOT, "packages", mode, "skills"),
+      userDir: path.join(base, "state", "skills"),
     },
     exportDir: path.join(base, "out"),
-    workflow: {
-      async startAndWait(target, kind, request) {
-        dissectCalls.push({ target, kind, request });
-        return {
-          id: "dissect-1",
-          state: "failed",
-          error: { code: "model.auth", message: "未配置模型" },
-        };
-      },
-    },
   };
-  return { base, root, roots, ctx, dissectCalls };
+  return { base, root, roots, ctx };
 }
 
 const run = (ctx, command, input) => desk.dispatchWorkbenchCommand({ command, input }, ctx);
@@ -73,73 +61,6 @@ const covered = new Set();
 function mark(command) {
   covered.add(command);
   return command;
-}
-
-const BODY = "雨落在旧码头的铁皮棚上，林川把手电压低，沿着湿滑的台阶往下走。".repeat(20);
-
-function fanqieAnswer(req) {
-  const tail = req.user.slice(-400);
-  if (tail.includes("<<<END>>>")) return { text: `# 第二章 夜码头\n\n${BODY}\n<<<END>>>` };
-  if (tail.includes('"scenes"')) {
-    return {
-      text: JSON.stringify({
-        scenes: [{ title: "码头", goal: "找人", conflict: "雨夜", hook: "来电" }],
-      }),
-    };
-  }
-  if (tail.includes('"verdict"'))
-    return { text: JSON.stringify({ verdict: "pass", issues: [], summary: "可以交付" }) };
-  if (tail.includes('"issues"')) return { text: JSON.stringify({ issues: [] }) };
-  return {
-    error: Object.assign(new Error(`unexpected stage prompt: ${req.user.slice(-80)}`), {
-      status: 400,
-    }),
-  };
-}
-
-function pipelineServices(base, port, clock, extra = {}) {
-  const gateway = desk.createModelGateway(
-    port,
-    {
-      globalConcurrency: 4,
-      perRunConcurrency: 3,
-      roles: { writer: { connection: "fake", model: "fake-model" } },
-    },
-    clock,
-  );
-  const events = [];
-  const runs = desk.createRunStore(path.join(base, "state", "runs"));
-  const workflow = desk.createWorkflowService({
-    clock,
-    runs,
-    gateway: () => gateway,
-    profileRoots: (mode) => ({
-      builtinDir: path.join(ROOT, "packages", mode, "profiles"),
-      userDir: path.join(base, "state", "profiles"),
-    }),
-    profileId: async () => "default",
-    emit: (event) => events.push(event),
-    ...extra,
-  });
-  return { workflow, events, runs };
-}
-
-function commandCtx(base, clock) {
-  return {
-    clock,
-    locks: desk.createLockService(clock),
-    inside: (p) => path.resolve(p),
-    roots: () => ({
-      fanqie: path.join(base, "长篇"),
-      toutiao: path.join(base, "头条"),
-      library: path.join(base, "拆书库"),
-    }),
-    profiles: {
-      builtin: (m) => path.join(ROOT, "packages", m, "profiles"),
-      userDir: path.join(base, "state", "profiles"),
-    },
-    workflow: { startAndWait: async () => assert.fail("not used") },
-  };
 }
 
 test("设置解析、局部保存、历史预算键兼容、模型源变更清密与诊断去敏", async () => {
@@ -219,35 +140,19 @@ test("设置解析、局部保存、历史预算键兼容、模型源变更清�
     assert.equal(config.apiKey("c1"), "");
   });
 
-  // 历史 settings.json 带有已移除的 inputBudget/runBudget/moneyCap 时静默剥离
-  const legacyParsed = desk.parseSettings({
-    ...desk.DEFAULT_SETTINGS,
-    engine: {
-      ...desk.DEFAULT_SETTINGS.engine,
-      inputBudget: 8000,
-      runBudget: 50000,
-      moneyCap: 5,
-    },
-  });
-  assert.deepEqual(plain(legacyParsed.engine), plain(desk.DEFAULT_SETTINGS.engine));
-  await withTempDir("zz-legacy-cfg-", async (stateRoot) => {
-    await fs.writeFile(
-      path.join(stateRoot, "settings.json"),
-      JSON.stringify({
+  // V4.0 严格校验 engine 配置，拒绝已移除的旧版预算键 inputBudget/runBudget/moneyCap
+  assert.throws(
+    () =>
+      desk.parseSettings({
         ...desk.DEFAULT_SETTINGS,
         engine: {
           ...desk.DEFAULT_SETTINGS.engine,
           inputBudget: 8000,
-          runBudget: 50000,
-          moneyCap: 5,
         },
       }),
-      "utf8",
-    );
-    const cfg = await desk.createConfigService({ stateRoot, cipher: plainCipher });
-    assert.equal(cfg.issue(), undefined);
-    assert.deepEqual(plain(cfg.settings().engine), plain(desk.DEFAULT_SETTINGS.engine));
-  });
+    (err) => desk.isAppError(err, "input.invalid"),
+  );
+  assert.equal(desk.DEFAULT_SETTINGS.engine.collaborationMode, "standard");
 
   // 诊断日志与导出自动去敏密钥、Bearer Token 与宿主机路径
   await withTempDir("zz-diag-", async (dir) => {
@@ -305,11 +210,8 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
       "input.invalid",
     );
 
-    assert.equal(
-      (await run(ctx, mark("fanqie.work.list"), { root: roots.fanqie })).works.length,
-      1,
-    );
-    assert.equal((await run(ctx, mark("fanqie.work.get"), { work })).title, "夜航");
+    assert.equal((await desk.fanqieCommands.listWorks(roots.fanqie)).length, 1);
+    assert.equal((await desk.fanqieCommands.getWork(work)).title, "夜航");
     assert.equal(
       (await run(ctx, mark("fanqie.work.settings"), { work, targetWords: 1000 })).settings
         .targetWords,
@@ -337,19 +239,33 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
     });
     assert.notEqual(resaved.revision, saved.revision);
 
-    assert.equal((await run(ctx, mark("fanqie.chapter.list"), { work })).rows.length, 1);
-    const chapter = await run(ctx, mark("fanqie.chapter.get"), { work, chapter: "ch-001" });
-    assert.match(chapter.body, /攥紧拳头/);
-
     const snap = await run(ctx, mark("fanqie.snapshot"), { work });
     assert.equal(snap.full, true);
+    assert.equal(snap.rows.length, 1);
+    const chapter = await run(ctx, mark("fanqie.chapter.get"), { work, chapter: "ch-001" });
+    assert.match(chapter.body, /攥紧拳头/);
     const same = await run(ctx, "fanqie.snapshot", { work, since: snap.revision });
     assert.equal(same.full, false);
 
+    // requireEditorPass 开启时，drafted 章节不可直接定稿；需先 fanqie.chapter.review(pass)
+    await run(ctx, "fanqie.work.settings", { work, requireEditorPass: true });
     await expectCode(
       run(ctx, mark("fanqie.chapter.finalize"), { work, chapter: "ch-001" }),
       "gate.denied",
     );
+    const reviewed = await run(ctx, mark("fanqie.chapter.review"), {
+      work,
+      chapter: "ch-001",
+      verdict: "pass",
+    });
+    assert.equal(reviewed.status, "reviewed");
+    assert.equal(reviewed.verdict, "pass");
+    const finalized = await run(ctx, "fanqie.chapter.finalize", {
+      work,
+      chapter: "ch-001",
+      base: reviewed.revision,
+    });
+    assert.equal(finalized.status, "final");
 
     const candDir = path.join(work, "candidates", "ch-001");
     await fs.mkdir(candDir, { recursive: true });
@@ -378,7 +294,7 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
       work,
       chapter: "ch-001",
       candidateId: "c1",
-      base: resaved.revision,
+      base: reviewed.revision,
     });
     assert.ok(accepted.revision);
     assert.ok(
@@ -392,40 +308,12 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
     );
 
     const outTxt = path.join(base, "out", "book.txt");
-    const exported = await run(ctx, mark("fanqie.book.export"), {
-      work,
-      format: "txt",
-      finalOnly: false,
+    const exported = await desk.fanqieCommands.exportWorkTxt(work, {
+      onlyFinal: false,
       outPath: outTxt,
     });
     assert.equal(exported.chapterCount, 1);
     assert.match(await fs.readFile(outTxt, "utf8"), /候选正文一/);
-    const outDocx = path.join(base, "out", "book.docx");
-    await run(ctx, "fanqie.book.export", {
-      work,
-      format: "docx",
-      finalOnly: false,
-      outPath: outDocx,
-    });
-    assert.ok((await fs.stat(outDocx)).size > 0);
-    await expectCode(
-      run(ctx, "fanqie.book.export", {
-        work,
-        format: "txt",
-        finalOnly: false,
-        outPath: "relative.txt",
-      }),
-      "input.invalid",
-    );
-    await expectCode(
-      run(ctx, "fanqie.book.export", {
-        work,
-        format: "txt",
-        finalOnly: false,
-        outPath: path.join(base, "escaped", "book.txt"),
-      }),
-      "input.invalid",
-    );
 
     const bible = await run(ctx, mark("fanqie.bible.get"), { work });
     assert.deepEqual(bible.entities, []);
@@ -610,9 +498,9 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
   });
 });
 
-test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", async () => {
+test("头条、技能与拆书库命令分派覆盖全部 50 条 V4.0 契约命令", async () => {
   await withTempDir("zz-cmd-tt-", async (base) => {
-    const { roots, ctx, dissectCalls } = await setupCommands(base);
+    const { roots, ctx } = await setupCommands(base);
 
     // 头条命令
     await expectCode(
@@ -679,15 +567,6 @@ test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", a
       run(ctx, "toutiao.draft.save", { articleDir, body: "过期", revision: draft1.revision }),
       "storage.conflict",
     );
-
-    const outMd = path.join(base, "out", "article.md");
-    const exported = await run(ctx, mark("toutiao.article.export"), {
-      articleDir,
-      outPath: outMd,
-      format: "md",
-    });
-    assert.equal(exported.outPath, outMd);
-    assert.match(await fs.readFile(outMd, "utf8"), /第二版正文/);
 
     await expectCode(
       run(ctx, mark("toutiao.article.transition"), { articleDir, to: "已交稿" }),
@@ -801,119 +680,47 @@ test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", a
       "input.invalid",
     );
 
-    // 方案命令
-    const listed = await run(ctx, mark("profiles.list"), { mode: "fanqie" });
-    assert.equal(listed.active, "default");
-    assert.ok(listed.profiles.some((p) => p.id === "default" && p.builtin));
-    const detail = await run(ctx, mark("profiles.detail"), { mode: "fanqie" });
-    assert.ok(detail.files.some((f) => f.id === "write-chapter.md"));
-    const method = await run(ctx, mark("profiles.method"), {
+    // 技能命令（V4.0 SKILL.md 体系）
+    const listedSkills = await run(ctx, mark("skills.list"), { mode: "fanqie" });
+    assert.ok(listedSkills.skills.length >= 8);
+    assert.ok(listedSkills.styles.length >= 3);
+    const skillDetail = await run(ctx, mark("skills.get"), {
       mode: "fanqie",
-      id: "write-chapter.md",
+      skillId: "write-chapter",
     });
-    assert.equal(method.method.from, "builtin");
-    await expectCode(
-      run(ctx, mark("profiles.save"), {
-        mode: "fanqie",
-        profile: "default",
-        id: "write-chapter.md",
-        text: "x",
-      }),
-      "gate.denied",
-    );
-    const { profile } = await run(ctx, mark("profiles.create"), {
-      mode: "fanqie",
-      name: "我的方案",
-      note: "试用",
-    });
-    assert.deepEqual(
-      await run(ctx, "profiles.save", {
-        mode: "fanqie",
-        profile,
-        id: "write-chapter.md",
-        text: "改过的方法",
-      }),
-      { saved: true },
-    );
-    const changed = await run(ctx, "profiles.method", {
-      mode: "fanqie",
-      profile,
-      id: "write-chapter.md",
-    });
-    assert.equal(changed.method.text, "改过的方法");
-    assert.ok(changed.base_text);
-    assert.deepEqual(
-      await run(ctx, mark("profiles.reset"), { mode: "fanqie", profile, id: "write-chapter.md" }),
-      { reset: true },
-    );
-    assert.equal(
-      (await run(ctx, "profiles.method", { mode: "fanqie", profile, id: "write-chapter.md" }))
-        .method.text,
-      method.method.text,
-    );
-    assert.deepEqual(
-      await run(ctx, mark("profiles.rename"), { mode: "fanqie", profile, name: "新名字" }),
-      { profile },
-    );
-    assert.deepEqual(await run(ctx, mark("profiles.use"), { mode: "fanqie", profile }), {
-      profile,
-    });
-    await expectCode(
-      run(ctx, mark("profiles.delete"), { mode: "fanqie", profile, confirm: false }),
-      "gate.denied",
-    );
-    assert.deepEqual(
-      await run(ctx, "profiles.delete", { mode: "fanqie", profile, confirm: true }),
-      {
-        deleted: true,
-      },
-    );
-    await expectCode(
-      run(ctx, "profiles.use", { mode: "toutiao", profile: "missing" }),
-      "input.not_found",
-    );
+    assert.equal(skillDetail.skill.id, "write-chapter");
+    assert.ok(skillDetail.content.length > 50);
 
-    // 轻量增量方案：继承内置风格包并按需读写/重置覆盖文件
-    const { profile: overlayId } = await run(ctx, "profiles.create", {
+    const forkedSkill = await run(ctx, mark("skills.fork"), {
       mode: "fanqie",
-      name: "都市微调",
-      base: "urban-fast",
-      overlay: true,
+      sourceId: "write-chapter",
+      targetId: "my-write-skill",
     });
-    const overlayDetail = await run(ctx, "profiles.detail", {
+    assert.equal(forkedSkill.skill.id, "my-write-skill");
+    assert.equal(forkedSkill.skill.source, "user");
+
+    const updatedMd = [
+      "---",
+      "id: my-write-skill",
+      "name: 我的写章技能",
+      "command: /my-write",
+      "mode: fanqie",
+      "description: 定制写章流程",
+      "---",
+      "",
+      "# 我的写章规则",
+      "三句内起冲突。",
+    ].join("\n");
+    const savedSkill = await run(ctx, mark("skills.save"), {
       mode: "fanqie",
-      profile: overlayId,
+      skillId: "my-write-skill",
+      content: updatedMd,
     });
-    assert.ok(overlayDetail.files.some((f) => f.id === "style-pack.md"));
-    assert.ok(overlayDetail.files.some((f) => f.id === "write-chapter.md" && !f.modified));
-    const inheritedMethod = await run(ctx, "profiles.method", {
-      mode: "fanqie",
-      profile: overlayId,
-      id: "style-pack.md",
-    });
-    assert.equal(inheritedMethod.method.from, "builtin");
-    await run(ctx, "profiles.save", {
-      mode: "fanqie",
-      profile: overlayId,
-      id: "style-pack.md",
-      text: "# 覆盖版风格包\n\n## 一、节拍与冲突密度\n自定义节拍\n",
-    });
-    const overriddenDetail = await run(ctx, "profiles.detail", {
-      mode: "fanqie",
-      profile: overlayId,
-    });
-    assert.equal(overriddenDetail.files.find((f) => f.id === "style-pack.md")?.modified, true);
-    await run(ctx, "profiles.reset", {
-      mode: "fanqie",
-      profile: overlayId,
-      id: "style-pack.md",
-    });
-    const resetDetail = await run(ctx, "profiles.detail", {
-      mode: "fanqie",
-      profile: overlayId,
-    });
-    assert.equal(resetDetail.files.find((f) => f.id === "style-pack.md")?.modified, false);
-    await run(ctx, "profiles.delete", { mode: "fanqie", profile: overlayId, confirm: true });
+    assert.equal(savedSkill.skill.name, "我的写章技能");
+    assert.deepEqual(
+      await run(ctx, mark("skills.delete"), { mode: "fanqie", skillId: "my-write-skill" }),
+      { deleted: true },
+    );
 
     // 拆书库命令
     const meta = await run(ctx, mark("library.import"), {
@@ -930,10 +737,18 @@ test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", a
       libList.sources.some((s) => s.id === "s1"),
       true,
     );
-    assert.deepEqual(
-      (await run(ctx, mark("library.cards"), { libraryRoot: roots.library, sourceId: "s1" })).cards,
-      [],
-    );
+    const emptyLibCards = await run(ctx, mark("library.cards"), {
+      libraryRoot: roots.library,
+      sourceId: "s1",
+    });
+    assert.deepEqual(emptyLibCards.cards, []);
+    const builtinSource = libList.sources.find((s) => s.builtin);
+    assert.ok(builtinSource);
+    const builtinLibCards = await run(ctx, "library.cards", {
+      libraryRoot: roots.library,
+      sourceId: builtinSource.id,
+    });
+    assert.ok(builtinLibCards.symptomIndex && Object.keys(builtinLibCards.symptomIndex).length > 0);
     const saved = await run(ctx, mark("library.cards.save"), {
       libraryRoot: roots.library,
       sourceId: "s1",
@@ -959,10 +774,7 @@ test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", a
       grade: "economy",
       scale: "short",
     });
-    assert.equal(
-      (await run(ctx, "fanqie.work.get", { work: createdWork.workPath })).scale,
-      "short",
-    );
+    assert.equal((await desk.fanqieCommands.getWork(createdWork.workPath)).scale, "short");
     await run(ctx, "fanqie.chapter.save", {
       work: createdWork.workPath,
       chapter: "ch-001",
@@ -989,19 +801,37 @@ test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", a
     });
     const refList = await run(ctx, mark("fanqie.reference.list"), { work: createdWork.workPath });
     assert.equal(refList.bindings.length, 1);
-    await expectCode(
-      run(ctx, mark("library.dissect"), {
-        libraryRoot: roots.library,
-        sourceId: "s1",
-        title: "样书",
-      }),
-      "model.auth",
-    );
-    assert.equal(dissectCalls[0].kind, "library.dissect");
 
-    // 覆盖契约中全部 58 条命令并拦截未知/非法参数
+    // fanqie.plan.promote 命令（暂存后原子晋升）
+    const stagedPlan = await desk.fanqieCommands.stagePlanProposal(
+      createdWork.workPath,
+      {
+        proposalId: "prop-cmd-1",
+        summary: "命令分派晋升验证",
+        outlines: [
+          {
+            position: 1,
+            title: "晋升章纲",
+            synopsis: "测试梗概",
+            conflict: "冲突",
+            hook: "钩子",
+          },
+        ],
+      },
+      ctx.locks,
+      ctx.clock,
+    );
+    const promoted = await run(ctx, mark("fanqie.plan.promote"), {
+      work: createdWork.workPath,
+      proposalId: stagedPlan.proposalId,
+    });
+    assert.ok(promoted);
+    const planAfterPromote = await run(ctx, "fanqie.plan.get", { work: createdWork.workPath });
+    assert.equal(planAfterPromote.outlines.length, 1);
+
+    // 覆盖契约中全部 50 条 V4.0 命令并拦截未知/非法参数
     const all = Object.keys(desk.COMMAND_POLICY);
-    assert.equal(all.length, 58);
+    assert.equal(all.length, 50);
     for (const command of all) assert.equal(desk.isWorkbenchCommand(command), true, command);
     assert.deepEqual(
       all.filter((c) => !covered.has(c)),
@@ -1012,385 +842,77 @@ test("头条、方案与拆书库命令分派覆盖全部 58 条契约命令", a
   });
 });
 
-test("流水线端到端：番茄章节、中断恢复与头条文章双切角草稿+质检持久化", async () => {
-  await withTempDir("zz-pipe-fq-", async (base) => {
-    const clock = createFakeClock();
-    const ctx = commandCtx(base, clock);
-    await fs.mkdir(path.join(base, "长篇"), { recursive: true });
-    const { workPath } = await desk.dispatchWorkbenchCommand(
-      {
-        command: "fanqie.work.create",
-        input: { root: path.join(base, "长篇"), title: "夜航", premise: "", grade: "economy" },
+test("V4.0 AppRuntime 端到端：2-Tier 模型路由、协作档位、内置技能加载与安全边界", async () => {
+  await withTempDir("zz-runtime-v4-", async (base) => {
+    const stateRoot = path.join(base, "state");
+    const wsRoot = path.join(base, "ws");
+    const runtime = await desk.createAppRuntime({
+      stateRoot,
+      initialWorkspaceRoot: wsRoot,
+      backupScriptPath: path.join(ROOT, "scripts", "backup.mjs"),
+      host: {
+        platform: process.platform,
+        cipher: plainCipher,
+        pickFolder: async () => null,
+        pickTextFile: async () => null,
+        saveFile: async () => null,
+        openExternal: async () => {},
+        openPath: async () => {},
+        revealPath: async () => {},
+        copyText: () => {},
       },
-      ctx,
-    );
-    const previousBody = "前章衔接唯一句，林川把信藏进雨衣。";
-    await desk.dispatchWorkbenchCommand(
-      {
-        command: "fanqie.chapter.save",
-        input: { work: workPath, chapter: "ch-001", base: "", body: previousBody },
-      },
-      ctx,
-    );
-    const port = createFakeModelPort([fanqieAnswer], { repeatLast: true });
-    const { workflow, events } = pipelineServices(base, port, clock);
-    const target = { mode: "fanqie", path: workPath };
-
-    const request = { chapterId: "ch-002", grade: "economy", targetWords: 500, note: "雨夜码头" };
-    const [first, duplicate] = await Promise.allSettled([
-      workflow.startAndWait(target, "fanqie.chapter", request),
-      workflow.start(target, "fanqie.chapter", request),
-    ]);
-    assert.equal(first.status, "fulfilled");
-    assert.equal(duplicate.status, "rejected");
-    assert.equal(duplicate.reason.code, "gate.denied");
-    const detail = first.value;
-    assert.equal(detail.state, "awaiting-author", JSON.stringify(detail.error ?? {}));
-    const stepIds = detail.steps.map((s) => s.id);
-    assert.deepEqual(stepIds, ["prepare", "beats", "draft-0", "gate", "review"]);
-    assert.ok(detail.steps.find((s) => s.id === "draft-0").methodHash);
-    assert.ok(port.calls.some((req) => req.user.includes(previousBody)));
-    assert.ok(port.calls.some((req) => req.system.length > 0));
-
-    const candidate = await fs.readFile(
-      path.join(workPath, "candidates", "ch-002", `${detail.id}.md`),
-      "utf8",
-    );
-    assert.match(candidate, /^# 第二章 夜码头/);
-    await assert.rejects(fs.stat(path.join(workPath, "chapters", "ch-002.md")), { code: "ENOENT" });
-    assert.equal(events.filter((e) => e.kind === "run").at(-1).run.state, "awaiting-author");
-
-    const restarted = pipelineServices(base, port, clock).workflow;
-    const history = await restarted.history(target);
-    assert.equal(history.length, 1);
-    await desk.dispatchWorkbenchCommand(
-      {
-        command: "fanqie.candidate.accept",
-        input: { work: workPath, chapter: "ch-002", candidateId: detail.id, base: "" },
-      },
-      ctx,
-    );
-    await desk.dispatchWorkbenchCommand(
-      { command: "fanqie.chapter.finalize", input: { work: workPath, chapter: "ch-002" } },
-      ctx,
-    );
-    const finalized = await desk.dispatchWorkbenchCommand(
-      { command: "fanqie.chapter.get", input: { work: workPath, chapter: "ch-002" } },
-      ctx,
-    );
-    assert.equal(finalized.status, "final");
-    const edited = await desk.dispatchWorkbenchCommand(
-      {
-        command: "fanqie.chapter.save",
-        input: {
-          work: workPath,
-          chapter: "ch-002",
-          base: finalized.revision,
-          body: `${finalized.body}新段落。`,
-        },
-      },
-      ctx,
-    );
-    assert.equal(edited.row.status, "drafted");
-    const reviewed = await workflow.startAndWait(target, "fanqie.review", { chapterId: "ch-002" });
-    assert.equal(reviewed.state, "awaiting-author");
-    await workflow.decide({ target, runId: reviewed.id }, "apply");
-    const chapter = await desk.dispatchWorkbenchCommand(
-      { command: "fanqie.chapter.get", input: { work: workPath, chapter: "ch-002" } },
-      ctx,
-    );
-    assert.equal(chapter.status, "reviewed");
-    const discarded = await restarted.decide({ runId: detail.id, target }, "discard");
-    assert.equal(discarded.state, "discarded");
-
-    await assert.rejects(
-      workflow.start(target, "fanqie.unknown", {}),
-      (err) => err.code === "input.invalid",
-    );
-  });
-
-  await withTempDir("zz-pipe-int-", async (base) => {
-    const clock = createFakeClock();
-    const ctx = commandCtx(base, clock);
-    await fs.mkdir(path.join(base, "长篇"), { recursive: true });
-    const { workPath } = await desk.dispatchWorkbenchCommand(
-      {
-        command: "fanqie.work.create",
-        input: { root: path.join(base, "长篇"), title: "断点", premise: "", grade: "economy" },
-      },
-      ctx,
-    );
-    const target = { mode: "fanqie", path: workPath };
-    const authError = Object.assign(new Error("401 Unauthorized"), { status: 401 });
-    const failing = pipelineServices(
-      base,
-      createFakeModelPort([{ error: authError }], { repeatLast: true }),
-      clock,
-    );
-    const failed = await failing.workflow.startAndWait(target, "fanqie.chapter", {
-      chapterId: "ch-001",
-      grade: "economy",
-      targetWords: 500,
+      builtinSkillsDir: (mode) => path.join(ROOT, "packages", mode, "skills"),
+      emit: () => {},
     });
-    assert.equal(failed.state, "failed");
-    assert.equal(failed.error.code, "model.auth");
+    const rpc = desk.createRpcHandlers(runtime.services);
+    try {
+      const stateRes = await rpc.invoke("app.state", []);
+      assert.equal(stateRes.ok, true);
+      assert.equal(stateRes.value.version, desk.APP_VERSION);
 
-    const stuck = { ...failed, id: "run-stuck", state: "running", error: undefined, steps: [] };
-    delete stuck.error;
-    await failing.runs.save(stuck);
-    const recovered = pipelineServices(
-      base,
-      createFakeModelPort([fanqieAnswer], { repeatLast: true }),
-      clock,
-    ).workflow;
-    const interrupted = await recovered.recoverInterrupted();
-    assert.deepEqual(
-      interrupted.map((r) => [r.id, r.state, r.reason]),
-      [["run-stuck", "paused", "interrupted"]],
-    );
-    const resumed = await recovered.control({ runId: "run-stuck", target }, "resume");
-    assert.equal(resumed.state, "running");
-    for (let i = 0; i < 40; i++) {
-      const latest = await recovered.get({ runId: "run-stuck", target });
-      if (latest.state !== "running") break;
-      await new Promise((resolve) => setTimeout(resolve, 15));
-    }
-  });
-
-  await withTempDir("zz-pipe-tt-", async (base) => {
-    const clock = createFakeClock();
-    const ctx = commandCtx(base, clock);
-    const toutiaoRoot = path.join(base, "头条");
-    await fs.mkdir(toutiaoRoot, { recursive: true });
-    const { articleDir } = await desk.dispatchWorkbenchCommand(
-      {
-        command: "toutiao.article.create",
-        input: { root: toutiaoRoot, genre: "短图文", driver: "账本型" },
-      },
-      ctx,
-    );
-    await desk.dispatchWorkbenchCommand(
-      {
-        command: "toutiao.source.register",
-        input: { articleDir, sourceId: "s1", kind: "paste", content: "2026 年基本养老金上调 2%。" },
-      },
-      ctx,
-    );
-    const profileDir = path.join(ROOT, "packages/toutiao/profiles/default");
-    const motifs = ["数字反差", "身份点名", "时间坐标"];
-    const titles = [
-      "养老金上调后每月到手多少",
-      "退休金涨了这笔账怎么算",
-      "上调2%落到你手里是多少",
-      "今年养老金调整看这三点",
-      "临近退休的人先看这笔账",
-    ].map((text, i) => ({ text, motif: motifs[i % 3] }));
-    const article = [
-      `# ${titles[0].text}`,
-      "",
-      "## 先算账",
-      "",
-      "今年基本养老金上调 2%，按月领 3000 元算，每月多 60 元。邻居老周前两天去银行打流水，拿着存折一行行对了一遍，发现高龄倾斜那一块也一起补进去了。",
-      "",
-      "不少临近退休的职工关心工龄挂钩怎么算，按各地往年挂钩办法，缴费满三十年与满十五年拉开的差距，往往比定额调整更明显。",
-      "",
-      "## 再看细则",
-      "",
-      "各地方案陆续公布，补发通常从今年一月起算，六七月前后一次打进社保卡。具体到账日期仍以当地人社通知为准，建议先核对银行卡金融功能是否激活。",
-      "",
-      "你家今年这笔调整算下来多了多少，欢迎在评论区聊聊。",
-    ].join("\n");
-    const answer = (req) => {
-      const tail = req.user.slice(-400);
-      if (req.user.includes('"blueprint"') && req.user.includes('"title"')) {
-        return {
-          text: JSON.stringify({
-            card: {
-              主问题: "上调后到手多少",
-              核心事实: ["基本养老金上调2%"],
-              读者: "临近退休职工",
-              内容线: "资讯线",
-              垂类: "民生社保",
+      // 保存 2-Tier 模型绑定（primary + fast）与心流协作档位
+      const saveModels = await rpc.invoke("models.save", [
+        {
+          connections: [
+            {
+              id: "c-main",
+              label: "主连接",
+              provider: "openai",
+              api: "openai-completions",
+              baseUrl: "https://api.example.com/v1",
+              keyless: false,
+              apiKey: "sk-v4-test-key",
+              contextWindow: 128_000,
+              maxTokens: 4096,
             },
-            title: { main: titles[0], alternatives: titles.slice(1) },
-            blueprint: {
-              openingStyle: "算账开头",
-              endingStyle: "提醒结尾",
-              sections: [
-                { heading: "先算账", question: "多多少", action: "举例" },
-                { heading: "再看细则", question: "何时到账", action: "提醒核对" },
-              ],
-            },
-          }),
-        };
-      }
-      if (tail.includes('"claims"')) return { text: JSON.stringify({ claims: [] }) };
-      if (tail.includes("Markdown 正文")) return { text: article };
-      return {
-        error: Object.assign(new Error(`unexpected stage prompt: ${req.user.slice(-80)}`), {
-          status: 400,
-        }),
-      };
-    };
-    const port = createFakeModelPort([answer], { repeatLast: true });
-    const { workflow } = pipelineServices(base, port, clock, {
-      prepareRequest: (kind, request) => ({
-        ...request,
-        profileDir,
-        ledgerPath: path.join(toutiaoRoot, "ledger.csv"),
-      }),
-    });
-    const meta = JSON.parse(await fs.readFile(path.join(articleDir, "meta.json"), "utf8"));
-    const detail = await workflow.startAndWait(
-      { mode: "toutiao", path: articleDir },
-      "toutiao.article",
-      {
-        articleId: meta.id,
-        genre: "短图文",
-        driver: "账本型",
-        draftCount: 2,
-      },
-    );
-    assert.equal(detail.state, "awaiting-author", JSON.stringify(detail.error ?? {}));
-    const stepIds = detail.steps.map((s) => s.id);
-    for (const id of ["source", "rules-limits", "plan", "draft-0", "draft-1", "qa"]) {
-      assert.ok(stepIds.includes(id), `missing step ${id}: ${stepIds.join(",")}`);
-    }
-    const qa = detail.steps.find((s) => s.id === "qa").output;
-    assert.equal(typeof qa.overall, "number");
-    const draft = await fs.readFile(path.join(articleDir, "drafts", `rev-${detail.id}.md`), "utf8");
-    assert.match(draft, /^# 养老金上调后每月到手多少/);
-    const altDraft = await fs.readFile(
-      path.join(articleDir, "drafts", "alternates", `rev-${detail.id}-alt-1.md`),
-      "utf8",
-    );
-    assert.match(altDraft, /^# 养老金上调后每月到手多少/);
-    const qaReport = JSON.parse(await fs.readFile(path.join(articleDir, "qa-report.json"), "utf8"));
-    assert.equal(qaReport.overall, qa.overall);
-    const after = JSON.parse(await fs.readFile(path.join(articleDir, "meta.json"), "utf8"));
-    assert.equal(after.status, "待验收");
-
-    // Wave 2: overlay profile creation, stage-map validation, def.recover, and workflow.rerunFrom
-    const overlayCreated = await desk.dispatchWorkbenchCommand(
-      {
-        command: "profiles.create",
-        input: { mode: "fanqie", name: "轻量覆盖方案", overlay: true },
-      },
-      ctx,
-    );
-    await assert.rejects(
-      () =>
-        desk.dispatchWorkbenchCommand(
-          {
-            command: "profiles.save",
-            input: {
-              mode: "fanqie",
-              profile: overlayCreated.profile,
-              id: "stage-map.json",
-              text: JSON.stringify({
-                "fanqie.chapter.draft": { take: [{ file: "missing-file.md" }] },
-              }),
-            },
+          ],
+          roles: {
+            primary: { connection: "c-main", model: "gpt-4.1", thinking: "low" },
           },
-          ctx,
-        ),
-      (err) => desk.isAppError(err, "input.invalid"),
-    );
+        },
+      ]);
+      assert.equal(saveModels.ok, true);
+      // 未配置 fast 时自动回落 primary
+      const resolvedFast = desk.bindingFor(saveModels.value.models.roles, "fast");
+      assert.equal(resolvedFast?.model, "gpt-4.1");
 
-    await fs.mkdir(path.join(base, "长篇"), { recursive: true });
-    const { workPath: fanqieWorkDir } = await desk.dispatchWorkbenchCommand(
-      {
-        command: "fanqie.work.create",
-        input: {
-          root: path.join(base, "长篇"),
-          title: "测试作品",
-          premise: "雨夜疑云",
-          grade: "economy",
-        },
-      },
-      ctx,
-    );
-    const seenDraftNotes = [];
-    let rerunStageCalls = 0;
-    const rerunPort = createFakeModelPort(
-      [
-        (req) => {
-          rerunStageCalls += 1;
-          const tail = req.user.slice(-180);
-          if (tail.includes("<<<END>>>")) {
-            seenDraftNotes.push(req.user);
-            return {
-              text:
-                "# 雨夜查账\n\n" +
-                "林川推开账房铁门，“这笔旧账今天必须算清。”他核对昨夜遗留票据。\n\n".repeat(16) +
-                "<<<END>>>",
-            };
-          }
-          if (tail.includes('"scenes"')) {
-            return {
-              text: JSON.stringify({
-                scenes: [{ title: "雨夜", goal: "查账", conflict: "阻拦" }],
-              }),
-            };
-          }
-          if (tail.includes('"verdict"')) {
-            return { text: JSON.stringify({ verdict: "pass", issues: [], summary: "通过" }) };
-          }
-          return { text: "" };
-        },
-      ],
-      { repeatLast: true },
-    );
-    const rerunSvc = pipelineServices(base, rerunPort, clock);
-    const firstRef = await rerunSvc.workflow.startAndWait(
-      { mode: "fanqie", path: fanqieWorkDir },
-      "fanqie.chapter",
-      { chapterId: "ch-001", note: "初始要求", targetWords: 500 },
-    );
-    assert.equal(firstRef.state, "awaiting-author", JSON.stringify(firstRef.error ?? {}));
-    const callsAfterFirst = rerunStageCalls;
-    const rerunRef = await rerunSvc.workflow.rerunFrom(
-      { runId: firstRef.id, target: { mode: "fanqie", path: fanqieWorkDir } },
-      { fromStageId: "draft", steeringNote: "补充压迫感" },
-    );
-    for (let i = 0; i < 40; i++) {
-      const cur = await rerunSvc.workflow.get(rerunRef);
-      if (cur && cur.state !== "running") break;
-      await new Promise((r) => setTimeout(r, 25));
+      const saveCollab = await rpc.invoke("settings.save", [
+        { engine: { ...desk.DEFAULT_SETTINGS.engine, collaborationMode: "flow" } },
+      ]);
+      assert.equal(saveCollab.ok, true);
+      assert.equal(saveCollab.value.engine.collaborationMode, "flow");
+
+      const skillsRes = await rpc.invoke("workbench.call", [
+        { command: "skills.list", input: { mode: "fanqie" } },
+      ]);
+      assert.equal(skillsRes.ok, true);
+      assert.ok(skillsRes.value.skills.length >= 8);
+
+      const runningRes = await rpc.invoke("session.running", []);
+      assert.equal(runningRes.ok, true);
+      assert.deepEqual(runningRes.value, []);
+    } finally {
+      await runtime.dispose();
     }
-    const rerunDetail = await rerunSvc.workflow.get(rerunRef);
-    assert.equal(rerunDetail.state, "awaiting-author", JSON.stringify(rerunDetail.error ?? {}));
-    assert.ok(seenDraftNotes.at(-1).includes("补充压迫感"));
-    assert.ok(
-      rerunStageCalls - callsAfterFirst < callsAfterFirst,
-      "rerunFrom should skip prior beats LLM call",
-    );
-
-    // def.recover() fast-path on already-delivered paused run
-    const markerDir = path.join(fanqieWorkDir, "candidates", "ch-001");
-    const savedDetail = await rerunSvc.runs.get(
-      { mode: "fanqie", path: fanqieWorkDir },
-      firstRef.id,
-    );
-    await rerunSvc.runs.save({
-      ...savedDetail,
-      state: "paused",
-      stateHistory: [
-        ...savedDetail.stateHistory,
-        { to: "paused", reason: "author-stop", at: clock.iso() },
-      ],
-    });
-    const beforeRecoverCalls = rerunStageCalls;
-    const resumedSummary = await rerunSvc.workflow.control(
-      { runId: firstRef.id, target: { mode: "fanqie", path: fanqieWorkDir } },
-      "resume",
-    );
-    assert.equal(resumedSummary.state, "awaiting-author");
-    assert.equal(
-      rerunStageCalls,
-      beforeRecoverCalls,
-      "recover()==='delivered' must not re-invoke model",
-    );
-    assert.ok((await fs.stat(path.join(markerDir, `${firstRef.id}.marker.json`))).isFile());
   });
 });

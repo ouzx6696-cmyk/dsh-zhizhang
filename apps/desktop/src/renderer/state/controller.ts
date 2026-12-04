@@ -1,25 +1,23 @@
 /**
- * 外壳动作：启动、选目标、写作文件夹、新建作品/文章、助手会话。
- * 动作只读写 store，不持有组件状态；组件经 useDesktop / useChat 订阅。
+ * 外壳动作（V4.0 Agent-Native）：启动、选目标、写作文件夹、新建作品/文章、Agent 会话（发送/纠偏/分叉/压缩）。
  */
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { canLeaveEdit, type EditorGuardSnapshot } from "@zhizhang/workbench/client";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/settings";
 import { bindingFor } from "../../shared/roles";
-import type { Focus, RunSummary, SessionIntent, Target } from "../../shared/views";
+import type { Focus, Target } from "../../shared/views";
 import { askConfirm } from "./confirm";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
-import { clearRunStream } from "./runStreamStore";
-import { desktopStore, scopeKey, type CreateKind, type DockTab, type MainView } from "./store";
+import { desktopStore, scopeKey, type CreateKind, type MainView } from "./store";
 
 const set = desktopStore.set;
 
-/** 写手（或其回落）已绑定到一条连接，助手与流水线才能调用模型。 */
+/** 主模型（primary）已绑定到一条连接，Agent 指挥舱才能调用模型。 */
 export function modelReady(settings: PublicSettings | null): boolean {
   if (!settings) return false;
-  const binding = bindingFor(settings.models.roles, "writer");
+  const binding = bindingFor(settings.models.roles, "primary");
   if (!binding) return false;
   const connection = settings.models.connections.find((c) => c.id === binding.connection);
   return Boolean(connection && (connection.keyless || connection.configured));
@@ -73,35 +71,13 @@ export async function boot(): Promise<void> {
     workspace: app.workspace,
     onboarding: needsOnboarding,
   });
-  if (app.settingsIssue)
+  if (app.settingsIssue) {
     notify({ tone: "warning", text: C.shell.settingsIssue, detail: app.settingsIssue.message });
-  const OPEN_RUN_STATES = new Set(["running", "paused", "failed", "awaiting-author"]);
-
-  const [running] = await Promise.all([
-    desktop.running(),
-    app.workspace.configured ? refreshTargets() : Promise.resolve(),
-  ]);
+  }
+  if (app.workspace.configured) await refreshTargets();
   set({ boot: "ready" });
   const last = app.recent[0];
-  if (last && app.workspace.configured) {
-    await select(last.target).catch(() => undefined);
-  } else if (app.workspace.configured && running.length > 0) {
-    const emptyRuns: RunSummary[] = [];
-    const histories = await Promise.all(
-      running.map((row) => desktop.runHistory(row.target).catch(() => emptyRuns)),
-    );
-    const seen = new Map<string, RunSummary>();
-    for (const list of histories) {
-      for (const item of list) {
-        if (!OPEN_RUN_STATES.has(item.state)) continue;
-        const prev = seen.get(item.id);
-        if (!prev || item.updated > prev.updated) seen.set(item.id, item);
-      }
-    }
-    if (seen.size > 0) {
-      set({ runs: [...seen.values()].sort((a, b) => b.updated.localeCompare(a.updated)) });
-    }
-  }
+  if (last && app.workspace.configured) await select(last.target).catch(() => undefined);
 }
 
 export async function refreshTargets(): Promise<void> {
@@ -115,20 +91,17 @@ export async function refreshTargets(): Promise<void> {
 
 export async function chooseWorkspace(): Promise<boolean> {
   if (!(await canLeave())) return false;
-  const status = await desktop.chooseWorkspace();
-  if (!status) return false;
-  clearRunStream();
+  const workspace = await desktop.chooseWorkspace();
+  if (!workspace) return false;
   set({
-    workspace: status,
+    workspace,
     selected: null,
     focus: {},
     chapters: [],
+    stagedChapters: {},
     compare: null,
     pendingPatch: null,
-    pendingBrief: null,
     adoptedUndo: null,
-    pipelineChapter: "",
-    pipelineKind: "",
   });
   chatStore.set(emptyChat);
   await refreshTargets();
@@ -141,42 +114,20 @@ export async function takeOverWorkspace(): Promise<void> {
   set({ workspace: await desktop.takeOverWorkspace(owner) });
 }
 
-export function openDock(tab: DockTab): void {
-  set({ dockTab: tab, dockOpen: true });
-}
-
-export function openPipeline(chapter = "", kind = ""): void {
-  set({
-    dockTab: "pipeline",
-    dockOpen: true,
-    pipelineChapter: chapter,
-    ...(kind ? { pipelineKind: kind } : {}),
-  });
-}
-
-export function openSettings(tab = desktopStore.get().settingsTab): void {
+export const openDock = () => set({ dockOpen: true });
+export const openSettings = (tab = desktopStore.get().settingsTab) =>
   set({ settingsOpen: true, settingsTab: tab });
-}
+export const startCreate = (creating: CreateKind) => set({ creating });
 
-export function startCreate(kind: CreateKind): void {
-  set({ creating: kind });
+export function openCompare(chapter: string, candidateId?: string): void {
+  const target = desktopStore.get().selected?.target;
+  if (!target || !chapter) return;
+  set({ compare: { target, chapter, ...(candidateId ? { candidateId } : {}) }, view: "writing" });
 }
 
 // ── 目标选择 ─────────────────────────────────────────────────────────────────
 
-const OPEN_STATES = new Set(["running", "paused", "failed", "awaiting-author"]);
 let selectSeq = 0;
-
-function mergeTargetRuns(
-  existing: readonly RunSummary[],
-  target: Target,
-  fetched: readonly RunSummary[],
-): RunSummary[] {
-  const key = scopeKey(target);
-  const kept = existing.filter((r) => scopeKey(r.target) !== key);
-  const open = fetched.filter((r) => OPEN_STATES.has(r.state));
-  return [...open, ...kept].sort((a, b) => b.updated.localeCompare(a.updated));
-}
 
 export async function switchView(
   view: MainView,
@@ -196,7 +147,14 @@ export async function switchView(
 export async function select(target: Target, focus: Focus = {}, guard = true): Promise<void> {
   const current = desktopStore.get().selected;
   if (current && scopeKey(current.target) === scopeKey(target)) {
-    set({ focus, view: "writing", compare: null });
+    const prevFocus = desktopStore.get().focus;
+    const mergedFocus: Focus = { ...prevFocus, ...focus };
+    set({
+      focus: mergedFocus,
+      view: "writing",
+      compare: null,
+      ...(focus.chapter ? { jumpChapterId: focus.chapter } : {}),
+    });
     return;
   }
   const seq = ++selectSeq;
@@ -204,26 +162,18 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
   if (seq !== selectSeq) return;
   const item = await desktop.select(target);
   if (seq !== selectSeq) return;
-  clearRunStream();
   set({
     selected: item,
     focus,
     view: "writing",
     compare: null,
     chapters: [],
+    stagedChapters: {},
     pendingPatch: null,
-    pendingBrief: null,
     adoptedUndo: null,
-    pipelineChapter: "",
-    pipelineKind: "",
+    ...(focus.chapter ? { jumpChapterId: focus.chapter } : {}),
   });
-  const emptyHistory: RunSummary[] = [];
-  const [, history] = await Promise.all([
-    loadChat(item.target),
-    desktop.runHistory(item.target).catch(() => emptyHistory),
-  ]);
-  if (seq !== selectSeq) return;
-  set((state) => ({ runs: mergeTargetRuns(state.runs, item.target, history) }));
+  await loadChat(item.target);
 }
 
 export async function createWork(input: {
@@ -293,44 +243,64 @@ export async function resetSettings(): Promise<void> {
   set({ settings: await desktop.resetSettings() });
 }
 
-// ── 助手会话 ─────────────────────────────────────────────────────────────────
+// ── Agent 会话 ───────────────────────────────────────────────────────────────
 
 function selectedTarget(): Target | null {
   return desktopStore.get().selected?.target ?? null;
 }
 
+function applyConversationView(
+  view: Awaited<ReturnType<typeof desktop.sessionView>>,
+  extra?: Partial<ReturnType<typeof chatStore.get>>,
+): void {
+  const activeBranchId =
+    view.activeBranchId ?? view.branches.find((b) => b.active)?.id ?? view.branches[0]?.id ?? "";
+  chatStore.set({
+    conversationId: view.conversationId,
+    activeLeafId: view.activeLeafId,
+    activeBranchId,
+    branches: view.branches,
+    messages: view.messages,
+    total: view.total,
+    cacheTelemetry: view.cacheTelemetry,
+    ...extra,
+  });
+}
+
 let chatSeq = 0;
 
-export async function loadChat(target: Target, conversationId?: string): Promise<void> {
+export async function loadChat(
+  target: Target,
+  options?: { conversationId?: string; leafId?: string; branchId?: string },
+): Promise<void> {
   const scope = scopeKey(target);
   const seq = ++chatSeq;
   chatStore.set({ ...emptyChat, scope });
   const [view, conversations] = await Promise.all([
-    desktop.sessionView(target, conversationId ? { conversationId } : {}),
+    desktop.sessionView(target, options ?? {}),
     desktop.conversations(target),
   ]);
   if (seq !== chatSeq || chatStore.get().scope !== scope) return;
-  chatStore.set({
-    conversationId: view.conversationId,
-    messages: view.messages,
-    total: view.total,
+  applyConversationView(view, {
     busy: view.busy,
     stream: view.stream,
     thinkingStream: view.thinkingStream ?? "",
     task: view.task ?? null,
+    activeSubagents: view.activeSubagents,
     conversations,
   });
 }
 
 let localId = 0;
 
-export async function sendMessage(text: string, intent?: SessionIntent): Promise<boolean> {
+export async function sendMessage(text: string, skillCommand?: string): Promise<boolean> {
   const target = selectedTarget();
   const value = text.trim();
   if (!target || !value) return false;
   const focus = desktopStore.get().focus;
   const scope = scopeKey(target);
   const optimisticId = `local-${++localId}`;
+  set({ dockOpen: true });
   chatStore.set((chat) => ({
     busy: true,
     ended: null,
@@ -341,7 +311,7 @@ export async function sendMessage(text: string, intent?: SessionIntent): Promise
     const { conversationId } = await desktop.send(target, {
       text: value,
       focus,
-      ...(intent ? { intent } : {}),
+      ...(skillCommand ? { skillCommand } : {}),
     });
     if (chatStore.get().scope === scope) {
       chatStore.set({ conversationId });
@@ -359,6 +329,33 @@ export async function sendMessage(text: string, intent?: SessionIntent): Promise
   }
 }
 
+export async function steerAssistant(text: string): Promise<boolean> {
+  const target = selectedTarget();
+  const value = text.trim();
+  if (!target || !value) return false;
+  const res = await desktop.steer(target, value);
+  if (res.queued) {
+    notify({ tone: "info", text: C.agent.steeredToast });
+  }
+  return res.queued;
+}
+
+export async function forkConversation(fromMessageId: string, label?: string): Promise<void> {
+  const target = selectedTarget();
+  if (!target) return;
+  const scope = scopeKey(target);
+  const view = await desktop.fork(target, fromMessageId, label);
+  if (chatStore.get().scope !== scope) return;
+  applyConversationView(view);
+  notify({ tone: "success", text: C.agent.forkDone });
+}
+
+export async function switchBranch(branchId: string): Promise<void> {
+  const target = selectedTarget();
+  if (!target) return;
+  await loadChat(target, { conversationId: chatStore.get().conversationId, branchId });
+}
+
 export async function stopAssistant(): Promise<void> {
   const target = selectedTarget();
   if (target) await desktop.stop(target);
@@ -368,17 +365,24 @@ export async function newConversation(): Promise<void> {
   const target = selectedTarget();
   if (!target) return;
   const item = await desktop.newConversation(target);
-  await loadChat(target, item.id);
+  await loadChat(target, { conversationId: item.id });
 }
 
 export async function openConversation(id: string): Promise<void> {
   const target = selectedTarget();
-  if (target) await loadChat(target, id);
+  if (target) await loadChat(target, { conversationId: id });
 }
+
+let usageSeq = 0;
 
 export async function refreshUsage(): Promise<void> {
   const target = selectedTarget();
-  if (target) chatStore.set({ usage: await desktop.contextUsage(target) });
+  if (!target) return;
+  const scope = scopeKey(target);
+  const seq = ++usageSeq;
+  const usage = await desktop.contextUsage(target);
+  if (seq !== usageSeq || chatStore.get().scope !== scope) return;
+  chatStore.set({ usage, cacheTelemetry: usage.cacheTelemetry });
 }
 
 export async function compactConversation(): Promise<void> {

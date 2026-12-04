@@ -37,6 +37,7 @@ export async function seedWebPreviewWorkspace(opts: {
   roots: WorkspaceRoots;
   locks: LockService;
   clock: Clock;
+  stateRoot?: string;
 }): Promise<void> {
   const [works, articles] = await Promise.all([
     fanqie.listWorks(opts.roots.fanqie).catch(() => []),
@@ -215,6 +216,8 @@ export async function seedWebPreviewWorkspace(opts: {
     await recordRecentTarget(
       { mode: "fanqie", path: workPath, title: SAMPLE_WORK_DIR },
       nowIso,
+      undefined,
+      opts.stateRoot,
     ).catch(() => undefined);
   }
 

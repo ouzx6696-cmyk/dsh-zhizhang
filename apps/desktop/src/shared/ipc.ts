@@ -1,7 +1,6 @@
 /**
  * 桌面 IPC / RPC 契约（单一来源）：通道 id → 参数/结果类型，以及给渲染层直接用的类型化客户端 DesktopApi。
- * 每个通道在宿主侧经统一 RPC 分发并由 `@zhizhang/core/schema` 校验参数；
- * 回执为 `Reply<T>`，失败只返回错误码、消息与结构化数据，界面文案由渲染层按码从 `@zhizhang/ui/copy` 读取。
+ * V4.0 移除全部 workflow.* 通道，统一收口为 PI Agent 会话通道（含 steer / fork / running）与 workbench.call。
  */
 import { AppError, type ErrorCode } from "@zhizhang/core/errors";
 import type { CommandInput, CommandResult, WorkbenchCommand } from "@zhizhang/workbench/contract";
@@ -23,9 +22,6 @@ import type {
   ModelTestResult,
   OpenedText,
   RecoverAction,
-  RunDetail,
-  RunRef,
-  RunSummary,
   RunningRow,
   SessionSend,
   SessionView,
@@ -34,10 +30,6 @@ import type {
   TargetItem,
   UpdateAction,
   UpdateStatus,
-  WorkflowAction,
-  WorkflowDecision,
-  WorkflowRerunOptions,
-  WorkflowStart,
   WorkspaceStatus,
 } from "./views.js";
 
@@ -58,24 +50,22 @@ export interface ModelCatalogRequest {
 export interface IpcMap {
   "workbench.call": { args: [WorkbenchCall]; result: CommandResult<WorkbenchCommand> };
 
-  "workflow.start": { args: [Target, WorkflowStart]; result: RunRef };
-  "workflow.control": { args: [RunRef, WorkflowAction]; result: RunSummary };
-  "workflow.rerunFrom": { args: [RunRef, WorkflowRerunOptions]; result: RunRef };
-  "workflow.decide": { args: [RunRef, WorkflowDecision]; result: RunSummary };
-  "workflow.get": { args: [RunRef]; result: RunDetail | null };
-  "workflow.history": { args: [Target]; result: RunSummary[] };
-  "workflow.running": { args: []; result: RunningRow[] };
-
   "session.view": {
-    args: [Target, { conversationId?: string; limit?: number }];
+    args: [Target, { conversationId?: string; leafId?: string; branchId?: string; limit?: number }];
     result: SessionView;
   };
   "session.send": { args: [Target, SessionSend]; result: { conversationId: string } };
+  "session.steer": { args: [Target, { text: string }]; result: { queued: boolean } };
+  "session.fork": {
+    args: [Target, { fromMessageId: string; label?: string }];
+    result: SessionView;
+  };
   "session.stop": { args: [Target]; result: void };
   "session.list": { args: [Target]; result: ConversationItem[] };
   "session.new": { args: [Target]; result: ConversationItem };
   "session.usage": { args: [Target]; result: ContextUsageView };
   "session.compact": { args: [Target, { instructions?: string }]; result: CompactResult };
+  "session.running": { args: []; result: RunningRow[] };
 
   "settings.get": { args: []; result: PublicSettings };
   "settings.save": { args: [SettingsPatch]; result: PublicSettings };
@@ -126,7 +116,7 @@ export function unwrapReply<T>(reply: Reply<T>): T {
   throw new AppError(reply.error.code, reply.error.message, reply.error.data);
 }
 
-/** 渲染层使用的类型化客户端：方法 → 通道一一对应（见文件头对照表）。 */
+/** 渲染层使用的类型化客户端：方法 → 通道一一对应。 */
 export interface DesktopApi {
   subscribe(callback: (event: DesktopEvent) => void): () => void;
   workbench<K extends WorkbenchCommand>(
@@ -134,24 +124,19 @@ export interface DesktopApi {
     input: CommandInput<K>,
   ): Promise<CommandResult<K>>;
 
-  startRun(target: Target, start: WorkflowStart): Promise<RunRef>;
-  controlRun(ref: RunRef, action: WorkflowAction): Promise<RunSummary>;
-  rerunFrom(ref: RunRef, options: WorkflowRerunOptions): Promise<RunRef>;
-  decideRun(ref: RunRef, decision: WorkflowDecision): Promise<RunSummary>;
-  getRun(ref: RunRef): Promise<RunDetail | null>;
-  runHistory(target: Target): Promise<RunSummary[]>;
-  running(): Promise<RunningRow[]>;
-
   sessionView(
     target: Target,
-    options?: { conversationId?: string; limit?: number },
+    options?: { conversationId?: string; leafId?: string; branchId?: string; limit?: number },
   ): Promise<SessionView>;
   send(target: Target, message: SessionSend): Promise<{ conversationId: string }>;
+  steer(target: Target, text: string): Promise<{ queued: boolean }>;
+  fork(target: Target, fromMessageId: string, label?: string): Promise<SessionView>;
   stop(target: Target): Promise<void>;
   conversations(target: Target): Promise<ConversationItem[]>;
   newConversation(target: Target): Promise<ConversationItem>;
   contextUsage(target: Target): Promise<ContextUsageView>;
   compact(target: Target, instructions?: string): Promise<CompactResult>;
+  running(): Promise<RunningRow[]>;
 
   getSettings(): Promise<PublicSettings>;
   saveSettings(patch: SettingsPatch): Promise<PublicSettings>;
@@ -194,21 +179,18 @@ export function createDesktopApi(bridge: () => DesktopBridge): DesktopApi {
       const payload = { command, input } as WorkbenchCall;
       return (await call("workbench.call", payload)) as CommandResult<K>;
     },
-    startRun: (target, start) => call("workflow.start", target, start),
-    controlRun: (ref, action) => call("workflow.control", ref, action),
-    rerunFrom: (ref, options) => call("workflow.rerunFrom", ref, options),
-    decideRun: (ref, decision) => call("workflow.decide", ref, decision),
-    getRun: (ref) => call("workflow.get", ref),
-    runHistory: (target) => call("workflow.history", target),
-    running: () => call("workflow.running"),
     sessionView: (target, options = {}) => call("session.view", target, options),
     send: (target, message) => call("session.send", target, message),
+    steer: (target, text) => call("session.steer", target, { text }),
+    fork: (target, fromMessageId, label) =>
+      call("session.fork", target, { fromMessageId, ...(label ? { label } : {}) }),
     stop: (target) => call("session.stop", target),
     conversations: (target) => call("session.list", target),
     newConversation: (target) => call("session.new", target),
     contextUsage: (target) => call("session.usage", target),
     compact: (target, instructions) =>
       call("session.compact", target, instructions === undefined ? {} : { instructions }),
+    running: () => call("session.running"),
     getSettings: () => call("settings.get"),
     saveSettings: (patch) => call("settings.save", patch),
     resetSettings: () => call("settings.reset"),

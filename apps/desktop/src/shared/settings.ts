@@ -1,31 +1,13 @@
 /**
  * 设置 schema 与解析（主进程与渲染层共用）。
- * settings.json 只存非机密字段；API Key 由主进程 SecretsService 加密存放在 secrets.bin。
- * 读到未知键或越界值一律报 input.invalid（data.path 指出键路径），不静默删除。
+ * V4.0 将 6 个角色收口为 2 档模型绑定（primary 主模型 + 可选 fast 轻快模型），
+ * 并新增 collaborationMode（standard 标准审慎 / flow 心流流畅）与默认长驻缓存 retention="long"。
  */
 import { AppError } from "@zhizhang/core/errors";
-import {
-  arr,
-  bool,
-  int,
-  isRecord,
-  lit,
-  num,
-  obj,
-  opt,
-  str,
-  type Infer,
-} from "@zhizhang/core/schema";
+import { arr, bool, int, lit, num, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 
-export const MODEL_ROLES = [
-  "writer",
-  "editor",
-  "planner",
-  "judge",
-  "extractor",
-  "assistant",
-] as const;
-export type ModelRole = (typeof MODEL_ROLES)[number];
+export const MODEL_TIERS = ["primary", "fast"] as const;
+export type ModelTier = (typeof MODEL_TIERS)[number];
 
 export const MODEL_APIS = [
   "openai-completions",
@@ -37,6 +19,9 @@ export type ModelApi = (typeof MODEL_APIS)[number];
 
 export const THINKING_LEVELS = ["off", "low", "high"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+export const COLLABORATION_MODES = ["standard", "flow"] as const;
+export type CollaborationMode = (typeof COLLABORATION_MODES)[number];
 
 const CONNECTION_SHAPE = {
   id: str({ min: 1, max: 40 }),
@@ -69,17 +54,14 @@ export const RoleBindingSchema = obj({
 export type RoleBinding = Infer<typeof RoleBindingSchema>;
 
 const RolesSchema = obj({
-  writer: opt(RoleBindingSchema),
-  editor: opt(RoleBindingSchema),
-  planner: opt(RoleBindingSchema),
-  judge: opt(RoleBindingSchema),
-  extractor: opt(RoleBindingSchema),
-  assistant: opt(RoleBindingSchema),
+  primary: opt(RoleBindingSchema),
+  fast: opt(RoleBindingSchema),
 });
 export type RoleBindings = Infer<typeof RolesSchema>;
 
 export const EngineSchema = obj({
   grade: lit("economy", "standard", "premium"),
+  collaborationMode: opt(lit(...COLLABORATION_MODES)),
   concurrency: obj({
     global: int({ min: 1, max: 16 }),
     perRun: int({ min: 1, max: 8 }),
@@ -124,7 +106,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   workspaceRoot: undefined,
   engine: {
     grade: "standard",
+    collaborationMode: "standard",
     concurrency: { global: 4, perRun: 3 },
+    cacheRetention: "long",
   },
   appearance: {
     theme: "light",
@@ -140,30 +124,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   models: {
     connections: [],
     roles: {
-      writer: undefined,
-      editor: undefined,
-      planner: undefined,
-      judge: undefined,
-      extractor: undefined,
-      assistant: undefined,
+      primary: undefined,
+      fast: undefined,
     },
   },
 };
 
 export function parseSettings(raw: unknown): AppSettings {
-  let normalized = raw;
-  if (isRecord(raw)) {
-    const engine = raw.engine;
-    if (isRecord(engine)) {
-      const restEngine = Object.fromEntries(
-        Object.entries(engine).filter(
-          ([k]) => k !== "inputBudget" && k !== "runBudget" && k !== "moneyCap",
-        ),
-      );
-      normalized = { ...raw, engine: restEngine };
-    }
-  }
-  const parsed = SettingsSchema(normalized, "$settings");
+  const parsed = SettingsSchema(raw, "$settings");
   assertUniqueConnections(parsed.models.connections, "$settings.models");
   return parsed;
 }
@@ -204,7 +172,6 @@ export function parseSettingsPatch(raw: unknown): SettingsPatch {
     context: opt(ContextSchema),
     assistant: opt(obj({ preferences: str({ max: 4000 }) })),
   })(raw, "$patch");
-  // obj() 会给缺省的可选分区写出 `key: undefined`；不剔除就会在合并时把现有分区覆盖掉。
   const patch: SettingsPatch = {};
   if (parsed.engine !== undefined) patch.engine = parsed.engine;
   if (parsed.appearance !== undefined) patch.appearance = parsed.appearance;

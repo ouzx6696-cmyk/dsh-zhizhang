@@ -77,13 +77,16 @@ try {
   const page = context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 30000 }));
   await page.locator(".zz-desktop").waitFor({ timeout: 30000 });
   const settingsReply = await page.evaluate(() => window.zhizhangBridge.invoke("settings.get"));
+  const stateReply = await page.evaluate(() => window.zhizhangBridge.invoke("app.state"));
   const url = new URL(page.url());
   if (
     url.protocol !== "file:" ||
     !decodeURIComponent(url.pathname).endsWith("/resources/app.asar/out/renderer/index.html") ||
-    !settingsReply?.ok
+    !settingsReply?.ok ||
+    !stateReply?.ok ||
+    stateReply.value?.version !== version
   )
-    throw new Error("交付客户端的打包页面或 IPC 桥接不正确");
+    throw new Error("交付客户端的打包页面、IPC 桥接或版本号不正确");
   const backupHome = path.join(home, "backup-app");
   await mkdir(backupHome);
   await browser.close();

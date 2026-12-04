@@ -21,13 +21,18 @@ function answer(body, user) {
     if (lastRole !== "tool") {
       return {
         tool: {
-          name: "fanqie_propose_bible",
+          name: "propose_mutation",
           input: {
-            entryType: "entity",
-            name: "顾青",
-            entityKind: "character",
-            summary: "港务局档案员",
-            locked: ["绝不透露旧船籍"],
+            kind: "bible.upsert",
+            bibleEntries: [
+              {
+                entryType: "entity",
+                name: "顾青",
+                entityKind: "character",
+                summary: "港务局档案员",
+                locked: ["绝不透露旧船籍"],
+              },
+            ],
           },
         },
       };

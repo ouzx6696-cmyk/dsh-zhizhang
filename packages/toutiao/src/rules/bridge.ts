@@ -130,8 +130,25 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
     },
     checkCardData(card: unknown): { ok: boolean; errors: string[] } {
       try {
-        validateCardTypes(card);
-        return { ok: true, errors: [] };
+        const valid = validateCardTypes(card);
+        const errors: string[] = [];
+        const genre = typeof valid["体裁"] === "string" ? valid["体裁"].trim() : "";
+        if (genre && !Object.hasOwn(GENRE_MODE, genre)) {
+          errors.push(`体裁「${genre}」无效，须为 ${Object.keys(GENRE_MODE).join("/")}`);
+        }
+        const line = typeof valid["内容线"] === "string" ? valid["内容线"].trim() : "";
+        if (line && !Object.hasOwn(LINES, line)) {
+          errors.push(`内容线「${line}」无效，须为 ${Object.keys(LINES).join("/")}`);
+        }
+        const driver = typeof valid["主驱动"] === "string" ? valid["主驱动"].trim() : "";
+        if (driver && !Object.hasOwn(DRIVERS, driver)) {
+          errors.push(`主驱动「${driver}」无效，须为 ${Object.keys(DRIVERS).join("/")}`);
+        }
+        const mainTitle = typeof valid["主标题"] === "string" ? valid["主标题"].trim() : "";
+        if (mainTitle && [...mainTitle].length > TITLE_MAX) {
+          errors.push(`主标题长度 ${[...mainTitle].length} 字，超出上限 ${TITLE_MAX} 字`);
+        }
+        return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] };
       } catch (err) {
         if (err instanceof QAInputError) return { ok: false, errors: [err.message] };
         return { ok: false, errors: [err instanceof Error ? err.message : String(err)] };

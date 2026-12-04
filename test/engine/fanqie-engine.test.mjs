@@ -3,32 +3,19 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { createFakeClock } from "../support/clock.mjs";
-import { createFakeModelPort } from "../support/fake-port.mjs";
 import { withTempDir } from "../support/fixtures.mjs";
 import { importTs } from "../support/ts-loader.mjs";
 
 const { isAppError } = await importTs("packages/core/src/errors/index.ts");
 const { sha256 } = await importTs("packages/core/src/fs/index.ts");
 const { createLockService } = await importTs("packages/core/src/lock/index.ts");
-const { createModelGateway } = await importTs("packages/core/src/model/index.ts");
 const { FORMAT_VERSION } = await importTs("packages/core/src/paths.ts");
-const { emptyUsage, executePipeline } = await importTs("packages/core/src/pipeline/index.ts");
 const { createBibleStore, traceEntityTimeline } = await importTs(
   "packages/fanqie/src/bible/index.ts",
 );
-const {
-  bookPipeline,
-  chapterPipeline,
-  commands,
-  dissectPipeline,
-  fanqieModule,
-  healthPipeline,
-  ledgerPipeline,
-  outlinePipeline,
-  previewChapterContext,
-  reviewPipeline,
-  revisePipeline,
-} = await importTs("packages/fanqie/src/index.ts");
+const { commands, fanqieModule, previewChapterContext } = await importTs(
+  "packages/fanqie/src/index.ts",
+);
 const {
   acceptCandidate,
   bindReferenceCards,
@@ -43,12 +30,15 @@ const {
   mergeChapters,
   preflightBookExport,
   previewLegacyWork,
+  promotePlanProposal,
   readChapter,
   readLibraryCards,
   readWorkPlan,
   saveChapter,
   saveLibraryCards,
   saveWorkPlan,
+  stageCandidateDraft,
+  stagePlanProposal,
   updateWorkSettings,
 } = commands;
 
@@ -57,45 +47,6 @@ function makeLongBody(seed, repeat = 60) {
     { length: repeat },
     (_, i) => `${seed}第${i + 1}段：林默稳住呼吸，目光紧盯着门外的身影。`,
   ).join("\n\n");
-}
-
-const FAKE_BEATS_JSON = JSON.stringify({
-  scenes: [{ title: "主场景", goal: "推进冲突", conflict: "正面交锋", hook: "意外反转" }],
-});
-
-function makeGateway(port, clock) {
-  return createModelGateway(
-    port,
-    {
-      globalConcurrency: 4,
-      perRunConcurrency: 4,
-      roles: {
-        writer: { connection: "c1", model: "m1" },
-        reviewer: { connection: "c1", model: "m1" },
-        editor: { connection: "c1", model: "m1" },
-        judge: { connection: "c1", model: "m1" },
-        planner: { connection: "c1", model: "m1" },
-        archivist: { connection: "c1", model: "m1" },
-      },
-    },
-    clock,
-  );
-}
-
-function makeRunRecord(id, kind, target, request, nowIso) {
-  return {
-    format: FORMAT_VERSION,
-    id,
-    kind,
-    target,
-    request,
-    state: "running",
-    stateHistory: [{ to: "running", reason: "start", at: nowIso }],
-    steps: [],
-    usage: emptyUsage(),
-    created: nowIso,
-    updated: nowIso,
-  };
 }
 
 test("bible store propose/decide, asOf windowing, paid threads, and future ledger filtering", async () => {
@@ -355,8 +306,8 @@ test("traceEntityTimeline and importLegacyWork support aliases, body truncation,
     assert.equal(traced.bodyHitsTruncated, true);
     assert.equal(
       fanqieModule
-        .tools("assistant", { mode: "fanqie", path: workPath })
-        .find((t) => t.name === "fanqie_trace_entity")?.readonly,
+        .tools("lead", { mode: "fanqie", path: workPath })
+        .find((t) => t.name === "bible_query")?.readonly,
       true,
     );
 
@@ -453,10 +404,12 @@ test("traceEntityTimeline and importLegacyWork support aliases, body truncation,
   });
 });
 
-test("bookPipeline isolates proposals, outlinePipeline validates actId and merges atomically, createChapterFromOutline guards conflicts", async () => {
-  await withTempDir("zhizhang-book-outline-", async (dir) => {
+test("V4.0 stagePlanProposal/promotePlanProposal 原子晋升与 createChapterFromOutline 冲突保护", async () => {
+  await withTempDir("zhizhang-book-outline-", async (root) => {
+    const dir = path.join(root, "book-plan");
     const clock = createFakeClock();
     const lock = createLockService(clock);
+    await createWork(dir, { id: "w-plan", title: "旧书名", grade: "standard" }, lock, clock);
     await fs.mkdir(path.join(dir, "plan"), { recursive: true });
     await fs.writeFile(
       path.join(dir, "plan", "card.json"),
@@ -464,146 +417,83 @@ test("bookPipeline isolates proposals, outlinePipeline validates actId and merge
       "utf8",
     );
 
-    const port = createFakeModelPort([
+    const staged = await stagePlanProposal(
+      dir,
       {
-        text: JSON.stringify({
-          card: {
-            title: "云海闻铃",
-            genre: "悬疑",
-            pace: "slow",
-            readerPromise: "揭开百年沉案",
+        proposalId: "prop-plan-1",
+        summary: "云海闻铃立项与首卷",
+        card: {
+          title: "云海闻铃",
+          genre: "悬疑",
+          pace: "slow",
+          readerPromise: "揭开百年沉案",
+          hook: "铜铃自鸣",
+          sellingPoints: ["悬疑"],
+          targetAudience: "悬疑读者",
+        },
+        foundation: {
+          protagonist: { name: "沈砚", goal: "查明沉案", flaw: "谨慎", goldenFinger: "铜铃" },
+          antagonist: { name: "周判官", motivation: "掩盖旧档", response: "封锁证人" },
+          worldview: "雾气缭绕",
+          powerSystem: "听铃",
+          coreConflict: "旧案掩盖",
+          locks: ["古铃一日三响"],
+        },
+        volumes: [
+          {
+            volume: 1,
+            title: "雾起青崖",
+            summary: "初遇异象",
+            startChapter: 1,
+            endChapter: 10,
+            entryCondition: "验井",
+            acts: [
+              { id: "v1-a1", title: "第一幕", goal: "查封条", startChapter: 1, endChapter: 5 },
+              { id: "v1-a2", title: "第二幕", goal: "夜探钟楼", startChapter: 6, endChapter: 10 },
+            ],
+          },
+        ],
+        outlines: [
+          {
+            position: 1,
+            title: "雨夜闻铃",
+            synopsis: "引出古井异象",
+            conflict: "来客夜访",
             hook: "铜铃自鸣",
-            sellingPoints: ["悬疑"],
-            targetAudience: "悬疑读者",
           },
-          foundation: {
-            protagonist: { name: "沈砚", goal: "查明沉案", flaw: "谨慎", goldenFinger: "铜铃" },
-            antagonist: { name: "周判官", motivation: "掩盖旧档", response: "封锁证人" },
-            worldview: "雾气缭绕",
-            powerSystem: "听铃",
-            coreConflict: "旧案掩盖",
-            locks: ["古铃一日三响"],
+          {
+            position: 6,
+            volume: 1,
+            actId: "v1-a2",
+            title: "夜探钟楼",
+            synopsis: "潜入钟楼",
+            conflict: "暗哨察觉",
+            hook: "发现铜印",
           },
-        }),
+          {
+            position: 7,
+            volume: 1,
+            actId: "v1-a2",
+            title: "黎明搜捕",
+            synopsis: "封城搜查",
+            conflict: "城门封锁",
+            hook: "递出通行符",
+          },
+        ],
       },
-      {
-        text: JSON.stringify({
-          volumes: [
-            {
-              volume: 1,
-              title: "雾起青崖",
-              summary: "初遇异象",
-              startChapter: 1,
-              endChapter: 10,
-              entryCondition: "验井",
-              acts: [
-                { id: "v1-a1", title: "第一幕", goal: "查封条", startChapter: 1, endChapter: 5 },
-                { id: "v1-a2", title: "第二幕", goal: "夜探钟楼", startChapter: 6, endChapter: 10 },
-              ],
-            },
-          ],
-        }),
-      },
-      {
-        text: JSON.stringify({
-          chapters: [
-            {
-              position: 1,
-              title: "雨夜闻铃",
-              synopsis: "引出古井异象",
-              conflict: "来客夜访",
-              hook: "铜铃自鸣",
-            },
-          ],
-        }),
-      },
-    ]);
-    const target = { mode: "fanqie", path: dir };
-    const ctx = await bookPipeline.context(
-      target,
-      { title: "云海闻铃", genre: "悬疑", premise: "民俗悬疑", outlineCount: 1 },
-      { clock, lock },
-    );
-    const res = await executePipeline(
-      bookPipeline,
-      makeRunRecord(ctx.runId, bookPipeline.kind, target, ctx.request, clock.iso()),
-      ctx,
-      makeGateway(port, clock),
+      lock,
       clock,
-      new AbortController().signal,
     );
-    assert.equal(res.state, "awaiting-author");
+    // 暂存期间不污染正式 plan/card.json
     assert.equal(
       JSON.parse(await fs.readFile(path.join(dir, "plan", "card.json"), "utf8")).title,
       "旧书名",
     );
-    await bookPipeline.apply(res, { adopt: true }, { ...ctx, state: {} });
+    await promotePlanProposal(dir, staged.proposalId, lock, clock);
     assert.equal(
       JSON.parse(await fs.readFile(path.join(dir, "plan", "card.json"), "utf8")).title,
       "云海闻铃",
     );
-
-    // outlinePipeline rejects missing actId during prepare
-    const badOutlineCtx = await outlinePipeline.context(
-      target,
-      { volume: 1, actId: "missing-act", startChapter: 6, count: 2 },
-      { clock, lock },
-    );
-    await assert.rejects(
-      () =>
-        executePipeline(
-          outlinePipeline,
-          makeRunRecord(
-            badOutlineCtx.runId,
-            outlinePipeline.kind,
-            target,
-            badOutlineCtx.request,
-            clock.iso(),
-          ),
-          badOutlineCtx,
-          makeGateway(createFakeModelPort([]), clock),
-          clock,
-          new AbortController().signal,
-        ),
-      (err) => isAppError(err, "input.not_found"),
-    );
-
-    const outlinePort = createFakeModelPort([
-      {
-        text: JSON.stringify({
-          chapters: [
-            {
-              position: 6,
-              title: "夜探钟楼",
-              synopsis: "潜入钟楼",
-              conflict: "暗哨察觉",
-              hook: "发现铜印",
-            },
-            {
-              position: 7,
-              title: "黎明搜捕",
-              synopsis: "封城搜查",
-              conflict: "城门封锁",
-              hook: "递出通行符",
-            },
-          ],
-        }),
-      },
-    ]);
-    const oCtx = await outlinePipeline.context(
-      target,
-      { volume: 1, actId: "v1-a2", startChapter: 6, count: 2 },
-      { clock, lock },
-    );
-    const oRes = await executePipeline(
-      outlinePipeline,
-      makeRunRecord(oCtx.runId, outlinePipeline.kind, target, oCtx.request, clock.iso()),
-      oCtx,
-      makeGateway(outlinePort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    await outlinePipeline.apply(oRes, { adopt: true }, { ...oCtx, state: {} });
     assert.equal((await readWorkPlan(dir)).outlines.length, 3);
 
     const created = await createChapterFromOutline(dir, { position: 6 }, lock);
@@ -620,281 +510,64 @@ test("bookPipeline isolates proposals, outlinePipeline validates actId and merge
   });
 });
 
-test("chapterPipeline (continue, multi-route, lineage), reviewPipeline, revisePipeline, healthPipeline, and ledgerPipeline", async () => {
-  await withTempDir("zhizhang-ch-pipes-", async (root) => {
-    const clock = createFakeClock();
-    const lock = createLockService(clock);
-    const workPath = path.join(root, "book-all");
-    await createWork(workPath, { id: "book-all", title: "全流程测试", grade: "standard" }, lock);
-    const target = { mode: "fanqie", path: workPath };
-    const profileRoots = { builtinDir: path.join(process.cwd(), "packages/fanqie/profiles") };
-
-    // 1. continueFromExisting guard & tampered-revise fallback
-    await saveChapter(workPath, { chapterId: "C001", title: "空章", body: "   " }, lock);
-    const failCtx = await chapterPipeline.context(
-      target,
-      { chapterId: "C001", continueFromExisting: true, grade: "economy" },
-      { clock, lock },
-    );
-    await assert.rejects(
-      () =>
-        executePipeline(
-          chapterPipeline,
-          makeRunRecord(failCtx.runId, chapterPipeline.kind, target, failCtx.request, clock.iso()),
-          failCtx,
-          makeGateway(createFakeModelPort([]), clock),
-          clock,
-          new AbortController().signal,
-        ),
-      (err) => isAppError(err, "input.invalid"),
-    );
-
-    const prefix = makeLongBody("已写好的上半章前缀", 30);
-    await saveChapter(workPath, { chapterId: "C001", title: "半章开篇", body: prefix }, lock);
-    const tail = makeLongBody("无缝续写的下半章反转", 35);
-    const guardPort = createFakeModelPort([
-      { text: FAKE_BEATS_JSON },
-      { text: `# 半章开篇\n\n${tail}\n<<<END>>>` },
-      {
-        text: JSON.stringify({
-          verdict: "revise",
-          issues: [{ kind: "reader", quote: "反转", issue: "偏慢", fix: "提速" }],
-          summary: "修订",
-        }),
-      },
-      { text: `# 半章开篇\n\n${makeLongBody("篡改前缀", 65)}\n<<<END>>>` },
-    ]);
-    const guardCtx = await chapterPipeline.context(
-      target,
-      { chapterId: "C001", continueFromExisting: true, grade: "economy" },
-      { clock, lock },
-    );
-    await executePipeline(
-      chapterPipeline,
-      makeRunRecord(guardCtx.runId, chapterPipeline.kind, target, guardCtx.request, clock.iso()),
-      guardCtx,
-      makeGateway(guardPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    const guardCand = await fs.readFile(
-      path.join(workPath, "candidates", "C001", `${guardCtx.runId}.md`),
-      "utf8",
-    );
-    assert.ok(guardCand.includes("已写好的上半章前缀") && !guardCand.includes("篡改前缀"));
-
-    // 2. golden multi-route with agreedBeats
-    clock.advance(1000);
-    const routesPort = createFakeModelPort([
-      { text: `# 第二章 A\n\n${makeLongBody("快爽路线", 60)}\n<<<END>>>` },
-      { text: `# 第二章 B\n\n${makeLongBody("悬念路线", 60)}\n<<<END>>>` },
-      { text: JSON.stringify({ bestIndex: 1, summaries: ["节奏猛", "钩子强"], reason: "B更佳" }) },
-      { text: JSON.stringify({ verdict: "pass", issues: [], summary: "通过" }) },
-    ]);
-    const rCtx = await chapterPipeline.context(
-      target,
-      {
-        chapterId: "C002",
-        grade: "standard",
-        golden: "true",
-        brief: { goal: "反制", agreedBeats: ["逼宫", "亮牌"] },
-      },
-      { clock, lock },
-    );
-    const rDone = await executePipeline(
-      chapterPipeline,
-      makeRunRecord(rCtx.runId, chapterPipeline.kind, target, rCtx.request, clock.iso()),
-      rCtx,
-      makeGateway(routesPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    assert.ok(
-      rDone.steps.some((s) => s.id === "beats-from-brief") &&
-        !rDone.steps.some((s) => s.id === "beats"),
-    );
-    assert.equal((await listCandidates(workPath, "C002")).length, 2);
-
-    // 3. deai + reject finalize guard
-    clock.advance(1000);
-    const deaiPort = createFakeModelPort([
-      { text: `# 半章开篇\n\n${makeLongBody("去腔改写", 60)}\n<<<END>>>` },
-    ]);
-    const dCtx = await revisePipeline.context(
-      target,
-      { chapterId: "C001", mode: "deai" },
-      { clock, lock },
-    );
-    await executePipeline(
-      revisePipeline,
-      makeRunRecord(dCtx.runId, revisePipeline.kind, target, dCtx.request, clock.iso()),
-      dCtx,
-      makeGateway(deaiPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    await updateWorkSettings(workPath, { requireEditorPass: true }, lock);
-    await acceptCandidate(workPath, { chapterId: "C001", candidateId: dCtx.runId }, lock);
-    await assert.rejects(
-      () => finalizeChapter(workPath, { chapterId: "C001" }, lock),
-      (err) => isAppError(err, "gate.denied"),
-    );
-
-    // 4. revise mode requires issues or note
-    const badReviseCtx = await revisePipeline.context(
-      target,
-      { chapterId: "C001", mode: "revise" },
-      { clock, lock },
-    );
-    await assert.rejects(
-      () =>
-        executePipeline(
-          revisePipeline,
-          makeRunRecord(
-            badReviseCtx.runId,
-            revisePipeline.kind,
-            target,
-            badReviseCtx.request,
-            clock.iso(),
-          ),
-          badReviseCtx,
-          makeGateway(createFakeModelPort([]), clock),
-          clock,
-          new AbortController().signal,
-        ),
-      (err) => isAppError(err, "input.invalid"),
-    );
-
-    // 5. reviewPipeline + healthPipeline
-    clock.advance(1000);
-    const revPort = createFakeModelPort([
-      { text: JSON.stringify({ verdict: "pass", issues: [], summary: "通过" }) },
-    ]);
-    const revCtx = await reviewPipeline.context(
-      target,
-      { chapterId: "C001" },
-      { clock, lock, profileId: "default", profileRoots },
-    );
-    const revDone = await executePipeline(
-      reviewPipeline,
-      makeRunRecord(revCtx.runId, reviewPipeline.kind, target, revCtx.request, clock.iso()),
-      revCtx,
-      makeGateway(revPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    assert.equal(revDone.state, "awaiting-author");
-
-    clock.advance(1000);
-    const healthPort = createFakeModelPort([
-      {
-        text: JSON.stringify({
-          findings: [],
-          summary: "稳步推进",
-          recommendations: ["保持当前节奏"],
-        }),
-      },
-    ]);
-    const hCtx = await healthPipeline.context(
-      target,
-      {},
-      { clock, lock, profileId: "default", profileRoots },
-    );
-    const hDone = await executePipeline(
-      healthPipeline,
-      makeRunRecord(hCtx.runId, healthPipeline.kind, target, {}, clock.iso()),
-      hCtx,
-      makeGateway(healthPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    assert.equal(hDone.state, "awaiting-author");
-
-    // 6. ledgerPipeline real chapter position + seeded directory
-    const ledgerPort = createFakeModelPort([
-      {
-        text: JSON.stringify({
-          chapterSummary: "林默登上孤峰。",
-          handoff: { ending: "对峙", positions: { 林默: "孤峰" }, hook: "剑吟", emotion: "肃杀" },
-          deltas: [
-            {
-              quote: "林默稳住呼吸",
-              kind: "state",
-              targetId: "ent-lin",
-              name: "林默",
-              detail: "孤峰迎战",
-              field: "位置",
-              value: "孤峰",
-            },
-          ],
-        }),
-      },
-    ]);
-    await saveChapter(
-      workPath,
-      { chapterId: "C100", title: "第一百章 决战", body: "林默稳住呼吸，登上孤峰。" },
-      lock,
-    );
-    const lCtx = await ledgerPipeline.context(target, { chapterId: "C100" }, { clock, lock });
-    await executePipeline(
-      ledgerPipeline,
-      makeRunRecord(lCtx.runId, ledgerPipeline.kind, target, lCtx.request, clock.iso()),
-      lCtx,
-      makeGateway(ledgerPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    const bAfter = await createBibleStore(lock, clock).read(workPath);
-    assert.equal(bAfter.pending.find((p) => p.op.type === "state.add")?.op.entry.since, 100);
-  });
-});
-
-test("lineage derivedFrom tracking and tripartite bible settlement work end-to-end", async () => {
+test("V4.0 沙箱候选稿谱系 derivedFrom、下游过期告警、定稿门禁与三态设定沉淀", async () => {
   await withTempDir("zhizhang-lineage-", async (root) => {
     const clock = createFakeClock();
     const lock = createLockService(clock);
     const workPath = path.join(root, "book-lineage");
     await createWork(workPath, { id: "book-lineage", title: "谱系与沉淀", grade: "economy" }, lock);
-    const target = { mode: "fanqie", path: workPath };
 
     await saveChapter(workPath, { chapterId: "C001", title: "第一章", body: "正式初稿" }, lock);
     const bodyA = makeLongBody("分支A剧情", 60);
     const bodyB = makeLongBody("分支B暗号", 60);
-    const candDir = path.join(workPath, "candidates", "C001");
-    await fs.mkdir(candDir, { recursive: true });
-    await fs.writeFile(path.join(candDir, "cand-A.md"), `# 第一章A\n\n${bodyA}`, "utf8");
-    await fs.writeFile(path.join(candDir, "cand-B.md"), `# 第一章B\n\n${bodyB}`, "utf8");
-
-    const port = createFakeModelPort([
-      { text: FAKE_BEATS_JSON },
-      { text: `# 第二章\n\n${makeLongBody("承接B", 60)}\n<<<END>>>` },
-      { text: JSON.stringify({ verdict: "pass", issues: [], summary: "通过" }) },
-    ]);
-    const ctx = await chapterPipeline.context(
-      target,
-      { chapterId: "C002", previousCandidateId: "cand-B", grade: "economy" },
-      { clock, lock },
-    );
-    await executePipeline(
-      chapterPipeline,
-      makeRunRecord(ctx.runId, chapterPipeline.kind, target, ctx.request, clock.iso()),
-      ctx,
-      makeGateway(port, clock),
+    const candA = await stageCandidateDraft(
+      workPath,
+      { chapterId: "C001", title: "第一章A", body: bodyA, routeIndex: 0, routeLabel: "路线A" },
+      lock,
       clock,
-      new AbortController().signal,
     );
+    const candB = await stageCandidateDraft(
+      workPath,
+      { chapterId: "C001", title: "第一章B", body: bodyB, routeIndex: 1, routeLabel: "路线B" },
+      lock,
+      clock,
+    );
+    const cand2 = await stageCandidateDraft(
+      workPath,
+      {
+        chapterId: "C002",
+        title: "第二章",
+        body: makeLongBody("承接B", 60),
+        derivedFrom: {
+          kind: "candidate",
+          chapterId: "C001",
+          candidateId: candB.candidateId,
+          sourceHash: sha256(bodyB),
+        },
+      },
+      lock,
+      clock,
+    );
+    assert.ok(cand2.candidateId);
 
     const c2 = await listCandidates(workPath, "C002");
     assert.equal(c2[0].derivedFrom?.sourceHash, sha256(bodyB));
     assert.equal(
-      (await acceptCandidate(workPath, { chapterId: "C001", candidateId: "cand-A" }, lock))
+      (await acceptCandidate(workPath, { chapterId: "C001", candidateId: candA.candidateId }, lock))
         .staleDownstreamCandidates.length,
       1,
     );
     assert.equal(
-      (await acceptCandidate(workPath, { chapterId: "C001", candidateId: "cand-B" }, lock))
+      (await acceptCandidate(workPath, { chapterId: "C001", candidateId: candB.candidateId }, lock))
         .staleDownstreamCandidates.length,
       0,
+    );
+
+    // requireEditorPass 开启时，drafted 章节不可直接定稿
+    await updateWorkSettings(workPath, { requireEditorPass: true }, lock);
+    await assert.rejects(
+      () => finalizeChapter(workPath, { chapterId: "C001" }, lock),
+      (err) => isAppError(err, "gate.denied"),
     );
 
     const store = createBibleStore(lock, clock);
@@ -990,16 +663,12 @@ test("lineage derivedFrom tracking and tripartite bible settlement work end-to-e
   });
 });
 
-test("导出预检/中文题号、内置技法库保护与注入、安全合章与健康接缝体检", async () => {
+test("导出预检/中文题号、内置技法库保护与注入、安全合章", async () => {
   await withTempDir("zhizhang-v2-opt-", async (root) => {
     const clock = createFakeClock();
     const lock = createLockService(clock);
     const workPath = path.join(root, "work");
     const libraryRoot = path.join(root, "lib");
-    const profileRoots = {
-      builtinDir: path.join(process.cwd(), "packages/fanqie/profiles"),
-      userDir: path.join(root, "profiles"),
-    };
     await createWork(
       workPath,
       { id: "w1", title: "测试书", grade: "economy", scale: "short" },
@@ -1008,7 +677,7 @@ test("导出预检/中文题号、内置技法库保护与注入、安全合章�
     const store = createBibleStore(lock, clock);
     const prov = { source: "author", at: clock.iso() };
 
-    // 1. 内置技法库只读暴露 + 写入/拆解拦截 + 绑定入上下文
+    // 1. 内置技法库只读暴露 + 写入拦截 + 绑定入上下文
     const sources = await listLibrarySources(libraryRoot);
     assert.equal(sources[0].builtin, true);
     assert.equal(sources[0].id, "builtin-fanqie-techniques");
@@ -1016,28 +685,6 @@ test("导出预检/中文题号、内置技法库保护与注入、安全合章�
     assert.ok(cards.length >= 60 && report.includes("按创作症状快速定位"));
     await assert.rejects(saveLibraryCards(libraryRoot, sources[0].id, cards, lock), (err) =>
       isAppError(err, "gate.denied"),
-    );
-    const dissectCtx = await dissectPipeline.context(
-      { mode: "fanqie", path: libraryRoot },
-      { sourceId: sources[0].id, title: "禁止覆盖" },
-      { clock, lock, profileId: "default", profileRoots },
-    );
-    await assert.rejects(
-      executePipeline(
-        dissectPipeline,
-        makeRunRecord(
-          dissectCtx.runId,
-          dissectPipeline.kind,
-          { mode: "fanqie", path: libraryRoot },
-          dissectCtx.request,
-          clock.iso(),
-        ),
-        dissectCtx,
-        makeGateway(createFakeModelPort([]), clock),
-        clock,
-        new AbortController().signal,
-      ),
-      (err) => isAppError(err, "gate.denied"),
     );
 
     await bindReferenceCards(
@@ -1193,46 +840,6 @@ test("导出预检/中文题号、内置技法库保护与注入、安全合章�
     const syncedBible = await store.read(workPath);
     assert.equal(syncedBible.threads[0].plannedPayoff, 3);
     assert.equal(syncedBible.threads[0].beats[0].chapter, 3);
-
-    // 4. healthPipeline 机械扫描与跨章接缝抽样
-    let seenHealthPrompt = "";
-    const healthPort = createFakeModelPort((req) => {
-      seenHealthPrompt = req.user;
-      return {
-        text: JSON.stringify({
-          findings: [],
-          summary: "接缝与指标已核",
-          recommendations: ["保留前段对话密度"],
-        }),
-      };
-    });
-    const hCtx = await healthPipeline.context(
-      { mode: "fanqie", path: workPath },
-      { upToChapter: 3 },
-      { clock, lock, profileId: "default", profileRoots },
-    );
-    const hDone = await executePipeline(
-      healthPipeline,
-      makeRunRecord(
-        hCtx.runId,
-        healthPipeline.kind,
-        { mode: "fanqie", path: workPath },
-        { upToChapter: 3 },
-        clock.iso(),
-      ),
-      hCtx,
-      makeGateway(healthPort, clock),
-      clock,
-      new AbortController().signal,
-    );
-    assert.equal(hDone.state, "awaiting-author");
-    const healthReport = JSON.parse(
-      await fs.readFile(path.join(workPath, "plan", "health", "up-to-3.json"), "utf8"),
-    );
-    assert.equal(healthReport.mechanicalSummary.scannedCount, 3);
-    assert.equal(healthReport.mechanicalSummary.seamSampleCount, 2);
-    assert.ok(seenHealthPrompt.includes("seamSamples"));
-    assert.ok(seenHealthPrompt.includes("ch-001") && seenHealthPrompt.includes("ch-002"));
   });
 });
 
@@ -1345,7 +952,7 @@ test("BibleStore 跨实例共享缓存、decideMany 单事务批采纳且 mergeC
     await fs.writeFile(
       path.join(workPath, "plan", "references.json"),
       JSON.stringify({
-        format: "zhizhang/3.0",
+        format: FORMAT_VERSION,
         bindings: [
           {
             sourceId: "src-1",

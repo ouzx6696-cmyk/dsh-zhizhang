@@ -4,15 +4,15 @@
  */
 import type { ErrorCode } from "@zhizhang/core/errors";
 import type { CommandRefreshScope } from "@zhizhang/workbench/contract";
-import type { ChatMessage, TaskEndReason, TaskState } from "./types.js";
 import type {
-  Focus,
-  RunSummary,
-  RunningRow,
-  Target,
-  UpdateStatus,
-  WorkspaceStatus,
-} from "./views.js";
+  CacheTelemetry,
+  ChatMessage,
+  StagedArtifactView,
+  SubagentTraceView,
+  TaskEndReason,
+  TaskState,
+} from "./types.js";
+import type { Focus, RunningRow, Target, UpdateStatus, WorkspaceStatus } from "./views.js";
 
 export type SessionEvent =
   | { type: "busy"; busy: boolean }
@@ -21,6 +21,11 @@ export type SessionEvent =
   | { type: "stream_reset" }
   | { type: "message_end"; message: ChatMessage }
   | { type: "tool"; name: string; phase: "start" | "end"; isError?: boolean }
+  | { type: "skill_loaded"; skillId: string; title: string }
+  | { type: "subagent"; phase: "start" | "delta" | "end"; trace: SubagentTraceView }
+  | { type: "artifact_staged"; artifact: StagedArtifactView }
+  | { type: "cache_stats"; telemetry: CacheTelemetry }
+  | { type: "steered"; text: string }
   | { type: "task"; task: TaskState }
   | { type: "compacted"; tokensBefore: number; tokensAfter: number }
   | { type: "end"; reason: TaskEndReason; error?: { code: ErrorCode; message: string } };
@@ -31,29 +36,21 @@ export type ChangeScope = CommandRefreshScope;
 export type NoticeCode = ErrorCode | "settings.reset" | "workspace.taken_over" | "backup.done";
 
 export type DesktopEvent =
-  | { kind: "run"; target: Target; run: RunSummary }
-  | {
-      kind: "run.delta";
-      target: Target;
-      runId: string;
-      stageId: string;
-      delta: string;
-      reset?: boolean;
-    }
   | { kind: "running"; rows: RunningRow[] }
   | { kind: "session"; target: Target; conversationId: string; event: SessionEvent }
   | { kind: "workspace.changed"; target: Target; revision: string; scope: ChangeScope }
   | { kind: "workspace.status"; status: WorkspaceStatus }
   | { kind: "navigate"; target: Target; focus?: Focus }
   | {
-      kind: "assistant.brief";
-      target: Target;
-      brief: { chapterId?: string; goal?: string; beats?: string; keep?: string; avoid?: string };
-    }
-  | {
       kind: "assistant.patch";
       target: Target;
-      patch: { chapterId: string; quote: string; replacement: string; rationale: string };
+      patch: {
+        chapterId?: string;
+        articleId?: string;
+        quote: string;
+        replacement: string;
+        rationale: string;
+      };
     }
   | { kind: "updates"; status: UpdateStatus }
   | { kind: "notice"; code: NoticeCode; message?: string; data?: Record<string, unknown> };

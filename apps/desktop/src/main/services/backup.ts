@@ -1,4 +1,5 @@
 /** 备份进程管理与路径包含守卫。 */
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { type Clock } from "@zhizhang/core/clock";
@@ -31,8 +32,13 @@ export function createBackupController(opts: {
           field: "output",
         });
       }
-      const stamp = opts.clock.iso().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
-      const dir = path.join(output, `zhizhang-backup-${stamp}`);
+      const stamp = opts.clock.iso().replace(/[-:.]/g, "").replace("T", "-").replace("Z", "");
+      const nonce = randomBytes(3).toString("hex");
+      const dir = path.join(output, `zhizhang-backup-${stamp}-${nonce}`);
+      const existedBefore = await fs
+        .lstat(dir)
+        .then(() => true)
+        .catch(() => false);
       const controller = new AbortController();
       backupController = controller;
       try {
@@ -46,7 +52,10 @@ export function createBackupController(opts: {
           ? { dir: path.basename(dir), sources: [path.basename(root)] }
           : { dir, sources: [root] };
       } catch (err) {
-        await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        const existsErr = err instanceof Error && /\bEEXIST\b|already exists/i.test(err.message);
+        if (!existedBefore && !existsErr) {
+          await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        }
         throw err;
       } finally {
         backupController = undefined;

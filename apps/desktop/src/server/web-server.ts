@@ -125,13 +125,11 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     runBackup: runNodeBackup,
   };
 
-  const toutiaoProfileDir = path.join(repoRoot, "packages", "toutiao", "profiles", "default");
   const backupScriptPath = path.join(repoRoot, "scripts", "backup.mjs");
 
   const runtime = await createAppRuntime({
     stateRoot,
-    builtinProfilesDir: (mode: Mode) => path.join(repoRoot, "packages", mode, "profiles"),
-    toutiaoProfileDir,
+    builtinSkillsDir: (mode: Mode) => path.join(repoRoot, "packages", mode, "skills"),
     backupScriptPath,
     host: hostPlatform,
     emit,
@@ -142,6 +140,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     roots: runtime.services.workspace.status().roots,
     locks: runtime.services.commands.locks,
     clock: runtime.services.clock,
+    stateRoot,
   });
 
   const rpc = createRpcHandlers(runtime.services);
@@ -189,6 +188,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           return;
         }
         auth.revoke(req);
+        sse.pruneUnauthorized();
         const cookie = `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isSecureRequest(req) ? "; Secure" : ""}`;
         sendJson(res, 200, { ok: true }, { "Set-Cookie": cookie });
         return;
@@ -206,7 +206,13 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           const forwarded =
             process.env.ZHIZHANG_TRUST_PROXY === "1" ? req.headers["x-forwarded-for"] : undefined;
           const forwardedIp =
-            typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : undefined;
+            typeof forwarded === "string"
+              ? forwarded
+                  .split(",")
+                  .map((part) => part.trim())
+                  .filter(Boolean)
+                  .at(-1)
+              : undefined;
           const ip = forwardedIp || req.socket.remoteAddress || "unknown";
           const now = Date.now();
           if (loginLimiter.isBlocked(ip, now)) {
@@ -274,7 +280,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           });
           return;
         }
-        sse.add(req, res, runtime.startupNotice);
+        sse.add(req, res, runtime.startupNotice, () => auth.isAuthorized(req, url));
         return;
       }
 
@@ -353,6 +359,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
   async function close(): Promise<void> {
     clearInterval(heartbeat);
     sse.closeAll();
+    server.closeIdleConnections?.();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await runtime.dispose();
   }

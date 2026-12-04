@@ -277,8 +277,13 @@ export function auditBibleData(bible: Bible, upTo: number): AuditFinding[] {
     if (ch.position > upTo) continue;
     const chapterText = `${ch.summary}\n${ch.handoff.ending}`;
     for (const { sorted, holderNames, fact } of sortedGroups) {
-      if (!chapterText.includes(fact)) continue;
-      if (KNOWLEDGE_IGNORANCE_RE.test(chapterText)) continue;
+      const factIdx = chapterText.indexOf(fact);
+      if (factIdx < 0) continue;
+      const factWindow = chapterText.slice(
+        Math.max(0, factIdx - 32),
+        Math.min(chapterText.length, factIdx + fact.length + 32),
+      );
+      if (KNOWLEDGE_IGNORANCE_RE.test(factWindow)) continue;
       const latest = latestKnowledgeAt(sorted, ch.position);
       if (!latest || (latest.level !== "不知" && latest.level !== "误认")) continue;
       const mentionsHolder = holderNames.some((n) => chapterText.includes(n));

@@ -19,10 +19,10 @@ export function calculateCost(usage: TokenUsage, price?: ModelPrice | null): num
   const cached = Math.max(0, usage.cachedInput ?? 0);
   const cacheWrite = Math.max(0, usage.cacheWrite ?? 0);
   const inputCost = (uncachedInput / 1_000_000) * price.inputPer1M;
-  const cachedCost =
-    price.cachedInputPer1M !== undefined ? (cached / 1_000_000) * price.cachedInputPer1M : 0;
-  const cacheWriteCost =
-    price.cacheWritePer1M !== undefined ? (cacheWrite / 1_000_000) * price.cacheWritePer1M : 0;
+  const cachedRate = price.cachedInputPer1M ?? price.inputPer1M;
+  const cacheWriteRate = price.cacheWritePer1M ?? price.inputPer1M;
+  const cachedCost = (cached / 1_000_000) * cachedRate;
+  const cacheWriteCost = (cacheWrite / 1_000_000) * cacheWriteRate;
   const outputCost = (Math.max(0, usage.output) / 1_000_000) * price.outputPer1M;
   return inputCost + cachedCost + cacheWriteCost + outputCost;
 }

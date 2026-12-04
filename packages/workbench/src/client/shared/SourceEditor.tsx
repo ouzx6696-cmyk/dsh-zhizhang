@@ -167,7 +167,7 @@ export function SourceEditor({
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if (event.isComposing || event.key === "Process" || event.keyCode === 229) return;
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       if (isShortcut(event, "s")) {
         event.preventDefault();
         event.stopImmediatePropagation();

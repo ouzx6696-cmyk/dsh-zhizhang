@@ -1,15 +1,15 @@
 import React, { useState } from "react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { LibraryPanel } from "./LibraryPanel";
-import { ProfilesPanel } from "./ProfilesPanel";
+import { SkillsPanel } from "./SkillsPanel";
 import { TechniqueEditorPanel } from "./TechniqueEditorPanel";
 
 const C = DESKTOP_COPY;
-type WarehouseTab = "library" | "editor" | "profiles";
+type WarehouseTab = "skills" | "library" | "editor";
 
-/** 写作技法仓库：拆书参考卡管理、交互式技法逻辑编辑器与番茄/头条写作方法方案管理。 */
+/** 技能与技法库：标准 SKILL.md 技能包、拆书参考卡管理与交互式技法逻辑编辑器。 */
 export function TechniqueWarehouse() {
-  const [tab, setTab] = useState<WarehouseTab>("library");
+  const [tab, setTab] = useState<WarehouseTab>("skills");
   const [editorTarget, setEditorTarget] = useState<{ sourceId: string; cardId: string }>({
     sourceId: "",
     cardId: "",
@@ -38,6 +38,16 @@ export function TechniqueWarehouse() {
           type="button"
           role="tab"
           className="zz-page-tab"
+          aria-selected={tab === "skills"}
+          data-testid="warehouse-tab-skills"
+          onClick={() => setTab("skills")}
+        >
+          {C.warehouse.tabSkills}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="zz-page-tab"
           aria-selected={tab === "library"}
           data-testid="warehouse-tab-library"
           onClick={() => setTab("library")}
@@ -54,27 +64,17 @@ export function TechniqueWarehouse() {
         >
           {C.warehouse.tabEditor}
         </button>
-        <button
-          type="button"
-          role="tab"
-          className="zz-page-tab"
-          aria-selected={tab === "profiles"}
-          data-testid="warehouse-tab-profiles"
-          onClick={() => setTab("profiles")}
-        >
-          {C.warehouse.tabProfiles}
-        </button>
       </nav>
 
-      {tab === "library" ? (
+      {tab === "skills" ? (
+        <SkillsPanel />
+      ) : tab === "library" ? (
         <LibraryPanel onOpenEditor={openEditor} />
-      ) : tab === "editor" ? (
+      ) : (
         <TechniqueEditorPanel
           initialSourceId={editorTarget.sourceId}
           initialCardId={editorTarget.cardId}
         />
-      ) : (
-        <ProfilesPanel />
       )}
     </main>
   );

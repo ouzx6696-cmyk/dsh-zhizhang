@@ -1,8 +1,12 @@
 /**
- * 助手会话管理：每个目标一个当前对话；一轮回复经 gateway.session("assistant") 占并发位，
- * 具备看门狗 + 瞬态重试 + 溢出自动压缩恢复 + 思考链流式推送 + 提示词缓存统计。
+ * V4.0 统一 PI Agent 会话管理器：
+ *  - 4 层 KV-Cache 字节稳定前缀引擎（Tier 0/1 冻结，Tier 2 分支级 <workspace_delta>，Tier 3 焦点尾注）；
+ *  - PI Tree Session（显式 activeBranchId 追踪、任意节点 Fork 分叉与分支切换）；
+ *  - Mid-Stream Steering（执行中实时纠偏注入）；
+ *  - 专家子代理委派（含 Shared-Prefix Fan-Out）与缓存命中率实时遥测。
  */
 import { randomBytes } from "node:crypto";
+import { computeCacheTelemetry } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { normalizePathKey } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
@@ -16,18 +20,35 @@ import type {
   SessionView,
   Target,
 } from "../shared/views.js";
-import { compactConversation } from "./compact.js";
-import { contextTokens, decorateMessage, toChatMessages } from "./projection.js";
-import { systemPrompt, userPrompt } from "./prompt.js";
+import { compactConversation, type CompactOptions } from "./compact.js";
+import {
+  activeMessages,
+  appendMessage,
+  forkAtMessage,
+  listBranches,
+  resolveActiveBranch,
+  selectBranch,
+  selectLeaf,
+} from "./history.js";
+import {
+  buildStableSystemPrompt,
+  computeWorkspaceDelta,
+  previewSystemPrompt,
+} from "./prefix-engine.js";
+import { contextTokens, toChatMessages } from "./projection.js";
+import { buildUserTurnText } from "./prompt.js";
+import { createSubagentRunner } from "./subagent-runner.js";
+import { toolSpecs } from "./tools.js";
 import {
   runSessionTurn,
   type SessionDeps,
   type TargetState,
   type TurnRunnerHost,
 } from "./turn-runner.js";
+import { createUniversalTools } from "./universal-tools.js";
 
 export { toChatMessages } from "./projection.js";
-export type { AssistantBinding, SessionDeps } from "./turn-runner.js";
+export type { AgentBinding, SessionDeps } from "./turn-runner.js";
 
 const DEFAULT_VIEW_LIMIT = 80;
 const MAX_CACHED_STATES = 16;
@@ -44,6 +65,19 @@ export function createSessionManager(deps: SessionDeps) {
     idCounter += 1;
     return `${prefix}${deps.clock.now().toString(36)}${idCounter.toString(36)}${randomBytes(2).toString("hex")}`;
   };
+
+  const subagents = createSubagentRunner({
+    clock: deps.clock,
+    gateway: deps.gateway,
+    port: deps.port,
+    bindingForTier: deps.bindingForTier,
+    modeSpec: deps.modeSpec,
+    skillRoots: deps.skillRoots,
+    baseToolCtx: deps.toolCtx,
+    nextId,
+    keyOf,
+    ...(deps.fanOutStaggerMs !== undefined ? { staggerMs: deps.fanOutStaggerMs } : {}),
+  });
 
   function evictIdleStates(): void {
     if (states.size <= MAX_CACHED_STATES) return;
@@ -69,6 +103,8 @@ export function createSessionManager(deps: SessionDeps) {
       stream: "",
       thinkingStream: "",
       since: deps.clock.iso(),
+      activeSubagents: new Map(),
+      steeringQueue: [],
     };
     states.set(key, state);
     evictIdleStates();
@@ -97,25 +133,24 @@ export function createSessionManager(deps: SessionDeps) {
     return settings.budget > 0 ? Math.min(byPercent, settings.budget) : byPercent;
   }
 
-  async function buildSystem(state: TargetState): Promise<string> {
-    const [title, profile] = await Promise.all([
-      deps.title(state.target),
-      deps.profile ? deps.profile(state.target) : Promise.resolve(undefined),
-    ]);
-    return systemPrompt({
-      target: state.target,
-      title,
-      profile,
-      preferences: deps.preferences(),
-      readonly: deps.readonly(),
-    });
+  const prefixDeps = {
+    modeSpec: deps.modeSpec,
+    skillRoots: deps.skillRoots,
+    toolCtx: deps.toolCtx,
+    preferences: deps.preferences,
+    readonly: deps.readonly,
+    collaborationMode: deps.collaborationMode,
+  };
+
+  function leadToolSpecs(target: Target) {
+    const modeSpec = deps.modeSpec(target.mode);
+    return toolSpecs([...modeSpec.tools("lead", target), ...createUniversalTools(target.mode)]);
   }
 
   async function runCompact(
     state: TargetState,
     system: string,
-    instructions?: string,
-    signal?: AbortSignal,
+    options?: CompactOptions,
   ): Promise<CompactResult> {
     return compactConversation(
       {
@@ -123,7 +158,7 @@ export function createSessionManager(deps: SessionDeps) {
         store: deps.store,
         gateway: deps.gateway,
         port: deps.port,
-        binding: deps.binding,
+        binding: () => deps.bindingForTier("fast"),
         context: deps.context,
         nextId,
         emit: (event) => emit(state, event),
@@ -131,86 +166,61 @@ export function createSessionManager(deps: SessionDeps) {
       state.conversation,
       keyOf(state.target),
       system,
-      instructions,
-      signal,
+      options,
     );
   }
 
-  async function appendDebriefUnlocked(state: TargetState, body: string): Promise<void> {
-    const msg = {
-      role: "summary" as const,
-      id: nextId("d"),
-      text: body,
-      at: deps.clock.now(),
-      replaced: 0,
+  function buildSessionView(state: TargetState, limit = DEFAULT_VIEW_LIMIT): SessionView {
+    const all = toChatMessages(activeMessages(state.conversation));
+    const activeBranch = resolveActiveBranch(state.conversation);
+    return {
+      conversationId: state.conversation.id,
+      activeLeafId: state.conversation.activeLeafId,
+      ...(activeBranch ? { activeBranchId: activeBranch.id } : {}),
+      branches: listBranches(state.conversation),
+      messages: all.slice(-limit),
+      total: all.length,
+      busy: state.busy,
+      stream: state.stream,
+      ...(state.thinkingStream ? { thinkingStream: state.thinkingStream } : {}),
+      ...(state.task ? { task: { ...state.task } } : {}),
+      cacheTelemetry: computeCacheTelemetry(state.conversation.usage),
+      activeSubagents: [...state.activeSubagents.values()],
     };
-    state.conversation.messages.push(msg);
-    state.conversation.updated = deps.clock.iso();
-    await deps.store.save(state.conversation);
-    emit(state, {
-      type: "message_end",
-      message: { id: msg.id, role: "system", text: msg.text, at: msg.at },
-    });
   }
 
   const runnerHost: TurnRunnerHost = {
     deps,
+    subagents,
     keyOf,
     nextId,
     emit,
     setBusy,
     compactThreshold,
-    buildSystem,
     runCompact,
-    async flushDebriefs(state) {
-      const queued = state.pendingDebriefs?.splice(0) ?? [];
-      for (const body of queued) {
-        await appendDebriefUnlocked(state, body);
-      }
-    },
   };
-
-  async function injectDebriefImpl(target: Target, text: string): Promise<void> {
-    const body = text.trim();
-    if (!body) return;
-    return serial(keyOf(target), async () => {
-      const state = await stateFor(target);
-      if (state.busy) {
-        state.pendingDebriefs ??= [];
-        state.pendingDebriefs.push(body);
-        return;
-      }
-      await appendDebriefUnlocked(state, body);
-    });
-  }
-
-  const runTurn = (state: TargetState, send: SessionSend, signal: AbortSignal) =>
-    runSessionTurn(runnerHost, state, send, signal);
 
   return {
     async view(
       target: Target,
-      options: { conversationId?: string; limit?: number } = {},
+      options: { conversationId?: string; leafId?: string; branchId?: string; limit?: number } = {},
     ): Promise<SessionView> {
       return serial(keyOf(target), async () => {
         const state = await stateFor(target);
         if (options.conversationId && options.conversationId !== state.conversation.id) {
-          if (state.busy) throw new AppError("gate.denied", "助手正在回复，稍后再切换对话");
+          if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再切换对话");
           state.conversation = await deps.store.select(target, options.conversationId);
         }
-        const all = toChatMessages(state.conversation.messages).map((m) =>
-          decorateMessage(state.target, m),
-        );
-        const limit = options.limit ?? DEFAULT_VIEW_LIMIT;
-        return {
-          conversationId: state.conversation.id,
-          messages: all.slice(-limit),
-          total: all.length,
-          busy: state.busy,
-          stream: state.stream,
-          ...(state.thinkingStream ? { thinkingStream: state.thinkingStream } : {}),
-          ...(state.task ? { task: { ...state.task } } : {}),
-        };
+        if (options.branchId && options.branchId !== resolveActiveBranch(state.conversation)?.id) {
+          if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再切换分支");
+          selectBranch(state.conversation, options.branchId);
+          await deps.store.save(state.conversation);
+        } else if (options.leafId && options.leafId !== state.conversation.activeLeafId) {
+          if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再切换分支");
+          selectLeaf(state.conversation, options.leafId);
+          await deps.store.save(state.conversation);
+        }
+        return buildSessionView(state, options.limit);
       });
     },
 
@@ -221,15 +231,37 @@ export function createSessionManager(deps: SessionDeps) {
       pendingStops.delete(key);
       const setup = serial(key, async () => {
         const state = await stateFor(target);
-        if (state.busy)
-          throw new AppError("gate.denied", "助手正在回复，请稍候或先停止", { busy: true });
-        deps.binding();
+        if (state.busy) {
+          throw new AppError("gate.denied", "代理正在执行中，可直接发送实时纠偏或先停止", {
+            busy: true,
+          });
+        }
+        deps.bindingForTier("primary");
         const conv = state.conversation;
-        if (!conv.title) conv.title = text.slice(0, 24);
-        conv.messages.push({
+        if (pendingStops.delete(key)) {
+          emit(state, { type: "end", reason: "cancelled" });
+          setBusy(state, false);
+          return { conversationId: conv.id };
+        }
+        const { system, freshlyFrozen } = await buildStableSystemPrompt(prefixDeps, conv);
+        const workspaceDelta = await computeWorkspaceDelta(prefixDeps, conv, { freshlyFrozen });
+        if (pendingStops.delete(key)) {
+          emit(state, { type: "end", reason: "cancelled" });
+          setBusy(state, false);
+          return { conversationId: conv.id };
+        }
+        if (!conv.title) {
+          conv.title = (send.skillCommand ? `/${send.skillCommand} ` : "") + text.slice(0, 22);
+        }
+        appendMessage(conv, {
           role: "user",
           id: nextId("u"),
-          text: userPrompt(text, send.intent, send.focus),
+          text: buildUserTurnText({
+            text,
+            ...(send.skillCommand ? { skillCommand: send.skillCommand } : {}),
+            ...(send.focus ? { focus: send.focus } : {}),
+            ...(workspaceDelta ? { workspaceDelta } : {}),
+          }),
           at: deps.clock.now(),
         });
         conv.updated = deps.clock.iso();
@@ -242,7 +274,7 @@ export function createSessionManager(deps: SessionDeps) {
         const controller = new AbortController();
         state.controller = controller;
         setBusy(state, true);
-        state.pending = runTurn(state, send, controller.signal);
+        state.pending = runSessionTurn(runnerHost, state, send, system, controller.signal);
         return { conversationId: conv.id };
       });
       pendingSetups.set(key, setup);
@@ -251,6 +283,28 @@ export function createSessionManager(deps: SessionDeps) {
       } finally {
         if (pendingSetups.get(key) === setup) pendingSetups.delete(key);
       }
+    },
+
+    async steer(target: Target, text: string): Promise<{ queued: boolean }> {
+      const clean = text.trim();
+      if (!clean) throw new AppError("input.invalid", "纠偏指令不能为空", { field: "text" });
+      const state = states.get(keyOf(target));
+      if (!state || !state.busy) {
+        return { queued: false };
+      }
+      state.steeringQueue.push(clean);
+      return { queued: true };
+    },
+
+    async fork(target: Target, fromMessageId: string, label?: string): Promise<SessionView> {
+      return serial(keyOf(target), async () => {
+        const state = await stateFor(target);
+        if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再分叉对话");
+        forkAtMessage(state.conversation, fromMessageId, label, deps.clock.now());
+        state.conversation.updated = deps.clock.iso();
+        await deps.store.save(state.conversation);
+        return buildSessionView(state);
+      });
     },
 
     async stop(target: Target): Promise<void> {
@@ -269,9 +323,10 @@ export function createSessionManager(deps: SessionDeps) {
     async newConversation(target: Target): Promise<ConversationItem> {
       return serial(keyOf(target), async () => {
         const state = await stateFor(target);
-        if (state.busy) throw new AppError("gate.denied", "助手正在回复，稍后再开新对话");
+        if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再开新对话");
         state.conversation = await deps.store.create(target);
         state.task = undefined;
+        state.activeSubagents.clear();
         const conv = state.conversation;
         return {
           id: conv.id,
@@ -285,40 +340,57 @@ export function createSessionManager(deps: SessionDeps) {
 
     async usage(target: Target): Promise<ContextUsageView> {
       const state = await stateFor(target);
-      const binding = deps.binding();
-      const tokens = contextTokens(await buildSystem(state), state.conversation.messages);
+      const binding = deps.bindingForTier("primary");
+      const msgs = activeMessages(state.conversation);
+      const system = await previewSystemPrompt(prefixDeps, state.conversation);
+      const specs = leadToolSpecs(target);
+      const tokens = contextTokens(system, msgs, specs, binding.model);
       return {
         tokens,
         window: binding.contextWindow,
         percent: Math.min(100, Math.round((tokens / binding.contextWindow) * 100)),
-        messages: state.conversation.messages.length,
+        messages: msgs.length,
         compactAt: compactThreshold(binding.contextWindow),
+        cacheTelemetry: computeCacheTelemetry(state.conversation.usage),
       };
     },
 
     async compact(target: Target, instructions?: string): Promise<CompactResult> {
       return serial(keyOf(target), async () => {
         const state = await stateFor(target);
-        if (state.busy) throw new AppError("gate.denied", "助手正在回复，稍后再压缩");
-        return runCompact(state, await buildSystem(state), instructions);
+        if (state.busy) throw new AppError("gate.denied", "代理正在回复，稍后再压缩");
+        const binding = deps.bindingForTier("primary");
+        const { system } = await buildStableSystemPrompt(prefixDeps, state.conversation);
+        return runCompact(state, system, {
+          ...(instructions ? { instructions } : {}),
+          force: true,
+          tools: leadToolSpecs(target),
+          model: binding.model,
+        });
       });
     },
 
     running(): RunningRow[] {
       return [...states.values()]
         .filter((s) => s.busy)
-        .map((s) => ({ target: s.target, source: "assistant" as const, since: s.since }));
+        .map((s) => ({
+          target: s.target,
+          source: "agent" as const,
+          since: s.since,
+          ...(s.activeSubagents.size > 0 ? { subagents: s.activeSubagents.size } : {}),
+        }));
     },
-
-    injectDebrief: injectDebriefImpl,
 
     async idle(target: Target): Promise<void> {
       await states.get(keyOf(target))?.pending;
     },
 
     async dispose(): Promise<void> {
+      for (const key of pendingSetups.keys()) pendingStops.add(key);
       for (const state of states.values()) state.controller?.abort();
-      await Promise.all([...states.values()].map((s) => s.pending));
+      await Promise.allSettled([...pendingSetups.values()]);
+      for (const state of states.values()) state.controller?.abort();
+      await Promise.allSettled([...states.values()].map((s) => s.pending));
       states.clear();
     },
   };

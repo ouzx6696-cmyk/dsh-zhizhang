@@ -1,4 +1,4 @@
-import type { TechniqueCard } from "../pipelines/dissect/schemas.js";
+import type { TechniqueCard } from "./dissect.js";
 
 /** 内置 9 类技法库（3–4 类：规则赌局、对手交锋）。 */
 export const BUILTIN_TECHNIQUES_PART_2: readonly TechniqueCard[] = [

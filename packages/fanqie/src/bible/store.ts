@@ -16,6 +16,7 @@ import {
   setCachedBible,
 } from "./cache.js";
 import {
+  BibleOpSchema,
   ChaptersFileSchema,
   EntitiesFileSchema,
   KnowledgeFileSchema,
@@ -144,11 +145,12 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     from: Provenance,
     metaList?: ProposeOpMeta[],
   ): Promise<PendingItem[]> {
+    const validatedOps = ops.map((op, i) => BibleOpSchema(op, `ops[${i}]`));
     return lock.write({ kind: "work", path: workPath }, async () => {
       const bible = await readMutable(workPath);
       const baseTs = clock.now();
       const nonce = randomUUID().slice(0, 6);
-      const added: PendingItem[] = ops.map((op, i) => {
+      const added: PendingItem[] = validatedOps.map((op, i) => {
         const meta = metaList?.[i];
         const evidence = meta?.evidence ?? extractOpEvidence(op);
         const located = meta?.located ?? evidence?.located ?? true;
@@ -194,7 +196,8 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       const writes: IntentWrite[] = [];
 
       if (decision !== "reject") {
-        const op = typeof decision === "object" ? decision.edit : item.op;
+        const op =
+          typeof decision === "object" ? BibleOpSchema(decision.edit, "decision.edit") : item.op;
         const changedFile = applyBibleOp(bible, op, item.settlement);
         writes.push(
           await makeIntentWrite(path.join(dir, changedFile), serializeDataFile(bible, changedFile)),

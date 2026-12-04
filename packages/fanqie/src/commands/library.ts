@@ -20,11 +20,7 @@ import {
   isBuiltinLibrarySource,
   listBuiltinTechniqueCards,
 } from "../domain/builtin-techniques.js";
-import {
-  auditTechniqueCards,
-  TechniqueCardSchema,
-  type TechniqueCard,
-} from "../pipelines/dissect/index.js";
+import { auditTechniqueCards, TechniqueCardSchema, type TechniqueCard } from "../domain/dissect.js";
 
 const ReferenceBindingItemSchema = obj({
   sourceId: str({ min: 1 }),

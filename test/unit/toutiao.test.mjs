@@ -21,11 +21,12 @@ const { listDraftFiles, readLatestDraftFile } = await importTs(
 );
 const { evaluateDraftFile } = await importTs("packages/toutiao/src/rules/qa-card.ts");
 const {
-  filterChangedParagraphClaims,
-  mergeFactResults,
+  evaluateAntiGaming,
+  pickRotatedStyles,
   resolveDraftTrack,
-  selectBestDraftCandidate,
-} = await importTs("packages/toutiao/src/pipelines/article/rules.ts");
+  validateTitleMatrix,
+  verifyClaimsAgainstSources,
+} = await importTs("packages/toutiao/src/domain/article-rules.ts");
 const { isAppError } = await importTs("packages/core/src/errors/index.ts");
 
 test("toutiao fixed ending sentence and status state machine enforce transitions", () => {
@@ -73,38 +74,41 @@ test("toutiao pure-TS rules bridge limits and qa enforce 34-char title max", asy
   }
 });
 
-test("头条起稿赛道解析与多路起稿择优选择覆盖蓝图且规范的候选", () => {
+test("头条起稿赛道解析、标题矩阵校验、风格轮换与防刷分对比", () => {
   assert.equal(resolveDraftTrack({ genre: "微头条", driver: "新闻型" }), "micro");
   assert.equal(resolveDraftTrack({ genre: "深长图文", driver: "故事型" }), "story");
   assert.equal(resolveDraftTrack({ genre: "短图文", driver: "账本型" }), "news");
 
-  const blueprint = {
-    angle: "成本拆解",
-    sections: [
-      { heading: "一笔实在账", keyPoints: ["电费"] },
-      { heading: "真正的拐点", keyPoints: ["时间"] },
+  const matrix = validateTitleMatrix(
+    [
+      { text: "标题一：菜市场早市三笔账", motif: "账本" },
+      { text: "标题二：排骨差价背后的门道", motif: "反转" },
+      { text: "标题三：老陈为何六点半进门", motif: "人物" },
+      { text: "标题四：绿叶菜怎么买最省心", motif: "实用" },
+      { text: "标题五：这笔买菜钱别白花", motif: "提醒" },
+      { text: "超长标题".repeat(12), motif: "账本" },
     ],
-  };
-  const weak = "很短的草稿，没有标题也没有小标题。";
-  const strong = [
-    "# 菜市场三笔账算明白",
-    "",
-    "## 一笔实在账",
-    "",
-    "第一段内容足够扎实，交代人物与具体花费细节。".repeat(12),
-    "",
-    "第二段继续补充对比案例与现场细节。".repeat(12),
-    "",
-    "## 真正的拐点",
-    "",
-    "第三段转入趋势分析，给出可验证的数字逻辑。".repeat(12),
-    "",
-    "第四段收束全文，留出讨论空间。".repeat(12),
-  ].join("\n");
+    34,
+  );
+  assert.equal(matrix.valid.length, 5);
+  assert.equal(matrix.dropped.length, 1);
 
-  const picked = selectBestDraftCandidate([weak, strong], "菜市场三笔账算明白", blueprint);
-  assert.equal(picked.index, 1);
-  assert.equal(picked.draft, strong);
+  const rotated = pickRotatedStyles(
+    ["直球", "场景"],
+    ["提问"],
+    ["直球", "场景", "反差"],
+    ["提问", "留白"],
+  );
+  assert.equal(rotated.openingStyle, "反差");
+  assert.equal(rotated.endingStyle, "留白");
+
+  const gaming = evaluateAntiGaming(
+    "早上六点半进门买菜。\n\n排骨便宜四块钱。",
+    "## 先说结论\n\n说白了老实说讲真，早上六点半进门买菜。\n\n## 再算一笔账\n\n其实吧，排骨便宜四块钱。",
+  );
+  assert.ok(gaming.oralDelta > 0);
+  assert.ok(gaming.headingDelta > 0);
+  assert.equal(gaming.warnings.length, 2);
 });
 
 test("toutiao extractClaimCandidates extracts numeric and quoted claims", () => {
@@ -127,42 +131,20 @@ test("toutiao extractClaimCandidates extracts date and organization entity claim
   assert.ok(claims.some((c) => c.kind === "entity" && c.text.includes("国家统计局")));
 });
 
-test("mergeFactResults downgrades fabricated quotes and filterChangedParagraphClaims detects source changes", () => {
+test("verifyClaimsAgainstSources locates exact source evidence and marks fabricated numbers unlocated", () => {
   const draft = "居民消费价格同比上涨1.2%，另一项数据增长5.8%。";
-  const claims = extractClaimCandidates(draft);
-  const c1 = claims.find((c) => c.text === "1.2%");
-  const c2 = claims.find((c) => c.text === "5.8%");
+  const res = verifyClaimsAgainstSources(draft, [
+    { id: "s1", text: "国家统计局公布居民消费价格同比上涨1.2%。", hash: "hash-s1-v1" },
+  ]);
+  const c1 = res.claims.find((c) => c.text === "1.2%");
+  const c2 = res.claims.find((c) => c.text === "5.8%");
   assert.ok(c1 && c2);
-  const { merged } = mergeFactResults(
-    [c1, c2],
-    {
-      claims: [
-        {
-          id: c1.id,
-          status: "supported",
-          sourceId: "s1",
-          evidence: "居民消费价格同比上涨1.2%",
-        },
-        {
-          id: c2.id,
-          status: "supported",
-          sourceId: "s1",
-          evidence: "模型编造的不存在引文5.8%",
-        },
-      ],
-    },
-    [{ id: "s1", text: "国家统计局公布居民消费价格同比上涨1.2%。", hash: "hash-s1-v1" }],
-  );
-  assert.equal(merged[0].status, "supported");
-  assert.equal(merged[0].sourceHash, "hash-s1-v1");
-  assert.equal(merged[1].status, "unlocated", "来源中不存在的引文必须降级为 unlocated");
-
-  const reusedCheck = filterChangedParagraphClaims(draft, merged, new Map([["s1", "hash-s1-v1"]]));
-  assert.equal(reusedCheck.reused.length, 1);
-
-  const changedCheck = filterChangedParagraphClaims(draft, merged, new Map([["s1", "hash-s1-v2"]]));
-  assert.equal(changedCheck.reused.length, 0, "来源内容变化后旧 supported 结论必须重新核对");
-  assert.ok(changedCheck.toVerify.length >= 2);
+  assert.equal(c1.status, "supported");
+  assert.equal(c1.sourceId, "s1");
+  assert.equal(c1.sourceHash, "hash-s1-v1");
+  assert.equal(c2.status, "unlocated", "来源中不存在的数据必须标记为 unlocated");
+  assert.equal(res.locatedCount, 1);
+  assert.ok(res.unlocatedCount >= 1);
 });
 
 test("toutiao de-gamed qa score rewards natural prose and penalizes oral-filler / dash stuffing", async () => {
@@ -259,21 +241,10 @@ test("toutiao CSV parser rejects unclosed quotes, escapes whitespace/newline for
   }
 });
 
-test("toutiao mergeFactResults maps 0-source claims to unlocated and compliance/identity checks fire hard_gates", async () => {
-  const claims = extractClaimCandidates("2026年10月15日，全国社保基金累计结余增长3.4%。");
-  const { merged } = mergeFactResults(
-    claims,
-    {
-      claims: claims.map((c) => ({
-        id: c.id,
-        status: "supported",
-        sourceId: "",
-        evidence: c.text,
-      })),
-    },
-    [],
-  );
-  assert.ok(merged.every((item) => item.status === "unlocated"));
+test("toutiao verifyClaimsAgainstSources maps 0-source claims to unlocated and compliance/identity checks fire hard_gates", async () => {
+  const res = verifyClaimsAgainstSources("2026年10月15日，全国社保基金累计结余增长3.4%。", []);
+  assert.ok(res.claims.length > 0);
+  assert.ok(res.claims.every((item) => item.status === "unlocated"));
 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zhizhang-tt-comp-"));
   try {
@@ -388,17 +359,8 @@ test("toutiao 统一草稿读取、台账状态校验、重复指标拦截及内
       false,
     );
 
-    // 4. 微头条多路择优偏好无 # 标题的纯文本候选
-    const microPicked = selectBestDraftCandidate(
-      [
-        "# 带了标题\n\n这是错误格式。",
-        "凌晨五点，老陈把保温桶拎进驿站。\n\n" + "货架还空着。".repeat(25) + "\n\n换了你敢干吗？",
-      ],
-      "忽略",
-      { openingStyle: "直球", endingStyle: "提问", sections: [] },
-      { isMicro: true },
-    );
-    assert.equal(microPicked.index, 1);
+    // 4. 赛道解析对微头条识别为 micro
+    assert.equal(resolveDraftTrack({ genre: "微头条" }), "micro");
 
     // 5. Wave 2 QA 精度修复：人名间隔号、客观 AI 词汇、32字平滑、细节上限突破 82
     const translitQa = await bridge.qa({

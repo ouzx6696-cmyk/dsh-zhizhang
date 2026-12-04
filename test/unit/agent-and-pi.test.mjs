@@ -10,54 +10,79 @@ import { importTs } from "../support/ts-loader.mjs";
 const { createLockService } = await importTs("packages/core/src/lock/index.ts");
 const { buildChapterContext } = await importTs("packages/fanqie/src/context/index.ts");
 const { createLearningStore } = await importTs("packages/fanqie/src/learning/store.ts");
-const { formatRunDebrief, userPrompt } = await importTs("apps/desktop/src/session/prompt.ts");
+const { buildUserTurnText } = await importTs("apps/desktop/src/session/prompt.ts");
 const { compactConversation } = await importTs("apps/desktop/src/session/compact.ts");
 
 let cached;
 const desktop = () => (cached ??= importBundle("test/support/desktop-entry.ts"));
+const ROOT = process.cwd();
 const TARGET = { mode: "fanqie", path: "/tmp/pi-kernel-work" };
 
-test("userPrompt 注入划词选区、@引用上下文与新增协作意图", () => {
-  const msg = userPrompt("看看这段节奏", "diagnose", {
-    workTitle: "云海闻铃",
-    chapter: "ch-003",
-    title: "夜探青崖",
-    selection: { text: "风灯熄灭的那一刻，铜铃忽然无风自鸣。", paragraphStart: 4, paragraphEnd: 5 },
-    mentions: [{ kind: "chapter", id: "ch-001", label: "雨夜开篇" }],
+function makeSimpleModeSpec(extraTools = [], options = {}) {
+  return {
+    mode: "fanqie",
+    systemRules: ["遵循番茄长篇创作规范。"],
+    tools: () => extraTools,
+    subagents: () => ({
+      drafter: {
+        kind: "drafter",
+        title: "起稿专家",
+        tier: "primary",
+        systemPrompt: "你是番茄起稿专家，直接输出正文。",
+        allowedTools: [],
+        maxRounds: 4,
+      },
+      reviewer: {
+        kind: "reviewer",
+        title: "审稿专家",
+        tier: "primary",
+        systemPrompt: "你是审稿专家，给出可执行修订清单。",
+        allowedTools: [],
+        maxRounds: 4,
+      },
+    }),
+    buildWorkAnchor: async () => options.anchor ?? "【作品静态锚点】测试长篇 · 悬疑快爽",
+    ...(options.delta ? { buildDeltaSnapshot: options.delta } : {}),
+  };
+}
+
+function makeGateway(clock) {
+  return desktop().then(({ createModelGateway }) =>
+    createModelGateway(
+      {
+        async stream() {
+          return { text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 };
+        },
+      },
+      { globalConcurrency: 4, perRunConcurrency: 4, roles: {} },
+      clock,
+    ),
+  );
+}
+
+test("buildUserTurnText 注入 /技能指令、划词选区、@引用上下文与 <workspace_delta>", () => {
+  const msg = buildUserTurnText({
+    text: "看看这段节奏",
+    skillCommand: "/review",
+    focus: {
+      workTitle: "云海闻铃",
+      chapter: "ch-003",
+      title: "夜探青崖",
+      selection: {
+        text: "风灯熄灭的那一刻，铜铃忽然无风自鸣。",
+        paragraphStart: 4,
+        paragraphEnd: 5,
+      },
+      mentions: [{ kind: "chapter", id: "ch-001", label: "雨夜开篇" }],
+    },
+    workspaceDelta: "新增章节 ch-003（字数 3200）",
   });
+  assert.ok(msg.includes("/review"));
   assert.ok(msg.includes("ch-003"));
   assert.ok(msg.includes("风灯熄灭的那一刻"));
   assert.ok(msg.includes("@章节:雨夜开篇(ch-001)"));
-  assert.ok(msg.includes("深度诊断"));
-});
-
-test("formatRunDebrief 为等待作者决定与失败流水线生成零额外模型调用的简报", () => {
-  const awaiting = formatRunDebrief({
-    id: "run-1",
-    kind: "fanqie.chapter",
-    state: "awaiting-author",
-    target: { mode: "fanqie", path: "/tmp/work" },
-    stages: ["prepare", "draft", "review"],
-    usage: { input: 1200, output: 800, cached: 0, calls: 2, costUsd: 0 },
-    created: "2026-01-01T00:00:00.000Z",
-    updated: "2026-01-01T00:01:00.000Z",
-  });
-  assert.ok(awaiting.includes("run-1"));
-  assert.ok(awaiting.includes("prepare → draft → review"));
-  assert.ok(awaiting.includes("段落对照"));
-
-  const failed = formatRunDebrief({
-    id: "run-2",
-    kind: "toutiao.article",
-    state: "failed",
-    target: { mode: "toutiao", path: "/tmp/art" },
-    stages: ["prepare"],
-    usage: { input: 500, output: 100, cached: 0, calls: 1, costUsd: 0 },
-    created: "2026-01-01T00:00:00.000Z",
-    updated: "2026-01-01T00:01:00.000Z",
-    error: { code: "model.timeout", message: "模型响应超时" },
-  });
-  assert.ok(failed.includes("模型响应超时"));
+  assert.ok(msg.includes("<workspace_delta>"));
+  assert.ok(msg.includes("新增章节 ch-003"));
 });
 
 test("buildChapterContext 将结构化 WritingBrief 注入任务块", () => {
@@ -124,34 +149,23 @@ test("LearningStore 支持 proposeOnly 提议态与作者显式 accept/dismiss�
     assert.equal(dismissed.state.patterns[0].status, "dismissed");
     assert.equal(dismissed.rules.length, 0);
 
-    // Repeating dismissed pattern should keep it dismissed rather than re-promoting automatically
     await store.record(dir, [edit], { chapter: "ch-004", nowIso: clock.iso(), proposeOnly: false });
     assert.equal((await store.read(dir)).patterns[0].status, "dismissed");
   });
 });
 
-test("compactConversation skips summarization safely when recent tokens fit keepRecentTokens without overflowing", async () => {
-  await withTempDir("zz-compact-guard-", async (dir) => {
+test("compactConversation 在树状会话内安全跳过短历史，并保护当前活跃用户轮不被清空", async () => {
+  await withTempDir("zz-compact-tree-", async (dir) => {
     const clock = createFakeClock(1000);
-    const { createConversationStore, createModelGateway } = await desktop();
+    const { createConversationStore, appendMessage, activeMessages } = await desktop();
+    const gw = await makeGateway(clock);
     const store = createConversationStore(dir, clock);
-    const gw = createModelGateway(
-      {
-        async stream() {
-          throw new Error("should not call model");
-        },
-      },
-      { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
-      clock,
-    );
     let called = false;
-    const conv = await store.create(TARGET, "短对话");
-    conv.messages.push(
-      { id: "m1", role: "user", text: "你好", at: 1 },
-      { id: "m2", role: "assistant", text: "你好", at: 2 },
-    );
+    const conv = await store.create(TARGET);
+    appendMessage(conv, { id: "m1", role: "user", text: "你好", at: 1 });
+    appendMessage(conv, { id: "m2", role: "assistant", text: "你好", toolCalls: [], at: 2 });
     await store.save(conv);
-    const res = await compactConversation(
+    const skipped = await compactConversation(
       {
         clock,
         store,
@@ -177,20 +191,78 @@ test("compactConversation skips summarization safely when recent tokens fit keep
       "system",
     );
     assert.equal(called, false);
-    assert.equal(res.summary, "");
-    assert.equal(res.tokensAfter, res.tokensBefore);
+    assert.equal(skipped.summary, "");
+    assert.equal(skipped.tokensAfter, skipped.tokensBefore);
+
+    // 活跃用户轮保护
+    const conv2 = await store.create(TARGET);
+    appendMessage(conv2, { id: "u0", role: "user", text: "第一轮历史", at: 1 });
+    appendMessage(conv2, { id: "a0", role: "assistant", text: "好的", toolCalls: [], at: 2 });
+    appendMessage(conv2, { id: "u1", role: "user", text: "当前问题", at: 3 });
+    appendMessage(conv2, {
+      id: "a1",
+      role: "assistant",
+      text: "",
+      toolCalls: [{ id: "tc1", name: "read", args: {} }],
+      at: 4,
+    });
+    appendMessage(conv2, {
+      id: "r1",
+      role: "tool",
+      callId: "tc1",
+      name: "read",
+      text: "正".repeat(25_000),
+      isError: false,
+      at: 5,
+    });
+    await store.save(conv2);
+    let compactPrompt = "";
+    await compactConversation(
+      {
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => ({
+          async turn(req) {
+            compactPrompt = req.messages[0].text;
+            return {
+              text: "此前摘要",
+              toolCalls: [],
+              usage: { input: 10, cachedInput: 0, output: 5 },
+              cost: 0,
+            };
+          },
+        }),
+        binding: () => ({ connection: "c", model: "m", maxTokens: 4096 }),
+        context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 1000 }),
+        nextId: (p) => `${p}-n`,
+        emit: () => undefined,
+      },
+      conv2,
+      "fanqie:test",
+      "system",
+    );
+    assert.ok(!compactPrompt.includes("当前问题"));
+    const afterMsgs = activeMessages(conv2);
+    assert.ok(afterMsgs.some((m) => m.role === "user" && m.text === "当前问题"));
+    assert.ok(afterMsgs.some((m) => m.role === "tool" && m.callId === "tc1"));
   });
 });
 
-describe("PI 内核适配与会话集成", () => {
-  it("resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, and ModelGateway", async () => {
-    const { resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, createModelGateway } =
+describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Out、PI Tree 与 Steer", () => {
+  it("resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, shouldEnableReasoning", async () => {
+    const { resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, shouldEnableReasoning } =
       await desktop();
     assert.equal(resolvePiProviderId("kimi"), "moonshotai-cn");
     assert.equal(resolvePiProviderId("qwen"), "qwen-token-plan-cn");
     assert.equal(resolvePiProviderId("glm"), "zai-coding-cn");
     assert.equal(resolvePiProviderId("gemini"), "google");
     assert.equal(resolvePiProviderId("claude"), "anthropic");
+
+    assert.equal(shouldEnableReasoning("deepseek-reasoner", undefined, undefined), true);
+    assert.equal(shouldEnableReasoning("qwen-max", false, "low"), true);
+    assert.equal(shouldEnableReasoning("qwen-max", false, "off"), false);
+    assert.equal(shouldEnableReasoning("plain-chat", undefined, undefined), false);
 
     const repaired = repairOrphanedToolCalls([
       { role: "user", id: "u1", text: "读一下第一章", at: 1 },
@@ -200,15 +272,15 @@ describe("PI 内核适配与会话集成", () => {
         text: "",
         at: 2,
         toolCalls: [
-          { id: "c1", name: "read_chapter", args: { chapter: "ch-001" } },
-          { id: "c2", name: "read_bible", args: {} },
+          { id: "c1", name: "chapter_read", args: { chapterId: "ch-001" } },
+          { id: "c2", name: "bible_query", args: {} },
         ],
       },
       {
         role: "tool",
         id: "r1",
         callId: "c1",
-        name: "read_chapter",
+        name: "chapter_read",
         text: "正文",
         isError: false,
         at: 3,
@@ -232,53 +304,345 @@ describe("PI 内核适配与会话集成", () => {
       { role: "assistant", id: "a2", text: "最终建议", thinking: "思路2", toolCalls: [], at: 4 },
     ]);
     assert.equal(view[1].thinking, "思路1\n\n思路2");
-
-    const clock = createFakeClock(1000);
-    const seen = [];
-    const gw = createModelGateway(
-      {
-        async stream(req) {
-          seen.push(req);
-          return { text: "ok", usage: { input: 100, cachedInput: 60, output: 20 }, cost: 0 };
-        },
-      },
-      {
-        globalConcurrency: 2,
-        perRunConcurrency: 2,
-        roles: {
-          writer: { connection: "c1", model: "m1", thinking: "low", temperature: 0.9 },
-          reviewer: { connection: "c1", model: "m1", thinking: "high", temperature: 0.2 },
-        },
-      },
-      clock,
-    );
-    await gw.run(
-      "writer",
-      { system: "s", user: "u" },
-      { runId: "run-01", stage: "draft", signal: new AbortController().signal },
-    );
-    await gw.run(
-      "reviewer",
-      { system: "s", user: "u" },
-      { runId: "run-01", stage: "review", signal: new AbortController().signal },
-    );
-    assert.equal(seen[0].thinking, "low");
-    assert.equal(seen[1].thinking, "high");
   });
 
-  it("SessionManager 透传角色参数、流式推送 thinking_delta 并在溢出与限流时自动恢复", async () => {
-    const { createSessionManager, createConversationStore, createModelGateway, AppError } =
-      await desktop();
+  it("4层 KV-Cache 前缀字节稳定：多轮工具 + skill_load + workspace_delta 期间 system 与 tools 逐字节恒定", async () => {
+    const { createSessionManager, createConversationStore } = await desktop();
+    await withTempDir("zz-kv-prefix-", async (dir) => {
+      const clock = createFakeClock(1_700_000_000_000);
+      const store = createConversationStore(dir, clock);
+      const gw = await makeGateway(clock);
+      const seenRequests = [];
+      let deltaCounter = 0;
+
+      const assistantPort = {
+        async turn(req, _signal, on) {
+          seenRequests.push({
+            system: req.system,
+            toolNames: req.tools.map((t) => t.name),
+            toolJson: JSON.stringify(req.tools),
+            cacheRetention: req.cacheRetention,
+            messages: req.messages.map((m) => ({ role: m.role, text: m.text })),
+          });
+          if (seenRequests.length === 1) {
+            return {
+              text: "先按需加载写章技能。",
+              toolCalls: [
+                { id: "tc-skill", name: "skill_load", args: { skillId: "write-chapter" } },
+              ],
+              usage: { input: 1000, cachedInput: 0, cacheWrite: 1000, output: 40 },
+              cost: 0.01,
+            };
+          }
+          on({ type: "text_delta", delta: "已完成第一轮回复。" });
+          return {
+            text: "已完成第一轮回复。",
+            toolCalls: [],
+            usage: { input: 200, cachedInput: 1000, cacheWrite: 0, output: 50 },
+            cost: 0.005,
+          };
+        },
+      };
+
+      const events = [];
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => assistantPort,
+        bindingForTier: () => ({
+          connection: "conn-1",
+          model: "claude-sonnet",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+          cacheRetention: "long",
+        }),
+        modeSpec: () =>
+          makeSimpleModeSpec([], {
+            anchor: "【冻结作品锚点】不可在会话中途变动",
+            delta: async () => {
+              deltaCounter += 1;
+              return {
+                hash: `fp-${deltaCounter}`,
+                text: `第 ${deltaCounter} 次增量变动`,
+              };
+            },
+          }),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({
+          workspaceRoot: dir,
+          readonly: false,
+          skillRoots: { builtinDir: path.join(ROOT, "packages/fanqie/skills") },
+          host: {
+            navigate: () => {},
+            stageArtifact: () => {},
+            suggestPatch: () => {},
+            spawnSubagent: async () => {
+              throw new Error("unused");
+            },
+          },
+        }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "短句利落",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: (ev) => events.push(ev),
+      });
+
+      await manager.send(TARGET, { text: "写第一章" });
+      await manager.idle(TARGET);
+      // 第二轮即使磁盘发生变更，system 前缀仍冻结字节一致，仅在 user 尾部附加 <workspace_delta>
+      await manager.send(TARGET, { text: "继续优化第二段" });
+      await manager.idle(TARGET);
+
+      assert.equal(seenRequests.length, 3);
+      assert.equal(seenRequests[0].system, seenRequests[1].system);
+      assert.equal(seenRequests[1].system, seenRequests[2].system);
+      assert.equal(seenRequests[0].toolJson, seenRequests[1].toolJson);
+      assert.equal(seenRequests[1].toolJson, seenRequests[2].toolJson);
+      // 工具列表严格字典序排序，确保 KV-Cache 确定性
+      const sortedNames = [...seenRequests[0].toolNames].sort((a, b) => a.localeCompare(b));
+      assert.deepEqual(seenRequests[0].toolNames, sortedNames);
+      assert.equal(seenRequests[0].cacheRetention, "long");
+      // 第二轮用户消息带入 <workspace_delta>
+      assert.ok(seenRequests[2].messages.at(-1).text.includes("<workspace_delta>"));
+      // skill_loaded 与 cache_stats 事件均已发出
+      assert.ok(
+        events.some(
+          (e) =>
+            e.kind === "session" &&
+            e.event.type === "skill_loaded" &&
+            e.event.skillId === "write-chapter",
+        ),
+      );
+      const cacheEv = events
+        .filter((e) => e.kind === "session" && e.event.type === "cache_stats")
+        .at(-1);
+      assert.ok(cacheEv && cacheEv.event.telemetry.cachedTokens >= 1000);
+      await manager.dispose();
+    });
+  });
+
+  it("Shared-Prefix Fan-Out：并行 drafter 分支共享完全一致的 system 与 tools 前缀，并汇总多路结果", async () => {
+    const { createSessionManager, createConversationStore } = await desktop();
+    await withTempDir("zz-fanout-shared-", async (dir) => {
+      const clock = createFakeClock(1_700_000_000_000);
+      const store = createConversationStore(dir, clock);
+      const gw = await makeGateway(clock);
+      const subagentCalls = [];
+      let leadTurns = 0;
+
+      const assistantPort = {
+        async turn(req) {
+          if (req.system.includes("你是番茄起稿专家")) {
+            subagentCalls.push({
+              system: req.system,
+              toolsJson: JSON.stringify(req.tools),
+              user: req.messages[0]?.text ?? "",
+            });
+            return {
+              text: `路线草稿完成：${subagentCalls.length}`,
+              toolCalls: [],
+              usage: { input: 100, cachedInput: subagentCalls.length === 1 ? 0 : 900, output: 60 },
+              cost: 0.002,
+            };
+          }
+          leadTurns += 1;
+          if (leadTurns === 1) {
+            return {
+              text: "启动双路线并行起稿。",
+              toolCalls: [
+                {
+                  id: "tc-sub",
+                  name: "subagent_run",
+                  args: {
+                    kind: "drafter",
+                    task: "为第 1 章并行写两条不同开篇路线",
+                    sharedContext: "【字节冻结共享上下文】第1章细纲与前情摘要。",
+                    branches: [
+                      { id: "route-a", label: "强压开局", directive: "直接冲突开场" },
+                      { id: "route-b", label: "悬疑铺垫", directive: "异常物证切入" },
+                    ],
+                  },
+                },
+              ],
+              usage: { input: 300, cachedInput: 0, output: 30 },
+              cost: 0.003,
+            };
+          }
+          return {
+            text: "双路线均已暂存完毕，可在对照视图切换。",
+            toolCalls: [],
+            usage: { input: 200, cachedInput: 300, output: 30 },
+            cost: 0.002,
+          };
+        },
+      };
+
+      const events = [];
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => assistantPort,
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({
+          workspaceRoot: dir,
+          readonly: false,
+          skillRoots: { builtinDir: path.join(ROOT, "packages/fanqie/skills") },
+          host: {
+            navigate: () => {},
+            stageArtifact: () => {},
+            suggestPatch: () => {},
+            spawnSubagent: async () => {
+              throw new Error("overridden");
+            },
+          },
+        }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "flow",
+        fanOutStaggerMs: 0,
+        emit: (ev) => events.push(ev),
+      });
+
+      await manager.send(TARGET, { text: "给我两条开篇路线" });
+      await manager.idle(TARGET);
+
+      assert.equal(subagentCalls.length, 2);
+      // 关键断言：两条并行分支的 system 与 tools 必须逐字节完全一致（命中 KV-Cache！）
+      assert.equal(subagentCalls[0].system, subagentCalls[1].system);
+      assert.equal(subagentCalls[0].toolsJson, subagentCalls[1].toolsJson);
+      assert.ok(subagentCalls[0].system.includes("【字节冻结共享上下文】"));
+      assert.ok(subagentCalls[0].user.includes("强压开局"));
+      assert.ok(subagentCalls[1].user.includes("悬疑铺垫"));
+      assert.ok(events.some((e) => e.kind === "session" && e.event.type === "subagent"));
+      await manager.dispose();
+    });
+  });
+
+  it("PI Tree 分叉（fork + 分支切换）与 Mid-Stream Steering（执行中实时纠偏）", async () => {
+    const { createSessionManager, createConversationStore, defineTool, obj } = await desktop();
+    await withTempDir("zz-tree-steer-", async (dir) => {
+      const clock = createFakeClock(1_700_000_000_000);
+      const store = createConversationStore(dir, clock);
+      const gw = await makeGateway(clock);
+      let releaseTool;
+      const toolStarted = new Promise((resolve) => {
+        releaseTool = resolve;
+      });
+      let finishTool;
+      const toolHold = new Promise((resolve) => {
+        finishTool = resolve;
+      });
+
+      const slowTool = defineTool({
+        name: "slow_probe",
+        description: "阻塞等待纠偏注入",
+        params: obj({}),
+        roles: ["lead"],
+        readonly: true,
+        async run() {
+          releaseTool();
+          await toolHold;
+          return { probe: "ok" };
+        },
+      });
+
+      const seenMsgsPerTurn = [];
+      let round = 0;
+      const assistantPort = {
+        async turn(req) {
+          seenMsgsPerTurn.push(req.messages.map((m) => `${m.role}:${m.text}`));
+          round += 1;
+          if (round === 1) {
+            return {
+              text: "开始检查。",
+              toolCalls: [{ id: "tc-slow", name: "slow_probe", args: {} }],
+              usage: { input: 20, cachedInput: 0, output: 10 },
+              cost: 0,
+            };
+          }
+          return {
+            text: `第 ${round} 轮回复完成`,
+            toolCalls: [],
+            usage: { input: 30, cachedInput: 20, output: 10 },
+            cost: 0,
+          };
+        },
+      };
+
+      const events = [];
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => assistantPort,
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([slowTool]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: (ev) => events.push(ev),
+      });
+
+      await manager.send(TARGET, { text: "先查一下设定" });
+      await toolStarted;
+      // 在工具执行期间发出实时纠偏
+      await manager.steer(TARGET, "顺便把冲突再提早一拍");
+      finishTool();
+      await manager.idle(TARGET);
+
+      // 第二轮模型调用必须看到注入的纠偏消息
+      assert.ok(seenMsgsPerTurn[1].some((line) => line.includes("顺便把冲突再提早一拍")));
+      assert.ok(events.some((e) => e.kind === "session" && e.event.type === "steered"));
+
+      // 在首条用户消息处分叉并开启另一条分支
+      const beforeFork = await manager.view(TARGET);
+      const firstUserId = beforeFork.messages[0].id;
+      const forkedView = await manager.fork(TARGET, firstUserId, "分支B-暗黑路线");
+      assert.equal(forkedView.messages.length, 1);
+      assert.ok(forkedView.branches.some((b) => b.label === "分支B-暗黑路线"));
+
+      await manager.send(TARGET, { text: "改走暗黑反转线" });
+      await manager.idle(TARGET);
+      const branchBView = await manager.view(TARGET);
+      assert.ok(branchBView.messages.some((m) => m.text.includes("改走暗黑反转线")));
+      assert.equal(
+        branchBView.messages.some((m) => m.text.includes("顺便把冲突再提早一拍")),
+        false,
+      );
+      await manager.dispose();
+    });
+  });
+
+  it("SessionManager 流式推送 thinking_delta，在限流/溢出自动恢复，且 stop 竞态可安全中止", async () => {
+    const { createSessionManager, createConversationStore, AppError } = await desktop();
     await withTempDir("zz-pi-session-", async (dir) => {
       const clock = createFakeClock(1_700_000_000_000);
       const store = createConversationStore(dir, clock);
+      const gw = await makeGateway(clock);
       const events = [];
-      const seenRequests = [];
       let callCount = 0;
 
       const assistantPort = {
         async turn(req, _signal, on) {
-          seenRequests.push(req);
           callCount += 1;
           if (callCount === 1) throw new AppError("model.rate_limited", "429 rate limited");
           if (req.tools.length === 0) {
@@ -308,22 +672,12 @@ describe("PI 内核适配与会话集成", () => {
         },
       };
 
-      const gw = createModelGateway(
-        {
-          async stream() {
-            return { text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 };
-          },
-        },
-        { globalConcurrency: 2, perRunConcurrency: 2, roles: {} },
-        clock,
-      );
-
       const manager = createSessionManager({
         clock,
         store,
         gateway: () => gw,
         port: () => assistantPort,
-        binding: () => ({
+        bindingForTier: () => ({
           connection: "conn-1",
           model: "claude-sonnet",
           contextWindow: 128_000,
@@ -331,25 +685,17 @@ describe("PI 内核适配与会话集成", () => {
           thinking: "high",
           temperature: 0.35,
         }),
-        tools: () => [
-          {
-            name: "read_dummy",
-            description: "dummy",
-            jsonSchema: { type: "object", properties: {} },
-            readonly: true,
-            parse: (v) => v,
-            run: async () => ({ ok: true }),
-          },
-        ],
-        toolCtx: () => ({}),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
         context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
         preferences: () => "",
         readonly: () => false,
-        title: async () => "测试长篇",
+        collaborationMode: () => "standard",
         emit: (ev) => events.push(ev),
       });
 
-      const { conversationId } = await manager.send(TARGET, { text: "第一轮提问" });
+      await manager.send(TARGET, { text: "第一轮提问" });
       await manager.idle(TARGET);
       assert.deepEqual(
         events
@@ -357,7 +703,6 @@ describe("PI 内核适配与会话集成", () => {
           .map((e) => e.event.delta),
         ["推演思路A", "→推演思路B"],
       );
-      assert.equal(seenRequests.at(-1).sessionId, conversationId);
       assert.equal((await manager.view(TARGET)).task?.cachedTokens, 240);
 
       await manager.send(TARGET, { text: "触发溢出测试" });
@@ -368,272 +713,76 @@ describe("PI 内核适配与会话集成", () => {
       );
       await manager.dispose();
     });
-  });
 
-  it("stop cancels an in-flight send before store.save resolves and clears running state", async () => {
-    const { createSessionManager, createConversationStore, createModelGateway, AppError } =
-      await desktop();
-    const clock = createFakeClock(Date.UTC(2026, 4, 15, 13, 0, 0));
-    const events = [];
-    let releaseSave = () => {};
-    let markSaveBlocked = () => {};
-    const saveBlocked = new Promise((resolve) => {
-      markSaveBlocked = resolve;
-    });
-    let markTurnStarted = () => {};
-    const turnStarted = new Promise((resolve) => {
-      markTurnStarted = resolve;
-    });
-    let saveDelayNext = false;
-    let portCalls = 0;
-
+    // stop 竞态取消
     await withTempDir("zz-stop-race-", async (convDir) => {
-      const innerStore = createConversationStore(convDir, clock);
-      const store = {
-        ...innerStore,
-        async save(conv) {
-          await innerStore.save(conv);
-          if (saveDelayNext) {
-            await new Promise((resolve) => {
-              releaseSave = resolve;
-              markSaveBlocked();
-            });
-          }
-        },
-      };
-      const gw = createModelGateway(
-        {
-          async stream() {
-            return { text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 };
-          },
-        },
-        { globalConcurrency: 2, perRunConcurrency: 2, roles: {} },
-        clock,
-      );
-      const assistantPort = {
-        async turn(_req, signal) {
-          portCalls += 1;
-          markTurnStarted();
-          return await new Promise((_resolve, reject) => {
-            signal.addEventListener(
-              "abort",
-              () => reject(new AppError("run.stopped", "cancelled")),
-              {
-                once: true,
-              },
-            );
-          });
-        },
-      };
+      const clock = createFakeClock(Date.UTC(2026, 4, 15, 13, 0, 0));
+      const gw = await makeGateway(clock);
+      let markTurnStarted;
+      const turnStarted = new Promise((resolve) => {
+        markTurnStarted = resolve;
+      });
+      const events = [];
       const manager = createSessionManager({
         clock,
-        store,
+        store: createConversationStore(convDir, clock),
         gateway: () => gw,
-        port: () => assistantPort,
-        binding: () => ({
+        port: () => ({
+          async turn(_req, signal) {
+            markTurnStarted();
+            return await new Promise((_resolve, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => reject(new AppError("run.stopped", "cancelled")),
+                { once: true },
+              );
+            });
+          },
+        }),
+        bindingForTier: () => ({
           connection: "conn-1",
           model: "claude-sonnet",
           contextWindow: 128_000,
           maxTokens: 4096,
         }),
-        tools: () => [],
-        toolCtx: () => ({}),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: convDir, readonly: false }),
         context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
         preferences: () => "",
         readonly: () => false,
-        title: async () => "测试长篇",
+        collaborationMode: () => "standard",
         emit: (ev) => events.push(ev),
       });
 
-      await manager.view(TARGET);
-      saveDelayNext = true;
-      const sendPromise = manager.send(TARGET, { text: "E2E-HOLD" });
-      await saveBlocked;
-      const stopPromise = manager.stop(TARGET);
-      releaseSave();
-      await Promise.all([sendPromise, stopPromise]);
-
-      assert.equal(portCalls, 0);
+      await manager.send(TARGET, { text: "E2E-HOLD" });
+      await turnStarted;
+      await manager.stop(TARGET);
       assert.deepEqual(manager.running(), []);
       assert.ok(
         events.some(
           (e) => e.kind === "session" && e.event.type === "end" && e.event.reason === "cancelled",
         ),
       );
-      assert.ok(
-        events.some((e) => e.kind === "session" && e.event.type === "busy" && !e.event.busy),
-      );
-
-      saveDelayNext = false;
-      const secondSend = await manager.send(TARGET, { text: "E2E-HOLD-2" });
-      assert.ok(secondSend.conversationId);
-      await turnStarted;
-      await manager.stop(TARGET);
-      assert.equal(portCalls, 1);
-      assert.deepEqual(manager.running(), []);
       await manager.dispose();
     });
   });
 
-  it("shouldEnableReasoning 为非目录推理模型开启思考，createRunDeltaBroadcaster 隔离并行 fanOut 分支", async () => {
-    const { shouldEnableReasoning, createRunDeltaBroadcaster } = await desktop();
-    assert.equal(shouldEnableReasoning("deepseek-reasoner", undefined, undefined), true);
-    assert.equal(shouldEnableReasoning("qwen-max", false, "low"), true);
-    assert.equal(shouldEnableReasoning("qwen-max", false, "off"), false);
-    assert.equal(shouldEnableReasoning("plain-chat", undefined, undefined), false);
+  it("piModelCatalog、createSseHub、propose_mutation 与 MCP 严格隔离", async () => {
+    const {
+      piModelCatalog,
+      createSseHub,
+      toChatMessages,
+      fanqieModule,
+      toutiaoModule,
+      executeTool,
+      createFanqieMcpServer,
+      contextTokens,
+      createWorkspaceService,
+      createLockService,
+      FORMAT_VERSION,
+    } = await desktop();
 
-    const emitted = [];
-    const target = { mode: "fanqie", path: "/tmp/w" };
-    const broadcaster = createRunDeltaBroadcaster((ev) => emitted.push(ev), target, "run-fanout");
-    broadcaster.startStage("draft-0");
-    broadcaster.startStage("draft-1");
-    broadcaster.pushDelta("draft-0", "A".repeat(3990));
-    broadcaster.pushDelta("draft-1", "B".repeat(20));
-    broadcaster.pushDelta("draft-0", "C".repeat(30));
-    await new Promise((resolve) => setTimeout(resolve, 160));
-    broadcaster.dispose();
-
-    const resets = emitted.filter((e) => e.reset);
-    assert.equal(resets.length, 2);
-    const d0 = emitted
-      .filter((e) => e.stageId === "draft-0")
-      .map((e) => e.delta)
-      .join("");
-    const d1 = emitted
-      .filter((e) => e.stageId === "draft-1")
-      .map((e) => e.delta)
-      .join("");
-    assert.equal(d0.length, 4000);
-    assert.equal(d1, "B".repeat(20));
-  });
-
-  it("compactConversation 保护当前活跃用户轮不被清空，injectDebrief 在 busy 时排队延后注入", async () => {
-    const { createConversationStore, createModelGateway, createSessionManager } = await desktop();
-    const clock = createFakeClock(3000);
-    await withTempDir("zhizhang-compact-active-", async (dir) => {
-      const store = createConversationStore(dir, clock);
-      const gw = createModelGateway(
-        {
-          async stream() {
-            return { text: "s", usage: { input: 1, cachedInput: 0, output: 1 }, cost: 0 };
-          },
-        },
-        { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
-        clock,
-      );
-      const conv = await store.create(TARGET, "活跃轮保护");
-      conv.messages.push(
-        { id: "u0", role: "user", text: "第一轮", at: 1 },
-        { id: "a0", role: "assistant", text: "好的", toolCalls: [], at: 2 },
-        { id: "u1", role: "user", text: "当前问题", at: 3 },
-        {
-          id: "a1",
-          role: "assistant",
-          text: "",
-          toolCalls: [{ id: "tc1", name: "read", args: {} }],
-          at: 4,
-        },
-        {
-          id: "r1",
-          role: "tool",
-          callId: "tc1",
-          name: "read",
-          text: "正".repeat(25_000),
-          isError: false,
-          at: 5,
-        },
-      );
-      await store.save(conv);
-      let compactPrompt = "";
-      await compactConversation(
-        {
-          clock,
-          store,
-          gateway: () => gw,
-          port: () => ({
-            async turn(req) {
-              compactPrompt = req.messages[0].text;
-              return {
-                text: "此前摘要",
-                toolCalls: [],
-                usage: { input: 10, cachedInput: 0, output: 5 },
-                cost: 0,
-              };
-            },
-          }),
-          binding: () => ({ connection: "c", model: "m", maxTokens: 4096 }),
-          context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 1000 }),
-          nextId: (p) => `${p}-n`,
-          emit: () => undefined,
-        },
-        conv,
-        "fanqie:test",
-        "system",
-      );
-      assert.ok(!compactPrompt.includes("当前问题"));
-      assert.ok(conv.messages.some((m) => m.role === "user" && m.text === "当前问题"));
-      assert.ok(conv.messages.some((m) => m.role === "tool" && m.callId === "tc1"));
-
-      let releaseRound;
-      const roundBlocked = new Promise((resolve) => {
-        releaseRound = resolve;
-      });
-      let markEntered;
-      const roundEntered = new Promise((resolve) => {
-        markEntered = resolve;
-      });
-      const manager = createSessionManager({
-        clock,
-        store,
-        gateway: () => gw,
-        port: () => ({
-          async turn() {
-            markEntered();
-            await roundBlocked;
-            return {
-              text: "已回复",
-              toolCalls: [],
-              usage: { input: 5, cachedInput: 0, output: 5 },
-              cost: 0,
-            };
-          },
-        }),
-        binding: () => ({
-          connection: "c1",
-          model: "m1",
-          contextWindow: 128_000,
-          maxTokens: 4096,
-        }),
-        tools: () => [],
-        toolCtx: () => ({}),
-        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 10 }),
-        preferences: () => "",
-        readonly: () => false,
-        title: async () => "测试长篇",
-        emit: () => undefined,
-      });
-
-      const sendTarget = { mode: "fanqie", path: dir };
-      await manager.send(sendTarget, { text: "触发提问" });
-      await roundEntered;
-      await manager.injectDebrief(sendTarget, "流水线已完成");
-      const midView = await manager.view(sendTarget);
-      assert.equal(
-        midView.messages.some((m) => m.text.includes("流水线已完成")),
-        false,
-      );
-      releaseRound();
-      await manager.idle(sendTarget);
-      const endView = await manager.view(sendTarget);
-      const lastMsg = endView.messages[endView.messages.length - 1];
-      assert.equal(lastMsg.role, "system");
-      assert.ok(lastMsg.text.includes("流水线已完成"));
-      await manager.dispose();
-    });
-  });
-
-  it("piModelCatalog 直接读取 @earendil-works/pi-ai 内置目录且 createSseHub 主动断开通路拥堵慢客户端", async () => {
-    const { piModelCatalog, createSseHub } = await desktop();
     const catalog = await piModelCatalog(
       {
         id: "anthropic",
@@ -653,7 +802,6 @@ describe("PI 内核适配与会话集成", () => {
 
     const hub = createSseHub(4);
     let destroyed = false;
-    const listeners = new Map();
     const mockReq = { on: () => mockReq };
     const mockRes = {
       writableEnded: false,
@@ -665,60 +813,30 @@ describe("PI 内核适配与会话集成", () => {
         destroyed = true;
         mockRes.destroyed = true;
       },
-      on: (ev, fn) => {
-        listeners.set(ev, fn);
-        return mockRes;
-      },
+      on: () => mockRes,
     };
     hub.add(mockReq, mockRes);
-    assert.equal(hub.size(), 1);
     mockRes.writableLength = 300_000;
     hub.broadcast({ kind: "running", rows: [] });
     assert.equal(destroyed, true);
     assert.equal(hub.size(), 0);
-  });
 
-  it("toChatMessages 正确投影 Agent 提案工具输出为 proposals 卡片，并严格隔离 MCP 与跨模式提示词", async () => {
-    const {
-      toChatMessages,
-      fanqieModule,
-      toutiaoModule,
-      executeTool,
-      createFanqieMcpServer,
-      contextTokens,
-      systemPrompt,
-      createWorkspaceService,
-      createLockService,
-      FORMAT_VERSION,
-    } = await desktop();
+    const fTools = fanqieModule.tools("lead", { mode: "fanqie", path: "/tmp/work" });
+    const mutTool = fTools.find((t) => t.name === "propose_mutation");
+    assert.ok(mutTool);
+    assert.equal(mutTool.readonly, true);
+    assert.equal(mutTool.hostOnly, true);
 
-    const fTools = fanqieModule.tools("assistant", { mode: "fanqie", path: "/tmp/work" });
-    const bibleTool = fTools.find((t) => t.name === "fanqie_propose_bible");
-    assert.ok(bibleTool, "应注册 fanqie_propose_bible 工具");
-    assert.equal(bibleTool.readonly, true);
-    assert.equal(bibleTool.hostOnly, true);
-
-    // 缺参时应返回 ok:false（而非被 executeTool 覆写为 ok:true）
-    const badRes = await executeTool(bibleTool, { entryType: "entity" }, {});
+    const badRes = await executeTool(mutTool, { kind: "bible.upsert", bibleEntries: [] }, {});
     assert.equal(badRes.ok, false);
     assert.equal(badRes.code, "input.invalid");
 
-    // MCP Server 严禁暴露 hostOnly 工具（fanqie_open_compare / prefill_brief / suggest_patch / propose_*）
     const mcp = createFanqieMcpServer({ workPath: "/tmp/work" });
     const mcpNames = new Set(mcp.tools.map((t) => t.name));
-    for (const forbidden of [
-      "fanqie_open_compare",
-      "fanqie_prefill_brief",
-      "fanqie_suggest_patch",
-      "fanqie_propose_bible",
-      "fanqie_propose_outline",
-      "fanqie_propose_chapter",
-      "fanqie_propose_work_settings",
-    ]) {
-      assert.equal(mcpNames.has(forbidden), false, `MCP 不应暴露 UI 专属工具: ${forbidden}`);
+    for (const forbidden of ["draft_stage", "plan_stage", "patch_propose", "propose_mutation"]) {
+      assert.equal(mcpNames.has(forbidden), false, `MCP 不应暴露高权/写工具: ${forbidden}`);
     }
 
-    // contextTokens 计入工具 Schema 开销；头条系统提示不泄漏番茄工具名
     const baseTokens = contextTokens("sys", []);
     const withToolsTokens = contextTokens(
       "sys",
@@ -726,35 +844,21 @@ describe("PI 内核适配与会话集成", () => {
       [{ name: "t1", description: "desc", parameters: { type: "object", properties: {} } }],
     );
     assert.ok(withToolsTokens > baseTokens);
-    const ttSys = systemPrompt({
-      target: { mode: "toutiao", path: "/tmp/article" },
-      preferences: "",
-      readonly: false,
-    });
-    assert.equal(ttSys.includes("fanqie_start_chapter"), false);
 
-    // WorkspaceService: v2->v3 root.json 自动升级与 takeOver 补跑 ensureLayout
-    await withTempDir("zz-ws-upgrade-", async (wsDir) => {
+    // WorkspaceService 打开、只读接管
+    await withTempDir("zz-ws-v4-", async (wsDir) => {
       const clock = createFakeClock(5000);
-      const locks1 = createLockService(clock);
-      const locks2 = createLockService(clock);
-      const metaDir = path.join(wsDir, ".zhizhang");
-      await fs.mkdir(metaDir, { recursive: true });
-      await fs.writeFile(
-        path.join(metaDir, "root.json"),
-        JSON.stringify({ format: "zhizhang/2.0", id: "ws-old" }),
-      );
-      const ws1 = createWorkspaceService({ locks: locks1, clock });
+      const ws1 = createWorkspaceService({ locks: createLockService(clock), clock });
       const s1 = await ws1.open(wsDir);
       assert.equal(s1.readonly, false);
-      const upgraded = JSON.parse(await fs.readFile(path.join(metaDir, "root.json"), "utf8"));
-      assert.equal(upgraded.format, FORMAT_VERSION);
+      const rootMeta = JSON.parse(
+        await fs.readFile(path.join(wsDir, ".zhizhang", "root.json"), "utf8"),
+      );
+      assert.equal(rootMeta.format, FORMAT_VERSION);
 
-      // 另一实例进入只读后接管
-      const ws2 = createWorkspaceService({ locks: locks2, clock });
+      const ws2 = createWorkspaceService({ locks: createLockService(clock), clock });
       const s2 = await ws2.open(wsDir);
       assert.equal(s2.readonly, true);
-      assert.ok(s2.owner);
       const taken = await ws2.takeOver(s2.owner);
       assert.equal(taken.readonly, false);
       await ws2.release();
@@ -762,97 +866,54 @@ describe("PI 内核适配与会话集成", () => {
     });
 
     const bibleRes = await executeTool(
-      bibleTool,
+      mutTool,
       {
-        entryType: "entity",
-        entityKind: "character",
-        name: "林深",
-        summary: "沉默寡言的旧码头守夜人",
-        locked: ["绝不主动害人"],
+        kind: "bible.upsert",
+        bibleEntries: [
+          {
+            entryType: "entity",
+            entityKind: "character",
+            name: "林深",
+            summary: "沉默寡言的旧码头守夜人",
+            locked: ["绝不主动害人"],
+          },
+        ],
       },
       {},
     );
     assert.equal(bibleRes.ok, true);
     const { ok: _ok1, ...bibleVal } = bibleRes;
     assert.equal(bibleVal.proposal.kind, "fanqie.bible");
-    assert.equal(bibleVal.proposal.title, "写入设定集：林深");
 
-    // 验证 thread / state / outline / chapter / work_settings 全部提案工具
-    const threadRes = await executeTool(
-      bibleTool,
-      { entryType: "thread", threadTitle: "旧码头铁盒", openedChapter: 2, plannedPayoff: 18 },
-      {},
-    );
-    assert.equal(threadRes.ok, true);
-    assert.equal(threadRes.proposal.kind, "fanqie.bible");
-
-    const stateRes = await executeTool(
-      bibleTool,
-      { entryType: "state", entityId: "林深", field: "伤势", value: "左臂划伤", openedChapter: 3 },
-      {},
-    );
-    assert.equal(stateRes.ok, true);
-
-    const outlineTool = fTools.find((t) => t.name === "fanqie_propose_outline");
-    const outlineRes = await executeTool(
-      outlineTool,
+    const tTools = toutiaoModule.tools("lead", { mode: "toutiao", path: "/tmp/article" });
+    const ttMut = tTools.find((t) => t.name === "tt_propose_mutation");
+    assert.ok(ttMut);
+    const srcRes = await executeTool(
+      ttMut,
       {
-        position: 5,
-        title: "暴雨突袭",
-        synopsis: "码头停电",
-        conflict: "内外夹击",
-        hook: "陌生人登船",
+        kind: "source.register",
+        title: "社保新规摘要",
+        content: "2026年多地调整灵活就业参保口径。",
       },
       {},
     );
-    assert.equal(outlineRes.ok, true);
-    assert.equal(outlineRes.proposal.kind, "fanqie.outline");
-
-    const chapterTool = fTools.find((t) => t.name === "fanqie_propose_chapter");
-    const chapterRes = await executeTool(
-      chapterTool,
-      { chapterId: "ch-005", title: "暴雨突袭" },
-      {},
-    );
-    assert.equal(chapterRes.ok, true);
-    assert.equal(chapterRes.proposal.kind, "fanqie.chapter");
-
-    const settingsTool = fTools.find((t) => t.name === "fanqie_propose_work_settings");
-    const settingsRes = await executeTool(
-      settingsTool,
-      { targetWords: 3200, dailyTargetChars: 6000, grade: "standard" },
-      {},
-    );
-    assert.equal(settingsRes.ok, true);
-    assert.equal(settingsRes.proposal.kind, "fanqie.work.settings");
-
-    const tTools = toutiaoModule.tools("assistant", { mode: "toutiao", path: "/tmp/article" });
-    const srcTool = tTools.find((t) => t.name === "toutiao_propose_source");
-    assert.ok(srcTool, "应注册 toutiao_propose_source 工具");
-    assert.equal(srcTool.readonly, true);
-    const srcRes = await executeTool(
-      srcTool,
-      { title: "社保新规摘要", content: "2026年多地调整灵活就业参保口径。" },
-      {},
-    );
     assert.equal(srcRes.ok, true);
-    const { ok: _ok2, ...srcVal } = srcRes;
-    assert.equal(srcVal.proposal.kind, "toutiao.source");
+    assert.equal(srcRes.proposal.kind, "toutiao.source");
 
     const projected = toChatMessages([
       { role: "user", id: "u1", text: "帮我把林深加入设定集", at: 1 },
       {
         role: "assistant",
         id: "a1",
-        text: "已为你整理好设定卡，确认后即可写入：",
-        toolCalls: [{ id: "c1", name: "fanqie_propose_bible", args: {} }],
+        text: "已为你整理好设定卡：",
+        toolCalls: [{ id: "c1", name: "propose_mutation", args: {} }],
         at: 2,
       },
       {
         role: "tool",
         id: "r1",
         callId: "c1",
-        name: "fanqie_propose_bible",
+        name: "propose_mutation",
         text: JSON.stringify(bibleVal),
         isError: false,
         at: 3,
@@ -860,7 +921,126 @@ describe("PI 内核适配与会话集成", () => {
     ]);
     assert.equal(projected.length, 2);
     assert.equal(projected[1].proposals?.length, 1);
-    assert.equal(projected[1].proposals[0].title, "写入设定集：林深");
-    assert.equal(projected[1].tools?.[0]?.summary, "写入设定集：林深");
+    assert.equal(projected[1].proposals[0].kind, "fanqie.bible");
+
+    // V4.0 Wave 1 regression: subagent branches + artifacts + proposals projection & safe compact split
+    const subProjected = toChatMessages([
+      { role: "user", id: "u1", text: "生成双版本", at: 1 },
+      {
+        role: "assistant",
+        id: "a1",
+        text: "",
+        toolCalls: [{ id: "c-sub", name: "subagent_run", args: {} }],
+        at: 2,
+      },
+      {
+        role: "tool",
+        id: "r-sub",
+        callId: "c-sub",
+        name: "subagent_run",
+        text: JSON.stringify({
+          subagent: {
+            kind: "drafter",
+            summary: "两条分支已完成暂存",
+            branches: [
+              { label: "快爽线", ok: true, summary: "分支一", candidateId: "cand-a" },
+              { label: "悬念线", ok: true, summary: "分支二", candidateId: "cand-b" },
+            ],
+            artifacts: [
+              { kind: "candidate", id: "cand-a", title: "候选稿 A", chapterId: "ch-001" },
+            ],
+            proposals: [bibleVal.proposal],
+          },
+        }),
+        isError: false,
+        at: 3,
+      },
+    ]);
+    assert.equal(subProjected[1].subagents?.length, 1);
+    assert.equal(subProjected[1].subagents[0].branches?.[0].candidateId, "cand-a");
+    assert.equal(subProjected[1].artifacts?.length, 1);
+    assert.equal(subProjected[1].proposals?.length, 1);
+
+    const deskMod = await desktop();
+    const { compactConversation } = deskMod;
+    await withTempDir("zz-compact-split-", async (cDir) => {
+      const clock = createFakeClock();
+      const store = deskMod.createConversationStore(cDir, clock);
+      const conv = await store.create({ mode: "fanqie", path: path.join(cDir, "work") });
+      const long = "字".repeat(400);
+      deskMod.appendMessage(conv, { id: "u1", role: "user", text: long, at: 1 });
+      deskMod.appendMessage(conv, {
+        id: "a1",
+        role: "assistant",
+        text: "",
+        toolCalls: [{ id: "tc1", name: "work_read", args: {} }],
+        at: 2,
+      });
+      deskMod.appendMessage(conv, {
+        id: "t1",
+        role: "tool",
+        callId: "tc1",
+        name: "work_read",
+        text: long,
+        isError: false,
+        at: 3,
+      });
+      deskMod.appendMessage(conv, {
+        id: "a2",
+        role: "assistant",
+        text: "",
+        toolCalls: [{ id: "tc2", name: "chapter_read", args: {} }],
+        at: 4,
+      });
+      deskMod.appendMessage(conv, {
+        id: "t2",
+        role: "tool",
+        callId: "tc2",
+        name: "chapter_read",
+        text: "最新章节结果",
+        isError: false,
+        at: 5,
+      });
+      await store.save(conv);
+      const gw = await makeGateway(clock);
+      const compacted = await compactConversation(
+        {
+          clock,
+          store,
+          gateway: () => gw,
+          port: () => ({
+            stream: async () => ({
+              text: "摘要",
+              usage: { input: 10, output: 5, cachedInput: 0 },
+              cost: 0,
+            }),
+            turn: async () => ({
+              text: "摘要",
+              toolCalls: [],
+              usage: { input: 10, output: 5, cachedInput: 0 },
+              cost: 0,
+            }),
+          }),
+          binding: () => ({
+            connection: "c1",
+            model: "fast-model",
+            maxTokens: 1024,
+            contextWindow: 8000,
+          }),
+          context: () => ({ keepRecentTokens: 120, compactThreshold: 0.7 }),
+          nextId: (p) => `${p}-x`,
+          emit: () => {},
+        },
+        conv,
+        "fanqie:/work",
+        "系统规则前缀",
+        { force: true },
+      );
+      assert.equal(compacted.summary, "摘要");
+      const active = deskMod.activeMessages(conv);
+      const nonSummary = active.filter((n) => n.role !== "summary");
+      assert.ok(nonSummary.length >= 2);
+      assert.notEqual(nonSummary[0].role, "tool", "切分后首条非摘要消息不能是孤立 tool");
+    });
   });
 });

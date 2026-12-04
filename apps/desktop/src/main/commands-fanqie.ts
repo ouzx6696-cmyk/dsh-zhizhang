@@ -1,18 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, normalizePathKey, readTextIfExists, sha256 } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import { computeSerialBuffer } from "@zhizhang/fanqie/view";
-import { wordDocument } from "../exports.js";
 import { FANQIE_PLAN_HANDLERS } from "./commands-fanqie-plan.js";
-import {
-  assertOutPath,
-  safeId,
-  workDirName,
-  type CommandGroup,
-  type CommandHandler,
-} from "./commands-shared.js";
+import { safeId, workDirName, type CommandGroup, type CommandHandler } from "./commands-shared.js";
 
 const learningTailByWork = new Map<string, Promise<void>>();
 
@@ -54,7 +46,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
   async "fanqie.snapshot"(input, ctx) {
     const work = ctx.inside(input.work);
     const meta = await fanqie.getWork(work);
-    const rows = await fanqie.listChapters(work);
+    const rows = await fanqie.listChapters(work, ctx.readonly?.() ? { readonly: true } : undefined);
     const bufferConfig = {
       publishedThrough: meta.publishedThrough,
       dailyTargetChars: meta.dailyTargetChars,
@@ -63,9 +55,6 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     if (input.since === revision) return { revision, full: false, rows: [], removedIds: [] };
     const buffer = computeSerialBuffer(rows, bufferConfig);
     return { revision, full: true, rows, removedIds: [], buffer };
-  },
-  async "fanqie.chapter.list"(input, ctx) {
-    return { rows: await fanqie.listChapters(ctx.inside(input.work)) };
   },
   async "fanqie.chapter.get"(input, ctx) {
     const doc = await fanqie.readChapter(ctx.inside(input.work), input.chapter);
@@ -121,6 +110,23 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const row = fanqie.chapterDocToRow(doc, chapter);
     return { revision: doc.meta.revision, row };
   },
+  async "fanqie.chapter.review"(input, ctx) {
+    const doc = await fanqie.reviewChapter(
+      ctx.inside(input.work),
+      {
+        chapterId: safeId(input.chapter, "chapter"),
+        verdict: input.verdict,
+        ...(input.quotes ? { quotes: input.quotes } : {}),
+        ...(input.base ? { expectedRevision: input.base } : {}),
+      },
+      ctx.locks,
+    );
+    return {
+      status: "reviewed" as const,
+      verdict: input.verdict,
+      revision: doc.meta.revision,
+    };
+  },
   async "fanqie.chapter.finalize"(input, ctx) {
     await fanqie.finalizeChapter(
       ctx.inside(input.work),
@@ -174,12 +180,6 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       },
       ctx.locks,
     );
-  },
-  async "fanqie.work.list"(input, ctx) {
-    return { works: await fanqie.listWorks(ctx.inside(input.root)) };
-  },
-  async "fanqie.work.get"(input, ctx) {
-    return fanqie.getWork(ctx.inside(input.work));
   },
   async "fanqie.work.create"(input, ctx) {
     const root = ctx.inside(input.root);
@@ -235,23 +235,6 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const { work, ...patch } = input;
     return fanqie.updateWorkSettings(ctx.inside(work), patch, ctx.locks);
   },
-  async "fanqie.book.export"(input, ctx) {
-    const work = ctx.inside(input.work);
-    const outPath = assertOutPath(input.outPath, input.format, ctx);
-    const exportOpts = {
-      onlyFinal: input.finalOnly,
-      ...(input.numberFormat ? { numberFormat: input.numberFormat } : {}),
-      ...(input.strict !== undefined ? { strict: input.strict } : {}),
-      ...(input.preview !== undefined ? { preview: input.preview } : {}),
-    };
-    if (input.format === "txt") {
-      const result = await fanqie.exportWorkTxt(work, { ...exportOpts, outPath });
-      return { outPath, chapterCount: result.chapterCount };
-    }
-    const result = await fanqie.exportWorkTxt(work, exportOpts);
-    await atomicWrite(outPath, await wordDocument(result.title, result.content));
-    return { outPath, chapterCount: result.chapterCount };
-  },
   async "fanqie.bible.get"(input, ctx) {
     return fanqie.readBible(ctx.inside(input.work), ctx.locks);
   },
@@ -282,7 +265,11 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     return fanqie.traceBibleEntity(
       ctx.inside(input.work),
       input.query,
-      { includeBody: input.includeBody, maxBodyHits: input.maxBodyHits },
+      {
+        includeBody: input.includeBody,
+        maxBodyHits: input.maxBodyHits,
+        ...(ctx.readonly?.() ? { readonly: true } : {}),
+      },
       ctx.locks,
     );
   },
@@ -321,11 +308,15 @@ export const LIBRARY_HANDLERS: { [K in CommandGroup<"library">]: CommandHandler<
     return { sources: await fanqie.listLibrarySources(ctx.inside(input.libraryRoot)) };
   },
   async "library.cards"(input, ctx) {
-    const { cards, report } = await fanqie.readLibraryCards(
+    const { cards, report, symptomIndex } = await fanqie.readLibraryCards(
       ctx.inside(input.libraryRoot),
       input.sourceId,
     );
-    return { cards, ...(report !== undefined ? { report } : {}) };
+    return {
+      cards,
+      ...(report !== undefined ? { report } : {}),
+      ...(symptomIndex !== undefined ? { symptomIndex } : {}),
+    };
   },
   async "library.cards.save"(input, ctx) {
     return fanqie.saveLibraryCards(
@@ -334,31 +325,5 @@ export const LIBRARY_HANDLERS: { [K in CommandGroup<"library">]: CommandHandler<
       input.cards,
       ctx.locks,
     );
-  },
-  async "library.dissect"(input, ctx) {
-    const libraryRoot = ctx.inside(input.libraryRoot);
-    const detail = await ctx.workflow.startAndWait(
-      { mode: "fanqie", path: libraryRoot },
-      "library.dissect",
-      {
-        sourceId: input.sourceId,
-        title: input.title,
-        ...(input.sourcePath ? { sourcePath: ctx.inside(input.sourcePath) } : {}),
-      },
-    );
-    if (detail.state !== "awaiting-author") {
-      const error = detail.error ?? {
-        code: "run.interrupted" as const,
-        message: `拆书未完成（${detail.state}）`,
-      };
-      throw new AppError(error.code, error.message, { runId: detail.id, state: detail.state });
-    }
-    const { cards, report } = await fanqie.readLibraryCards(libraryRoot, input.sourceId);
-    return {
-      sourceId: input.sourceId,
-      title: input.title,
-      cardCount: cards.length,
-      summary: (report ?? "").split("\n").find((line) => line.trim()) ?? "",
-    };
   },
 };

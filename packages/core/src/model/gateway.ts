@@ -1,6 +1,6 @@
 import type { Clock } from "../clock.js";
 import { AppError } from "../errors/app-error.js";
-import type { Role } from "../tool/roles.js";
+import type { ModelTier } from "../tool/roles.js";
 import type { ModelAnswer, ModelPort, ModelRequest, StreamEvent } from "./port.js";
 import { calculateCost, type ModelPrice } from "./price.js";
 import { withRetry } from "./retry.js";
@@ -31,7 +31,7 @@ interface Waiter {
 
 export interface ModelGateway {
   run(
-    role: Role,
+    tier: ModelTier,
     req: Omit<ModelRequest, "connection" | "model">,
     opts: {
       runId: string;
@@ -44,7 +44,7 @@ export interface ModelGateway {
     },
   ): Promise<ModelAnswer>;
   session<T>(
-    role: Role,
+    tier: ModelTier,
     fn: (port: ModelPort) => Promise<T>,
     opts: { scope: string; signal?: AbortSignal },
   ): Promise<T>;
@@ -108,14 +108,14 @@ export function createModelGateway(
     });
   };
 
-  const resolveBinding = (role: string): RoleBinding => {
-    const direct = Object.hasOwn(config.roles, role) ? config.roles[role] : undefined;
+  const resolveBinding = (tier: string): RoleBinding => {
+    const direct = Object.hasOwn(config.roles, tier) ? config.roles[tier] : undefined;
     if (direct) return direct;
     if (config.requireExplicitBinding) {
-      throw new AppError("model.auth", `角色 ${role} 尚未配置模型连接`, { role });
+      throw new AppError("model.auth", `档位 ${tier} 尚未配置模型连接`, { tier });
     }
-    const writer = Object.hasOwn(config.roles, "writer") ? config.roles.writer : undefined;
-    if (writer) return writer;
+    const primary = Object.hasOwn(config.roles, "primary") ? config.roles.primary : undefined;
+    if (primary) return primary;
     return { connection: "default", model: "default" };
   };
 
@@ -166,7 +166,7 @@ export function createModelGateway(
                 temperature: req.temperature ?? binding.temperature,
                 sessionId: req.sessionId ?? opts.sessionId ?? opts.runId,
                 cacheRetention:
-                  req.cacheRetention ?? opts.cacheRetention ?? config.cacheRetention ?? "short",
+                  req.cacheRetention ?? opts.cacheRetention ?? config.cacheRetention ?? "long",
               },
               opts.signal,
               (event) => {

@@ -1,23 +1,21 @@
-import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { normalizePathKey } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import type { CommandInput, CommandResult, WorkbenchCommand } from "@zhizhang/workbench/contract";
 import type { WorkspaceRoots } from "../shared/views.js";
-import type { ProfileDirs } from "./commands-profiles.js";
-import type { WorkflowService } from "./workflow.js";
+import type { SkillDirs } from "./commands-skills.js";
 
 export interface CommandCtx {
   clock: Clock;
   locks: LockService;
   /** 把输入路径约束在写作文件夹内，返回规范化的绝对路径。 */
   inside(target: string): string;
+  /** 当前工作区是否处于只读模式（跳过 SQLite 写入）。 */
+  readonly?(): boolean;
   /** 可选的宿主导出沙箱目录（如 Web 模式的 stateRoot/exports）。 */
   exportDir?: string;
   roots(): WorkspaceRoots;
-  profiles: ProfileDirs;
-  workflow: Pick<WorkflowService, "startAndWait">;
+  skills: SkillDirs;
   log?(event: string, data: Record<string, unknown>): void;
 }
 
@@ -55,25 +53,4 @@ export function workDirName(title: string): string {
     throw new AppError("input.invalid", "书名不能使用系统保留名称", { field: "title" });
   }
   return name;
-}
-
-function isWithinDir(baseDir: string, target: string): boolean {
-  const rel = path.relative(normalizePathKey(baseDir), normalizePathKey(target));
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-export function assertOutPath(
-  outPath: string,
-  ext: string,
-  ctx?: Pick<CommandCtx, "inside" | "exportDir">,
-): string {
-  const resolved = path.resolve(outPath);
-  if (!path.isAbsolute(outPath) || path.extname(resolved).toLowerCase() !== `.${ext}`) {
-    throw new AppError("input.invalid", `导出路径须为 .${ext} 文件的绝对路径`, {
-      field: "outPath",
-    });
-  }
-  if (!ctx) return resolved;
-  if (ctx.exportDir && isWithinDir(ctx.exportDir, resolved)) return resolved;
-  return ctx.inside(resolved);
 }

@@ -1,5 +1,29 @@
 # 更新日志
 
+## 4.0.0
+
+### 破坏性代际升级：统一 PI Agent-Native 写作内核与 4 层 KV-Cache 缓存架构
+- **彻底告别硬编码流水线，全面转向单一 PI Agent 内核**（破坏性升级，磁盘格式升至 `zhizhang/4.0`，零旧版兼容包袱）：
+  - 彻底移除 `WorkflowService`、`StageRunner`、`RunStore`、`runStreamStore`、7 条 `workflow.*` IPC 通道与全部旧 `pipelines/` 目录，由统一 Lead Agent + 标准 `SKILL.md` + 5 类专家子代理（`researcher` / `reviewer` / `drafter` / `extractor` / `planner`）+ 正交原子工具集驱动全部创作流；
+  - 彻底将 6 角色模型绑定收口为 **2-Tier 架构**（`primary` 主模型 + 可选 `fast` 轻快模型，未配置自动回落 `primary`），并新增 `engine.collaborationMode` 双协作档位（`standard` 标准审慎 / `flow` 心流流畅）。
+- **4 层字节稳定 KV-Cache 前缀引擎与 Shared-Prefix Fan-Out**（`apps/desktop/src/session/{prefix-engine,turn-runner,subagent-runner,subagent-branch}.ts`）：
+  - Tier 0（字典序 `ToolSpec[]` + Lead Agent 宪法 + 模式规则 + Level-1 轻量 Skill 索引）与 Tier 1（会话首轮冻结的 `conversation.frozenAnchor`，中途永不原地修改）全程逐字节恒定；
+  - Tier 2 按需注入 `skill_load` 结果、子代理摘要与 `<workspace_delta>` 动态增量，Tier 3 聚焦当前焦点/选区/`@` 引用；默认启用 `cacheRetention: "long"`（1h 缓存），收尾轮严禁清空 `tools`（改以尾部文本指令收束），彻底杜绝缓存前缀失效；
+  - 多路线并行起稿采用 **Shared-Prefix Fan-Out**（分支 0 率先起跑预热缓存，其余分支复用完全一致的 `system + tools` 前缀并按需错峰并发），实时推送 `cache_stats` 遥测并展示 KV-Cache 命中率胶囊。
+- **标准 `SKILL.md` 三级渐进披露体系**（`@zhizhang/core/skills`、`packages/{fanqie,toutiao}/skills/`）：
+  - 将全部 `profiles/` 与 `stage-map.json` 迁移重构为行业标准 `SKILL.md` 目录结构：番茄内置 8 套技能（`write-chapter` / `review-chapter` / `revise-chapter` / `plan-book` / `plan-outline` / `extract-ledger` / `book-health` / `dissect-source`）与 3 套垂直风格包（`urban-fast` / `mystery-noir` / `ancient-female`），头条内置 4 套技能（`tt-plan` / `tt-write` / `tt-polish` / `tt-deliver`），并支持 `~/.zhizhang/skills/` 用户自定义技能、派生内置技能与在线编辑器；
+  - 单源命令契约收敛为 **50 条**（以 `skills.{list,get,save,fork,delete}` 替代旧 `profiles.*`，新增 `fanqie.plan.promote` 与 `fanqie.chapter.review`，移除 `library.dissect` 及 5 条冗余列表/直写导出命令）。
+- **正交原子工具集与沙箱裁决闭环**：
+  - 番茄收敛为 **10 个原子工具**（`work_read` / `chapter_read` / `bible_query` / `work_search` / `context_build` / `quality_gate` / `draft_stage` / `plan_stage` / `patch_propose` / `propose_mutation`）；头条收敛为 **7 个原子工具**（`tt_read` / `tt_search_ledger` / `tt_quality_gate` / `tt_plan_stage` / `tt_draft_stage` / `tt_patch_propose` / `tt_propose_mutation`）；全局装配 **4 个通用工具**（`skill_load` / `subagent_run` / `canvas_focus` / `session_checkpoint`）；
+  - 正式真源绝不静默写盘：正文起稿/修订落沙箱 `candidates/` 或 `drafts/`，全书规划落 `plan/proposals/`，全部高权变更统一经 `propose_mutation` / `tt_propose_mutation` 产出 **13 类内联 `ProposalCard`** 交由作者一键确认；本地只读 MCP Server 严格过滤写工具与 `hostOnly` 工具。
+- **PI 树状会话（Tree Session）与执行中实时纠偏（Mid-Stream Steering）**：
+  - 会话文件升级为 `zhizhang/4.0` 树状结构（`nodes` + `activeLeafId` + `branches`），支持任意消息节点一键分叉（`session.fork`）与分支切换探索不同剧情走向；
+  - 新增 `session.steer` 通道，在 Agent 执行多轮工具调用期间支持作者随时插入实时纠偏指令并在工具轮次之间无损注入。
+- **纸感极简 3.0 界面重塑（Paper-Minimal 3.0）**：
+  - 移除右栏旧「流水线 / 本章」标签页、顶部 SVG 仪表盘与复杂流水线配置表单，升级为 **380px 统一 Agent 指挥舱**：内置 `/` 斜杠技能面板、`@` 章节引用、KV-Cache 命中率胶囊、`SubagentTraceCard` 多分支进度追踪、`ArtifactCard` 沙箱产物一键对照跳转、`ProposalCard` 13 类确认卡与 Fork/Steer 交互；
+  - 将 `DraftCompare` 彻底解耦迁入 `features/canvas/` 直接读取本章沙箱候选稿多路线对照；左栏保持极简并在技法仓库新增「技能」标签页（`SkillsPanel`），命令面板（`Ctrl + K`）直达全部 `/` 技能；
+  - 全量通过 `npm run check`（`as=14`、`any=0`、`unused=0`、0 `[G-size]` 提示）、`npm run assets -- check`、`109/109` 单元测试与引擎集成测试、`5/5` Web E2E（含 axe-core）与 `6/6` Electron 桌面端 E2E（含 axe-core）。
+
 ## 3.4.0
 
 ### 体验精简、Agent 对话提案填表与工程架构全量加固

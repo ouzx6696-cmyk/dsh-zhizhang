@@ -11,8 +11,8 @@ import {
 } from "@zhizhang/workbench/contract";
 import type { WorkbenchCall } from "../shared/ipc.js";
 import { FANQIE_HANDLERS, LIBRARY_HANDLERS } from "./commands-fanqie.js";
-import { PROFILE_HANDLERS } from "./commands-profiles.js";
 import type { CommandCtx, CommandHandler } from "./commands-shared.js";
+import { SKILLS_HANDLERS } from "./commands-skills.js";
 import { TOUTIAO_HANDLERS } from "./commands-toutiao.js";
 
 export type { CommandCtx } from "./commands-shared.js";
@@ -20,7 +20,7 @@ export type { CommandCtx } from "./commands-shared.js";
 const HANDLERS: { [K in WorkbenchCommand]: CommandHandler<K> } = {
   ...FANQIE_HANDLERS,
   ...TOUTIAO_HANDLERS,
-  ...PROFILE_HANDLERS,
+  ...SKILLS_HANDLERS,
   ...LIBRARY_HANDLERS,
 };
 

@@ -44,7 +44,8 @@ const tokenCache = new Map<string, TokenizedDoc>();
 
 function getTokenizedDoc(doc: EarlyChapterDoc): TokenizedDoc {
   const body = doc.body ?? "";
-  const key = `${doc.chapter}:${doc.position}:${doc.revision ?? sha256(`${doc.summary}\0${body}`)}`;
+  const contentHash = sha256(`${doc.summary}\0${body}`);
+  const key = `${doc.chapter}:${doc.position}:${doc.revision ?? ""}:${contentHash}`;
   const cached = tokenCache.get(key);
   if (cached) {
     tokenCache.delete(key);

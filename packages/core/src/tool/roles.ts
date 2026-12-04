@@ -1,1 +1,5 @@
-export type Role = "assistant" | "writer" | "editor" | "planner" | "judge" | "extractor" | "local";
+export type ModelTier = "primary" | "fast";
+
+export type SubagentKind = "researcher" | "reviewer" | "drafter" | "extractor" | "planner";
+
+export type Role = "lead" | SubagentKind;

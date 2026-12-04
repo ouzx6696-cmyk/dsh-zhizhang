@@ -6,9 +6,10 @@ import { Button, Skeleton } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
 import type { Bible } from "@zhizhang/fanqie/bible";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
+import { switchView } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
-import { notifyError } from "../../format";
+import { useDesktop } from "../../state/store";
+import { notifyError, run } from "../../format";
 
 const C = DESKTOP_COPY;
 
@@ -37,11 +38,11 @@ export function FanqieSplitReference({ work }: { work: string }) {
       <header className="zz-split-ref__head">
         <h3>{C.split.fanqieTitle}</h3>
         <div className="zz-split-ref__links">
-          <Button size="sm" variant="ghost" onClick={() => desktopStore.set({ view: "bible" })}>
+          <Button size="sm" variant="ghost" onClick={() => run(() => switchView("bible"))}>
             <BookOpen size={13} aria-hidden="true" />
             {C.split.openBibleCenter}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => desktopStore.set({ view: "warehouse" })}>
+          <Button size="sm" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
             <Layers size={13} aria-hidden="true" />
             {C.split.openWarehouse}
           </Button>
@@ -140,7 +141,7 @@ export function ToutiaoSplitReference({
     >
       <header className="zz-split-ref__head">
         <h3>{C.split.toutiaoTitle}</h3>
-        <Button size="sm" variant="ghost" onClick={() => desktopStore.set({ view: "warehouse" })}>
+        <Button size="sm" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
           <Layers size={13} aria-hidden="true" />
           {C.split.openWarehouse}
         </Button>

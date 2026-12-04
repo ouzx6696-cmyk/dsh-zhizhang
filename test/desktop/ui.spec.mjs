@@ -6,46 +6,52 @@ import path from "node:path";
 import { fakeModel } from "./fake-model.mjs";
 
 /**
- * 桌面端四条核心旅程（串行共享一个应用实例，状态逐步累积）：
- * (a) 首启引导 → 写作文件夹 → 模型连接；(b) 番茄作品与章节；(c) 番茄章节流水线 → 对照 → 采纳；
- * (d) 头条文章 → 草稿 → 状态流转；另含写作助手发送与停止。
- * 模型是本地假服务；原生选目录对话框在主进程里打桩。
+ * V4.0 桌面端核心旅程（串行共享一个应用实例，状态逐步累积）：
+ * (a) 首启引导 → 写作文件夹 → 2-Tier 模型连接；
+ * (b) 番茄建书、新建章节、编辑保存、看板；
+ * (c) 统一 Agent 指挥舱：写章暂存（draft_stage）→ 产物卡一键对照 → 采纳落盘；
+ * (d) 统一 Agent 指挥舱：对话、停止、/技能面板与提案卡（propose_mutation）一键写入设定集；
+ * (e) 头条文章 → 草稿 → 状态流转；
+ * (f) 无障碍扫描（零 critical/serious 违规）。
  */
 
 const BODY = "雨落在旧码头的铁皮棚上，林川把手电压低，沿着湿滑的台阶往下走。".repeat(20);
 
 function answer(body, user) {
-  const tail = user.slice(-400);
-  if (tail.includes("<<<END>>>"))
-    return { text: `# 第二章 夜码头\n\n${BODY.repeat(4)}\n<<<END>>>` };
-  if (tail.includes('"scenes"')) {
-    return {
-      text: JSON.stringify({
-        scenes: [{ title: "码头", goal: "找人", conflict: "雨夜", hook: "来电" }],
-      }),
-    };
-  }
-  if (tail.includes('"score"'))
-    return {
-      text: JSON.stringify({ score: 88, strengths: ["氛围"], weaknesses: [], summary: "可用" }),
-    };
-  if (tail.includes('"winner"'))
-    return { text: JSON.stringify({ winner: "A", reason: "节奏更紧" }) };
-  if (tail.includes('"verdict"'))
-    return { text: JSON.stringify({ verdict: "pass", issues: [], summary: "可以交付" }) };
-  if (tail.includes('"issues"')) return { text: JSON.stringify({ issues: [] }) };
-  if (user.includes("E2E-PROPOSE")) {
-    const lastRole = body.messages?.at(-1)?.role;
+  const lastRole = body.messages?.at(-1)?.role;
+  if (user.includes("E2E-WRITE")) {
     if (lastRole !== "tool") {
       return {
         tool: {
-          name: "fanqie_propose_bible",
+          name: "draft_stage",
           input: {
-            entryType: "entity",
-            name: "沈砚",
-            entityKind: "character",
-            summary: "旧码头守夜人",
-            locked: ["绝不背叛林川"],
+            chapterId: "ch-001",
+            title: "夜码头重写",
+            body: `夜码头风急雨骤，铁皮棚顶发出沉闷的回响。\n\n${BODY}`,
+            routeIndex: 0,
+            routeLabel: "快爽强压",
+          },
+        },
+      };
+    }
+    return { text: "已将「夜码头重写」暂存至候选区，请打开双稿纸对照采纳。" };
+  }
+  if (user.includes("E2E-PROPOSE")) {
+    if (lastRole !== "tool") {
+      return {
+        tool: {
+          name: "propose_mutation",
+          input: {
+            kind: "bible.upsert",
+            bibleEntries: [
+              {
+                entryType: "entity",
+                name: "沈砚",
+                entityKind: "character",
+                summary: "旧码头守夜人",
+                locked: ["绝不背叛林川"],
+              },
+            ],
           },
         },
       };
@@ -95,7 +101,7 @@ test.afterEach(async ({}, info) => {
   expect(pageErrors.splice(0)).toEqual([]);
 });
 
-test("(a) 首启引导：选写作文件夹、连接模型", async () => {
+test("(a) 首启引导：选写作文件夹、连接 2-Tier 主模型", async () => {
   await expect(tid("onboarding")).toBeVisible();
   await expect(tid("onboarding-workspace-path")).toHaveAttribute("data-configured", "false");
   await tid("onboarding-choose-workspace").click();
@@ -107,7 +113,7 @@ test("(a) 首启引导：选写作文件夹、连接模型", async () => {
   await tid("connection-api").selectOption("openai-completions");
   await tid("connection-base-url").fill(model.url);
   await tid("connection-keyless").check();
-  await tid("connection-model").fill("fake-writer");
+  await tid("connection-model").fill("fake-primary");
   await tid("connection-test").click();
   await expect(tid("connection-result")).toHaveAttribute("data-ok", "true");
   await tid("connection-save").click();
@@ -150,46 +156,49 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
 
   await tid("view-board").click();
   await expect(tid("board")).toBeVisible();
-  // 看板默认是卷-幕-章“树”视图；章节行在“表格”视图里。
   await tid("board-mode-table").click();
   await expect(tid("board-row")).toHaveCount(1);
   await tid("view-writing").click();
 });
 
-test("(c) 番茄：章节流水线 → 阶段进度 → 对照 → 采纳", async () => {
-  await tid("chapter-start-pipeline").click();
-  await expect(tid("workflow-panel")).toBeVisible();
-  await tid("workflow-start").click();
-  const run = tid("workflow-run").first();
-  await expect(run).toHaveAttribute("data-state", "awaiting-author", { timeout: 30_000 });
-  await expect(tid("workflow-stage").first()).toBeVisible();
-  await tid("workflow-compare").click();
-  await expect(tid("compare-candidate")).toContainText("夜码头");
-  await tid("workflow-adopt").click();
-  const confirm = tid("confirm-ok");
-  if (await confirm.isVisible().catch(() => false)) await confirm.click();
-  await expect(run).not.toHaveAttribute("data-state", "awaiting-author", { timeout: 15_000 });
-  // 采纳后候选稿才进入正文（流水线只交候选稿，正文由作者决定）。
+test("(c) V4.0 Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳落盘", async () => {
+  await expect(tid("agent-panel")).toBeVisible();
+  await tid("agent-input").fill("E2E-WRITE 请帮我重写第一章");
+  await tid("agent-send").click();
+
+  const artifact = tid("agent-artifact").first();
+  await expect(artifact).toBeVisible({ timeout: 20_000 });
+  await expect(artifact).toContainText("夜码头重写");
+
+  await tid("agent-artifact-open").first().click();
+  await expect(tid("canvas-compare-view")).toBeVisible({ timeout: 10_000 });
+  await expect(tid("compare-candidate")).toContainText("夜码头风急雨骤");
+
+  await tid("compare-adopt").click();
+  await expect(tid("canvas-compare-view")).toHaveCount(0, { timeout: 10_000 });
+
+  // 采纳后候选稿正式写入章节正文，且 KV-Cache 遥测胶囊已展示
+  await expect(tid("chapter-body")).toContainText("夜码头风急雨骤");
+  await expect(tid("agent-cache-pill")).toBeVisible();
   const works = await readdir(path.join(root, "长篇"));
   const chapters = path.join(root, "长篇", works[0], "chapters");
   const files = await readdir(chapters);
   const bodies = await Promise.all(files.map((f) => readFile(path.join(chapters, f), "utf8")));
-  expect(bodies.some((b) => b.includes("夜码头"))).toBe(true);
-
-  // 连续性真源对作者统一叫“设定集”（网文通用说法），界面里不再出现旧称。
-  await tid("dock-tab-chapter").click();
-  await expect(tid("bible-pane")).toContainText("设定集");
-  await expect(tid("right-dock")).not.toContainText("圣经");
+  expect(bodies.some((b) => b.includes("夜码头风急雨骤"))).toBe(true);
 });
 
-test("写作助手：发送、流式回复、停止与提案卡一键写入", async () => {
-  await tid("dock-tab-assistant").click();
+test("(d) 统一 Agent 指挥舱：对话、停止、/技能面板与提案卡一键写入设定集", async () => {
   await expect(tid("agent-panel")).toBeVisible();
   await tid("agent-input").fill("请读一下当前作品");
   await tid("agent-send").click();
   await expect(tid("agent-message").filter({ hasText: "已读完当前作品" })).toBeVisible({
     timeout: 15_000,
   });
+
+  // 触发 / 技能选择面板后清空
+  await tid("agent-input").fill("/");
+  await expect(tid("agent-slash-popover")).toBeVisible();
+  await tid("agent-input").fill("");
 
   await tid("agent-input").fill("E2E-HOLD 慢慢想");
   await tid("agent-send").click();
@@ -213,7 +222,7 @@ test("写作助手：发送、流式回复、停止与提案卡一键写入", as
   expect(entitiesRaw).toContain("沈砚");
 });
 
-test("(d) 头条：新建文章、编辑草稿、状态流转", async () => {
+test("(e) 头条：新建文章、编辑草稿、状态流转", async () => {
   await tid("target-switch").click();
   await page.getByTestId("target-menu").getByRole("menuitem", { name: "新建头条" }).click();
   await expect(tid("new-article-dialog")).toBeVisible();
@@ -238,7 +247,7 @@ test("(d) 头条：新建文章、编辑草稿、状态流转", async () => {
   await expect(tid("article-status")).not.toHaveText(before);
 });
 
-test("(e) 无障碍检查：主工作区无 critical/serious 违规", async () => {
+test("(f) 无障碍检查：主工作区无 critical/serious 违规", async () => {
   const results = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
   const severe = results.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious",

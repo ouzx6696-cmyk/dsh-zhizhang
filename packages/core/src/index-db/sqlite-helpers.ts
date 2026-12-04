@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import { AppError } from "../errors/app-error.js";
 import { normalizePathKey } from "../fs/sandbox.js";
 
 export type SqlRow = Record<string, SQLOutputValue>;
@@ -124,5 +125,5 @@ export function withIndexDb<T>(
       }
     }
   }
-  return fn(openAndPrepare(dbPath, initSql, schemaVersion));
+  throw new AppError("storage.io", `索引数据库在重试后仍无法打开：${dbPath}`, { dbPath });
 }

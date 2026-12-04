@@ -7,13 +7,4 @@ export {
   type ChapterIndexRow,
   type ParsedChapterIndexInput,
 } from "./workspace-index.js";
-export {
-  deleteRunMeta,
-  syncAllRunsAndFindRunning,
-  syncRunsInDir,
-  syncSessionsInDir,
-  upsertRunMeta,
-  upsertSessionMeta,
-  type IndexedRunMeta,
-  type IndexedSessionMeta,
-} from "./state-index.js";
+export { syncSessionsInDir, upsertSessionMeta, type IndexedSessionMeta } from "./state-index.js";

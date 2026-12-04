@@ -23,12 +23,12 @@ import {
   type ChapterDocument,
 } from "../domain/chapter.js";
 import type { ChapterStatus } from "../domain/status.js";
-import { parsePlainDraft } from "../pipelines/chapter/rules.js";
+import { parsePlainDraft } from "../domain/draft-rules.js";
 import {
   DerivedFromSchema,
   ReviewResultSchema,
   type DerivedFrom,
-} from "../pipelines/chapter/schemas.js";
+} from "../domain/draft-schemas.js";
 import {
   DerivedFromMetaSchema,
   reconcileDownstreamCandidates,
@@ -62,7 +62,7 @@ const CandidateReview = obj(
     bodyHash: str(),
     editorPass: bool,
     editorRejections: int({ min: 0 }),
-    review: ReviewResultSchema,
+    review: opt(ReviewResultSchema),
     derivedFrom: opt(DerivedFromSchema),
     mode: opt(lit("revise", "deai", "polish")),
     reviewPerformed: opt(bool),
@@ -214,6 +214,7 @@ export async function acceptCandidate(
     }
     const isFormalReview = Boolean(
       reviewed &&
+      reviewed.review &&
       input.mode !== "append" &&
       reviewed.reviewPerformed !== false &&
       reviewed.mode !== "deai" &&
@@ -248,14 +249,15 @@ export async function acceptCandidate(
         scenes: prev?.meta.scenes,
         editorPass: review?.editorPass ?? false,
         editorRejections: review?.editorRejections,
-        review: review
-          ? {
-              round: review.editorRejections + 1,
-              verdict: review.review.verdict,
-              quotes: review.review.issues.map((issue) => issue.quote),
-              at: systemClock.iso(),
-            }
-          : undefined,
+        review:
+          review && review.review
+            ? {
+                round: review.editorRejections + 1,
+                verdict: review.review.verdict,
+                quotes: review.review.issues.map((issue) => issue.quote),
+                at: systemClock.iso(),
+              }
+            : undefined,
       },
       body: nextBody,
     };

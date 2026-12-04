@@ -59,8 +59,11 @@ export function parseChapterForIndex(id: string, raw: string): ParsedChapterInde
   return { ...chapterDocToRow(doc, id), body: doc.body };
 }
 
-export async function listChapters(workPath: string): Promise<ChapterRowView[]> {
-  const indexed = await syncChapterIndex(workPath, parseChapterForIndex);
+export async function listChapters(
+  workPath: string,
+  options?: { readonly?: boolean },
+): Promise<ChapterRowView[]> {
+  const indexed = await syncChapterIndex(workPath, parseChapterForIndex, options);
   return indexed.map((row) => ({
     id: row.id,
     title: row.title,

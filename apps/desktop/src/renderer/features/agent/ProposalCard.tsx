@@ -3,193 +3,73 @@ import { ArrowRight, Check, FileCheck2, X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
-import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
-import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
-import { notifyError } from "../../format";
+import { switchView } from "../../state/controller";
+import { scopeKey, useDesktop } from "../../state/store";
+import { notifyError, run } from "../../format";
+import { applyProposal, readString } from "./proposal-apply";
 
 type ProposalStatus = "pending" | "applied" | "dismissed";
 
-const STORAGE_PREFIX = "zz.proposal.state.";
+const STORAGE_KEY = "zz.proposal.decisions.v1";
+const MAX_STORED_DECISIONS = 200;
 
-function readStatus(id: string): ProposalStatus {
+function readDecisionMap(): Record<string, ProposalStatus> {
   try {
-    const val = globalThis.sessionStorage?.getItem(STORAGE_PREFIX + id);
-    if (val === "applied" || val === "dismissed") return val;
-  } catch {
-    // 忽略受限存储环境
-  }
-  return "pending";
-}
-
-function writeStatus(id: string, status: ProposalStatus): void {
-  try {
-    globalThis.sessionStorage?.setItem(STORAGE_PREFIX + id, status);
-  } catch {
-    // 忽略受限存储环境
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-const BIBLE_OP_TYPES = new Set([
-  "entity.upsert",
-  "state.add",
-  "thread.upsert",
-  "knowledge.set",
-  "chapter.record",
-  "rollup.upsert",
-]);
-
-function isBibleOp(value: unknown): value is BibleOp {
-  if (!isRecord(value)) return false;
-  return typeof value.type === "string" && BIBLE_OP_TYPES.has(value.type);
-}
-
-function isProvenance(value: unknown): value is Provenance {
-  if (!isRecord(value)) return false;
-  return (
-    (value.source === "plan" || value.source === "ledger" || value.source === "author") &&
-    typeof value.at === "string" &&
-    value.at.length > 0
-  );
-}
-
-function readString(obj: Record<string, unknown>, key: string): string {
-  const val = obj[key];
-  return typeof val === "string" ? val : "";
-}
-
-function readNumber(obj: Record<string, unknown>, key: string): number | undefined {
-  const val = obj[key];
-  return typeof val === "number" && Number.isFinite(val) ? val : undefined;
-}
-
-async function applyProposal(target: Target, proposal: ActionProposal): Promise<void> {
-  const payload = proposal.payload;
-  if (proposal.kind === "fanqie.bible") {
-    const ops: BibleOp[] = Array.isArray(payload.ops) ? payload.ops.filter(isBibleOp) : [];
-    const from: Provenance = isProvenance(payload.from)
-      ? payload.from
-      : { source: "author", at: new Date().toISOString() };
-    const proposed = await desktop.workbench("fanqie.bible.propose", {
-      work: target.path,
-      ops,
-      from,
-    });
-    if (proposed.items.length > 0) {
-      await desktop.workbench("fanqie.bible.decideMany", {
-        work: target.path,
-        ids: proposed.items.map((item) => item.id),
-        decision: "accept",
-      });
+    const raw =
+      globalThis.localStorage?.getItem(STORAGE_KEY) ??
+      globalThis.sessionStorage?.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const out: Record<string, ProposalStatus> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === "applied" || v === "dismissed") out[k] = v;
     }
-    return;
-  }
-
-  if (proposal.kind === "fanqie.outline") {
-    const raw = isRecord(payload.outline) ? payload.outline : {};
-    const position = readNumber(raw, "position");
-    const title = readString(raw, "title");
-    const synopsis = readString(raw, "synopsis");
-    const conflict = readString(raw, "conflict");
-    const hook = readString(raw, "hook");
-    if (!position || !title) return;
-    const currentPlan = await desktop.workbench("fanqie.plan.get", { work: target.path });
-    const nextItem = {
-      position,
-      ...(readNumber(raw, "volume") !== undefined ? { volume: readNumber(raw, "volume") } : {}),
-      ...(readString(raw, "actId") ? { actId: readString(raw, "actId") } : {}),
-      title,
-      synopsis,
-      conflict,
-      hook,
-      ...(readString(raw, "emotionBeat") ? { emotionBeat: readString(raw, "emotionBeat") } : {}),
-    };
-    const merged = [...currentPlan.outlines.filter((o) => o.position !== position), nextItem].sort(
-      (a, b) => a.position - b.position,
-    );
-    await desktop.workbench("fanqie.plan.save", {
-      work: target.path,
-      outlines: merged,
-    });
-    return;
-  }
-
-  if (proposal.kind === "fanqie.chapter") {
-    const chapter = readString(payload, "chapter");
-    const title = readString(payload, "title");
-    if (!chapter) return;
-    await desktop.workbench("fanqie.chapter.save", {
-      work: target.path,
-      chapter,
-      base: "",
-      body: "",
-      title: title || undefined,
-    });
-    desktopStore.set({ view: "writing", jumpChapterId: chapter });
-    return;
-  }
-
-  if (proposal.kind === "fanqie.work.settings") {
-    const gradeRaw = readString(payload, "grade");
-    const scaleRaw = readString(payload, "scale");
-    const tagsRaw = Array.isArray(payload.tags)
-      ? payload.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
-      : undefined;
-    await desktop.workbench("fanqie.work.settings", {
-      work: target.path,
-      ...(readNumber(payload, "targetWords") !== undefined
-        ? { targetWords: readNumber(payload, "targetWords") }
-        : {}),
-      ...(readNumber(payload, "dailyTargetChars") !== undefined
-        ? { dailyTargetChars: readNumber(payload, "dailyTargetChars") }
-        : {}),
-      ...(readNumber(payload, "targetTotalWords") !== undefined
-        ? { targetTotalWords: readNumber(payload, "targetTotalWords") }
-        : {}),
-      ...(gradeRaw === "economy" || gradeRaw === "standard" || gradeRaw === "premium"
-        ? { grade: gradeRaw }
-        : {}),
-      ...(scaleRaw === "short" || scaleRaw === "medium" || scaleRaw === "long"
-        ? { scale: scaleRaw }
-        : {}),
-      ...(typeof payload.synopsis === "string" ? { synopsis: payload.synopsis } : {}),
-      ...(tagsRaw ? { tags: tagsRaw } : {}),
-    });
-    return;
-  }
-
-  if (proposal.kind === "toutiao.source") {
-    const sourceId = readString(payload, "sourceId");
-    const content = readString(payload, "content");
-    const kindRaw = readString(payload, "kind");
-    const kind = kindRaw === "file" || kindRaw === "classic" ? kindRaw : "paste";
-    if (!sourceId || !content) return;
-    await desktop.workbench("toutiao.source.register", {
-      articleDir: target.path,
-      sourceId,
-      kind,
-      content,
-    });
+    return out;
+  } catch {
+    return {};
   }
 }
 
-/** 对话内联提案确认卡：展示 Agent 整理好的结构化表单内容，作者一键确认写入或取消。 */
+function decisionKey(target: Target, id: string): string {
+  return `${scopeKey(target)}:${id}`;
+}
+
+function readStatus(target: Target, id: string): ProposalStatus {
+  const map = readDecisionMap();
+  return map[decisionKey(target, id)] ?? "pending";
+}
+
+function writeStatus(target: Target, id: string, status: ProposalStatus): void {
+  try {
+    const map = readDecisionMap();
+    const key = decisionKey(target, id);
+    delete map[key];
+    map[key] = status;
+    const keys = Object.keys(map);
+    if (keys.length > MAX_STORED_DECISIONS) {
+      for (const drop of keys.slice(0, keys.length - MAX_STORED_DECISIONS)) delete map[drop];
+    }
+    const serialized = JSON.stringify(map);
+    globalThis.localStorage?.setItem(STORAGE_KEY, serialized);
+  } catch {
+    // 忽略受限存储环境
+  }
+}
+
+/** 对话内联提案确认卡：支持全 13 类结构化落盘提案，作者一键确认写入或取消并持久记录决定。 */
 export function ProposalCard({ target, proposal }: { target: Target; proposal: ActionProposal }) {
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
-  const [status, setStatus] = useState<ProposalStatus>(() => readStatus(proposal.id));
+  const [status, setStatus] = useState<ProposalStatus>(() => readStatus(target, proposal.id));
   const [busy, setBusy] = useState(false);
 
   const onConfirm = async () => {
     setBusy(true);
     try {
       await applyProposal(target, proposal);
-      writeStatus(proposal.id, "applied");
+      writeStatus(target, proposal.id, "applied");
       setStatus("applied");
       notify({ tone: "success", text: C.proposal.appliedToast });
     } catch (error) {
@@ -200,27 +80,36 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
   };
 
   const onDismiss = () => {
-    writeStatus(proposal.id, "dismissed");
+    writeStatus(target, proposal.id, "dismissed");
     setStatus("dismissed");
   };
 
   const openAfterApply = () => {
     if (proposal.kind === "fanqie.bible") {
-      desktopStore.set({ view: "bible" });
-    } else if (proposal.kind === "fanqie.outline") {
-      desktopStore.set({ view: "board" });
-    } else if (proposal.kind === "fanqie.chapter") {
-      const chapter = readString(proposal.payload, "chapter");
-      desktopStore.set({ view: "writing", ...(chapter ? { jumpChapterId: chapter } : {}) });
+      run(() => switchView("bible"));
+    } else if (proposal.kind === "fanqie.outline" || proposal.kind === "fanqie.plan.promote") {
+      run(() => switchView("board"));
+    } else if (
+      proposal.kind === "fanqie.chapter" ||
+      proposal.kind === "fanqie.chapter.review" ||
+      proposal.kind === "fanqie.chapter.finalize"
+    ) {
+      const chapter =
+        readString(proposal.payload, "chapter") || readString(proposal.payload, "chapterId");
+      run(() => switchView("writing", chapter ? { jumpChapterId: chapter } : undefined));
+    } else if (proposal.kind === "fanqie.library.bind" || proposal.kind === "fanqie.library.save") {
+      run(() => switchView("warehouse"));
     }
   };
 
   const viewLinkLabel =
     proposal.kind === "fanqie.bible"
       ? C.proposal.openBible
-      : proposal.kind === "fanqie.outline"
+      : proposal.kind === "fanqie.outline" || proposal.kind === "fanqie.plan.promote"
         ? C.proposal.openBoard
-        : proposal.kind === "fanqie.chapter"
+        : proposal.kind === "fanqie.chapter" ||
+            proposal.kind === "fanqie.chapter.review" ||
+            proposal.kind === "fanqie.chapter.finalize"
           ? C.proposal.openChapter
           : "";
 

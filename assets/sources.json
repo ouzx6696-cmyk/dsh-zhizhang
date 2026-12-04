@@ -1,55 +1,27 @@
 {
-  "schemaVersion": 3,
-  "note": "织章内置写作方法资产来源登记（纯 profiles 单一真源）。修改后请运行 npm run assets -- manifest，并用 npm run assets -- check 校验。",
+  "schemaVersion": 4,
+  "note": "织章 V4.0 内置写作技能包来源登记（标准 SKILL.md 单一真源）。修改后请运行 npm run assets -- manifest，并用 npm run assets -- check 校验。",
   "sources": [
     {
-      "id": "toutiao-default-profile",
-      "title": "今日头条默认方法方案（含 stage-map.json 阶段映射与垂类语料）",
+      "id": "fanqie-skills",
+      "title": "番茄长篇标准技能包（8 项核心 SKILL.md + 参考切片 + 3 套垂直风格包）",
+      "mode": "fanqie",
+      "kind": "skills",
+      "dest": "packages/fanqie/skills",
+      "tool": "skill_load"
+    },
+    {
+      "id": "toutiao-skills",
+      "title": "今日头条图文标准技能包（4 项核心 SKILL.md + 赛道参考与 16 垂类语料）",
       "mode": "toutiao",
-      "kind": "profile",
-      "dest": "packages/toutiao/profiles/default",
-      "tool": "toutiao_read_method"
-    },
-    {
-      "id": "fanqie-default-profile",
-      "title": "番茄长篇默认方法方案（含 stage-map.json 阶段映射与节奏路由）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "dest": "packages/fanqie/profiles/default",
-      "tool": "fanqie_read_method"
-    },
-    {
-      "id": "fanqie-urban-fast-profile",
-      "title": "番茄·都市快爽风格包（继承默认方案并叠加高密度爽点与移动端短段）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "dest": "packages/fanqie/profiles/urban-fast",
-      "tool": "fanqie_read_method"
-    },
-    {
-      "id": "fanqie-mystery-noir-profile",
-      "title": "番茄·悬疑诡秘风格包（继承默认方案并叠加公平线索与冷峻压迫句面）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "dest": "packages/fanqie/profiles/mystery-noir",
-      "tool": "fanqie_read_method"
-    },
-    {
-      "id": "fanqie-ancient-female-profile",
-      "title": "番茄·古言大女主风格包（继承默认方案并叠加礼法博弈与阶层声线）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "dest": "packages/fanqie/profiles/ancient-female",
-      "tool": "fanqie_read_method"
+      "kind": "skills",
+      "dest": "packages/toutiao/skills",
+      "tool": "skill_load"
     }
   ],
   "user": {
-    "note": "作者自定义方法方案放在状态目录 profiles/<mode>/<id>/，运行时覆盖内置默认方案，不进入仓库清单。",
+    "note": "作者自定义技能包放在状态目录 ~/.zhizhang/skills/（支持标准 SKILL.md 目录即插即用），不进入仓库清单。",
     "prefix": "user:",
-    "exts": [
-      ".md",
-      ".txt",
-      ".json"
-    ]
+    "exts": [".md"]
   }
 }

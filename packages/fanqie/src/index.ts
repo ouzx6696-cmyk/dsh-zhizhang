@@ -1,31 +1,81 @@
-import type { ModeModule, PipelineDefinition } from "@zhizhang/core/pipeline";
-import { bookPipeline } from "./pipelines/book/index.js";
-import { chapterPipeline } from "./pipelines/chapter/index.js";
-import { previewChapterContext, type ContextPreviewResult } from "./pipelines/chapter/prepare.js";
-import type { WritingBrief } from "./pipelines/chapter/schemas.js";
-import {
-  auditTechniqueCards,
-  dissectPipeline,
-  scanSourceChapters,
-  stratifiedSampleSource,
-  verifyQuoteAgainstSource,
-} from "./pipelines/dissect/index.js";
-import { healthPipeline } from "./pipelines/health/index.js";
-import { ledgerPipeline } from "./pipelines/ledger/index.js";
-import { mergeChapterOutlines, outlinePipeline } from "./pipelines/outline/index.js";
-import { reviewPipeline } from "./pipelines/review/index.js";
-import { revisePipeline } from "./pipelines/revise/index.js";
-import { fanqieAssistantTools } from "./tools/assistant.js";
+import path from "node:path";
+import type { ModeAgentSpec, ModeTarget, WorkspaceDeltaSnapshot } from "@zhizhang/core/agent";
+import { systemClock } from "@zhizhang/core/clock";
+import { readJson, sha256 } from "@zhizhang/core/fs";
+import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { createBibleStore } from "./bible/store.js";
+import { listChapters } from "./commands/chapter.js";
 import { getWork } from "./commands/work.js";
+import { BookCardFileSchema, BookFoundationSchema } from "./domain/plan-schemas.js";
+import { inferPaceFromGenre, PACE_LABELS } from "./domain/pace.js";
+import { fanqieSubagentConfigs } from "./subagents.js";
+import { fanqieTools } from "./tools/index.js";
 
-const FANQIE_ASSISTANT_RULES = [
-  "当前模式：番茄长篇。连续性的唯一真源是设定集；判断人物状态、伏笔、知情关系时先查设定集视图（fanqie_bible_view / fanqie_bible_audit / fanqie_trace_entity）。",
-  '全书立项/分卷/章纲用 fanqie_start_book；写新章用 fanqie_start_chapter（默认单轨快写；关键章传 golden: "true" 生成 2–3 套差异化路线；附带 brief.agreedBeats 可直奔起稿）；改已有章节用 fanqie_start_revise；独立审读用 fanqie_start_review；定稿后抽取账本增量用 fanqie_start_ledger；全书体检用 fanqie_start_health。',
-  "结构化交接与界面协同：敲定节拍/保底句后写入 fanqie_start_chapter 的 brief 或调用 fanqie_prefill_brief 预填任务单；局部小改可用 fanqie_suggest_patch 弹出片段改写建议条；查看对照用 fanqie_open_compare。",
-  "查写作方法用 fanqie_read_method（支持简称 draft/review/revise/beats/concept/structure/outline/ledger/health）；对比候选稿变化用 fanqie_diff_candidate；透视章节上下文预算用 fanqie_preview_context；查参考卡与个人风格偏好用 fanqie_list_library_cards、fanqie_search_techniques 与 fanqie_read_learning。",
-  "替作者填表时优先用提案工具：新增/更新人物、物品、势力、规则、伏笔或状态用 fanqie_propose_bible；新增/修改章纲用 fanqie_propose_outline；新建章节用 fanqie_propose_chapter；调整作品目标字数/档位/标签用 fanqie_propose_work_settings。信息不足时先用 1–2 个简短问题向作者确认，信息齐备后直接生成提案卡。",
-  "定稿与采纳候选只能由作者在界面上完成。",
+const FANQIE_SYSTEM_RULES = [
+  "当前模式：番茄长篇小说。设定集是连续性的唯一真源；涉及人物状态、知情边界、伏笔与时间线时先调 bible_query 或 work_search。",
+  "按需加载技能：写章前调 skill_load('write-chapter')；审读调 skill_load('review-chapter')；修稿/去AI腔调 skill_load('revise-chapter')；立项/滚动章纲调 skill_load('plan-book' / 'plan-outline')；定稿记账调 skill_load('extract-ledger')；全书体检调 skill_load('book-health')；拆书调 skill_load('dissect-source')。",
+  "写→检→独立审闭环：写章时先用 context_build 装精准上下文，正文通过 draft_stage 写入候选暂存区并核验 quality_gate；关键章多路线用 subagent_run(kind: 'drafter', sharedContext, branches) 共享前缀并行起稿；客观挑刺派 subagent_run(kind: 'reviewer')；海量检索/体检派 researcher；定稿抽取派 extractor。",
+  "暂存沙箱与作者裁决边界：你可以在 candidates/ 与 plan/proposals/ 自由迭代草稿并自检，局部小改用 patch_propose 推原地红删绿增 Diff；但正式设定集写入、章纲变更、建章、作品设置、规划晋升、定稿与合章必须经 propose_mutation 生成提案确认卡由作者一键拍板。",
 ] as const;
+
+async function buildFanqieWorkAnchor(target: ModeTarget, lock?: LockService): Promise<string> {
+  const effectiveLock = lock ?? createLockService(systemClock);
+  const [meta, card, foundation, bible] = await Promise.all([
+    getWork(target.path).catch(() => undefined),
+    readJson(path.join(target.path, "plan", "card.json"), BookCardFileSchema).catch(
+      () => undefined,
+    ),
+    readJson(path.join(target.path, "plan", "foundation.json"), BookFoundationSchema).catch(
+      () => undefined,
+    ),
+    createBibleStore(effectiveLock, systemClock)
+      .read(target.path)
+      .catch(() => undefined),
+  ]);
+  const pace = card?.pace ?? inferPaceFromGenre(card?.genre);
+  const lines: string[] = [];
+  if (meta?.title) lines.push(`作品：《${meta.title}》`);
+  lines.push(
+    `题材与节奏：${card?.genre ?? "长篇网文"}（${PACE_LABELS[pace]}档｜风格包：${meta?.profile ?? "default"}）`,
+  );
+  const promise = card?.readerPromise?.trim() || card?.hook?.trim();
+  if (promise) lines.push(`核心看点与承诺：${promise.slice(0, 180)}`);
+  if (foundation?.coreConflict?.trim()) {
+    lines.push(`主线冲突：${foundation.coreConflict.trim().slice(0, 180)}`);
+  }
+  const locks = (foundation?.locks ?? []).filter(Boolean).slice(0, 6);
+  if (locks.length > 0) lines.push(`全书不可违背铁律：${locks.join("；")}`);
+  if (bible?.style.contract?.trim()) {
+    lines.push(`叙事文风契约：${bible.style.contract.trim().slice(0, 200)}`);
+  }
+  return lines.join("\n");
+}
+
+async function buildFanqieDeltaSnapshot(
+  target: ModeTarget,
+  lock?: LockService,
+  options?: { readonly?: boolean },
+): Promise<WorkspaceDeltaSnapshot> {
+  const effectiveLock = lock ?? createLockService(systemClock);
+  const [meta, bible, chapters] = await Promise.all([
+    getWork(target.path).catch(() => undefined),
+    createBibleStore(effectiveLock, systemClock)
+      .read(target.path)
+      .catch(() => undefined),
+    listChapters(target.path, options).catch(() => []),
+  ]);
+  const rules = (bible?.style.rules ?? []).slice(0, 6).map((r) => `${r.condition}→${r.change}`);
+  const summary = [
+    `当前章节总数：${chapters.length}（已定稿 ${chapters.filter((c) => c.status === "final").length}）`,
+    `设定集实体 ${bible?.entities.length ?? 0} 条、伏笔 ${bible?.threads.length ?? 0} 条、待决 ${bible?.pending.length ?? 0} 条`,
+    meta?.settings.targetWords ? `每章目标字数：${meta.settings.targetWords}` : "",
+    meta?.profile ? `当前风格包：${meta.profile}` : "",
+    rules.length > 0 ? `生效个人风格规则：${rules.join("；")}` : "",
+  ]
+    .filter(Boolean)
+    .join("；");
+  return { hash: sha256(summary), text: summary };
+}
 
 export * from "./domain/index.js";
 export * from "./bible/index.js";
@@ -43,54 +93,21 @@ export type {
   MergeChaptersInput,
   MergeChaptersResult,
   PreviewLegacyWorkResult,
+  StagedCandidateResult,
   StaleDownstreamCandidate,
   WorkSummary,
 } from "./commands/index.js";
+export { fanqieSubagentConfigs } from "./subagents.js";
+export { fanqieTools } from "./tools/index.js";
 
-export {
-  auditTechniqueCards,
-  bookPipeline,
-  chapterPipeline,
-  dissectPipeline,
-  healthPipeline,
-  ledgerPipeline,
-  mergeChapterOutlines,
-  outlinePipeline,
-  previewChapterContext,
-  reviewPipeline,
-  revisePipeline,
-  scanSourceChapters,
-  stratifiedSampleSource,
-  verifyQuoteAgainstSource,
-  type ContextPreviewResult,
-  type WritingBrief,
-};
-
-function widen<Req, Res, S extends Record<string, unknown>>(
-  pipeline: PipelineDefinition<Req, Res, S>,
-): PipelineDefinition<unknown, unknown> {
-  return pipeline as PipelineDefinition<unknown, unknown>;
-}
-
-export const fanqieModule: ModeModule<"fanqie"> = {
+export const fanqieModule: ModeAgentSpec<"fanqie"> = {
   mode: "fanqie",
-  pipelines: {
-    "fanqie.book": widen(bookPipeline),
-    "fanqie.outline": widen(outlinePipeline),
-    "fanqie.chapter": widen(chapterPipeline),
-    "fanqie.review": widen(reviewPipeline),
-    "fanqie.revise": widen(revisePipeline),
-    "fanqie.ledger": widen(ledgerPipeline),
-    "fanqie.health": widen(healthPipeline),
-    "library.dissect": widen(dissectPipeline),
-  },
-  tools: (role, target) => fanqieAssistantTools(role, target),
-  profiles: {
-    mode: "fanqie",
-    defaultId: "default",
-  },
-  assistantPromptRules: FANQIE_ASSISTANT_RULES,
-  async resolveProfileId(target) {
+  tools: (role, target) => fanqieTools(role, target),
+  subagents: () => fanqieSubagentConfigs(),
+  systemRules: FANQIE_SYSTEM_RULES,
+  buildWorkAnchor: buildFanqieWorkAnchor,
+  buildDeltaSnapshot: buildFanqieDeltaSnapshot,
+  async resolveStylePack(target) {
     const meta = await getWork(target.path).catch(() => undefined);
     return meta?.profile;
   },

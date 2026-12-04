@@ -1,27 +1,28 @@
 /**
  * 番茄长篇本地只读 MCP Server（零外部依赖、JSON-RPC 2.0 over stdio）。
- * 暴露只读检索/阅读/设定集/技法工具与 `zhizhang://work/*` 只读资源；严禁任何写盘或发起流水线操作。
+ * 暴露只读原子工具与 `zhizhang://work/*` 只读资源；严格过滤 hostOnly 与写工具。
  */
 import path from "node:path";
 import readline from "node:readline";
 import { systemClock } from "@zhizhang/core/clock";
+import { AppError } from "@zhizhang/core/errors";
 import { createLockService } from "@zhizhang/core/lock";
-import type { ProfileRoots } from "@zhizhang/core/methods";
 import { isRecord } from "@zhizhang/core/schema";
+import type { SkillRoots } from "@zhizhang/core/skills";
 import type { ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import { APP_VERSION } from "@zhizhang/core/version";
 import { createBibleStore } from "../bible/store.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
 import { readWorkPlan } from "../commands/plan.js";
 import { readWorkMeta } from "../storage/work.js";
-import { fanqieAssistantTools } from "../tools/assistant.js";
+import { fanqieTools } from "../tools/index.js";
 
 const SAFE_CHAPTER_ID = /^[\w-]+$/;
 
 export interface FanqieMcpOptions {
   workPath: string;
   libraryRoot?: string;
-  profileRoots?: ProfileRoots;
+  skillRoots?: SkillRoots;
 }
 
 type JsonRpcId = string | number | null;
@@ -42,11 +43,7 @@ function rpcError(
   code: number,
   message: string,
 ): Record<string, unknown> {
-  return {
-    jsonrpc: "2.0",
-    id: id ?? null,
-    error: { code, message },
-  };
+  return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
 }
 
 function toolTextError(message: string): {
@@ -66,7 +63,7 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
 } {
   const workPath = path.resolve(options.workPath);
   const lock = createLockService(systemClock);
-  const tools = fanqieAssistantTools("assistant", { mode: "fanqie", path: workPath }).filter(
+  const tools = fanqieTools("lead", { mode: "fanqie", path: workPath }).filter(
     (t) => t.readonly === true && !t.hostOnly,
   );
   const toolMap = new Map(tools.map((t) => [t.name, t]));
@@ -75,7 +72,7 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
     workspaceRoot: path.dirname(workPath),
     readonly: true,
     ...(options.libraryRoot ? { libraryRoot: options.libraryRoot } : {}),
-    ...(options.profileRoots ? { profileRoots: options.profileRoots } : {}),
+    ...(options.skillRoots ? { skillRoots: options.skillRoots } : {}),
     lock,
     clock: systemClock,
   });
@@ -104,8 +101,10 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
         value: { content: [{ type: "text", text: formatToolPayload(output) }] },
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return { ok: true as const, value: toolTextError(msg) };
+      return {
+        ok: true as const,
+        value: toolTextError(err instanceof Error ? err.message : String(err)),
+      };
     }
   }
 
@@ -113,16 +112,8 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
     const chapters = await listChapters(workPath).catch(() => []);
     return {
       resources: [
-        {
-          uri: "zhizhang://work/meta",
-          name: "作品元信息与章节索引",
-          mimeType: "application/json",
-        },
-        {
-          uri: "zhizhang://work/plan",
-          name: "卷/幕/章三级纲要",
-          mimeType: "application/json",
-        },
+        { uri: "zhizhang://work/meta", name: "作品元信息与章节索引", mimeType: "application/json" },
+        { uri: "zhizhang://work/plan", name: "卷/幕/章三级纲要", mimeType: "application/json" },
         {
           uri: "zhizhang://work/bible",
           name: "全书设定集（实体/状态/伏笔/知情）",
@@ -202,9 +193,8 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
     const id = readRpcId(raw);
     const { method, params } = raw;
 
-    if (method === "notifications/initialized" || method === "notifications/cancelled") {
-      return null;
-    }
+    if (method === "notifications/initialized" || method === "notifications/cancelled") return null;
+    if (id === undefined) return null;
     if (method === "initialize") {
       return rpcResult(id, {
         protocolVersion: "2024-11-05",
@@ -212,9 +202,7 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
         serverInfo: { name: "zhizhang-fanqie-mcp", version: APP_VERSION },
       });
     }
-    if (method === "ping") {
-      return rpcResult(id, {});
-    }
+    if (method === "ping") return rpcResult(id, {});
     if (method === "tools/list") {
       return rpcResult(id, {
         tools: tools.map((t) => ({
@@ -240,7 +228,8 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
         const res = await readResource(params);
         return res.ok ? rpcResult(id, res.value) : rpcError(id, res.code, res.message);
       } catch (err) {
-        return rpcError(id, -32002, err instanceof Error ? err.message : String(err));
+        const code = err instanceof AppError && err.code === "input.not_found" ? -32002 : -32603;
+        return rpcError(id, code, err instanceof Error ? err.message : String(err));
       }
     }
     return rpcError(id, -32601, `Method not found: ${method}`);
@@ -255,7 +244,6 @@ export async function runFanqieMcpStdio(options: FanqieMcpOptions): Promise<void
   const writeLine = (payload: Record<string, unknown>) => {
     process.stdout.write(`${JSON.stringify(payload)}\n`);
   };
-
   for await (const line of rl) {
     const trimmed = line.trim();
     if (!trimmed) continue;

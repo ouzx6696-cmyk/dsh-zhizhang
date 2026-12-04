@@ -1,0 +1,204 @@
+/**
+ * PI Tree Session 纯树结构操作：
+ *  - activeMessages：从 activeLeafId 沿 parentId 链回溯得到当前活跃分支（根 → 叶）；
+ *  - appendMessage：按 activeBranchId 在活跃叶节点追加消息，杜绝最新消息分叉误推进主干；
+ *  - forkAtMessage：在任意历史消息节点创建无损分叉并切换到新分支（分叉点前 KV-Cache 100% 复用）；
+ *  - selectBranch / selectLeaf / listBranches / replaceActiveBranchWithSummary（含孤儿节点回收）。
+ */
+import { AppError } from "@zhizhang/core/errors";
+import type { ConversationBranchItem } from "../shared/views.js";
+import type { AgentMessage, ConversationBranchMeta, ConversationFile } from "./types.js";
+
+/** 解析当前活跃分支对象（优先按 activeBranchId 匹配，兼容旧文件按 activeLeafId 回退）。 */
+export function resolveActiveBranch(conv: ConversationFile): ConversationBranchMeta | undefined {
+  if (conv.activeBranchId) {
+    const byId = conv.branches.find((b) => b.id === conv.activeBranchId);
+    if (byId) return byId;
+  }
+  if (conv.activeLeafId) {
+    return conv.branches.find((b) => b.leafId === conv.activeLeafId);
+  }
+  return conv.branches[0];
+}
+
+/** 从 activeLeafId 沿 parentId 链回溯得到当前分支的线性消息序列（根 → 叶）。 */
+export function activeMessages(conv: ConversationFile): AgentMessage[] {
+  const pathNodes: AgentMessage[] = [];
+  const visited = new Set<string>();
+  let cursor: string | undefined = conv.activeLeafId || undefined;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const node = conv.nodes[cursor];
+    if (!node) break;
+    pathNodes.push(node);
+    cursor = node.parentId;
+  }
+  pathNodes.reverse();
+  return pathNodes;
+}
+
+/** 向当前活跃叶节点追加一条消息，并同步更新活跃分支指针。 */
+export function appendMessage(conv: ConversationFile, msg: AgentMessage): AgentMessage {
+  const prevLeaf = conv.activeLeafId || undefined;
+  const linked: AgentMessage = prevLeaf ? { ...msg, parentId: prevLeaf } : { ...msg };
+  conv.nodes[linked.id] = linked;
+  conv.activeLeafId = linked.id;
+
+  const activeBranch =
+    (conv.activeBranchId ? conv.branches.find((b) => b.id === conv.activeBranchId) : undefined) ??
+    (prevLeaf ? conv.branches.find((b) => b.leafId === prevLeaf) : undefined);
+
+  if (activeBranch) {
+    activeBranch.leafId = linked.id;
+    activeBranch.at = linked.at;
+    conv.activeBranchId = activeBranch.id;
+  } else if (conv.branches.length === 0) {
+    conv.branches.push({
+      id: "main",
+      label: "主线",
+      leafId: linked.id,
+      at: linked.at,
+      ...(conv.lastDeltaSnapshot ? { lastDeltaSnapshot: conv.lastDeltaSnapshot } : {}),
+    });
+    conv.activeBranchId = "main";
+  } else {
+    const branchNum = conv.branches.length + 1;
+    const id = `b-${branchNum}-${linked.at.toString(36)}`;
+    conv.branches.push({
+      id,
+      label: `分支 ${branchNum}`,
+      leafId: linked.id,
+      at: linked.at,
+    });
+    conv.activeBranchId = id;
+  }
+  return linked;
+}
+
+/** 在指定消息节点上创建分叉：保留原分支叶节点不变，把 activeLeafId 与 activeBranchId 切到新分支。 */
+export function forkAtMessage(
+  conv: ConversationFile,
+  fromMessageId: string,
+  label: string | undefined,
+  now: number,
+): void {
+  if (!conv.nodes[fromMessageId]) {
+    throw new AppError("input.not_found", `未找到分叉消息节点：${fromMessageId}`, {
+      fromMessageId,
+    });
+  }
+  const prevBranch = resolveActiveBranch(conv);
+  if (conv.activeLeafId && !conv.branches.some((b) => b.leafId === conv.activeLeafId)) {
+    const fallbackId = conv.branches.length === 0 ? "main" : `b-${conv.branches.length + 1}`;
+    conv.branches.push({
+      id: fallbackId,
+      label: conv.branches.length === 0 ? "主线" : `分支 ${conv.branches.length + 1}`,
+      leafId: conv.activeLeafId,
+      at: now,
+      ...(conv.lastDeltaSnapshot ? { lastDeltaSnapshot: conv.lastDeltaSnapshot } : {}),
+    });
+  }
+  conv.activeLeafId = fromMessageId;
+  const branchNum = conv.branches.length + 1;
+  const newId = `b-${branchNum}-${now.toString(36)}`;
+  const inheritedDelta = prevBranch?.lastDeltaSnapshot ?? conv.lastDeltaSnapshot;
+  conv.branches.push({
+    id: newId,
+    label: label?.trim() || `分支 ${branchNum}`,
+    leafId: fromMessageId,
+    at: now,
+    ...(inheritedDelta ? { lastDeltaSnapshot: inheritedDelta } : {}),
+  });
+  conv.activeBranchId = newId;
+}
+
+/** 按分支 id 切换活跃分支。 */
+export function selectBranch(conv: ConversationFile, branchId: string): void {
+  const target = conv.branches.find((b) => b.id === branchId);
+  if (!target) {
+    throw new AppError("input.not_found", `未找到对话分支：${branchId}`, { branchId });
+  }
+  if (target.leafId && !conv.nodes[target.leafId]) {
+    throw new AppError("input.not_found", `未找到分支节点：${target.leafId}`, {
+      leafId: target.leafId,
+    });
+  }
+  conv.activeBranchId = target.id;
+  conv.activeLeafId = target.leafId;
+}
+
+/** 切换活跃分支到指定叶节点（若该叶节点属于某分支则同步 activeBranchId）。 */
+export function selectLeaf(conv: ConversationFile, leafId: string): void {
+  if (leafId && !conv.nodes[leafId]) {
+    throw new AppError("input.not_found", `未找到分支节点：${leafId}`, { leafId });
+  }
+  conv.activeLeafId = leafId;
+  const matched = conv.branches.find((b) => b.leafId === leafId);
+  conv.activeBranchId = matched?.id;
+}
+
+/** 列出当前对话的所有分支视图。 */
+export function listBranches(conv: ConversationFile): ConversationBranchItem[] {
+  const active = resolveActiveBranch(conv);
+  return conv.branches.map((b) => ({
+    id: b.id,
+    leafId: b.leafId,
+    label: b.label,
+    at: b.at,
+    active: active ? b.id === active.id : b.leafId === conv.activeLeafId,
+  }));
+}
+
+/** 清理任何命名分支与当前活跃叶子均不可达的孤儿节点，防止压缩后会话文件持续膨胀。 */
+function pruneUnreachableNodes(conv: ConversationFile): void {
+  const reachable = new Set<string>();
+  const seeds = new Set<string>(conv.branches.map((b) => b.leafId).filter(Boolean));
+  if (conv.activeLeafId) seeds.add(conv.activeLeafId);
+  for (const seed of seeds) {
+    let cursor: string | undefined = seed;
+    while (cursor && !reachable.has(cursor)) {
+      const node: AgentMessage | undefined = conv.nodes[cursor];
+      if (!node) break;
+      reachable.add(cursor);
+      cursor = node.parentId;
+    }
+  }
+  for (const id of Object.keys(conv.nodes)) {
+    if (!reachable.has(id)) delete conv.nodes[id];
+  }
+}
+
+/** 用压缩后的摘要替换当前活跃路径的前缀，保留树中其他分支节点完好，并回收孤儿节点。 */
+export function replaceActiveBranchWithSummary(
+  conv: ConversationFile,
+  summaryNode: Extract<AgentMessage, { role: "summary" }>,
+  keptSuffix: AgentMessage[],
+  nextId: (prefix: string) => string,
+): void {
+  const activeBranch = resolveActiveBranch(conv);
+  const cleanSummary: AgentMessage = {
+    role: "summary",
+    id: summaryNode.id,
+    text: summaryNode.text,
+    at: summaryNode.at,
+    replaced: summaryNode.replaced,
+  };
+  conv.nodes[cleanSummary.id] = cleanSummary;
+  let parentId: string = cleanSummary.id;
+  for (const msg of keptSuffix) {
+    const clonedId = nextId(msg.role[0] ?? "m");
+    const cloned: AgentMessage = { ...msg, id: clonedId, parentId };
+    conv.nodes[clonedId] = cloned;
+    parentId = clonedId;
+  }
+  conv.activeLeafId = parentId;
+  if (activeBranch) {
+    activeBranch.leafId = parentId;
+    activeBranch.at = summaryNode.at;
+    conv.activeBranchId = activeBranch.id;
+  } else {
+    conv.branches.push({ id: "main", label: "主线", leafId: parentId, at: summaryNode.at });
+    conv.activeBranchId = "main";
+  }
+  pruneUnreachableNodes(conv);
+}

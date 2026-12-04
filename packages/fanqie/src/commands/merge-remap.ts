@@ -9,7 +9,7 @@ import type {
   Thread,
 } from "../bible/types.js";
 import { chapterPositionFromId, type ChapterFrontMatter } from "../domain/chapter.js";
-import type { BookAct, BookVolume, ChapterOutlineItem } from "../pipelines/book/schemas.js";
+import type { BookAct, BookVolume, ChapterOutlineItem } from "../domain/plan-schemas.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 
 export function resolvePublishedPosition(

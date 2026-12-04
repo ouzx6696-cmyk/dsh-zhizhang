@@ -22,26 +22,27 @@ function activeHighlightRect(): DOMRect | null {
 
 export function useReaderFind(body: React.RefObject<HTMLElement | null>, enabled: boolean) {
   const find = useFind();
+  const { open: openFind, close: closeFind } = find;
   const [text, setText] = useState("");
   const [current, setCurrent] = useState(0);
   const reveal = useRef(false);
 
   useEffect(() => {
     if (!enabled) {
-      find.close();
+      closeFind();
       return undefined;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       if (!isShortcut(event, "f") || typingElsewhere(event, body.current)) return;
       event.preventDefault();
       const selected = window.getSelection()?.toString().trim() ?? "";
       const seed = selected && selected.length <= 80 && !selected.includes("\n") ? selected : "";
-      find.open("find", seed);
+      openFind("find", seed);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [enabled, find, body]);
+  }, [enabled, openFind, closeFind, body]);
 
   const matches = useMemo(
     () => (enabled && find.mode ? findMatches(text, find.query, find.matchCase) : []),

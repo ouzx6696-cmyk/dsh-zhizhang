@@ -27,6 +27,7 @@ export interface EntityTimelineResult {
 export interface TraceEntityOptions {
   includeBody?: boolean;
   maxBodyHits?: number;
+  readonly?: boolean;
 }
 
 const SOURCE_ORDER: Record<EntityTimelineSource, number> = {
@@ -188,12 +189,14 @@ export async function traceEntityTimeline(
   if (options.includeBody) {
     const maxBodyHits = Math.max(1, options.maxBodyHits ?? DEFAULT_MAX_BODY_HITS);
     let bodyHits = 0;
-    const allRows = await listChapters(workPath);
+    const readonlyOpts = options.readonly ? { readonly: true } : undefined;
+    const allRows = await listChapters(workPath, readonlyOpts);
     const ftsIds = await searchChapterIndex(
       workPath,
       terms,
       Math.max(maxBodyHits * 3, 120),
       parseChapterForIndex,
+      readonlyOpts,
     );
     const idSet = ftsIds ? new Set(ftsIds) : undefined;
     const rows = idSet ? allRows.filter((row) => idSet.has(row.id)) : allRows;

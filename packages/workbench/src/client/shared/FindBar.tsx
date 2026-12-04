@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { IconButton } from "@zhizhang/ui/primitives";
 import { Icon, cx } from "./components.js";
@@ -39,18 +39,21 @@ export function useFind(): FindController {
     setMatchCase((prev) => !prev);
   }, []);
 
-  return {
-    mode,
-    query,
-    replacement,
-    matchCase,
-    open,
-    close,
-    setQuery,
-    setReplacement,
-    toggleMatchCase,
-    focusTick,
-  };
+  return useMemo(
+    () => ({
+      mode,
+      query,
+      replacement,
+      matchCase,
+      open,
+      close,
+      setQuery,
+      setReplacement,
+      toggleMatchCase,
+      focusTick,
+    }),
+    [mode, query, replacement, matchCase, open, close, toggleMatchCase, focusTick],
+  );
 }
 
 export function isShortcut(event: KeyboardEvent, key: string): boolean {

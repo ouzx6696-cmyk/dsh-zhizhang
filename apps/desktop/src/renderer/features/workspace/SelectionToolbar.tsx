@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Bookmark, PenLine, Search, Sparkles, Wrench } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import type { SessionIntent } from "../../../shared/views";
+import { chatStore } from "../../state/chatStore";
 import { modelReady, openDock, sendMessage } from "../../state/controller";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
@@ -17,7 +17,7 @@ interface SelectionBox {
 
 /**
  * 划词协作浮条：在正文中选中一段文字后浮现。
- * 遵循“作者是裁判”红线：只把选区写入 focus.selection 并向助手发出诊断/润色/修订指令，绝不直接改动正文。
+ * 将选区写入 focus.selection（Tier 3）并向 Lead Agent 发送分析/局部改写建议/修订请求，绝不直接静默改动正文。
  */
 export function SelectionToolbar({
   containerRef,
@@ -25,9 +25,11 @@ export function SelectionToolbar({
   containerRef: React.RefObject<HTMLElement | null>;
 }) {
   const settings = useDesktop((s) => s.settings);
+  const mode = useDesktop((s) => s.selected?.target.mode ?? "fanqie");
   const [box, setBox] = useState<SelectionBox | null>(null);
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
       const container = containerRef.current;
       const sel = window.getSelection();
@@ -55,23 +57,33 @@ export function SelectionToolbar({
       setBox({ text, top, left });
     };
 
-    const onMouseUp = () => window.setTimeout(update, 10);
-    const onKeyUp = () => window.setTimeout(update, 10);
+    const scheduleUpdate = (event: Event) => {
+      const container = containerRef.current;
+      if (container && event.target instanceof Node && !container.contains(event.target)) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        update();
+      }, 10);
+    };
     const onScroll = () => setBox(null);
 
-    document.addEventListener("mouseup", onMouseUp);
-    document.addEventListener("keyup", onKeyUp);
+    document.addEventListener("mouseup", scheduleUpdate);
+    document.addEventListener("keyup", scheduleUpdate);
     window.addEventListener("scroll", onScroll, true);
     return () => {
-      document.removeEventListener("mouseup", onMouseUp);
-      document.removeEventListener("keyup", onKeyUp);
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener("mouseup", scheduleUpdate);
+      document.removeEventListener("keyup", scheduleUpdate);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [containerRef]);
 
   if (!box) return null;
 
-  const dispatchAction = async (prompt: string, intent?: SessionIntent, onlyAttach = false) => {
+  const reviseSkill = mode === "toutiao" ? "tt-polish" : "revise-chapter";
+
+  const dispatchAction = async (prompt: string, skillCommand?: string, onlyAttach = false) => {
     const prev = desktopStore.get().focus;
     desktopStore.set({
       focus: {
@@ -80,7 +92,7 @@ export function SelectionToolbar({
       },
       zenMode: false,
     });
-    openDock("assistant");
+    openDock();
     window.getSelection()?.removeAllRanges();
     setBox(null);
 
@@ -88,8 +100,12 @@ export function SelectionToolbar({
       notify({ tone: "info", text: C.selection.attached(box.text.length) });
       return;
     }
+    if (chatStore.get().busy) {
+      notify({ tone: "info", text: C.agent.busyGuard });
+      return;
+    }
     try {
-      await sendMessage(prompt, intent);
+      await sendMessage(prompt, skillCommand);
     } catch (error) {
       notifyError(error);
     }
@@ -107,7 +123,7 @@ export function SelectionToolbar({
       <button
         type="button"
         className="zz-sel-bar__btn"
-        onClick={() => void dispatchAction(C.selection.promptDiagnose, "diagnose")}
+        onClick={() => void dispatchAction(C.selection.promptDiagnose)}
       >
         <Search size={13} aria-hidden="true" />
         {C.selection.diagnose}
@@ -115,7 +131,7 @@ export function SelectionToolbar({
       <button
         type="button"
         className="zz-sel-bar__btn"
-        onClick={() => void dispatchAction(C.selection.promptPolish, "polish")}
+        onClick={() => void dispatchAction(C.selection.promptPolish)}
       >
         <PenLine size={13} aria-hidden="true" />
         {C.selection.polish}
@@ -124,7 +140,7 @@ export function SelectionToolbar({
         type="button"
         className="zz-sel-bar__btn"
         data-testid="selection-suggest-patch"
-        onClick={() => void dispatchAction(C.selection.promptSuggestPatch, "polish")}
+        onClick={() => void dispatchAction(C.selection.promptSuggestPatch)}
       >
         <Sparkles size={13} aria-hidden="true" />
         {C.selection.suggestPatch}
@@ -132,7 +148,7 @@ export function SelectionToolbar({
       <button
         type="button"
         className="zz-sel-bar__btn"
-        onClick={() => void dispatchAction(C.selection.promptRevise, "diagnose")}
+        onClick={() => void dispatchAction(C.selection.promptRevise, reviseSkill)}
       >
         <Wrench size={13} aria-hidden="true" />
         {C.selection.revise}

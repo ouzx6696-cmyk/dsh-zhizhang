@@ -8,9 +8,73 @@ import https from "node:https";
 import { isIP } from "node:net";
 import type { Readable } from "node:stream";
 import zlib from "node:zlib";
+import { Agent, fetch as undiciFetch } from "undici";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_TEXT_CHARS = 80_000;
+
+export interface PinnedPublicFetch {
+  fetch: typeof globalThis.fetch;
+  close(): void;
+}
+
+/** 构造固定到已校验公网 IP 的 Undici fetch（禁用重定向防 DNS 重绑定）。 */
+export function createPinnedPublicFetch(
+  address: LookupAddress,
+  allowedOrigin?: string,
+): PinnedPublicFetch {
+  const agent = new Agent({
+    connect: {
+      lookup: (_host, opts, callback) => {
+        if (opts && typeof opts === "object" && opts.all) {
+          callback(null, [address]);
+          return;
+        }
+        callback(null, address.address, address.family);
+      },
+    },
+  });
+  const pinnedFetch = async (
+    input: Parameters<typeof globalThis.fetch>[0],
+    init?: Parameters<typeof globalThis.fetch>[1],
+  ) => {
+    const rawUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (allowedOrigin && new URL(rawUrl).origin !== allowedOrigin) {
+      throw new AppError("input.invalid", "模型请求目标超出已校验的接口域名", { url: rawUrl });
+    }
+    const headers = [
+      ...new Headers(
+        init?.headers ??
+          (typeof input === "object" && "headers" in input ? input.headers : undefined),
+      ).entries(),
+    ];
+    const rawBody = init?.body;
+    const body =
+      rawBody === undefined || rawBody === null
+        ? undefined
+        : typeof rawBody === "string" ||
+            rawBody instanceof ArrayBuffer ||
+            rawBody instanceof Uint8Array ||
+            rawBody instanceof URLSearchParams
+          ? rawBody
+          : new Uint8Array(await new Response(rawBody).arrayBuffer());
+    return undiciFetch(rawUrl, {
+      method: init?.method,
+      headers,
+      redirect: "error",
+      dispatcher: agent,
+      ...(init?.signal ? { signal: init.signal } : {}),
+      ...(body !== undefined ? { body } : {}),
+    });
+  };
+  return {
+    fetch: pinnedFetch as unknown as typeof globalThis.fetch,
+    close: () => {
+      void agent.close();
+    },
+  };
+}
 
 function expandIpv6(raw: string): string | null {
   let addr = raw.toLowerCase();
@@ -52,13 +116,20 @@ function publicIpv4(ip: string): boolean {
 }
 
 function publicAddress(address: string): boolean {
-  const ip = address.toLowerCase().replace(/^::ffff:/, "");
-  if (isIP(ip) === 4) return publicIpv4(ip);
-  if (isIP(ip) !== 6) return false;
-  const expanded = expandIpv6(ip);
+  const lower = address.toLowerCase();
+  if (isIP(lower) === 4) return publicIpv4(lower);
+  if (lower.startsWith("::ffff:")) {
+    const mappedV4 = lower.slice(7);
+    if (isIP(mappedV4) === 4) return publicIpv4(mappedV4);
+  }
+  if (isIP(lower) !== 6) return false;
+  const expanded = expandIpv6(lower);
   if (!expanded) return false;
-  if (expanded.startsWith("0000:0000:0000:0000:0000:")) {
-    const v4Part = expanded.slice(25);
+  if (
+    expanded.startsWith("0000:0000:0000:0000:0000:ffff:") ||
+    expanded.startsWith("0000:0000:0000:0000:0000:0000:")
+  ) {
+    const v4Part = expanded.slice(30);
     const [hi, lo] = v4Part.split(":").map((h) => Number.parseInt(h, 16));
     const v4 = `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
     return v4 !== "0.0.0.0" && v4 !== "0.0.0.1" && publicIpv4(v4);

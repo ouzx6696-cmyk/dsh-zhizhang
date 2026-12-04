@@ -1,652 +1,709 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "note": "由 scripts/assets.mjs manifest 自动生成，勿手改",
   "sources": {
-    "toutiao-default-profile": {
-      "title": "今日头条默认方法方案（含 stage-map.json 阶段映射与垂类语料）",
-      "mode": "toutiao",
-      "kind": "profile",
-      "files": 31,
-      "bytes": 97256,
-      "loadable": 29,
-      "byKind": {
-        "corpus": 16,
-        "method": 12,
-        "meta": 2,
-        "template": 1
-      }
-    },
-    "fanqie-default-profile": {
-      "title": "番茄长篇默认方法方案（含 stage-map.json 阶段映射与节奏路由）",
+    "fanqie-skills": {
+      "title": "番茄长篇标准技能包（8 项核心 SKILL.md + 参考切片 + 3 套垂直风格包）",
       "mode": "fanqie",
-      "kind": "profile",
-      "files": 20,
-      "bytes": 118569,
-      "loadable": 18,
+      "kind": "skills",
+      "files": 34,
+      "bytes": 143071,
+      "skills": 8,
+      "styles": 3,
       "byKind": {
-        "method": 14,
+        "skill": 8,
+        "reference": 19,
         "example": 2,
-        "meta": 2,
-        "template": 2
+        "template": 2,
+        "style": 3
       }
     },
-    "fanqie-urban-fast-profile": {
-      "title": "番茄·都市快爽风格包（继承默认方案并叠加高密度爽点与移动端短段）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "files": 3,
-      "bytes": 2687,
-      "loadable": 1,
+    "toutiao-skills": {
+      "title": "今日头条图文标准技能包（4 项核心 SKILL.md + 赛道参考与 16 垂类语料）",
+      "mode": "toutiao",
+      "kind": "skills",
+      "files": 33,
+      "bytes": 97777,
+      "skills": 4,
+      "styles": 0,
       "byKind": {
-        "meta": 2,
-        "method": 1
-      }
-    },
-    "fanqie-mystery-noir-profile": {
-      "title": "番茄·悬疑诡秘风格包（继承默认方案并叠加公平线索与冷峻压迫句面）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "files": 3,
-      "bytes": 2668,
-      "loadable": 1,
-      "byKind": {
-        "meta": 2,
-        "method": 1
-      }
-    },
-    "fanqie-ancient-female-profile": {
-      "title": "番茄·古言大女主风格包（继承默认方案并叠加礼法博弈与阶层声线）",
-      "mode": "fanqie",
-      "kind": "profile",
-      "files": 3,
-      "bytes": 2573,
-      "loadable": 1,
-      "byKind": {
-        "meta": 2,
-        "method": 1
+        "skill": 4,
+        "reference": 12,
+        "template": 1,
+        "corpus": 16
       }
     }
   },
   "entries": [
     {
-      "source": "toutiao-default-profile",
-      "id": "corpus-benchmark",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
+      "source": "fanqie-skills",
+      "id": "book-health/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
       "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-benchmark.md",
-      "bytes": 5464,
-      "sha256": "bdc92c1c6b6b130ac6bc68612648fc19061c056ae13cfee70c28aa99edbc0844"
+      "path": "packages/fanqie/skills/book-health/SKILL.md",
+      "bytes": 1031,
+      "sha256": "cfef070ba93c234eb01d4071cda4c5f565679439650c6175793b0a1ed2e0aac2"
     },
     {
-      "source": "toutiao-default-profile",
-      "id": "corpus-common",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
+      "source": "fanqie-skills",
+      "id": "book-health/references/continuity",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-common.md",
-      "bytes": 6291,
-      "sha256": "bfb95ebb0fb54c23de6426de4a8b180f2f507f2e7e4a91d35cfbe37abd379549"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-story-motifs",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-story-motifs.md",
-      "bytes": 7613,
-      "sha256": "2148ea24fcaf6a525c9cdd6074644a2621a1fcfae1e15ed4928226318b7ca882"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-story-texture",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-story-texture.md",
-      "bytes": 3080,
-      "sha256": "c1e523dac27ed2da26e38c7f08fa9a3ccaf5156162bd500102cbba5af33c34dd"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-三农乡土",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-三农乡土.md",
-      "bytes": 3169,
-      "sha256": "741c0f35325133367c057e387b6c8cdf23da26019819238ff8d5493f9f123a24"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-健康养老",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-健康养老.md",
-      "bytes": 3383,
-      "sha256": "2e6d58d955de6870d356760b2f5339036a08a129ccfef3a9deb8f289219d256e"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-情感家庭",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-情感家庭.md",
-      "bytes": 3142,
-      "sha256": "ac366ea576b06d41c31047681f3ab69d11dff37bbdce8a32ff74fe03f29a9939"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-房产楼市",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-房产楼市.md",
-      "bytes": 3270,
-      "sha256": "9261ec95edb4e8b3ae0da4a8292dcf6630e321f895a4648f313619aea10d15e3"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-教育升学",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-教育升学.md",
-      "bytes": 3096,
-      "sha256": "8dbcdf08afbd94e759f235674171280f0088028e6bb8a9e03c82083066f565c5"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-文旅消费",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-文旅消费.md",
-      "bytes": 3058,
-      "sha256": "a9499306cad0bf531337a0d9a573edafe685be315825e44788e012d2a6972a2f"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-民生社保",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-民生社保.md",
-      "bytes": 3463,
-      "sha256": "d50d16b2f90e30c3e024b3c74e63ef6982a95355fca1e94b9e201c5a09645522"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-汽车出行",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-汽车出行.md",
-      "bytes": 3230,
-      "sha256": "a8424c048919643290d0860b0a388757190c964a8a4d6dfda03707156774101e"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-社会观察",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-社会观察.md",
-      "bytes": 3031,
-      "sha256": "77ac816b0ce3742229666cef3abd6c8395d9c0048bcca0c77a27f8d599f1f41d"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-科技数码",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-科技数码.md",
-      "bytes": 3111,
-      "sha256": "a5be1cb777bef6d0df030946860ece50e544cdb507ebd844afd5ff3ee31c1e5e"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-职场就业",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-职场就业.md",
-      "bytes": 3399,
-      "sha256": "a02f2f30f9844b68ff6f23f584021099af37c30172b942145c1a2dcb2377bb15"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "corpus-财经理财",
-      "tool": "toutiao_read_method",
-      "kind": "corpus",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/corpus-财经理财.md",
-      "bytes": 3068,
-      "sha256": "6917121f66ac4946718b94c5b010a4278017a001226e92d16ae0c7657a5727e8"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "overview",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/overview.md",
-      "bytes": 3107,
-      "sha256": "ef7e20c5fafb111eea332d51db70ca4b0f0159cf815783c7e5dced44922fc4cb"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "kind": "meta",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/profile.json",
-      "bytes": 2993,
-      "sha256": "2cbf644d89b2b3b4d54f769dde0e6603b938a657b236f7d423e2762840542127"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s1-evergreen",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s1-evergreen.md",
-      "bytes": 2509,
-      "sha256": "fa0864fe119cb9689c42ccd0ef3ae3e984648d59cd20e19cadd605ba41f53b97"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s1-hot",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s1-hot.md",
-      "bytes": 1912,
-      "sha256": "95c2e6b8b217a1c4c2ebd9810fffe616269af32434a7b89810d9991e201d39b1"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s2-selection",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s2-selection.md",
-      "bytes": 2528,
-      "sha256": "31506bff2610e0256886b34cbbdb50886d5c202c8f9b334226de3fc64e262f04"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s3-headline",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s3-headline.md",
-      "bytes": 2199,
-      "sha256": "46f951a4aa97950e3623b198601fcacd31f80a66972fad4fa05804356055c5c3"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s4-common",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s4-common.md",
-      "bytes": 2771,
-      "sha256": "6f57be3539475a69170830550e28366a0855a00f207a46c4db27dce0aeff78f7"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s4-micro",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s4-micro.md",
-      "bytes": 778,
-      "sha256": "2dee144ec24eaee95b9bad974da75d07f7a60db3066b14d10bb824c1021507bc"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s4-news",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s4-news.md",
-      "bytes": 1914,
-      "sha256": "82248804bb1b2dba2cd1c321f3c334e08b9a485898a30a824525decc6eedc50d"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s4-story",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s4-story.md",
-      "bytes": 1498,
-      "sha256": "3d7137d59986f90a174bc27ad6e2638b92cbbb25f21716291e8e35aeff1aff96"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s5-editing",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s5-editing.md",
-      "bytes": 2307,
-      "sha256": "54221aff7b5f6bca53061ea7cf822c8ca43ca3b6a75c519417d1bfcb7519a2a7"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s6-qa",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s6-qa.md",
-      "bytes": 1411,
-      "sha256": "05dd8ff69e125d5c10f8ce09078c3674b83ffc181f149eb5cab462ff6e261047"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "s7-delivery",
-      "tool": "toutiao_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/s7-delivery.md",
-      "bytes": 3699,
-      "sha256": "68db6115cabeb278f8b15c7e11c4976b242e831855b1b3932a2888d27eb18b70"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "kind": "meta",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/stage-map.json",
-      "bytes": 2540,
-      "sha256": "70667a9aab6e62e8ee6f6eb2fa24e355abf29c3b939b58ac93fe4b3fcaca04da"
-    },
-    {
-      "source": "toutiao-default-profile",
-      "id": "template-delivery",
-      "tool": "toutiao_read_method",
-      "kind": "template",
-      "origin": "local",
-      "path": "packages/toutiao/profiles/default/template-delivery.md",
-      "bytes": 4222,
-      "sha256": "e6f46d38e137a8dd8dcd153485a93237d7bbb50b637ce11fb160bd59b65ab0f3"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "continuity",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/continuity.md",
+      "path": "packages/fanqie/skills/book-health/references/continuity.md",
       "bytes": 1846,
       "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
     },
     {
-      "source": "fanqie-default-profile",
-      "id": "edit",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "fanqie-skills",
+      "id": "book-health/references/platform",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/edit.md",
-      "bytes": 4425,
-      "sha256": "a61eb77ea3e25b57f5387ad30a735532785f89b7975f31b0d2015ec98560c2c1"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "examples-plan",
-      "tool": "fanqie_read_method",
-      "kind": "example",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/examples-plan.md",
-      "bytes": 6730,
-      "sha256": "c456c932a21714a959b772bb7eda42a1f62684d548ea5adf2439b995e9ab6808"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "examples-write",
-      "tool": "fanqie_read_method",
-      "kind": "example",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/examples-write.md",
-      "bytes": 10725,
-      "sha256": "546eab7ab1fad4084f9ad8a86a95c73845cbe04b213d5df16c7f04851510ebc9"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "genres",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/genres.md",
-      "bytes": 11216,
-      "sha256": "28a4be63cf06de3f5e1741fae0f30d22eec364bea367640cd268fcbc3561022c"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "library",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/library.md",
-      "bytes": 2798,
-      "sha256": "fd54a863c458f0b782ef9e1683bd3d7377eb7895a2974ac1565e9520e5a0b621"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "overview",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/overview.md",
-      "bytes": 5308,
-      "sha256": "1e3dda5749f106c245ce816e47423adb184da78f45a1501af6d529508b06018a"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "plan-foundation",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/plan-foundation.md",
-      "bytes": 8214,
-      "sha256": "2370295323598d02b498ce72a18e2498212dc2ac5e6c5cc8ad50688e023a2604"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "plan-outline",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/plan-outline.md",
-      "bytes": 7285,
-      "sha256": "ba8e5889d401a7863099e3e5a735fe082cfe021553f5f2a68981c7837c141b52"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "plan-structure",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/plan-structure.md",
-      "bytes": 10135,
-      "sha256": "a7c24d360b7b3cee398223449542c1f73eabfd9b2cea3ec4f993a603c545b5ec"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "platform",
-      "tool": "fanqie_read_method",
-      "kind": "method",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/platform.md",
+      "path": "packages/fanqie/skills/book-health/references/platform.md",
       "bytes": 5807,
       "sha256": "84354b1769e138e466d59e1972cb012976a0e3235a821f6ef50f75913061e22e"
     },
     {
-      "source": "fanqie-default-profile",
-      "kind": "meta",
+      "source": "fanqie-skills",
+      "id": "dissect-source/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/profile.json",
-      "bytes": 9357,
-      "sha256": "2a4ec89832c16afb3a4ea251c1cd9d67befd3f27bd948c8047b7e312ba657b0f"
+      "path": "packages/fanqie/skills/dissect-source/SKILL.md",
+      "bytes": 1362,
+      "sha256": "9e9d48b38be0edf76af4db19fc4e8fc20b96693d5144f9f1fa7824a5d4c931e1"
     },
     {
-      "source": "fanqie-default-profile",
-      "id": "prose",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "fanqie-skills",
+      "id": "dissect-source/references/library",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/prose.md",
-      "bytes": 3976,
-      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
+      "path": "packages/fanqie/skills/dissect-source/references/library.md",
+      "bytes": 2780,
+      "sha256": "443b713e23cb1cb896618c3aebe8850ea748891095ee3074687c6c452a833f7b"
     },
     {
-      "source": "fanqie-default-profile",
-      "id": "revise",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "fanqie-skills",
+      "id": "extract-ledger/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/revise.md",
-      "bytes": 1861,
-      "sha256": "fc1d12bf84ec92d42c6a8373882225eaa2aac9e073a78ea696ca4cd17efc268b"
+      "path": "packages/fanqie/skills/extract-ledger/SKILL.md",
+      "bytes": 1222,
+      "sha256": "29342cb097f00947fe46cebea96b86a5331c9abccca7d532f5a6a1a46bf36608"
     },
     {
-      "source": "fanqie-default-profile",
-      "id": "rhythm",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "fanqie-skills",
+      "id": "extract-ledger/references/continuity",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/rhythm.md",
+      "path": "packages/fanqie/skills/extract-ledger/references/continuity.md",
+      "bytes": 1846,
+      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/SKILL.md",
+      "bytes": 1810,
+      "sha256": "29739d31555c029af072c7c6acf457f330f17625533aa3091b5ad6c228a51bf4"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/examples-plan",
+      "tool": "skill_load",
+      "kind": "example",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/examples-plan.md",
+      "bytes": 6730,
+      "sha256": "c456c932a21714a959b772bb7eda42a1f62684d548ea5adf2439b995e9ab6808"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/genres",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/genres.md",
+      "bytes": 11216,
+      "sha256": "28a4be63cf06de3f5e1741fae0f30d22eec364bea367640cd268fcbc3561022c"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/overview",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/overview.md",
+      "bytes": 5151,
+      "sha256": "0a6b0ec71402d8b9ee001873040d2c6db6fd31dcee8cc9f9f2e033ca9fe8a0b8"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/plan-foundation",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/plan-foundation.md",
+      "bytes": 8214,
+      "sha256": "2370295323598d02b498ce72a18e2498212dc2ac5e6c5cc8ad50688e023a2604"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/plan-structure",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/plan-structure.md",
+      "bytes": 10135,
+      "sha256": "a7c24d360b7b3cee398223449542c1f73eabfd9b2cea3ec4f993a603c545b5ec"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/platform",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/platform.md",
+      "bytes": 5807,
+      "sha256": "84354b1769e138e466d59e1972cb012976a0e3235a821f6ef50f75913061e22e"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-book/references/templates-plan",
+      "tool": "skill_load",
+      "kind": "template",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-book/references/templates-plan.md",
+      "bytes": 7018,
+      "sha256": "21c6a11bfff4c41c5753eb794e9985252e58cf7dd49daf31ab461d41696dae0e"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-outline/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-outline/SKILL.md",
+      "bytes": 1160,
+      "sha256": "6992d6ab6b45197687f3e613e0744f1d2ab45aea9a1d4148a3fa480500db2a13"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-outline/references/plan-outline",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-outline/references/plan-outline.md",
+      "bytes": 7285,
+      "sha256": "ba8e5889d401a7863099e3e5a735fe082cfe021553f5f2a68981c7837c141b52"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "plan-outline/references/rhythm",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/plan-outline/references/rhythm.md",
       "bytes": 5822,
       "sha256": "5a7f2207e0da81ce580c4eefed0d7df1f5541d7859d7ed8da1db6a390ef3cf16"
     },
     {
-      "source": "fanqie-default-profile",
-      "id": "scene",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "fanqie-skills",
+      "id": "review-chapter/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/scene.md",
+      "path": "packages/fanqie/skills/review-chapter/SKILL.md",
+      "bytes": 1685,
+      "sha256": "03888e8091dcf9b9b5ca7fa479790f69e1003dc241ca6d02b3adab37423ed96a"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "review-chapter/references/continuity",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/review-chapter/references/continuity.md",
+      "bytes": 1846,
+      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "review-chapter/references/edit",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/review-chapter/references/edit.md",
+      "bytes": 4425,
+      "sha256": "a61eb77ea3e25b57f5387ad30a735532785f89b7975f31b0d2015ec98560c2c1"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/SKILL.md",
+      "bytes": 1513,
+      "sha256": "becfdf9d68b5d397676a0a673f026590537b263ce313b508955967dc02843214"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/references/prose",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/references/prose.md",
+      "bytes": 3976,
+      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/references/revise",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/references/revise.md",
+      "bytes": 1861,
+      "sha256": "fc1d12bf84ec92d42c6a8373882225eaa2aac9e073a78ea696ca4cd17efc268b"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "styles/ancient-female",
+      "tool": "skill_load",
+      "kind": "style",
+      "origin": "local",
+      "path": "packages/fanqie/skills/styles/ancient-female.md",
+      "bytes": 1831,
+      "sha256": "c38366b8fec93a95a334c30dc2d71344a23d17697e6eb0b6b3cf32a2b7a6ff4f"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "styles/mystery-noir",
+      "tool": "skill_load",
+      "kind": "style",
+      "origin": "local",
+      "path": "packages/fanqie/skills/styles/mystery-noir.md",
+      "bytes": 1923,
+      "sha256": "ff4bd61bcad9b4765f5263832b12bc5d9ed7e7e38af583d470f8dee88fe9aa86"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "styles/urban-fast",
+      "tool": "skill_load",
+      "kind": "style",
+      "origin": "local",
+      "path": "packages/fanqie/skills/styles/urban-fast.md",
+      "bytes": 1941,
+      "sha256": "43b7e5ad25f02aba2c55687925081c4eeb41a969b530684a108ef6226c7171fc"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "write-chapter/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
+      "origin": "local",
+      "path": "packages/fanqie/skills/write-chapter/SKILL.md",
+      "bytes": 2473,
+      "sha256": "bacd9b4f5c93cba45ccb864a079f1bcae5f395466c91104e626ff40fc867aa19"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/examples-write",
+      "tool": "skill_load",
+      "kind": "example",
+      "origin": "local",
+      "path": "packages/fanqie/skills/write-chapter/references/examples-write.md",
+      "bytes": 10725,
+      "sha256": "546eab7ab1fad4084f9ad8a86a95c73845cbe04b213d5df16c7f04851510ebc9"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/prose",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/write-chapter/references/prose.md",
+      "bytes": 3976,
+      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/rhythm",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/write-chapter/references/rhythm.md",
+      "bytes": 5822,
+      "sha256": "5a7f2207e0da81ce580c4eefed0d7df1f5541d7859d7ed8da1db6a390ef3cf16"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/scene",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/write-chapter/references/scene.md",
       "bytes": 5777,
       "sha256": "de9b21aac5267c7dafd2b2fa8f715cdb29cebc9859cfbfc95247c0252200fd87"
     },
     {
-      "source": "fanqie-default-profile",
-      "kind": "meta",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/stage-map.json",
-      "bytes": 3210,
-      "sha256": "71c26ba5241db2f8462d337cd9bc3b975a6719093e5c0d7815ea093d35131ade"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "templates-plan",
-      "tool": "fanqie_read_method",
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/templates-write",
+      "tool": "skill_load",
       "kind": "template",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/templates-plan.md",
-      "bytes": 7022,
-      "sha256": "567534a17a52926947c75ef0c59f2613cbebd412ee4c81aae6e92d9b864e21fe"
-    },
-    {
-      "source": "fanqie-default-profile",
-      "id": "templates-write",
-      "tool": "fanqie_read_method",
-      "kind": "template",
-      "origin": "local",
-      "path": "packages/fanqie/profiles/default/templates-write.md",
+      "path": "packages/fanqie/skills/write-chapter/references/templates-write.md",
       "bytes": 4164,
       "sha256": "cd2a90e8140cfc04b8e06e552cf86f8c36f836f7ee5ca743b776461ed79f0eb7"
     },
     {
-      "source": "fanqie-default-profile",
-      "id": "write-chapter",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/write-chapter",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/default/write-chapter.md",
+      "path": "packages/fanqie/skills/write-chapter/references/write-chapter.md",
       "bytes": 2891,
       "sha256": "e073aabc0a1733e87fd3692941ff9ff4a632a313f0bc347c3e36873dceb485b0"
     },
     {
-      "source": "fanqie-urban-fast-profile",
-      "kind": "meta",
+      "source": "toutiao-skills",
+      "id": "tt-deliver/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
       "origin": "local",
-      "path": "packages/fanqie/profiles/urban-fast/profile.json",
-      "bytes": 292,
-      "sha256": "6f8ec9f28b841506334781da87473729e22d7e37319f0b55e0e59de3db3affff"
+      "path": "packages/toutiao/skills/tt-deliver/SKILL.md",
+      "bytes": 1082,
+      "sha256": "b06424f62065ff02326c6224bcaed85bb37ad361fa31253386f9674dbb93cc20"
     },
     {
-      "source": "fanqie-urban-fast-profile",
-      "kind": "meta",
+      "source": "toutiao-skills",
+      "id": "tt-deliver/references/s7-delivery",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/urban-fast/stage-map.json",
-      "bytes": 590,
-      "sha256": "aa9201e9c83359fae3778b823240dd8820f4e32160a910ed7b47e27349b44add"
+      "path": "packages/toutiao/skills/tt-deliver/references/s7-delivery.md",
+      "bytes": 3699,
+      "sha256": "68db6115cabeb278f8b15c7e11c4976b242e831855b1b3932a2888d27eb18b70"
     },
     {
-      "source": "fanqie-urban-fast-profile",
-      "id": "style-pack",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "toutiao-skills",
+      "id": "tt-deliver/references/template-delivery",
+      "tool": "skill_load",
+      "kind": "template",
       "origin": "local",
-      "path": "packages/fanqie/profiles/urban-fast/style-pack.md",
-      "bytes": 1805,
-      "sha256": "2f58e597829567d508d483fe0e2d77fb4fec482b934014f59049b77682b2f2c5"
+      "path": "packages/toutiao/skills/tt-deliver/references/template-delivery.md",
+      "bytes": 4222,
+      "sha256": "e6f46d38e137a8dd8dcd153485a93237d7bbb50b637ce11fb160bd59b65ab0f3"
     },
     {
-      "source": "fanqie-mystery-noir-profile",
-      "kind": "meta",
+      "source": "toutiao-skills",
+      "id": "tt-plan/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
       "origin": "local",
-      "path": "packages/fanqie/profiles/mystery-noir/profile.json",
-      "bytes": 296,
-      "sha256": "168cb0c3b85665bc32e80fdd48c04d02d621a7488b628de96a4304dcb47d32ad"
+      "path": "packages/toutiao/skills/tt-plan/SKILL.md",
+      "bytes": 1548,
+      "sha256": "588d0d5f4e30775a32e4d46d4919b19c59965a0e14c9c3e4c8ae781c2c8c9b84"
     },
     {
-      "source": "fanqie-mystery-noir-profile",
-      "kind": "meta",
+      "source": "toutiao-skills",
+      "id": "tt-plan/references/overview",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/mystery-noir/stage-map.json",
-      "bytes": 587,
-      "sha256": "b3c53237d9b1854bd3ab00be5a0e1d875315e82bb7be52d9e60c8616991fea04"
+      "path": "packages/toutiao/skills/tt-plan/references/overview.md",
+      "bytes": 3145,
+      "sha256": "07e1b67a8cd606cb62b7a5046d79cd67645397dab33448e2a77ebf29716a015e"
     },
     {
-      "source": "fanqie-mystery-noir-profile",
-      "id": "style-pack",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "toutiao-skills",
+      "id": "tt-plan/references/s1-evergreen",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/mystery-noir/style-pack.md",
-      "bytes": 1785,
-      "sha256": "50b9ff9df17c2e58e79f28a2c6cdb4cf9aa6fc7f7c403dcea32e69e3170a5c83"
+      "path": "packages/toutiao/skills/tt-plan/references/s1-evergreen.md",
+      "bytes": 2509,
+      "sha256": "fa0864fe119cb9689c42ccd0ef3ae3e984648d59cd20e19cadd605ba41f53b97"
     },
     {
-      "source": "fanqie-ancient-female-profile",
-      "kind": "meta",
+      "source": "toutiao-skills",
+      "id": "tt-plan/references/s1-hot",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/ancient-female/profile.json",
-      "bytes": 292,
-      "sha256": "54fa3c2d53683fcdf08d2e5fffbfcba2e2f6e1e7ff832cdc93b36f8b31b77f88"
+      "path": "packages/toutiao/skills/tt-plan/references/s1-hot.md",
+      "bytes": 1912,
+      "sha256": "95c2e6b8b217a1c4c2ebd9810fffe616269af32434a7b89810d9991e201d39b1"
     },
     {
-      "source": "fanqie-ancient-female-profile",
-      "kind": "meta",
+      "source": "toutiao-skills",
+      "id": "tt-plan/references/s2-selection",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/ancient-female/stage-map.json",
-      "bytes": 590,
-      "sha256": "ffe94571081cc430a7e529db97a02308005d8f10ec1e1d0b4808a866f160f16c"
+      "path": "packages/toutiao/skills/tt-plan/references/s2-selection.md",
+      "bytes": 2528,
+      "sha256": "31506bff2610e0256886b34cbbdb50886d5c202c8f9b334226de3fc64e262f04"
     },
     {
-      "source": "fanqie-ancient-female-profile",
-      "id": "style-pack",
-      "tool": "fanqie_read_method",
-      "kind": "method",
+      "source": "toutiao-skills",
+      "id": "tt-plan/references/s3-headline",
+      "tool": "skill_load",
+      "kind": "reference",
       "origin": "local",
-      "path": "packages/fanqie/profiles/ancient-female/style-pack.md",
-      "bytes": 1691,
-      "sha256": "bf8463bdb2884dc29180c62442b2fb036f07a5c2f508cb54c8e57130ffc837a8"
+      "path": "packages/toutiao/skills/tt-plan/references/s3-headline.md",
+      "bytes": 2199,
+      "sha256": "46f951a4aa97950e3623b198601fcacd31f80a66972fad4fa05804356055c5c3"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-polish/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-polish/SKILL.md",
+      "bytes": 1489,
+      "sha256": "40f7b9c1424cfcbf0a367b7efb953536a0c1327da225cc3a164a7369bddf181b"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-polish/references/s5-editing",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-polish/references/s5-editing.md",
+      "bytes": 2307,
+      "sha256": "54221aff7b5f6bca53061ea7cf822c8ca43ca3b6a75c519417d1bfcb7519a2a7"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-polish/references/s6-qa",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-polish/references/s6-qa.md",
+      "bytes": 1411,
+      "sha256": "05dd8ff69e125d5c10f8ce09078c3674b83ffc181f149eb5cab462ff6e261047"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/SKILL",
+      "tool": "skill_load",
+      "kind": "skill",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/SKILL.md",
+      "bytes": 1897,
+      "sha256": "a1f4b13a0af24fde5ce40f285ea08058815b2876770d2377f1ecacec4729f564"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-benchmark",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-benchmark.md",
+      "bytes": 5464,
+      "sha256": "bdc92c1c6b6b130ac6bc68612648fc19061c056ae13cfee70c28aa99edbc0844"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-common",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-common.md",
+      "bytes": 6291,
+      "sha256": "bfb95ebb0fb54c23de6426de4a8b180f2f507f2e7e4a91d35cfbe37abd379549"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-story-motifs",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-story-motifs.md",
+      "bytes": 7613,
+      "sha256": "2148ea24fcaf6a525c9cdd6074644a2621a1fcfae1e15ed4928226318b7ca882"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-story-texture",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-story-texture.md",
+      "bytes": 3080,
+      "sha256": "c1e523dac27ed2da26e38c7f08fa9a3ccaf5156162bd500102cbba5af33c34dd"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-三农乡土",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-三农乡土.md",
+      "bytes": 3169,
+      "sha256": "741c0f35325133367c057e387b6c8cdf23da26019819238ff8d5493f9f123a24"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-健康养老",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-健康养老.md",
+      "bytes": 3383,
+      "sha256": "2e6d58d955de6870d356760b2f5339036a08a129ccfef3a9deb8f289219d256e"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-情感家庭",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-情感家庭.md",
+      "bytes": 3142,
+      "sha256": "ac366ea576b06d41c31047681f3ab69d11dff37bbdce8a32ff74fe03f29a9939"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-房产楼市",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-房产楼市.md",
+      "bytes": 3270,
+      "sha256": "9261ec95edb4e8b3ae0da4a8292dcf6630e321f895a4648f313619aea10d15e3"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-教育升学",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-教育升学.md",
+      "bytes": 3096,
+      "sha256": "8dbcdf08afbd94e759f235674171280f0088028e6bb8a9e03c82083066f565c5"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-文旅消费",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-文旅消费.md",
+      "bytes": 3058,
+      "sha256": "a9499306cad0bf531337a0d9a573edafe685be315825e44788e012d2a6972a2f"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-民生社保",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-民生社保.md",
+      "bytes": 3463,
+      "sha256": "d50d16b2f90e30c3e024b3c74e63ef6982a95355fca1e94b9e201c5a09645522"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-汽车出行",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-汽车出行.md",
+      "bytes": 3230,
+      "sha256": "a8424c048919643290d0860b0a388757190c964a8a4d6dfda03707156774101e"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-社会观察",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-社会观察.md",
+      "bytes": 3031,
+      "sha256": "77ac816b0ce3742229666cef3abd6c8395d9c0048bcca0c77a27f8d599f1f41d"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-科技数码",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-科技数码.md",
+      "bytes": 3111,
+      "sha256": "a5be1cb777bef6d0df030946860ece50e544cdb507ebd844afd5ff3ee31c1e5e"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-职场就业",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-职场就业.md",
+      "bytes": 3399,
+      "sha256": "a02f2f30f9844b68ff6f23f584021099af37c30172b942145c1a2dcb2377bb15"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/corpus-财经理财",
+      "tool": "skill_load",
+      "kind": "corpus",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/corpus-财经理财.md",
+      "bytes": 3068,
+      "sha256": "6917121f66ac4946718b94c5b010a4278017a001226e92d16ae0c7657a5727e8"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/s4-common",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/s4-common.md",
+      "bytes": 2771,
+      "sha256": "6f57be3539475a69170830550e28366a0855a00f207a46c4db27dce0aeff78f7"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/s4-micro",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/s4-micro.md",
+      "bytes": 778,
+      "sha256": "2dee144ec24eaee95b9bad974da75d07f7a60db3066b14d10bb824c1021507bc"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/s4-news",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/s4-news.md",
+      "bytes": 1914,
+      "sha256": "82248804bb1b2dba2cd1c321f3c334e08b9a485898a30a824525decc6eedc50d"
+    },
+    {
+      "source": "toutiao-skills",
+      "id": "tt-write/references/s4-story",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/toutiao/skills/tt-write/references/s4-story.md",
+      "bytes": 1498,
+      "sha256": "3d7137d59986f90a174bc27ad6e2638b92cbbb25f21716291e8e35aeff1aff96"
     }
   ]
 }

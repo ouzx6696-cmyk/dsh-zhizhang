@@ -333,7 +333,7 @@
 }
 
 .zz-proposal-card__title strong {
-  font-weight: var(--zz-weight-semibold);
+  font-weight: var(--zz-weight-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

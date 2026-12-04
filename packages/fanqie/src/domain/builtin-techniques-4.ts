@@ -1,4 +1,4 @@
-import type { TechniqueCard } from "../pipelines/dissect/schemas.js";
+import type { TechniqueCard } from "./dissect.js";
 
 /** 内置 9 类技法库（8–9 类：牺牲告别、时间重复与收尾）。 */
 export const BUILTIN_TECHNIQUES_PART_4: readonly TechniqueCard[] = [

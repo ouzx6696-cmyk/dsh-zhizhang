@@ -1,185 +1,184 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ChevronRight, PenTool, Plus } from "lucide-react";
+import React, { useCallback, useEffect, useRef } from "react";
+import { ChevronRight, Cpu, GitBranch, PenTool, Plus } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Button, IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
-import { readPref, writePref, PREF } from "@zhizhang/workbench/client";
-import type { SessionIntent, Target } from "../../../shared/views";
+import { IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
+import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
 import { useChat } from "../../state/chatStore";
 import {
   modelReady,
   newConversation,
   openConversation,
-  openPipeline,
   openSettings,
   sendMessage,
+  switchBranch,
 } from "../../state/controller";
-import { sameTarget, scopeKey, useDesktop } from "../../state/store";
+import { useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { AgentComposer } from "./AgentComposer";
 import { AgentContextBar } from "./AgentContextBar";
 import { AgentMessages } from "./AgentMessages";
 
-interface QuickAction {
-  id: string;
-  label: string;
-  text: string;
-  intent: SessionIntent;
-}
-
-function quickActions(mode: Target["mode"]): QuickAction[] {
-  return mode === "fanqie"
-    ? [
-        {
-          id: "continue",
-          label: C.agent.quick.continue,
-          text: C.agent.quick.continueText,
-          intent: "continue",
-        },
-        {
-          id: "bible",
-          label: C.proposal.quickAddBible,
-          text: C.proposal.quickAddBibleText,
-          intent: "chat",
-        },
-        {
-          id: "diagnose",
-          label: C.cowriter.quickDiagnose,
-          text: C.cowriter.quickDiagnoseText,
-          intent: "diagnose",
-        },
-      ]
-    : [
-        {
-          id: "continue",
-          label: C.agent.quick.continue,
-          text: C.agent.quick.continueText,
-          intent: "continue",
-        },
-        {
-          id: "source",
-          label: C.proposal.quickAddSource,
-          text: C.proposal.quickAddSourceText,
-          intent: "chat",
-        },
-        {
-          id: "diagnose",
-          label: C.cowriter.quickDiagnose,
-          text: C.cowriter.quickDiagnoseText,
-          intent: "diagnose",
-        },
-      ];
-}
-
-/** 输入草稿按作用目标暂存，切换作品后回来不丢。 */
-function useDraft(scope: string): [string, (value: string) => void] {
-  const key = PREF.agentDraft + scope;
-  const [draft, setDraft] = useState(() => readPref(key));
-  useEffect(() => setDraft(readPref(key)), [key]);
-  return [
-    draft,
-    (value: string) => {
-      setDraft(value);
-      writePref(key, value);
-    },
-  ];
-}
-
-/** 柔和纸面 C2 右栏“只读助手”卡：只查阅，不改正文；支持原文引用卡与快速发起连续性复查。 */
-export function AgentPanel({ target }: { target: Target }) {
+/** V4.0 统一 Agent 指挥舱：展示 KV-Cache 命中率胶囊、树状分支切换、技能入口与实时子代理追踪。 */
+export function AgentPanel({
+  target,
+  closeButton,
+}: {
+  target: Target;
+  closeButton?: React.ReactNode;
+}) {
   const messages = useChat((c) => c.messages);
-  const streaming = useChat((c) => Boolean(c.stream || c.thinkingStream));
+  const streaming = useChat((c) =>
+    Boolean(c.stream || c.thinkingStream || c.activeSubagents.length > 0),
+  );
   const busy = useChat((c) => c.busy);
   const tool = useChat((c) => c.tool);
   const ended = useChat((c) => c.ended);
   const conversations = useChat((c) => c.conversations);
   const conversationId = useChat((c) => c.conversationId);
+  const branches = useChat((c) => c.branches);
+  const activeBranchId = useChat((c) => c.activeBranchId);
+  const cache = useChat((c) => c.cacheTelemetry);
   const settings = useDesktop((s) => s.settings);
   const focus = useDesktop((s) => s.focus);
   const chapters = useDesktop((s) => s.chapters);
-  const runs = useDesktop((s) => s.runs);
-  const [draft, setDraft] = useDraft(scopeKey(target));
-  const list = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
   const ready = modelReady(settings);
-
   const chatting = messages.length > 0 || streaming;
 
-  useEffect(() => {
-    const box = list.current;
-    if (!box) return;
-    box.scrollTop = chatting ? box.scrollHeight : 0;
-  }, [chatting, messages, streaming]);
+  const scrollBottomIfPinned = useCallback(() => {
+    const box = listRef.current;
+    if (!box || !pinnedRef.current) return;
+    box.scrollTop = box.scrollHeight;
+  }, []);
 
-  const send = async (text: string, intent?: SessionIntent) => {
+  useEffect(() => {
+    const box = listRef.current;
+    if (!box) return;
+    if (!chatting) {
+      box.scrollTop = 0;
+      pinnedRef.current = true;
+      return;
+    }
+    scrollBottomIfPinned();
+  }, [chatting, messages.length, streaming, scrollBottomIfPinned]);
+
+  useEffect(() => {
+    const box = listRef.current;
+    if (!box || !chatting || typeof ResizeObserver === "undefined") return;
+    const inner = box.firstElementChild;
+    if (!inner) return;
+    const ro = new ResizeObserver(() => scrollBottomIfPinned());
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [chatting, scrollBottomIfPinned]);
+
+  const send = useCallback(async (text: string, skillCommand?: string): Promise<boolean> => {
     try {
-      if ((await sendMessage(text, intent)) && !intent) setDraft("");
+      pinnedRef.current = true;
+      return await sendMessage(text, skillCommand);
     } catch (error) {
       notifyError(error);
+      return false;
     }
-  };
+  }, []);
 
-  const activeRun = runs.find((r) => sameTarget(r.target, target));
+  const handleAudit = useCallback(() => {
+    const prompt =
+      target.mode === "fanqie" ? C.agent.quickFanqie[1].text : C.agent.quickToutiao[2].text;
+    const skill = target.mode === "fanqie" ? "review-chapter" : "tt-polish";
+    void send(prompt, skill);
+  }, [target.mode, send]);
+
   const where = [focus.workTitle, focus.title || focus.chapter || focus.article]
     .filter(Boolean)
     .join(" / ");
-  const quick = quickActions(target.mode);
-  const submit = () => {
-    if (!busy && ready && draft.trim()) void send(draft);
-  };
+  const quick = target.mode === "fanqie" ? C.agent.quickFanqie : C.agent.quickToutiao;
+  const branchValue = activeBranchId || branches.find((b) => b.active)?.id || "";
 
   return (
     <div className="zz-agent" data-testid="agent-panel">
       <header className="zz-agent__head">
         <div className="zz-agent__title-bar">
-          <strong className="zz-agent__heading">{C.dock.assistantHead}</strong>
-          <IconButton
-            label={C.agent.newConversation}
-            size="xs"
-            variant="ghost"
-            data-testid="agent-new-conversation"
-            disabled={busy}
-            icon={<Plus size={14} />}
-            onClick={() => run(newConversation)}
-          />
-        </div>
-        {conversations.length > 1 ? (
-          <div className="zz-agent__head-row">
-            <Select
-              label={C.agent.conversations}
-              testId="agent-conversations"
-              className="zz-agent__conversations"
-              value={conversationId}
+          <div className="zz-agent__heading-group">
+            <strong className="zz-agent__heading">{C.dock.assistantHead}</strong>
+            {cache.inputTokens > 0 ? (
+              <span
+                className="zz-cache-pill"
+                data-testid="agent-cache-pill"
+                title={C.agent.cacheTooltip(
+                  cache.cachedTokens,
+                  cache.inputTokens,
+                  cache.cacheWriteTokens,
+                )}
+              >
+                <Cpu size={11} aria-hidden="true" />
+                {C.agent.cachePill(cache.hitRate)}
+              </span>
+            ) : null}
+          </div>
+          <div className="zz-agent__head-actions">
+            <IconButton
+              label={C.agent.newConversation}
+              size="xs"
+              variant="ghost"
+              data-testid="agent-new-conversation"
               disabled={busy}
-              options={conversations.map((c) => ({
-                value: c.id,
-                label: c.title || C.agent.untitled,
-              }))}
-              onChange={(id) => run(() => openConversation(id))}
+              icon={<Plus size={14} />}
+              onClick={() => run(newConversation)}
             />
+            {closeButton}
+          </div>
+        </div>
+        {conversations.length > 1 || branches.length > 1 ? (
+          <div className="zz-agent__head-row">
+            {conversations.length > 1 ? (
+              <Select
+                label={C.agent.conversations}
+                testId="agent-conversations"
+                className="zz-agent__conversations"
+                value={conversationId}
+                disabled={busy}
+                options={conversations.map((c) => ({
+                  value: c.id,
+                  label: c.title || C.agent.untitled,
+                }))}
+                onChange={(id) => run(() => openConversation(id))}
+              />
+            ) : null}
+            {branches.length > 1 ? (
+              <div className="zz-branch-switch" data-testid="agent-branch-switch">
+                <GitBranch size={12} aria-hidden="true" />
+                <Select
+                  label={C.agent.branchesLabel}
+                  testId="agent-branches"
+                  value={branchValue}
+                  disabled={busy}
+                  options={branches.map((b) => ({ value: b.id, label: b.label }))}
+                  onChange={(branchId) => run(() => switchBranch(branchId))}
+                />
+              </div>
+            ) : null}
           </div>
         ) : null}
         <AgentContextBar />
-        {activeRun ? (
-          <div className="zz-live-strip" data-testid="agent-live-run" data-state={activeRun.state}>
-            <span>
-              <strong>{C.cowriter.livePipeline}</strong> ·{" "}
-              {C.workflow.kind[activeRun.kind] ?? activeRun.kind}
-              {activeRun.stages.length ? ` (${activeRun.stages.length})` : ""}
-            </span>
-            <Button size="xs" variant="ghost" onClick={() => openPipeline()}>
-              {C.cowriter.openPipelineDetail}
-            </Button>
-          </div>
-        ) : null}
       </header>
-      <div className="zz-agent__list" ref={list}>
+
+      <div
+        className="zz-agent__list"
+        ref={listRef}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+        }}
+      >
         {chatting ? (
           <AgentMessages
             target={target}
             messages={messages}
-            onContinuityAudit={
-              ready && !busy ? () => void send(C.cowriter.quickDiagnoseText, "diagnose") : undefined
-            }
+            busy={busy}
+            onContinuityAudit={ready && !busy ? handleAudit : undefined}
           />
         ) : (
           <section className="zz-agent__welcome" data-testid="agent-welcome">
@@ -190,13 +189,13 @@ export function AgentPanel({ target }: { target: Target }) {
             <p>{C.agent.emptyHint}</p>
             <ul className="zz-suggest" aria-label={C.agent.suggest}>
               {quick.map((q) => (
-                <li key={q.id}>
+                <li key={q.skill}>
                   <button
                     type="button"
                     className="zz-suggest__item"
-                    data-testid={`agent-quick-${q.id}`}
+                    data-testid={`agent-quick-${q.skill}`}
                     disabled={busy || !ready}
-                    onClick={() => void send(q.text, q.intent)}
+                    onClick={() => void send(q.text, q.skill)}
                   >
                     <span className="zz-suggest__text">
                       <strong>{q.label}</strong>
@@ -210,6 +209,7 @@ export function AgentPanel({ target }: { target: Target }) {
           </section>
         )}
       </div>
+
       {busy ? (
         <p className="zz-agent__status" role="status" data-testid="agent-busy">
           <Spinner size="sm" label={C.agent.thinking} />
@@ -226,6 +226,7 @@ export function AgentPanel({ target }: { target: Target }) {
           {ended.reason === "cancelled" ? C.agent.stopped : (ended.message ?? C.agent.failed)}
         </p>
       ) : null}
+
       {!ready ? (
         <p className="zz-agent__status" role="status" data-tone="warn">
           {C.agent.noModel}{" "}
@@ -234,32 +235,32 @@ export function AgentPanel({ target }: { target: Target }) {
           </button>
         </p>
       ) : null}
+
       {chatting ? (
         <div className="zz-agent__quick">
-          {quick.map((q) => (
+          {quick.slice(0, 3).map((q) => (
             <button
-              key={q.id}
+              key={q.skill}
               type="button"
               className="zz-chip"
-              data-testid={`agent-quick-${q.id}`}
+              data-testid={`agent-quick-${q.skill}`}
               disabled={busy || !ready}
-              onClick={() => void send(q.text, q.intent)}
+              onClick={() => void send(q.text, q.skill)}
             >
               {q.label}
             </button>
           ))}
         </div>
       ) : null}
+
       <AgentComposer
         target={target}
         focus={focus}
         chapters={chapters}
-        draft={draft}
         busy={busy}
         ready={ready}
         where={where}
-        onDraftChange={setDraft}
-        onSubmit={submit}
+        onSend={send}
       />
     </div>
   );

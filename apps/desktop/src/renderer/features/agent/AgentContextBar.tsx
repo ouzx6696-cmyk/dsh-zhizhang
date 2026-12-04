@@ -10,16 +10,22 @@ export function AgentContextBar() {
   const usage = useChat((c) => c.usage);
   const busy = useChat((c) => c.busy);
   const conversationId = useChat((c) => c.conversationId);
+  const activeLeafId = useChat((c) => c.activeLeafId);
   const cachedTokens = useChat((c) => c.task?.cachedTokens ?? 0);
 
   useEffect(() => {
     if (!busy) refreshUsage().catch(() => undefined);
-  }, [busy, conversationId]);
+  }, [busy, conversationId, activeLeafId]);
 
-  if (!usage || usage.messages === 0 || usage.percent < 60) return null;
+  if (!usage || usage.messages === 0) return null;
 
   return (
-    <div className="zz-context" data-testid="agent-context" data-percent={usage.percent}>
+    <div
+      className="zz-context"
+      data-testid="agent-context"
+      data-percent={usage.percent}
+      data-level={usage.percent >= 60 ? "warn" : "normal"}
+    >
       <div
         className="zz-context__rail"
         role="meter"

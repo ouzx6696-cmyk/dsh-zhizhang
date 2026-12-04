@@ -7,47 +7,51 @@ import type { Target } from "../../../shared/views";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
-import { buildInlineDiff } from "../workflow/compare-diff";
+import { buildInlineDiff } from "../canvas/compare-diff";
 import { applySuggestedPatch } from "./patch-apply";
 
 const C = DESKTOP_COPY;
 
+export interface InlinePatchBannerProps {
+  target: Target;
+  docId: string;
+  docTitle: string;
+  docBody: string;
+  docRevision: string;
+  docReady: boolean;
+  editing: boolean;
+  readonly: boolean;
+  onJumpDoc?: (id: string) => void;
+  onSaveDoc: (body: string, base: string) => Promise<void>;
+}
+
 /**
- * 助手行内局部改写建议浮条：展示精确红删/绿增对照、修改理由，由作者决定采纳或忽略。
- * 遵循“作者是裁判”原则：仅在作者点击“采纳此建议”后写入本章正式稿，并记录 Undo 快照。
+ * 助手行内局部改写建议浮条（番茄长篇 / 头条图文双模式通用）：
+ * 展示精确红删/绿增对照与修改理由，仅在作者点击“采纳此建议”后落盘并记录 Undo 快照。
  */
 export function InlinePatchBanner({
   target,
-  chapterId,
-  chapterTitle,
-  chapterBody,
-  chapterRevision,
-  chapterReady,
+  docId,
+  docTitle,
+  docBody,
+  docRevision,
+  docReady,
   editing,
   readonly,
-  onSelectChapter,
-  onSaveChapter,
-}: {
-  target: Target;
-  chapterId: string;
-  chapterTitle: string;
-  chapterBody: string;
-  chapterRevision: string;
-  chapterReady: boolean;
-  editing: boolean;
-  readonly: boolean;
-  onSelectChapter: (id: string) => void;
-  onSaveChapter: (body: string, base: string) => Promise<void>;
-}) {
+  onJumpDoc,
+  onSaveDoc,
+}: InlinePatchBannerProps) {
   const pendingPatch = useDesktop((s) => s.pendingPatch);
   const [busy, setBusy] = useState(false);
 
-  const sameChapter = Boolean(pendingPatch && pendingPatch.chapterId === chapterId);
+  const patchDocId =
+    target.mode === "toutiao" ? (pendingPatch?.articleId ?? "") : (pendingPatch?.chapterId ?? "");
+  const sameDoc = Boolean(pendingPatch && (!patchDocId || patchDocId === docId));
   const noChange = Boolean(pendingPatch && pendingPatch.quote === pendingPatch.replacement);
   const match = useMemo(() => {
-    if (!pendingPatch || !sameChapter || !chapterReady) return null;
-    return applySuggestedPatch(chapterBody, pendingPatch.quote, pendingPatch.replacement);
-  }, [pendingPatch, sameChapter, chapterReady, chapterBody]);
+    if (!pendingPatch || !sameDoc || !docReady) return null;
+    return applySuggestedPatch(docBody, pendingPatch.quote, pendingPatch.replacement);
+  }, [pendingPatch, sameDoc, docReady, docBody]);
 
   const segs = useMemo(() => {
     if (!pendingPatch) return [];
@@ -65,12 +69,12 @@ export function InlinePatchBanner({
       desktopStore.set({
         adoptedUndo: {
           target,
-          chapter: chapterId,
-          title: chapterTitle,
-          body: chapterBody,
+          chapter: docId,
+          title: docTitle,
+          body: docBody,
         },
       });
-      await onSaveChapter(match.nextBody, chapterRevision);
+      await onSaveDoc(match.nextBody, docRevision);
       desktopStore.set({ pendingPatch: null });
       notify({
         tone: "success",
@@ -79,18 +83,34 @@ export function InlinePatchBanner({
           label: C.patch.undoAction,
           run: () => {
             const snap = desktopStore.get().adoptedUndo;
-            if (!snap || snap.chapter !== chapterId) return;
-            void desktop
-              .workbench("fanqie.chapter.get", { work: snap.target.path, chapter: snap.chapter })
-              .then((cur) =>
-                desktop.workbench("fanqie.chapter.save", {
-                  work: snap.target.path,
-                  chapter: snap.chapter,
-                  base: cur.revision,
-                  body: snap.body,
-                  title: snap.title || undefined,
-                }),
-              )
+            if (!snap || snap.chapter !== docId) return;
+            const undoPromise =
+              snap.target.mode === "toutiao"
+                ? desktop
+                    .workbench("toutiao.draft.get", { articleDir: snap.target.path })
+                    .then((cur) =>
+                      desktop.workbench("toutiao.draft.save", {
+                        articleDir: snap.target.path,
+                        title: snap.title || undefined,
+                        body: snap.body,
+                        ...(cur.revision ? { revision: cur.revision } : {}),
+                      }),
+                    )
+                : desktop
+                    .workbench("fanqie.chapter.get", {
+                      work: snap.target.path,
+                      chapter: snap.chapter,
+                    })
+                    .then((cur) =>
+                      desktop.workbench("fanqie.chapter.save", {
+                        work: snap.target.path,
+                        chapter: snap.chapter,
+                        base: cur.revision,
+                        body: snap.body,
+                        title: snap.title || undefined,
+                      }),
+                    );
+            void undoPromise
               .then(() => {
                 desktopStore.set({ adoptedUndo: null });
                 notify({ tone: "info", text: C.patch.undoApplied });
@@ -106,7 +126,7 @@ export function InlinePatchBanner({
     }
   };
 
-  if (!sameChapter) {
+  if (!sameDoc) {
     return (
       <aside className="zz-patch-bar" data-testid="inline-patch-banner">
         <div className="zz-patch-bar__head">
@@ -115,14 +135,12 @@ export function InlinePatchBanner({
             {C.patch.title}
           </span>
           <div className="zz-patch-bar__actions">
-            <Button
-              size="xs"
-              variant="soft"
-              onClick={() => onSelectChapter(pendingPatch.chapterId)}
-            >
-              {C.patch.jumpChapter(pendingPatch.chapterId)}
-              <ArrowRight size={12} aria-hidden="true" />
-            </Button>
+            {onJumpDoc ? (
+              <Button size="xs" variant="soft" onClick={() => onJumpDoc(patchDocId)}>
+                {C.patch.jumpChapter(patchDocId)}
+                <ArrowRight size={12} aria-hidden="true" />
+              </Button>
+            ) : null}
             <IconButton
               size="xs"
               variant="ghost"
@@ -134,7 +152,7 @@ export function InlinePatchBanner({
           </div>
         </div>
         <p className="zz-patch-bar__meta">
-          {C.patch.otherChapterHint(pendingPatch.chapterId)}
+          {C.patch.otherChapterHint(patchDocId)}
           {pendingPatch.rationale ? ` · ${pendingPatch.rationale}` : ""}
         </p>
       </aside>

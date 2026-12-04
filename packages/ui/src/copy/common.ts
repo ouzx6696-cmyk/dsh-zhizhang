@@ -4,6 +4,8 @@ export const COMMON_COPY = {
   "app.name": "织章",
   cancel: "取消",
   close: "关闭",
+  remove: "移除",
+  loading: "加载中",
   "settings.title": "设置",
   "shell.tab.assistant": "助手",
   "shell.tab.pipeline": "流水线",

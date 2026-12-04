@@ -116,58 +116,6 @@
   font-size: var(--zz-text-caption);
 }
 
-/* —— 流水线阶段重跑按钮与引导条 —— */
-.zz-stage__rerun {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--zz-radius-xs);
-  background: transparent;
-  color: var(--zz-text-3);
-  cursor: pointer;
-  opacity: 0.72;
-  transition:
-    background-color var(--zz-dur-1) var(--zz-ease),
-    color var(--zz-dur-1) var(--zz-ease),
-    opacity var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-stage:hover .zz-stage__rerun,
-.zz-stage__rerun:focus-visible,
-.zz-stage__rerun[aria-pressed="true"] {
-  opacity: 1;
-}
-
-.zz-stage__rerun:hover,
-.zz-stage__rerun[aria-pressed="true"] {
-  background: var(--zz-hover);
-  color: var(--zz-accent);
-}
-
-.zz-rerun-bar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--zz-space-2);
-  padding: var(--zz-space-3);
-  border: 1px solid var(--zz-border-strong);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-paper);
-}
-
-.zz-rerun-bar__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--zz-space-2);
-  font-size: var(--zz-text-caption);
-  color: var(--zz-title);
-}
-
 /* —— 设定卡声线 & 纲要拖拽排序 —— */
 .zz-voice-anchor {
   margin: 0;

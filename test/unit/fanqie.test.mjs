@@ -11,7 +11,7 @@ const { FORMAT_VERSION, formatTag, isReadableFormat } = await importTs(
 );
 const { loadRecentTargets, readJson } = await importTs("packages/core/src/fs/index.ts");
 const { createLockService } = await importTs("packages/core/src/lock/index.ts");
-const { renderContextPacket } = await importTs("packages/core/src/pipeline/index.ts");
+const { renderContextPacket } = await importTs("packages/core/src/agent/index.ts");
 const { ArticleMetaSchema } = await importTs("packages/toutiao/src/storage/articles.ts");
 const { createBibleStore } = await importTs("packages/fanqie/src/bible/index.ts");
 const { detectOpConflict } = await importTs("packages/fanqie/src/bible/audit.ts");
@@ -33,27 +33,16 @@ const {
   splitLegacyChapters,
   splitLegacyChaptersDetailed,
 } = await importTs("packages/fanqie/src/commands/import.ts");
-const { stitchContinuation, verifyLockedPrefix } = await importTs(
-  "packages/fanqie/src/pipelines/chapter/prepare.ts",
-);
-const { filterLocatedIssues, resolvePreviousTextMode, gateDraft } = await importTs(
-  "packages/fanqie/src/pipelines/chapter/rules.ts",
+const { resolvePreviousTextMode, filterLocatedIssues, gateDraft } = await importTs(
+  "packages/fanqie/src/domain/draft-rules.ts",
 );
 const { loadEarlyChaptersForContext } = await importTs(
-  "packages/fanqie/src/pipelines/chapter/early-retrieval.ts",
-);
-const { deltaToBibleOp, formatBibleDirectory } = await importTs(
-  "packages/fanqie/src/pipelines/ledger/extract.ts",
-);
-const { buildMilestoneRollupOps } = await importTs(
-  "packages/fanqie/src/pipelines/ledger/rollup.ts",
+  "packages/fanqie/src/context/early-retrieval.ts",
 );
 const { saveChapter } = await importTs("packages/fanqie/src/commands/chapter.ts");
 const { saveWorkPlan } = await importTs("packages/fanqie/src/commands/plan.ts");
 const { createWork } = await importTs("packages/fanqie/src/commands/work.ts");
-const { inferPaceFromGenre } = await importTs(
-  "packages/fanqie/src/pipelines/chapter/review-context.ts",
-);
+const { inferPaceFromGenre } = await importTs("packages/fanqie/src/domain/pace.ts");
 const { formatInspectHintsForReview, inspectChapterText } = await importTs(
   "packages/fanqie/src/domain/inspect.ts",
 );
@@ -66,13 +55,13 @@ const {
 const { toChineseChapterNumber } = await importTs(
   "packages/fanqie/src/commands/export-preflight.ts",
 );
-const { TechniqueCardSchema } = await importTs("packages/fanqie/src/pipelines/dissect/schemas.ts");
 const {
+  TechniqueCardSchema,
   auditTechniqueCards,
   scanSourceChapters,
   stratifiedSampleSource,
   verifyQuoteAgainstSource,
-} = await importTs("packages/fanqie/src/pipelines/dissect/sampling.ts");
+} = await importTs("packages/fanqie/src/domain/dissect.ts");
 const { computeSerialBuffer } = await importTs("packages/fanqie/src/view/snapshot.ts");
 
 function emptyBible() {
@@ -87,21 +76,23 @@ function emptyBible() {
   };
 }
 
-test("format tag reads zhizhang/2.0 as the current format and rejects unknown tags", () => {
-  assert.equal(FORMAT_VERSION, "zhizhang/3.0");
-  assert.equal(formatTag("zhizhang/2.0"), FORMAT_VERSION);
-  assert.equal(formatTag("zhizhang/3.0"), FORMAT_VERSION);
+test("format tag strictly enforces zhizhang/4.0 and rejects legacy or unknown tags", () => {
+  assert.equal(FORMAT_VERSION, "zhizhang/4.0");
+  assert.equal(formatTag("zhizhang/4.0"), FORMAT_VERSION);
+  assert.throws(() => formatTag("zhizhang/2.0"));
+  assert.throws(() => formatTag("zhizhang/3.0"));
   assert.throws(() => formatTag("zhizhang/1.0"));
-  assert.equal(isReadableFormat("zhizhang/2.0"), true);
+  assert.equal(isReadableFormat("zhizhang/4.0"), true);
+  assert.equal(isReadableFormat("zhizhang/2.0"), false);
   assert.equal(isReadableFormat("zhizhang/9.9"), false);
 });
 
-test("2.x recent targets and toutiao meta stay readable after the 3.0 upgrade", async () => {
-  await withTempDir("zz-legacy-", async (dir) => {
+test("4.0 recent targets and toutiao meta read cleanly while legacy formats are rejected", async () => {
+  await withTempDir("zz-v4-format-", async (dir) => {
     await fs.writeFile(
       path.join(dir, "recent.json"),
       JSON.stringify({
-        format: "zhizhang/2.0",
+        format: "zhizhang/4.0",
         items: [{ mode: "fanqie", path: "/tmp/a", updatedAt: "2026-11-01T00:00:00Z" }],
       }),
     );
@@ -112,9 +103,9 @@ test("2.x recent targets and toutiao meta stay readable after the 3.0 upgrade", 
     await fs.writeFile(
       metaFile,
       JSON.stringify({
-        format: "zhizhang/2.0",
+        format: "zhizhang/4.0",
         id: "a1",
-        genre: "快图文",
+        genre: "短图文",
         driver: "资讯型",
         status: "初稿待改",
         rulesVersion: "4.0.0",
@@ -814,21 +805,6 @@ test("番茄前文截断、存稿计算、旧书导入（含 一零一/一百十
   assert.deepEqual(detailed.emptyHeadings, ["第2章 空白占位"]);
   assert.equal(splitLegacyChapters("第一百零二章 决战\n正文。\n第3章 破局\n尾声。").length, 2);
 
-  const prefix =
-    "雨点拍在青石板上，林默把铜铃塞进袖口，听见院墙外传来急促的马蹄声。他没有点灯，只顺手拨开窗闩一条缝，借着闪电看见巷口停着两辆黑篷马车，车辕上挂着镇魔司的铁牌，雨水顺着铁牌边缘滴成细线。";
-  const cont = stitchContinuation(
-    prefix,
-    { title: "雨夜来客", body: "推门而入的并非捕快，而是满身泥浆的掌柜。" },
-    "默认章名",
-  );
-  assert.equal(verifyLockedPrefix(prefix, cont.body), true);
-  const tampered = stitchContinuation(
-    prefix,
-    { title: "雨夜来客", body: `${prefix.replace("镇魔司的铁牌", "锦衣卫的腰牌")}\n\n新的续写。` },
-    "默认章名",
-  );
-  assert.equal(verifyLockedPrefix(prefix, tampered.body), true);
-
   assert.deepEqual(splitSentences("“你确定？”“真的吗……”她笑了。"), [
     "“你确定？”",
     "“真的吗……”",
@@ -1075,31 +1051,6 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
       provenance: { source: "plan", at: "2026-01-01T00:00:00Z" },
     }));
     baseBible.entities = richEntities;
-    const dirText = formatBibleDirectory(baseBible, "顾清霜转身望向窗外，指尖叩了叩桌面。");
-    assert.ok(
-      dirText.includes("ent-70 | 顾清霜"),
-      "chapter-mentioned late entity must not be truncated",
-    );
-
-    const addStateOp = deltaToBibleOp(
-      {
-        quote: "林川腰间多了一枚玄铁令",
-        kind: "state",
-        targetId: "ent-0",
-        name: "路人0",
-        detail: "获得玄铁令",
-        field: "随身物",
-        value: "玄铁令",
-        stateMode: "add",
-      },
-      3,
-      "run-ledger-w2",
-      "2026-01-01T00:00:00Z",
-      true,
-      baseBible,
-    );
-    assert.equal(addStateOp.op.type, "state.add");
-    assert.equal(addStateOp.op.entry.mode, "add");
 
     const tightPacket = buildChapterContext({
       chapterId: "ch-030",
@@ -1230,27 +1181,6 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
         outlineText: "第14章再度追踪当铺里的青铜令下落",
       });
       assert.ok(earlyDocs.some((d) => d.chapter === "ch-001" && d.body?.includes("铁匣")));
-
-      const rollups = await buildMilestoneRollupOps({
-        workPath,
-        position: 13,
-        bible: baseBible,
-        currentRecord: {
-          chapter: "ch-013",
-          position: 13,
-          revision: "r13",
-          summary: "查明铁匣去向",
-          handoff: { ending: "夜半出发", openQuestions: [], positions: {}, carried: [] },
-          hook: "城门暗哨现身",
-          emotion: "紧绷",
-        },
-        provenance: { source: "ledger", chapter: 13, at: "2026-01-01T00:00:00Z" },
-      });
-      assert.equal(rollups.length, 2);
-      assert.deepEqual(
-        rollups.map((r) => (r.op.type === "rollup.upsert" ? r.op.rollup.scope : "")),
-        ["act", "volume"],
-      );
     });
   });
 
@@ -1363,7 +1293,7 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
 
       const server = createFanqieMcpServer({
         workPath,
-        profileRoots: { builtinDir: path.join(process.cwd(), "packages/fanqie/profiles") },
+        skillRoots: { builtinDir: path.join(process.cwd(), "packages/fanqie/skills") },
       });
 
       assert.equal(
@@ -1384,20 +1314,24 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
         method: "tools/list",
       });
       const toolNames = listToolsRes.result.tools.map((t) => t.name);
-      assert.ok(toolNames.includes("fanqie_list_chapters"));
-      assert.ok(toolNames.includes("fanqie_read_planning"));
-      assert.ok(toolNames.includes("fanqie_recommend_techniques"));
-      assert.equal(toolNames.includes("fanqie_start_chapter"), false);
-      assert.equal(toolNames.includes("fanqie_suggest_patch"), false);
-      assert.equal(toolNames.includes("fanqie_prefill_brief"), false);
+      assert.ok(toolNames.includes("work_read"));
+      assert.ok(toolNames.includes("chapter_read"));
+      assert.ok(toolNames.includes("bible_query"));
+      assert.ok(toolNames.includes("work_search"));
+      assert.ok(toolNames.includes("context_build"));
+      assert.ok(toolNames.includes("quality_gate"));
+      assert.equal(toolNames.includes("draft_stage"), false);
+      assert.equal(toolNames.includes("plan_stage"), false);
+      assert.equal(toolNames.includes("patch_propose"), false);
+      assert.equal(toolNames.includes("propose_mutation"), false);
 
       const searchCall = await server.handleMessage({
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
         params: {
-          name: "fanqie_read_planning",
-          arguments: { scope: "search", query: "铁匣" },
+          name: "work_search",
+          arguments: { scope: "chapters", query: "铁匣" },
         },
       });
       assert.equal(searchCall.result.isError, undefined);
@@ -1407,7 +1341,7 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "fanqie_start_chapter", arguments: {} },
+        params: { name: "propose_mutation", arguments: {} },
       });
       assert.equal(blockedCall.result.isError, true);
 
@@ -1437,9 +1371,6 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
   });
 
   it("L5 早期章节 FTS5 检索兼容非 ch-NNN 自定义章节编号", async () => {
-    const { loadEarlyChaptersForContext } = await importTs(
-      "packages/fanqie/src/pipelines/chapter/early-retrieval.ts",
-    );
     const { commands } = await importTs("packages/fanqie/src/index.ts");
     await withTempDir("zz-l5-custom-", async (tmp) => {
       const workPath = path.join(tmp, "自定义编号");

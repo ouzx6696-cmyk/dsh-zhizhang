@@ -57,19 +57,4 @@ export const LIBRARY_COMMAND_SPECS = {
     access: "write",
     refresh: "library",
   }),
-  "library.dissect": defineCommand<{
-    sourceId: string;
-    title: string;
-    cardCount: number;
-    summary: string;
-  }>()({
-    input: obj({
-      libraryRoot: pathField,
-      sourceId: idField,
-      title: str({ min: 1, max: 200 }),
-      sourcePath: opt(pathField),
-    }),
-    access: "write",
-    refresh: "library",
-  }),
 };

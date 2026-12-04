@@ -26,18 +26,17 @@ import { exportTarget } from "../services/export.js";
 import type { createStorageHealth } from "../services/storage-health.js";
 import { describeTarget, listTargets, recentTargets, rememberTarget } from "../services/targets.js";
 import type { WorkspaceService } from "../services/workspace.js";
-import type { WorkflowService } from "../workflow.js";
 import { IPC_PARSERS } from "./parsers.js";
 
 export interface MainServices {
   version: string;
+  stateRoot?: string;
   clock: Clock;
   host: HostPlatform;
   emit(event: DesktopEvent): void;
   config: ConfigService;
   workspace: WorkspaceService;
   openWorkspace(root: string): Promise<WorkspaceStatus>;
-  workflow: WorkflowService;
   sessions: SessionManager;
   models: ModelServices;
   storage: ReturnType<typeof createStorageHealth>;
@@ -81,7 +80,12 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       ...(issue ? { settingsIssue: issue } : {}),
       workspace,
       updates: await s.updates("status"),
-      recent: workspace.root ? await recentTargets(workspace.roots) : [],
+      recent: workspace.root
+        ? await recentTargets(workspace.roots, {
+            stateRoot: s.stateRoot,
+            readonly: workspace.readonly,
+          })
+        : [],
     };
   }
 
@@ -116,36 +120,6 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       return result;
     },
 
-    async "workflow.start"(target, start) {
-      s.workspace.assertWritable();
-      s.workspace.assertInside(target.path);
-      return s.workflow.start(target, start.kind, start.request);
-    },
-    async "workflow.control"(ref, action) {
-      s.workspace.assertInside(ref.target.path);
-      if (action === "resume" || action === "retry") s.workspace.assertWritable();
-      return s.workflow.control(ref, action);
-    },
-    async "workflow.rerunFrom"(ref, opts) {
-      s.workspace.assertInside(ref.target.path);
-      s.workspace.assertWritable();
-      return s.workflow.rerunFrom(ref, opts);
-    },
-    async "workflow.decide"(ref, decision) {
-      s.workspace.assertInside(ref.target.path);
-      s.workspace.assertWritable();
-      return s.workflow.decide(ref, decision);
-    },
-    "workflow.get"(ref) {
-      s.workspace.assertInside(ref.target.path);
-      return s.workflow.get(ref);
-    },
-    "workflow.history"(target) {
-      s.workspace.assertInside(target.path);
-      return s.workflow.history(target);
-    },
-    "workflow.running": () => [...s.workflow.running(), ...s.sessions.running()],
-
     "session.view"(target, options) {
       s.workspace.assertInside(target.path);
       return s.sessions.view(target, options);
@@ -153,6 +127,14 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
     "session.send"(target, message) {
       s.workspace.assertInside(target.path);
       return s.sessions.send(target, message);
+    },
+    "session.steer"(target, { text }) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.steer(target, text);
+    },
+    "session.fork"(target, { fromMessageId, label }) {
+      s.workspace.assertInside(target.path);
+      return s.sessions.fork(target, fromMessageId, label);
     },
     "session.stop"(target) {
       s.workspace.assertInside(target.path);
@@ -174,6 +156,7 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       s.workspace.assertInside(target.path);
       return s.sessions.compact(target, options.instructions);
     },
+    "session.running": () => s.sessions.running(),
 
     "settings.get": () => s.config.publicSettings(),
     "settings.save": (patch) => s.config.savePatch(patch),
@@ -216,8 +199,10 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       listTargets(s.workspace.status().roots, { readonly: s.workspace.status().readonly }),
     async "targets.select"(target) {
       s.workspace.assertInside(target.path);
-      const item = await describeTarget(target, s.workspace.status().roots);
-      await rememberTarget(item, s.clock);
+      const item = await describeTarget(target, s.workspace.status().roots, {
+        readonly: s.workspace.status().readonly,
+      });
+      await rememberTarget(item, s.clock, s.stateRoot);
       return item;
     },
 

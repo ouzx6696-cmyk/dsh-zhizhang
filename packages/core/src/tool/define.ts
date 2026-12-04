@@ -1,56 +1,49 @@
+import type {
+  StagedArtifactNotice,
+  SubagentSpawnRequest,
+  SubagentSpawnResult,
+} from "../agent/types.js";
 import type { Clock } from "../clock.js";
 import type { ErrorCode } from "../errors/codes.js";
 import type { LockService } from "../lock/service.js";
-import type { ProfileRoots } from "../methods/profiles.js";
 import { toJsonSchema, type JsonSchema, type Parser } from "../schema/parse.js";
+import type { SkillRoots } from "../skills/loader.js";
 import type { Role } from "./roles.js";
 
 export type { JsonSchema };
 
-export interface ToolHostRunView {
-  id: string;
-  kind: string;
-  state: string;
-  updated: string;
-  stepsCount: number;
-  failedStage?: string;
-  summary?: string;
-  error?: string;
-}
-
-export interface ToolHostBriefDraft {
-  chapterId?: string;
-  goal?: string;
-  beats?: string;
-  keep?: string;
-  avoid?: string;
-}
-
 export interface ToolHostPatchSuggestion {
-  chapterId: string;
+  chapterId?: string;
+  articleId?: string;
   quote: string;
   replacement: string;
   rationale: string;
 }
 
 /**
- * 宿主为助手工具提供的能力：工具只能发起流水线、读取运行态、预填任务单、提出行内建议或请求界面跳转，
- * 严禁直接改写磁盘正文或设定集。流水线与建议均由作者在界面中决定是否采纳。
+ * 宿主为 Agent 工具提供的协作能力：
+ * - 跳转/聚焦中栏稿纸画布（navigate）
+ * - 通知暂存产物就绪以点亮 Diff（stageArtifact）
+ * - 推送原地红删绿增局部建议（suggestPatch）
+ * - 派发隔离/并行子代理（spawnSubagent）
+ * - 通知工作区变更范围触发刷新（notifyWorkspaceChanged）
  */
 export interface ToolHost {
-  startPipeline(kind: string, request: unknown): Promise<{ runId: string; kind: string }>;
   navigate(focus: Record<string, string>): void;
-  inspectRuns?(limit?: number, runId?: string): Promise<ToolHostRunView[]>;
-  prefillBrief?(brief: ToolHostBriefDraft): void;
-  suggestPatch?(patch: ToolHostPatchSuggestion): void;
+  stageArtifact(artifact: StagedArtifactNotice): void;
+  suggestPatch(patch: ToolHostPatchSuggestion): void;
+  spawnSubagent(req: SubagentSpawnRequest): Promise<SubagentSpawnResult>;
+  notifyWorkspaceChanged(scope: string): void;
 }
 
 export interface ToolCtx {
   workspaceRoot: string;
   readonly: boolean;
   signal?: AbortSignal;
-  profileRoots?: ProfileRoots;
+  skillRoots?: SkillRoots;
+  stylePack?: string;
   libraryRoot?: string;
+  collaborationMode?: "standard" | "flow";
   host?: ToolHost;
   lock?: LockService;
   clock?: Clock;
@@ -62,10 +55,12 @@ export interface ToolSpec<A, V extends object> {
   params: Parser<A>;
   jsonSchema?: JsonSchema;
   roles: readonly Role[];
-  /** 标记为纯只读工具时，助手单轮可并发执行多个只读调用。 */
+  /** 纯只读工具可单轮并发批处理，并自动暴露给无头只读 MCP Server（当 hostOnly 为假时）。 */
   readonly?: boolean;
-  /** 仅限桌面/Web 宿主 UI 会话使用的工具（依赖 host 回调或生成交互提案卡），不暴露给无头 MCP Server。 */
+  /** 仅限桌面/Web 宿主 UI 会话使用的工具（依赖 host 回调或生成交互提案卡），严禁暴露给无头 MCP Server。 */
   hostOnly?: boolean;
+  /** 可选工具结果最大字符数上限，用于 Manus 双态裁剪避免撑爆主上下文。 */
+  maxResultChars?: number;
   run(args: NoInfer<A>, ctx: ToolCtx): Promise<V>;
   render?(value: V): string;
 }

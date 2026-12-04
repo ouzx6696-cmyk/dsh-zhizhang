@@ -1,16 +1,8 @@
-/** 应用外壳状态：一个 store，组件经 useDesktop 选择各自需要的字段。 */
+/** 应用外壳状态（V4.0 Agent-Native）：移除旧流水线 tab 与 runs，收口为统一指挥舱与沙箱暂存态。 */
 import type { PublicSettings } from "../../shared/settings";
-import type {
-  AppStateView,
-  Focus,
-  RunSummary,
-  Target,
-  TargetItem,
-  WorkspaceStatus,
-} from "../../shared/views";
+import type { AppStateView, Focus, Target, TargetItem, WorkspaceStatus } from "../../shared/views";
 import { createStore, useStoreSelector } from "./createStore";
 
-export type DockTab = "assistant" | "pipeline" | "chapter";
 export type MainView = "hub" | "writing" | "board" | "bible" | "warehouse";
 export type SettingsTab = "models" | "engine" | "appearance" | "workspace" | "about";
 export type CreateKind = "fanqie" | "toutiao";
@@ -22,8 +14,30 @@ export interface Revisions {
   bible: number;
   article: number;
   draft: number;
-  profiles: number;
+  skills: number;
   library: number;
+}
+
+export interface PendingPatch {
+  chapterId?: string;
+  articleId?: string;
+  quote: string;
+  replacement: string;
+  rationale: string;
+}
+
+export interface AdoptedUndo {
+  target: Target;
+  chapter: string;
+  title: string;
+  body: string;
+}
+
+/** 解耦后的候选稿对照请求：直接指向作品与章节，不再绑定旧 RunRecord。 */
+export interface CompareRequest {
+  target: Target;
+  chapter: string;
+  candidateId?: string;
 }
 
 export interface DesktopState {
@@ -37,66 +51,27 @@ export interface DesktopState {
   focus: Focus;
   revisions: Revisions;
   view: MainView;
-  dockTab: DockTab;
   dockOpen: boolean;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   onboarding: boolean;
   creating: CreateKind | null;
-  /** 全局命令面板（Ctrl/Cmd+K）开关。 */
   paletteOpen: boolean;
-  /** 专注写作模式（Ctrl+\，隐藏左栏与右栏，稿纸居中）。 */
   zenMode: boolean;
-  /** 写作区双栏参考开关（番茄：大纲/设定/卡片；头条：立项/来源/质检）。 */
   splitRefOpen: boolean;
-  /** 跨视图请求跳转的章节 id（由 FanqieWorkspace 消费后清空）。 */
   jumpChapterId: string;
-  /** 流水线面板请求预填的章节（来自写作区“发起流水线”）。 */
-  pipelineChapter: string;
-  /** 流水线面板请求预填的任务类型（来自章节快捷操作）。 */
-  pipelineKind: string;
-  /** 当前番茄作品的章节（右栏流水线选章、设定集巡检范围、仪表盘真实填充进度共用）。 */
+  /** 当前番茄作品的章节列表（@ 引用、设定集巡检与看板共用）。 */
   chapters: { id: string; title: string; status: string; wordCount: number }[];
-  /** 仍在进行（运行 / 暂停 / 失败可重试 / 等你决定）的流水线，顶栏胶囊与全局进度轨共用。 */
-  runs: RunSummary[];
+  /** 已在沙箱中暂存候选稿的章节 id → 最新 candidateId（用于左栏赭石色小点与顶栏对照切换）。 */
+  stagedChapters: Record<string, string>;
   /** 中栏对照视图：正式稿 vs 候选稿；null 表示关闭。 */
   compare: CompareRequest | null;
   /** 最近一次本地保存时间（HH:mm），供左栏底部静默展示。 */
   lastSavedAt: string;
-  /** 采纳候选稿后的可撤销快照：点击“撤销采纳”即可恢复采纳前正文。 */
+  /** 采纳候选稿后的可撤销快照。 */
   adoptedUndo: AdoptedUndo | null;
-  /** 助手任务单同步到流水线表单的待填充草稿（消费后清空）。 */
-  pendingBrief: PendingBrief | null;
-  /** 助手提出的行内局部改写建议（非破坏性，供编辑器对照/采纳）。 */
+  /** Agent 提出的行内局部改写建议（非破坏性，支持番茄与头条）。 */
   pendingPatch: PendingPatch | null;
-}
-
-export interface PendingBrief {
-  chapterId?: string;
-  goal?: string;
-  beats?: string;
-  keep?: string;
-  avoid?: string;
-}
-
-export interface PendingPatch {
-  chapterId: string;
-  quote: string;
-  replacement: string;
-  rationale: string;
-}
-
-export interface AdoptedUndo {
-  target: Target;
-  chapter: string;
-  title: string;
-  body: string;
-}
-
-export interface CompareRequest {
-  target: Target;
-  runId: string;
-  chapter: string;
 }
 
 export const initialRevisions: Revisions = {
@@ -105,7 +80,7 @@ export const initialRevisions: Revisions = {
   bible: 0,
   article: 0,
   draft: 0,
-  profiles: 0,
+  skills: 0,
   library: 0,
 };
 
@@ -120,7 +95,6 @@ export const desktopStore = createStore<DesktopState>({
   focus: {},
   revisions: initialRevisions,
   view: "hub",
-  dockTab: "assistant",
   dockOpen: true,
   settingsOpen: false,
   settingsTab: "models",
@@ -130,14 +104,11 @@ export const desktopStore = createStore<DesktopState>({
   zenMode: false,
   splitRefOpen: false,
   jumpChapterId: "",
-  pipelineChapter: "",
-  pipelineKind: "",
   chapters: [],
-  runs: [],
+  stagedChapters: {},
   compare: null,
   lastSavedAt: "",
   adoptedUndo: null,
-  pendingBrief: null,
   pendingPatch: null,
 });
 

@@ -4,7 +4,7 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, isEnoent, readTextIfExists, resolveResourcePath } from "@zhizhang/core/fs";
 import { bool, int, obj, opt, str } from "@zhizhang/core/schema";
 import type { ChapterStatus } from "../domain/status.js";
-import { DerivedFromSchema, type DerivedFrom } from "../pipelines/chapter/schemas.js";
+import { DerivedFromSchema, type DerivedFrom } from "../domain/draft-schemas.js";
 
 export interface StaleDownstreamCandidate {
   chapterId: string;

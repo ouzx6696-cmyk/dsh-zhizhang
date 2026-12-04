@@ -5,7 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import { importBundle } from "../support/bundle.mjs";
 import { createFakeClock } from "../support/clock.mjs";
-import { createFakeModelPort } from "../support/fake-port.mjs";
 import { withTempDir } from "../support/fixtures.mjs";
 import { importTs } from "../support/ts-loader.mjs";
 
@@ -20,17 +19,25 @@ const { clearStaleLock, createLockService, inspectStaleLocks } = await importTs(
   "packages/core/src/lock/index.ts",
 );
 const {
-  createReadMethodTool,
-  invalidateProfileCache,
-  loadProfile,
-  methodFor,
-  validateStageMapJson,
-} = await importTs("packages/core/src/methods/index.ts");
-const { calculateCost, createModelGateway, estimateTokensRaw } = await importTs(
-  "packages/core/src/model/index.ts",
-);
-const corePipeline = await importTs("packages/core/src/pipeline/index.ts");
-const { emptyUsage, executePipeline } = corePipeline;
+  deleteUserSkill,
+  forkBuiltinSkill,
+  listSkills,
+  listStylePacks,
+  loadSkill,
+  readSkillReference,
+  renderSkillIndex,
+  saveUserSkill,
+  validateSkillDir,
+} = await importTs("packages/core/src/skills/index.ts");
+const { calculateCost, estimateTokensRaw } = await importTs("packages/core/src/model/index.ts");
+const coreAgent = await importTs("packages/core/src/agent/index.ts");
+const {
+  addAgentUsage,
+  buildSharedPrefixSystem,
+  computeCacheTelemetry,
+  emptyAgentUsage,
+  workCacheSessionId,
+} = coreAgent;
 const {
   arr,
   bool,
@@ -60,26 +67,26 @@ const desk = await importBundle("test/support/desktop-entry.ts");
 
 const ROOT = process.cwd();
 
-function makeRunRecord(id, kind, now = "2026-01-01T00:00:00.000Z") {
-  return {
-    format: 1,
-    id,
-    kind,
-    target: { mode: "fanqie", path: "/tmp/w" },
-    request: {},
-    state: "running",
-    stateHistory: [{ state: "running", at: now }],
-    steps: [],
-    usage: emptyUsage(),
-    created: now,
-    updated: now,
-  };
-}
-
-test("Token 预算拦截模块已完全移除（无 budget.* 错误码与 createEstimator）", () => {
+test("V4.0 核心错误码已移除旧 budget.*，agent 模块提供缓存遥测与共享前缀组装", () => {
   assert.equal("budget.tokens" in CODES, false);
   assert.equal("budget.money" in CODES, false);
-  assert.equal("createEstimator" in corePipeline, false);
+  const u1 = addAgentUsage(emptyAgentUsage(), {
+    input: 200,
+    cachedInput: 800,
+    output: 100,
+    cacheWrite: 50,
+    cost: 0.1,
+  });
+  const tel = computeCacheTelemetry(u1);
+  assert.equal(tel.inputTokens, 1050);
+  assert.equal(tel.cachedTokens, 800);
+  assert.equal(tel.cacheWriteTokens, 50);
+  assert.equal(tel.hitRate, 76.2);
+  assert.equal(buildSharedPrefixSystem(["A", "", undefined, "B"]), "A\n\nB");
+  const sid1 = workCacheSessionId({ mode: "fanqie", path: "/tmp/book-1" });
+  const sid2 = workCacheSessionId({ mode: "fanqie", path: "/tmp/book-1" });
+  assert.equal(sid1, sid2);
+  assert.ok(sid1.startsWith("work:fanqie:"));
 });
 
 test("AppError preserves code, message, data, and spec", () => {
@@ -181,39 +188,43 @@ test("core/fs contentRevision and assertRevisionMatch enforce optimistic concurr
   );
 });
 
-test("core/methods createReadMethodTool resolves aliases, pace variants, and errors", async () => {
-  const tool = createReadMethodTool({
-    name: "test_read_method",
-    description: "测试读取方法",
-    mode: "fanqie",
-    stageDescription: "阶段简称",
-    stageAliases: { draft: "fanqie.chapter.draft" },
-    allowPaceParam: true,
-    includeProfileInResult: true,
-    resolveProfileId: () => "default",
-    resolvePace: (req) => req ?? "fast",
-  });
+test("core/skills 支持 Level-1 索引、Level-2 正文加载、Level-3 参考文档与风格包叠加", async () => {
+  const roots = { builtinDir: path.join(ROOT, "packages/fanqie/skills") };
+  const skills = await listSkills("fanqie", roots);
+  assert.ok(skills.length >= 8);
+  const idxText = renderSkillIndex(skills);
+  assert.ok(idxText.includes("(write-chapter)"));
 
-  const ctx = {
-    role: "assistant",
-    profileRoots: { builtinDir: path.join(ROOT, "packages/fanqie/profiles") },
-  };
-  const out = await tool.run({ stage: "draft" }, ctx);
-  assert.equal(out.profile, "default");
-  assert.equal(out.stage, "fanqie.chapter.draft");
-  assert.equal(out.pace, "fast");
-  assert.ok(out.text.length > 100);
-  assert.deepEqual(out.omitted, []);
+  const doc = await loadSkill("fanqie", "write-chapter", roots, { stylePack: "urban-fast" });
+  assert.equal(doc.id, "write-chapter");
+  assert.equal(doc.appliedStyle, "urban-fast");
+  assert.ok(doc.body.length > 100);
+  assert.ok(doc.body.includes("当前生效垂直风格包"));
+  assert.ok(doc.references.length > 0);
+
+  const refOut = await readSkillReference("fanqie", "write-chapter", doc.references[0], roots);
+  assert.ok(refOut.text.length > 20);
 
   await assert.rejects(
-    () => tool.run({ stage: "unknown.stage" }, ctx),
+    () => readSkillReference("fanqie", "write-chapter", "../outside.md", roots),
+    (err) => isAppError(err, "input.invalid"),
+  );
+  await assert.rejects(
+    () => loadSkill("fanqie", "non-existent-skill", roots),
     (err) => isAppError(err, "input.not_found"),
   );
 });
 
 test("workbench/contract single-source COMMAND_POLICY and parseCommandInput stay synchronized", () => {
   const commands = Object.keys(COMMAND_POLICY);
-  assert.equal(commands.length, 58);
+  assert.equal(commands.length, 50);
+  assert.equal("skills.list" in COMMAND_POLICY, true);
+  assert.equal("fanqie.plan.promote" in COMMAND_POLICY, true);
+  assert.equal("fanqie.chapter.review" in COMMAND_POLICY, true);
+  assert.equal("profiles.list" in COMMAND_POLICY, false);
+  assert.equal("library.dissect" in COMMAND_POLICY, false);
+  assert.equal("fanqie.book.export" in COMMAND_POLICY, false);
+  assert.equal("toutiao.article.export" in COMMAND_POLICY, false);
 
   const parsed = parseCommandInput("fanqie.chapter.save", {
     work: "/tmp/work",
@@ -304,7 +315,6 @@ test("StorageHealth 可扫描并清理位于工作区父目录的残留工作区
     const clock = createFakeClock();
     const health = desk.createStorageHealth({
       locks: createLockService(clock),
-      runs: { listAll: async () => [] },
       clock,
       workspace: () => ({
         root: wsRoot,
@@ -312,7 +322,6 @@ test("StorageHealth 可扫描并清理位于工作区父目录的残留工作区
         readonly: false,
         roots: { fanqie: fanqieRoot, toutiao: toutiaoRoot, library: libraryRoot },
       }),
-      cancelRun: async () => undefined,
     });
 
     const before = await health.inspect();
@@ -384,232 +393,61 @@ test("toJsonSchema 导出基本类型、可选字段、nullable、枚举与说�
   const tool = defineTool({
     name: "sample_tool",
     description: "示例工具",
-    roles: ["assistant"],
+    roles: ["lead"],
     params: ParamsSchema,
     run: async () => ({ ok: true }),
   });
   assert.deepEqual(tool.jsonSchema, schema);
 });
 
-test("methodFor 支持带 when 条件的动态赛道路由与边界截断，loadProfile 支持缓存失效", async () => {
-  const inlineProfile = {
-    id: "default",
-    name: "默认",
-    mode: "toutiao",
-    hash: "h0",
-    files: {
-      "base.md": "通用原则",
-      "news.md": "新闻赛道指南",
-      "story.md": "故事赛道指南",
-      "micro.md": "微头条指南",
-      "doc.md":
-        "第一段完整内容用于测试边界。\n\n第二段完整内容用于验证不拦腰截断。\n\n第三段很长很长超出预算。",
-    },
-    stageMap: {
-      "toutiao.article.draft": {
-        take: [
-          { file: "base.md" },
-          { file: "news.md", when: { draftTrack: "news" } },
-          { file: "story.md", when: { draftTrack: "story" } },
-          { file: "micro.md", when: { draftTrack: "micro" } },
-        ],
-      },
-      s1: { take: [{ file: "doc.md", maxChars: 38 }] },
-    },
-  };
+test("core/skills 支持用户自定义技能创建、派生、覆写、校验与删除，以及模型 token 估算校准", async () => {
+  await withTempDir("zz-skills-crud-", async (dir) => {
+    const builtinDir = path.join(ROOT, "packages/fanqie/skills");
+    const userDir = path.join(dir, "user-skills");
+    const roots = { builtinDir, userDir };
 
-  assert.equal(
-    methodFor(inlineProfile, "toutiao.article.draft", { draftTrack: "story" }).text,
-    "通用原则\n\n故事赛道指南",
-  );
-  assert.equal(
-    methodFor(inlineProfile, "toutiao.article.draft", { draftTrack: "micro" }).text,
-    "通用原则\n\n微头条指南",
-  );
-  assert.equal(methodFor(inlineProfile, "toutiao.article.draft", {}).text, "通用原则");
+    // 1. 派生内置技能并修改正文
+    const forked = await forkBuiltinSkill(roots, "fanqie", "write-chapter", "my-chapter");
+    assert.equal(forked.source, "user");
+    assert.equal(forked.id, "my-chapter");
 
-  const truncated = methodFor(inlineProfile, "s1");
-  assert.equal(
-    truncated.text,
-    "第一段完整内容用于测试边界。\n\n第二段完整内容用于验证不拦腰截断。",
-  );
-  assert.deepEqual(truncated.omitted, ["doc.md(truncated)"]);
+    // 2. 用户自定义新技能 + 校验
+    const customMd = [
+      "---",
+      "id: custom-hook",
+      "name: 钩子特训",
+      "command: /custom-hook",
+      "mode: fanqie",
+      "description: 专门打磨章末强钩子的自定义技能",
+      "---",
+      "",
+      "# 钩子特训流程",
+      "每次检查章末最后三句的悬念张力。",
+    ].join("\n");
+    await saveUserSkill(userDir, "fanqie", "custom-hook", customMd);
+    const check = await validateSkillDir(path.join(userDir, "fanqie", "custom-hook"), "fanqie");
+    assert.equal(check.ok, true);
 
-  await withTempDir("zhizhang-profile-cache-", async (dir) => {
-    const profileDir = path.join(dir, "default");
-    await fs.mkdir(profileDir, { recursive: true });
-    await fs.writeFile(
-      path.join(profileDir, "profile.json"),
-      JSON.stringify({ name: "缓存测试" }),
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(profileDir, "stage-map.json"),
-      JSON.stringify({ draft: { take: [{ file: "guide.md" }] } }),
-      "utf8",
-    );
-    await fs.writeFile(path.join(profileDir, "guide.md"), "# 指南\n初版规则", "utf8");
+    const listed = await listSkills("fanqie", roots);
+    assert.ok(listed.some((s) => s.id === "custom-hook" && s.source === "user"));
+    const loaded = await loadSkill("fanqie", "/custom-hook", roots);
+    assert.ok(loaded.body.includes("钩子特训流程"));
 
-    const first = await loadProfile("fanqie", "default", { builtinDir: dir });
-    const second = await loadProfile("fanqie", "default", { builtinDir: dir });
-    assert.deepEqual(second, first);
-    assert.notEqual(second, first);
-    first.files["guide.md"] = "tampered";
+    // 3. 删除用户技能（不允许删除内置技能）
+    await deleteUserSkill(userDir, "fanqie", "custom-hook");
+    const listedAfter = await listSkills("fanqie", roots);
     assert.equal(
-      (await loadProfile("fanqie", "default", { builtinDir: dir })).files["guide.md"],
-      second.files["guide.md"],
+      listedAfter.some((s) => s.id === "custom-hook"),
+      false,
     );
 
-    await fs.writeFile(
-      path.join(profileDir, "guide.md"),
-      "# 指南\n更新后的新版核心规则内容",
-      "utf8",
-    );
-    const third = await loadProfile("fanqie", "default", { builtinDir: dir });
-    assert.notEqual(third.hash, second.hash);
-    assert.ok(methodFor(third, "draft").text.includes("更新后的新版核心规则内容"));
-
-    invalidateProfileCache("fanqie", "default");
-    const fourth = await loadProfile("fanqie", "default", { builtinDir: dir });
-    assert.deepEqual(fourth, third);
+    // 4. 风格包列表与 token 估算校准
+    const packs = await listStylePacks("fanqie", roots);
+    assert.ok(packs.length >= 3);
+    const sampleCjk = "沈砚推开账房铁门核对昨夜票据。".repeat(4);
+    assert.ok(estimateTokensRaw(sampleCjk, "deepseek-chat") < estimateTokensRaw(sampleCjk));
+    assert.ok(estimateTokensRaw(sampleCjk, "claude-3-7-sonnet") > estimateTokensRaw(sampleCjk));
   });
-});
-
-test("executePipeline 支持 stop(cancelled)、重试用量累加、stage.delta 与 fanOutEntries", async () => {
-  const clock = createFakeClock(1_700_000_000_000);
-
-  // 1. stop(cancelled) priority over transient error
-  const ac = new AbortController();
-  const stopRec = makeRunRecord("r-stop", "test.stop", clock.iso());
-  const stopOut = await executePipeline(
-    {
-      kind: "test.stop",
-      request: (v) => v,
-      context: async (target, req) => ({ runId: "r-stop", target, request: req, state: {} }),
-      async run() {
-        ac.abort("cancelled");
-        throw new AppError("network.timeout", "连接超时");
-      },
-      async deliver() {
-        return { runId: "r-stop", deliveredPaths: [], contentHash: "h", summary: "" };
-      },
-      async recover() {
-        return "resume";
-      },
-    },
-    stopRec,
-    { runId: "r-stop", target: stopRec.target, request: {}, state: {} },
-    { run: async () => ({ text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 }) },
-    clock,
-    ac.signal,
-  );
-  assert.equal(stopOut.state, "cancelled");
-
-  // 2. retry + stage.delta + fanOutEntries returning branchIndex
-  const port = createFakeModelPort([
-    { text: "bad", usage: { input: 10, cachedInput: 0, output: 5 }, cost: 1 },
-    { text: '{"body":"正文"}', usage: { input: 10, cachedInput: 0, output: 5 }, cost: 1 },
-    { text: "第一句。第二句。" },
-    { text: "分支B-1" },
-    { text: "分支B-2" },
-  ]);
-  const gateway = createModelGateway(
-    port,
-    {
-      globalConcurrency: 2,
-      perRunConcurrency: 2,
-      roles: { writer: { connection: "c", model: "m" } },
-    },
-    clock,
-  );
-  const events = [];
-  const def = {
-    async run(runner) {
-      const stageOut = await runner.stage(
-        {
-          id: "draft",
-          role: "writer",
-          input: () => "起稿",
-          parse(raw) {
-            if (raw === "bad") throw new AppError("model.output_invalid", "输出无效");
-            return JSON.parse(raw);
-          },
-        },
-        { prefix: [], suffix: [], omitted: [], estimate: 0 },
-      );
-      const streamOut = await runner.stage(
-        {
-          id: "stream",
-          role: "writer",
-          input: () => "写一段",
-          parse: (raw) => raw,
-        },
-        { prefix: [], suffix: [], omitted: [], estimate: 0 },
-      );
-      const entries = await runner.fanOutEntries(
-        {
-          id: "routes",
-          role: "writer",
-          fanOut: { count: () => 2, allowPartial: true },
-          input: (_ctx, branchIndex) => `route:${branchIndex}`,
-          parse: (raw) => raw.trim(),
-        },
-        { prefix: [], suffix: [], omitted: [], estimate: 0 },
-      );
-      return { stageOut, streamOut, entries };
-    },
-    async deliver(res) {
-      assert.deepEqual(res.stageOut, { body: "正文" });
-      assert.equal(res.streamOut, "第一句。第二句。");
-      assert.deepEqual(res.entries, [
-        { branchIndex: 0, value: "分支B-1" },
-        { branchIndex: 1, value: "分支B-2" },
-      ]);
-      return { runId: "pipe-all", deliveredPaths: ["out.md"], contentHash: "h", summary: "ok" };
-    },
-  };
-  const result = await executePipeline(
-    def,
-    makeRunRecord("pipe-all", "probe", clock.iso()),
-    { state: {} },
-    gateway,
-    clock,
-    new AbortController().signal,
-    { onEvent: (ev) => events.push(ev) },
-  );
-  assert.equal(result.state, "awaiting-author");
-  assert.ok(result.delivery?.deliveredPaths);
-  assert.ok(result.usage.input >= 20);
-  assert.ok(events.some((e) => e.type === "stage.delta"));
-
-  // Re-running skips already-committed steps
-  await executePipeline(
-    def,
-    { ...result, state: "running" },
-    {},
-    gateway,
-    clock,
-    new AbortController().signal,
-  );
-  assert.equal(port.calls.length, 5);
-});
-
-test("builtin fanqie and toutiao stage-map.json resolve non-empty methods via methodFor", async () => {
-  const fanqieProfile = await loadProfile("fanqie", "default", {
-    builtinDir: path.join(ROOT, "packages/fanqie/profiles"),
-  });
-  const toutiaoProfile = await loadProfile("toutiao", "default", {
-    builtinDir: path.join(ROOT, "packages/toutiao/profiles"),
-  });
-  for (const [profile, stage] of [
-    [fanqieProfile, Object.keys(fanqieProfile.stageMap)[0]],
-    [toutiaoProfile, Object.keys(toutiaoProfile.stageMap)[0]],
-  ]) {
-    assert.ok(stage);
-    const res = methodFor(profile, stage);
-    assert.ok(res.text.length > 0);
-    assert.ok(res.hash.length > 0);
-  }
 });
 
 test("assertWorkspaceWritable and assertInsideWorkspace enforce readonly and containment gates", async () => {
@@ -677,69 +515,6 @@ test("parseModelJson 剥离代码围栏、裁剪严格对象多余字段并把�
   );
 });
 
-test("executePipeline 在 model.output_invalid 重试时把上次错误附带到纠错提示中", async () => {
-  const clock = createFakeClock(2000);
-  const prompts = [];
-  let attempt = 0;
-  const gw = createModelGateway(
-    {
-      async stream(req) {
-        prompts.push(req.user);
-        attempt += 1;
-        return {
-          text: attempt === 1 ? "bad output" : '{"ok":true}',
-          usage: { input: 20, cachedInput: 0, output: 10 },
-          cost: 0,
-        };
-      },
-    },
-    { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
-    clock,
-  );
-  const Schema = obj({ ok: bool });
-  const def = {
-    kind: "test.retry",
-    request: obj({}),
-    async context(target, req) {
-      return { runId: "r1", target, request: req, state: {} };
-    },
-    async run(runner) {
-      return runner.stage(
-        {
-          id: "s1",
-          title: "s1",
-          role: "planner",
-          input: () => ({ x: 1 }),
-          shape: '{"ok":true}',
-          format: "json",
-          parse: (raw) => parseModelJson(raw, Schema, "s1"),
-          retries: 1,
-        },
-        { prefix: [], suffix: [], omitted: [], estimate: 0 },
-      );
-    },
-    async deliver(res) {
-      return {
-        runId: "r1",
-        deliveredPaths: [],
-        contentHash: sha256(JSON.stringify(res)),
-        summary: "ok",
-      };
-    },
-  };
-  const rec = await executePipeline(
-    def,
-    makeRunRecord("r1", "test.retry"),
-    { runId: "r1", target: { mode: "fanqie", path: "/tmp/w" }, request: {}, state: {} },
-    gw,
-    clock,
-    new AbortController().signal,
-  );
-  assert.equal(rec.state, "awaiting-author");
-  assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /上一次输出校验失败/);
-});
-
 test("calculateCost 不对 uncached input 二次扣减 cachedInput，并计入 cacheWrite 成本", () => {
   const cost = calculateCost(
     { input: 500_000, cachedInput: 1_000_000, cacheWrite: 200_000, output: 100_000 },
@@ -747,204 +522,6 @@ test("calculateCost 不对 uncached input 二次扣减 cachedInput，并计入 c
   );
   assert.ok(cost !== null);
   assert.ok(Math.abs(cost - (1.5 + 0.3 + 0.75 + 1.5)) < 1e-9);
-});
-
-test("executePipeline 保持 L6 静态 system 不变、将阶段方法放入 user 并传递作品级稳定 sessionId", async () => {
-  const clock = createFakeClock(3000);
-  await withTempDir("zz-cache-split-", async (dir) => {
-    const profileDir = path.join(dir, "profiles", "default");
-    await fs.mkdir(profileDir, { recursive: true });
-    await fs.writeFile(path.join(profileDir, "profile.json"), JSON.stringify({ name: "默认" }));
-    await fs.writeFile(
-      path.join(profileDir, "stage-map.json"),
-      JSON.stringify({
-        s1: { take: [{ file: "m1.md" }] },
-        s2: { take: [{ file: "m2.md" }] },
-      }),
-    );
-    await fs.writeFile(path.join(profileDir, "m1.md"), "STAGE_ONE_METHOD");
-    await fs.writeFile(path.join(profileDir, "m2.md"), "STAGE_TWO_METHOD");
-
-    const seen = [];
-    const workPath = path.join(dir, "work-1");
-    const gw = createModelGateway(
-      {
-        async stream(req) {
-          seen.push(req);
-          return { text: "ok", usage: { input: 10, cachedInput: 5, output: 5 }, cost: 0 };
-        },
-      },
-      { globalConcurrency: 1, perRunConcurrency: 1, roles: {} },
-      clock,
-    );
-    const staticPacket = {
-      prefix: [
-        {
-          id: "l6",
-          layer: 6,
-          text: "STATIC_WORK_PREFIX",
-          required: true,
-          tokens: 10,
-          reason: "foundation",
-          source: { kind: "plan", ref: "foundation.json" },
-        },
-      ],
-      suffix: [],
-      omitted: [],
-      estimate: 10,
-    };
-    const stageSpec = (id) => ({
-      id,
-      title: id,
-      role: "writer",
-      method: { stage: id },
-      input: () => `INPUT_${id}`,
-      shape: "",
-      format: "text",
-      parse: (raw) => raw,
-    });
-    const target = { mode: "fanqie", path: workPath };
-    await executePipeline(
-      {
-        kind: "test.cache",
-        request: obj({}),
-        async context(t, r) {
-          return {
-            runId: "r-cache-1",
-            target: t,
-            request: r,
-            state: {},
-            profileId: "default",
-            profileRoots: { builtinDir: path.join(dir, "profiles") },
-          };
-        },
-        async run(runner) {
-          await runner.stage(stageSpec("s1"), staticPacket);
-          await runner.stage(stageSpec("s2"), staticPacket);
-          return "done";
-        },
-        async deliver() {
-          return { runId: "r-cache-1", deliveredPaths: [], contentHash: "h", summary: "ok" };
-        },
-      },
-      { ...makeRunRecord("r-cache-1", "test.cache"), target },
-      {
-        runId: "r-cache-1",
-        target,
-        request: {},
-        state: {},
-        profileId: "default",
-        profileRoots: { builtinDir: path.join(dir, "profiles") },
-      },
-      gw,
-      clock,
-      new AbortController().signal,
-    );
-    assert.equal(seen.length, 2);
-    assert.equal(seen[0].system, "STATIC_WORK_PREFIX");
-    assert.equal(seen[1].system, "STATIC_WORK_PREFIX");
-    assert.ok(seen[0].user.includes("STAGE_ONE_METHOD"));
-    assert.ok(seen[1].user.includes("STAGE_TWO_METHOD"));
-    assert.equal(seen[0].sessionId, seen[1].sessionId);
-    assert.ok(seen[0].sessionId.startsWith("work:fanqie:"));
-    assert.ok(seen[0].sessionId.length <= 64);
-  });
-});
-
-test("Wave 2: overlay profiles inherit parent files/stageMap, reject cycles, validate stage-map.json, and calibrate model tokens", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zz-overlay-"));
-  try {
-    const builtinDir = path.join(dir, "builtin");
-    const userDir = path.join(dir, "user");
-    await fs.mkdir(path.join(builtinDir, "default"), { recursive: true });
-    await fs.mkdir(path.join(userDir, "fanqie", "custom-ov"), { recursive: true });
-    await fs.mkdir(path.join(userDir, "fanqie", "cyc-a"), { recursive: true });
-    await fs.mkdir(path.join(userDir, "fanqie", "cyc-b"), { recursive: true });
-
-    await fs.writeFile(
-      path.join(builtinDir, "default", "profile.json"),
-      JSON.stringify({ name: "默认" }),
-    );
-    await fs.writeFile(
-      path.join(builtinDir, "default", "base.md"),
-      "# 基石\n\n## 一、基节\n原文内容\n",
-    );
-    await fs.writeFile(
-      path.join(builtinDir, "default", "extra.md"),
-      "# 扩展\n\n## 唯一\n未修改保留\n",
-    );
-    await fs.writeFile(
-      path.join(builtinDir, "default", "stage-map.json"),
-      JSON.stringify({
-        s1: { take: [{ file: "base.md", sections: ["一、基节"] }, { file: "extra.md" }] },
-      }),
-    );
-    await fs.writeFile(
-      path.join(userDir, "fanqie", "custom-ov", "profile.json"),
-      JSON.stringify({ name: "轻覆盖", extends: "default" }),
-    );
-    await fs.writeFile(
-      path.join(userDir, "fanqie", "custom-ov", "base.md"),
-      "# 基石\n\n## 一、基节\n覆盖内容\n",
-    );
-
-    invalidateProfileCache();
-    const prof = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
-    const resolved = methodFor(prof, "s1");
-    assert.ok(resolved.text.includes("覆盖内容"));
-    assert.ok(resolved.text.includes("未修改保留"));
-
-    const badMap = validateStageMapJson(
-      JSON.stringify({ s1: { take: [{ file: "base.md", sections: ["不存在标题"] }] } }),
-      prof.files,
-    );
-    assert.equal(badMap.ok, false);
-    assert.equal(validateStageMapJson(JSON.stringify(prof.stageMap), prof.files).ok, true);
-
-    // Wave 4: stage-map.json append inheritance merges onto parent take
-    await fs.writeFile(
-      path.join(userDir, "fanqie", "custom-ov", "addon.md"),
-      "# 叠加\n\n## 一、附加细则\n风格叠加细则内容\n",
-    );
-    await fs.writeFile(
-      path.join(userDir, "fanqie", "custom-ov", "stage-map.json"),
-      JSON.stringify({
-        s1: { append: [{ file: "addon.md", sections: ["一、附加细则"], maxChars: 600 }] },
-      }),
-    );
-    invalidateProfileCache();
-    const profAppend = await loadProfile("fanqie", "custom-ov", { builtinDir, userDir });
-    const resolvedAppend = methodFor(profAppend, "s1");
-    assert.ok(resolvedAppend.text.includes("覆盖内容"));
-    assert.ok(resolvedAppend.text.includes("风格叠加细则内容"));
-    assert.equal(
-      validateStageMapJson(
-        JSON.stringify({ s1: { append: [{ file: "addon.md", sections: ["一、附加细则"] }] } }),
-        profAppend.files,
-      ).ok,
-      true,
-    );
-    assert.equal(validateStageMapJson(JSON.stringify({ s1: {} }), profAppend.files).ok, false);
-
-    await fs.writeFile(
-      path.join(userDir, "fanqie", "cyc-a", "profile.json"),
-      JSON.stringify({ extends: "cyc-b" }),
-    );
-    await fs.writeFile(
-      path.join(userDir, "fanqie", "cyc-b", "profile.json"),
-      JSON.stringify({ extends: "cyc-a" }),
-    );
-    await assert.rejects(
-      () => loadProfile("fanqie", "cyc-a", { builtinDir, userDir }),
-      (e) => isAppError(e, "storage.format_unsupported"),
-    );
-
-    const sampleCjk = "沈砚推开账房铁门核对昨夜票据。".repeat(4);
-    assert.ok(estimateTokensRaw(sampleCjk, "deepseek-chat") < estimateTokensRaw(sampleCjk));
-    assert.ok(estimateTokensRaw(sampleCjk, "claude-3-7-sonnet") > estimateTokensRaw(sampleCjk));
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
 });
 
 test("createWatchdog, withRetry, and clearStaleLock(samePidLeaked) enforce timeout, retry, and orphan recovery", async () => {
@@ -1029,5 +606,19 @@ test("createWatchdog, withRetry, and clearStaleLock(samePidLeaked) enforce timeo
     await clearStaleLock(stale[0], { confirmedByAuthor: true }, [dir]);
     const after = await inspectStaleLocks(dir);
     assert.equal(after.length, 0);
+  });
+
+  // 4. clearStaleLock cleans up orphan lock dirs with corrupt owner.json
+  await withTempDir("zz-corrupt-owner-lock-", async (dir) => {
+    const lockDir = path.join(dir, ".zhizhang-lock-corrupt");
+    await fs.mkdir(lockDir, { recursive: true });
+    await fs.writeFile(path.join(lockDir, "owner.json"), "{ invalid json", "utf8");
+    const oldTime = new Date(Date.now() - 120_000);
+    await fs.utimes(lockDir, oldTime, oldTime);
+    const stale = await inspectStaleLocks(dir);
+    assert.equal(stale.length, 1);
+    assert.equal(stale[0].orphan, true);
+    await clearStaleLock(stale[0], { confirmedByAuthor: true }, [dir]);
+    assert.equal((await inspectStaleLocks(dir)).length, 0);
   });
 });

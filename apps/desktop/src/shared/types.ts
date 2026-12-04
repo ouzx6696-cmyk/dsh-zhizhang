@@ -1,9 +1,12 @@
-/** 主进程与渲染层共用的会话与写作区类型。 */
-import type { Focus, Target } from "./views.js";
+/** 主进程与渲染层共用的 Agent 会话、子代理轨迹、暂存产物与提案类型。 */
+import type { CacheTelemetry } from "@zhizhang/core/agent";
+import type { SubagentKind } from "@zhizhang/core/tool";
+
+export type { CacheTelemetry, SubagentKind };
 
 export type TaskEndReason = "done" | "cancelled" | "failed";
 
-/** 助手一轮回复的进度（工具调用折叠为步骤）。 */
+/** Lead Agent 一轮回复的进度（工具调用、子代理与缓存统计）。 */
 export type TaskState = {
   id: string;
   name: string;
@@ -11,7 +14,8 @@ export type TaskState = {
   current: string;
   waiting: string;
   tokens: number;
-  cachedTokens?: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
   cost: number | null;
   startedAt: number;
   endedAt?: number;
@@ -24,15 +28,58 @@ export type ToolCallView = {
   summary?: string;
 };
 
+export interface SubagentBranchView {
+  label: string;
+  status: "running" | "done" | "failed";
+  summary?: string;
+  candidateId?: string;
+  artifactId?: string;
+}
+
+/** 子代理委派折叠卡视图。 */
+export interface SubagentTraceView {
+  id: string;
+  kind: SubagentKind;
+  title: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  summary?: string;
+  stream?: string;
+  branches?: SubagentBranchView[];
+  cacheHitRate?: number;
+  tokens?: number;
+}
+
+/** 沙箱暂存产物卡视图（候选稿 / 规划草案 / 文章草稿 / 交稿草案）。 */
+export interface StagedArtifactView {
+  kind: "candidate" | "plan" | "draft" | "delivery";
+  id: string;
+  title: string;
+  chapterId?: string;
+  candidateId?: string;
+  summary?: string;
+}
+
 export interface ProposalField {
   label: string;
   value: string;
 }
 
 export type ProposalKind =
-  "fanqie.bible" | "fanqie.outline" | "fanqie.chapter" | "fanqie.work.settings" | "toutiao.source";
+  | "fanqie.bible"
+  | "fanqie.outline"
+  | "fanqie.chapter"
+  | "fanqie.work.settings"
+  | "fanqie.plan.promote"
+  | "fanqie.chapter.review"
+  | "fanqie.chapter.finalize"
+  | "fanqie.chapter.merge"
+  | "fanqie.library.bind"
+  | "fanqie.library.save"
+  | "toutiao.source"
+  | "toutiao.transition"
+  | "toutiao.deliver";
 
-/** 助手整理好的结构化表单提案：聊天区展示确认卡，作者点击确认后再经单源命令落盘。 */
+/** Agent 整理好的结构化落盘提案：对话区展示确认卡，作者点击确认后再经单源命令落盘。 */
 export interface ActionProposal {
   id: string;
   kind: ProposalKind;
@@ -44,24 +91,23 @@ export interface ActionProposal {
 
 export type ChatMessage = {
   id: string;
+  /** PI Tree Session 父节点 id（用于对话分叉）。 */
+  parentId?: string;
   role: "user" | "assistant" | "system";
   text: string;
   at: number;
   /** 推理模型的思考链（界面默认折叠展示）。 */
   thinking?: string;
-  /** 本条助手回复里调用过的工具（界面折叠成单行）。 */
+  /** 本轮通过 skill_load 加载的 Skill id 列表。 */
+  skillsLoaded?: string[];
+  /** 本条回复里调用过的原子工具。 */
   tools?: ToolCallView[];
-  /** 发起流水线等可打开的结果卡。 */
-  result?: ResultCard;
-  /** 助手生成的可确认落盘提案卡（设定集/章纲/章节/设置/来源）。 */
+  /** 本条回复里委派过的专家子代理。 */
+  subagents?: SubagentTraceView[];
+  /** 本条回复里暂存到沙箱的产物卡。 */
+  artifacts?: StagedArtifactView[];
+  /** 需要作者确认后正式落盘的结构化提案卡。 */
   proposals?: ActionProposal[];
-};
-
-/** 助手工具产出的可操作结果（查看 / 对照 / 打开流水线）。 */
-export type ResultCard = {
-  kind: "run" | "compare" | "chapter" | "article";
-  target: Target;
-  focus?: Focus;
-  runId?: string;
-  pipeline?: string;
+  /** 本条回复结束时的会话缓存遥测。 */
+  cacheTelemetry?: CacheTelemetry;
 };

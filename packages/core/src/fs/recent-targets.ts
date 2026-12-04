@@ -25,8 +25,17 @@ const recentSerial = createSerialRunner();
 
 const normalizeTargetKey = normalizePathKey;
 
-export async function loadRecentTargets(env?: NodeJS.ProcessEnv): Promise<RecentEntry[]> {
-  const file = stateSubpath("recent.json", env);
+function recentFile(env?: NodeJS.ProcessEnv, stateRoot?: string): string {
+  return stateRoot
+    ? path.join(path.resolve(stateRoot), "recent.json")
+    : stateSubpath("recent.json", env);
+}
+
+export async function loadRecentTargets(
+  env?: NodeJS.ProcessEnv,
+  stateRoot?: string,
+): Promise<RecentEntry[]> {
+  const file = recentFile(env, stateRoot);
   const data = await readJson(file, RecentFileSchema);
   return data?.items ?? [];
 }
@@ -35,12 +44,13 @@ export async function recordRecentTarget(
   entry: Omit<RecentEntry, "updatedAt">,
   nowIso: string,
   env?: NodeJS.ProcessEnv,
+  stateRoot?: string,
 ): Promise<RecentEntry[]> {
-  const file = stateSubpath("recent.json", env);
+  const file = recentFile(env, stateRoot);
   return recentSerial(normalizeTargetKey(file), async () => {
     let existing: RecentEntry[] = [];
     try {
-      existing = await loadRecentTargets(env);
+      existing = await loadRecentTargets(env, stateRoot);
     } catch (err) {
       if (!(err instanceof AppError && err.code === "storage.format_unsupported")) {
         throw err;

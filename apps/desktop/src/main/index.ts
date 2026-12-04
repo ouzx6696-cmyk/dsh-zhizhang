@@ -27,7 +27,6 @@ if (!app.isPackaged && devStateRoot) process.env[STATE_ROOT_ENV] = devStateRoot;
 const resources = app.isPackaged
   ? path.join(process.resourcesPath, "zhizhang")
   : path.resolve(here, "../../resources/zhizhang");
-const toutiaoProfile = path.join(resources, "profiles", "toutiao", "default");
 
 const safeStorageCipher: SecretCipher = {
   available: () =>
@@ -121,12 +120,10 @@ async function bootstrap(): Promise<void> {
 
   const runtime = await createAppRuntime({
     stateRoot: resolveStateRoot(),
-    builtinProfilesDir: (mode: Mode) => path.join(resources, "profiles", mode),
-    toutiaoProfileDir: toutiaoProfile,
+    builtinSkillsDir: (mode: Mode) => path.join(resources, "skills", mode),
     backupScriptPath: path.join(resources, "scripts", "zhizhang-backup.mjs"),
     host,
     emit,
-    deferRecovery: true,
   });
 
   registerIpc(runtime.services, () => window);
@@ -135,7 +132,6 @@ async function bootstrap(): Promise<void> {
     window = created;
   });
   if (runtime.startupNotice) emit(runtime.startupNotice);
-  void runtime.runStartupRecovery();
 
   registerQuitCleanup(
     [["runtime", () => runtime.dispose()]],

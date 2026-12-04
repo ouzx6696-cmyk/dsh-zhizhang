@@ -75,7 +75,10 @@ export function extractClaimCandidates(draftText: string): ClaimCandidate[] {
     }
 
     const paraWithoutDates = para.replace(DATE_RE, (m) => " ".repeat(m.length));
-    const numMatches = paraWithoutDates.match(/\d+(?:\.\d+)?%?/g) ?? [];
+    const numMatches =
+      paraWithoutDates.match(
+        /\d+(?:\.\d+)?(?:%|万|亿|千|百|元|块|年|个月|月|天|日|岁|倍|成|家|人|次|个|条|项|斤|公斤|米|公里)|\d{2,}(?:\.\d+)?%?/g,
+      ) ?? [];
     for (const m of numMatches) {
       claims.push({
         id: `claim-${claims.length + 1}`,

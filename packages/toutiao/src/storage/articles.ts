@@ -133,7 +133,7 @@ export async function listDraftFiles(articleDir: string): Promise<DraftFileEntry
   const names = await fs.readdir(dir).catch(() => []);
   const entries: DraftFileEntry[] = [];
   for (const name of names) {
-    if (!name.endsWith(".md") || name.startsWith(".") || /-alt-\d+\.md$/.test(name)) continue;
+    if (!name.endsWith(".md") || name.startsWith(".") || /-alt-[\w-]+\.md$/i.test(name)) continue;
     const full = await resolveResourcePathAsync(articleDir, "drafts", name);
     const stat = await fs.stat(full).catch(() => undefined);
     if (!stat?.isFile()) continue;

@@ -149,27 +149,6 @@ body,
   background: var(--zz-surface-2);
 }
 
-.zz-facts {
-  display: grid;
-  gap: var(--zz-space-2);
-  margin: 0;
-}
-
-.zz-facts > div {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--zz-space-3);
-}
-
-.zz-facts dt {
-  color: var(--zz-text-3);
-}
-
-.zz-facts dd {
-  margin: 0;
-  text-align: right;
-}
-
 .zz-chip {
   min-height: 26px;
   padding: 0 var(--zz-space-3);

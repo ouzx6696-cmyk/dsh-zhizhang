@@ -7,10 +7,6 @@ import { useDesktop } from "../../state/store";
 import { CenterBar } from "../topbar/CenterBar";
 import { RightDock } from "./RightDock";
 
-// 写作区、仪表盘与设定集中心按需懒加载：入口只带外壳。
-const StudioDashboard = lazy(() =>
-  import("./StudioDashboard").then((m) => ({ default: m.StudioDashboard })),
-);
 const FanqieWorkspace = lazy(() =>
   import("./FanqieWorkspace").then((m) => ({ default: m.FanqieWorkspace })),
 );
@@ -18,16 +14,16 @@ const ToutiaoWorkspace = lazy(() =>
   import("./ToutiaoWorkspace").then((m) => ({ default: m.ToutiaoWorkspace })),
 );
 
-const DOCK_MIN = 312;
-const DOCK_MAX = 520;
-const DOCK_DEFAULT = 344;
+const DOCK_MIN = 320;
+const DOCK_MAX = 560;
+const DOCK_DEFAULT = 380;
 const DOCK_STEP = 16;
 
 function clampDock(value: number): number {
   return Math.round(Math.min(DOCK_MAX, Math.max(DOCK_MIN, value)));
 }
 
-/** 右栏宽度：默认 344px，拖左缘或用方向键调整，记在本机偏好里。 */
+/** 右栏指挥舱宽度：默认 380px，拖左缘或用方向键调整，记在本机偏好里。 */
 function useDockWidth(): [number, (next: number) => void] {
   const [width, setWidth] = useState(() => {
     const saved = Number(readPref(PREF.dockWidth));
@@ -95,11 +91,10 @@ function WorkspaceFallback() {
   );
 }
 
-/** 写作台（三栏之中栏 + 344px 右栏单卡）：中栏顶部极简面包屑条 + 看板原生 SVG 进度条 + 浮起稿纸区。 */
+/** 极简纸面 3.0 写作台（中栏纯净稿纸画布 + 380px 右栏 Agent 指挥舱）。 */
 export function Studio({ item }: { item: TargetItem }) {
   const dockOpen = useDesktop((state) => state.dockOpen);
   const zenMode = useDesktop((state) => state.zenMode);
-  const view = useDesktop((state) => state.view);
   const readonly = useDesktop((state) => Boolean(state.workspace?.readonly));
   const [width, setWidth] = useDockWidth();
   const showDock = dockOpen && !zenMode;
@@ -113,11 +108,6 @@ export function Studio({ item }: { item: TargetItem }) {
     >
       <main className="zz-studio__main" data-testid="workspace" data-mode={item.target.mode}>
         <CenterBar item={item} />
-        {!zenMode && view === "board" ? (
-          <Suspense fallback={null}>
-            <StudioDashboard item={item} />
-          </Suspense>
-        ) : null}
         <div className="zz-studio__body">
           <Suspense fallback={<WorkspaceFallback />}>
             {item.target.mode === "fanqie" ? (

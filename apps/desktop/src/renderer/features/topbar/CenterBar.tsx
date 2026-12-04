@@ -4,11 +4,11 @@ import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton, Menu } from "@zhizhang/ui/primitives";
 import type { ExportRequest, TargetItem } from "../../../shared/views";
+import { openCompare } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, sameTarget, useDesktop } from "../../state/store";
 import { triggerWebDownload } from "../../state/web-bridge";
-import { notifyError, run } from "../../format";
-import { hasCandidate, requestField } from "../workflow/workflow-model";
+import { notifyError } from "../../format";
 
 const set = desktopStore.set;
 
@@ -43,12 +43,12 @@ async function exportAs(request: ExportRequest) {
 }
 
 /**
- * 中栏极简顶条：面包屑 + 单稿/对照 切换（存在待裁决候选稿时显示）+ 采纳撤销条 + 专注模式（Ctrl+\）+ 导出 + 右栏开关。
+ * 中栏极简顶条：面包屑 + 单稿/对照切换（本章存在暂存候选稿时显示）+ 采纳撤销条 + 专注模式 + 导出 + 指挥舱开关。
  */
 export function CenterBar({ item }: { item: TargetItem }) {
   const focus = useDesktop((s) => s.focus);
   const view = useDesktop((s) => s.view);
-  const runs = useDesktop((s) => s.runs);
+  const stagedChapters = useDesktop((s) => s.stagedChapters);
   const compare = useDesktop((s) => s.compare);
   const zenMode = useDesktop((s) => s.zenMode);
   const dockOpen = useDesktop((s) => s.dockOpen);
@@ -56,11 +56,11 @@ export function CenterBar({ item }: { item: TargetItem }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
 
-  const awaitingRun = runs.find(
-    (r) =>
-      sameTarget(r.target, item.target) && r.state === "awaiting-author" && hasCandidate(r.kind),
-  );
+  const activeChapter = focus.chapter ?? "";
+  const stagedCandidateId = activeChapter ? stagedChapters[activeChapter] : undefined;
   const comparing = Boolean(compare && sameTarget(compare.target, item.target));
+  const hasCompare = Boolean((stagedCandidateId || comparing) && item.target.mode === "fanqie");
+
   const exportOptions: Array<{ id: string; label: string; request: ExportRequest }> =
     item.target.mode === "toutiao"
       ? [
@@ -93,19 +93,6 @@ export function CenterBar({ item }: { item: TargetItem }) {
           },
           { id: "copy", label: C.topbar.exportFormat.copy, request: { format: "copy" } },
         ];
-
-  const openCompareMode = () => {
-    if (!awaitingRun) return;
-    run(async () => {
-      const detail = await desktop.getRun({ runId: awaitingRun.id, target: awaitingRun.target });
-      const chapter = requestField(detail, "chapterId") || focus.chapter || "";
-      if (!chapter) return;
-      set({
-        compare: { target: awaitingRun.target, runId: awaitingRun.id, chapter },
-        view: "writing",
-      });
-    });
-  };
 
   const canUndo = Boolean(
     adoptedUndo &&
@@ -152,18 +139,17 @@ export function CenterBar({ item }: { item: TargetItem }) {
       ? C.rail.modeToutiao
       : C.rail.modeFanqie
     : item.label;
-  const subCrumb = rawSubCrumb;
 
   return (
     <header className="zz-centerbar" data-testid="center-bar">
       <div className="zz-centerbar__crumb">
         <span className="zz-centerbar__work">{parentCrumb}</span>
-        {subCrumb ? (
+        {rawSubCrumb ? (
           <>
             <span className="zz-centerbar__sep" aria-hidden="true">
               ›
             </span>
-            <span className="zz-centerbar__leaf">{subCrumb}</span>
+            <span className="zz-centerbar__leaf">{rawSubCrumb}</span>
           </>
         ) : null}
         {canUndo ? (
@@ -184,8 +170,8 @@ export function CenterBar({ item }: { item: TargetItem }) {
       </div>
 
       <div className="zz-centerbar__tools">
-        {awaitingRun && view === "writing" ? (
-          <div className="zz-centerbar__seg" role="tablist" aria-label={C.workflow.compareTitle}>
+        {hasCompare && view === "writing" ? (
+          <div className="zz-centerbar__seg" role="tablist" aria-label={C.compare.title}>
             <button
               type="button"
               role="tab"
@@ -201,7 +187,9 @@ export function CenterBar({ item }: { item: TargetItem }) {
               aria-selected={comparing}
               data-testid="center-compare-tab"
               className="zz-centerbar__seg-btn"
-              onClick={openCompareMode}
+              onClick={() => {
+                if (activeChapter) openCompare(activeChapter, stagedCandidateId);
+              }}
             >
               <span className="zz-centerbar__decide-dot" aria-hidden="true" />
               {C.rail.compareView}

@@ -1,22 +1,28 @@
-export interface ProfileSummaryView {
+export interface SkillSummaryView {
   id: string;
   name: string;
-  base?: string;
-  extends?: string;
-  note?: string;
-  builtin: boolean;
+  command: string;
+  description: string;
+  mode: string;
+  when?: string;
+  defaultSubagent?: string;
+  styleOverlay: boolean;
+  references: string[];
+  source: "builtin" | "user";
 }
 
-export interface ProfileFileView {
-  id: string;
-  size: number;
-  modified?: boolean;
+export interface SkillDetailView {
+  skill: SkillSummaryView;
+  content: string;
+  references: Record<string, string>;
 }
 
-export interface ProfileMethodView {
+export interface StylePackView {
   id: string;
-  text: string;
-  from: "builtin" | "user";
+  name: string;
+  description: string;
+  mode: string;
+  source: "builtin" | "user";
 }
 
 export interface TechniqueCardView {

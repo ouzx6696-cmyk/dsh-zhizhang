@@ -1,4 +1,4 @@
-import { bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { int, lit, obj, opt, str } from "@zhizhang/core/schema";
 import type { LedgerMutateResult, LedgerShowResult } from "@zhizhang/toutiao/rules";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import { defineCommand, idField, pathField } from "./spec.js";
@@ -27,15 +27,6 @@ export const TOUTIAO_COMMAND_SPECS = {
     }),
     access: "write",
     refresh: "article",
-  }),
-  "toutiao.article.export": defineCommand<{ outPath: string; articleId: string; chars: number }>()({
-    input: obj({
-      articleDir: pathField,
-      outPath: pathField,
-      format: opt(lit("md", "txt")),
-      includeDelivery: opt(bool),
-    }),
-    access: "write",
   }),
   "toutiao.draft.get": defineCommand<{
     /** 最新草稿；尚无草稿时 file 为空串。revision 与 toutiao.draft.save 的版本口径一致。 */

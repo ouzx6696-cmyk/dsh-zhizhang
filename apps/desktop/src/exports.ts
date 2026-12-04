@@ -9,30 +9,41 @@ import { buildDocxBuffer } from "./docx-build.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+const WORKER_TIMEOUT_MS = 60_000;
+
 function packInWorker(workerPath: string, title: string, text: string): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const worker = new Worker(workerPath, { workerData: { title, text } });
     let settled = false;
-    worker.once("message", (msg: unknown) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (cb: () => void) => {
       if (settled) return;
       settled = true;
+      if (timer) clearTimeout(timer);
+      void worker.terminate().catch(() => undefined);
+      cb();
+    };
+    timer = setTimeout(() => {
+      finish(() => reject(new AppError("storage.io", "DOCX 打包超时（60 秒）")));
+    }, WORKER_TIMEOUT_MS);
+    timer.unref();
+    worker.once("message", (msg: unknown) => {
       if (isRecord(msg) && msg.ok === true && msg.bytes instanceof Uint8Array) {
-        resolve(Buffer.from(msg.bytes));
+        const bytes = msg.bytes;
+        finish(() => resolve(Buffer.from(bytes)));
       } else {
         const message =
           isRecord(msg) && typeof msg.message === "string" ? msg.message : "DOCX 打包失败";
-        reject(new AppError("storage.io", message));
+        finish(() => reject(new AppError("storage.io", message)));
       }
     });
     worker.once("error", (err) => {
-      if (settled) return;
-      settled = true;
-      reject(new AppError("storage.io", err.message));
+      finish(() => reject(new AppError("storage.io", err.message)));
     });
     worker.once("exit", (code) => {
-      if (settled) return;
-      settled = true;
-      reject(new AppError("storage.io", `DOCX 打包工作线程异常退出（${code}）`, { code }));
+      finish(() =>
+        reject(new AppError("storage.io", `DOCX 打包工作线程异常退出（${code}）`, { code })),
+      );
     });
   });
 }

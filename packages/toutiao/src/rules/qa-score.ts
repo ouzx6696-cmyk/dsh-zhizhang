@@ -34,6 +34,8 @@ import { buildQaReport, type QaItem, type QaReport } from "./qa-report.js";
 export type { QaItem, QaReport };
 
 const LOW_NUMBER_DRIVER_SET = new Set<string>(LOW_NUMBER_DRIVERS);
+const INTERACT_RE = new RegExp(INTERACT);
+const NUM_RE_COMPILED = new RegExp(NUM_RE);
 
 export function analyzeManuscript(input: {
   title: string;
@@ -226,7 +228,7 @@ export function analyzeManuscript(input: {
 
   // 5. 结构
   const lastSents = paras.length ? splitSents(paras[paras.length - 1]).length : 9;
-  const hasInteract = new RegExp(INTERACT).test(text);
+  const hasInteract = INTERACT_RE.test(text);
   let st = micro
     ? 40 +
       Math.min(12, images * 4) +
@@ -242,7 +244,7 @@ export function analyzeManuscript(input: {
       (lastSents >= 1 && lastSents <= 3 ? 6 : 0) +
       (quotes >= 3 ? 4 : 0) +
       (chars >= 1400 ? 14 : chars >= 1100 ? 12 : chars >= 900 ? 3 : -14);
-  const endHasNum = paras.length > 0 && new RegExp(NUM_RE).test(paras[paras.length - 1]);
+  const endHasNum = paras.length > 0 && NUM_RE_COMPILED.test(paras[paras.length - 1]);
   if (endHasNum) st -= 4;
   st = clamp(st);
 

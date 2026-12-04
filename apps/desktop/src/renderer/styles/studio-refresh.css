@@ -230,31 +230,6 @@
   background: var(--zz-border);
 }
 
-/* —— 右栏：标签条 + 以细线分段的平铺区块 —— */
-.zz-dock__tabs {
-  min-height: 52px;
-  padding: 0 var(--zz-space-5);
-  border-bottom: 1px solid var(--zz-border);
-}
-
-.zz-dock__tabs .zz-tab {
-  min-height: 52px;
-  font-size: var(--zz-text-body);
-}
-
-.zz-dock__split {
-  gap: 0;
-}
-
-/* 流水线卡内容较长时，发起按钮吸底，不会被滚动藏起来 */
-.zz-dock__card-body .zz-workflow__actions {
-  position: sticky;
-  bottom: 0;
-  z-index: var(--zz-z-base);
-  padding: var(--zz-space-3) 0;
-  background: var(--zz-bg);
-}
-
 .zz-dock__card {
   border: 0;
   border-radius: 0;
@@ -282,22 +257,6 @@
 
 .zz-tab[aria-selected="true"]::after {
   background: var(--zz-accent);
-}
-
-/* —— 顶部仪表盘：细线分隔的一行状态条 —— */
-.zz-studio-dash,
-.zz-studio-dash[data-collapsed="true"] {
-  margin: 0;
-  padding: 10px 28px;
-  border: 0;
-  border-bottom: 1px solid var(--zz-border);
-  border-radius: 0;
-  background: var(--zz-bg);
-  box-shadow: none;
-}
-
-.zz-studio-dash__heading {
-  letter-spacing: 0.04em;
 }
 
 /* —— 非写作台页面（项目、技法仓等）：同一张纸面 —— */
@@ -344,9 +303,7 @@
   }
 }
 
-.zz-studio__body > *,
-.zz-dock__panel,
-.zz-dock__split {
+.zz-studio__body > * {
   animation: zz-rise-in var(--zz-dur-3) var(--zz-ease) both;
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { COMMON_COPY } from "../copy/common.js";
 import {
   cx,
   dialogClasses,
@@ -116,7 +117,12 @@ export function Tag({ label, tone = "neutral", removable = false, className, onR
     <span className={tagClasses({ tone, className })}>
       <span>{label}</span>
       {removable ? (
-        <button type="button" className="zz-tag__remove" aria-label="移除" onClick={onRemove}>
+        <button
+          type="button"
+          className="zz-tag__remove"
+          aria-label={COMMON_COPY.remove}
+          onClick={onRemove}
+        >
           ×
         </button>
       ) : null}
@@ -163,7 +169,7 @@ export function Notice({
             <button
               type="button"
               className="zz-icon-btn zz-btn--ghost zz-icon-btn--sm"
-              aria-label="关闭"
+              aria-label={COMMON_COPY.close}
               onClick={onClose}
             >
               ×
@@ -218,6 +224,6 @@ export function Skeleton({ variant = "text", width, height, lines = 1, className
   );
 }
 
-export function Spinner({ size = "md", label = "加载中", className }: SpinnerProps) {
+export function Spinner({ size = "md", label = COMMON_COPY.loading, className }: SpinnerProps) {
   return <span role="status" aria-label={label} className={spinnerClasses({ size, className })} />;
 }

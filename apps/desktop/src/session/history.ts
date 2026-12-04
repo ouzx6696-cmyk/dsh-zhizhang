@@ -1,10 +1,11 @@
 /**
- * 助手对话落盘：<状态目录>/sessions/<目标哈希>/<对话 id>.json + current.json 指针。
- * 写入 zhizhang/3.0（FORMAT_VERSION）格式，兼容读取 zhizhang/2.0；不认识的文件报 storage.format_unsupported。
+ * PI Tree Session 落盘：<状态目录>/sessions/<目标哈希>/<对话 id>.json + current.json 指针。
+ * 写入 zhizhang/4.0（FORMAT_VERSION）树状会话格式，树操作由 tree.ts 提供。
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { emptyAgentUsage, type AgentUsage } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
@@ -12,7 +13,25 @@ import { syncSessionsInDir, upsertSessionMeta } from "@zhizhang/core/index-db";
 import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
 import type { ConversationItem, Target } from "../shared/views.js";
-import type { AgentMessage, AgentToolCall, ConversationFile, JsonArgs } from "./types.js";
+import { activeMessages } from "./tree.js";
+import type {
+  AgentMessage,
+  AgentToolCall,
+  ConversationBranchMeta,
+  ConversationFile,
+  JsonArgs,
+} from "./types.js";
+
+export {
+  activeMessages,
+  appendMessage,
+  forkAtMessage,
+  listBranches,
+  replaceActiveBranchWithSummary,
+  resolveActiveBranch,
+  selectBranch,
+  selectLeaf,
+} from "./tree.js";
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -31,7 +50,9 @@ function parseToolCall(value: unknown): AgentToolCall | undefined {
 
 function parseMessage(value: unknown): AgentMessage | undefined {
   if (!isRecord(value) || typeof value.id !== "string") return undefined;
-  const base = { id: value.id, at: num(value.at) };
+  const parentId =
+    typeof value.parentId === "string" && value.parentId ? value.parentId : undefined;
+  const base = { id: value.id, at: num(value.at), ...(parentId ? { parentId } : {}) };
   switch (value.role) {
     case "user":
       return { role: "user", ...base, text: text(value.text) };
@@ -68,6 +89,35 @@ function parseMessage(value: unknown): AgentMessage | undefined {
   }
 }
 
+function parseUsage(value: unknown): AgentUsage {
+  if (!isRecord(value)) return emptyAgentUsage();
+  return {
+    input: num(value.input),
+    cachedInput: num(value.cachedInput),
+    cacheWrite: num(value.cacheWrite),
+    output: num(value.output),
+    cost: typeof value.cost === "number" ? value.cost : value.cost === null ? null : 0,
+  };
+}
+
+function parseBranches(value: unknown): ConversationBranchMeta[] {
+  if (!Array.isArray(value)) return [];
+  const out: ConversationBranchMeta[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.leafId !== "string") continue;
+    out.push({
+      id: item.id,
+      label: text(item.label) || "主线",
+      leafId: item.leafId,
+      at: num(item.at),
+      ...(typeof item.lastDeltaSnapshot === "string" && item.lastDeltaSnapshot
+        ? { lastDeltaSnapshot: item.lastDeltaSnapshot }
+        : {}),
+    });
+  }
+  return out;
+}
+
 function parseConversation(raw: string, file: string): ConversationFile {
   let data: unknown;
   try {
@@ -80,14 +130,24 @@ function parseConversation(raw: string, file: string): ConversationFile {
     !isReadableFormat(data.format) ||
     typeof data.id !== "string" ||
     !isRecord(data.target) ||
-    !Array.isArray(data.messages)
+    !isRecord(data.nodes)
   ) {
     throw new AppError("storage.format_unsupported", `不支持的对话记录格式：${file}`, { file });
   }
   const mode = data.target.mode === "toutiao" ? "toutiao" : "fanqie";
-  const messages = data.messages
-    .map(parseMessage)
-    .filter((m): m is AgentMessage => m !== undefined);
+  const nodes: Record<string, AgentMessage> = {};
+  for (const [id, rawNode] of Object.entries(data.nodes)) {
+    const parsed = parseMessage(rawNode);
+    if (parsed) nodes[id] = parsed;
+  }
+  const activeBranchId =
+    typeof data.activeBranchId === "string" && data.activeBranchId
+      ? data.activeBranchId
+      : undefined;
+  const frozenSkillIndex =
+    typeof data.frozenSkillIndex === "string" && data.frozenSkillIndex
+      ? data.frozenSkillIndex
+      : undefined;
   return {
     format: FORMAT_VERSION,
     id: data.id,
@@ -95,7 +155,14 @@ function parseConversation(raw: string, file: string): ConversationFile {
     title: text(data.title),
     created: text(data.created),
     updated: text(data.updated),
-    messages,
+    ...(frozenSkillIndex ? { frozenSkillIndex } : {}),
+    frozenAnchor: text(data.frozenAnchor),
+    lastDeltaSnapshot: text(data.lastDeltaSnapshot),
+    activeLeafId: text(data.activeLeafId),
+    ...(activeBranchId ? { activeBranchId } : {}),
+    nodes,
+    branches: parseBranches(data.branches),
+    usage: parseUsage(data.usage),
   };
 }
 
@@ -103,7 +170,6 @@ export interface ConversationStore {
   current(target: Target): Promise<ConversationFile>;
   open(target: Target, id: string): Promise<ConversationFile>;
   create(target: Target): Promise<ConversationFile>;
-  /** 把历史对话设为当前对话（继续该对话）。 */
   select(target: Target, id: string): Promise<ConversationFile>;
   save(conversation: ConversationFile): Promise<void>;
   list(target: Target): Promise<ConversationItem[]>;
@@ -121,6 +187,7 @@ export function createConversationStore(
     return path.join(dirOf(target), `${id}.json`);
   };
   const pointerOf = (target: Target) => path.join(dirOf(target), "current.json");
+
   function fresh(target: Target): ConversationFile {
     const now = clock.iso();
     return {
@@ -130,7 +197,12 @@ export function createConversationStore(
       title: "",
       created: now,
       updated: now,
-      messages: [],
+      frozenAnchor: "",
+      lastDeltaSnapshot: "",
+      activeLeafId: "",
+      nodes: {},
+      branches: [],
+      usage: emptyAgentUsage(),
     };
   }
 
@@ -145,6 +217,9 @@ export function createConversationStore(
     return parseConversation(raw, file);
   }
 
+  const countUsers = (conv: ConversationFile) =>
+    activeMessages(conv).filter((m) => m.role === "user").length;
+
   return {
     async current(target) {
       const raw = await readTextIfExists(pointerOf(target));
@@ -156,10 +231,16 @@ export function createConversationStore(
           id = undefined;
         }
         if (typeof id === "string") {
-          const file = fileOf(target, id);
-          const body = await readTextIfExists(file);
-          if (body !== undefined) return parseConversation(body, file);
-          return { ...fresh(target), id };
+          try {
+            const file = fileOf(target, id);
+            const body = await readTextIfExists(file);
+            if (body !== undefined) {
+              return parseConversation(body, file);
+            }
+            return { ...fresh(target), id };
+          } catch {
+            // 损坏的 current.json id 或旧版会话直接新建 v4.0 会话
+          }
         }
       }
       const created = fresh(target);
@@ -189,7 +270,7 @@ export function createConversationStore(
             targetDir: dirOf(target),
             title: conversation.title,
             updated: conversation.updated,
-            userMessages: conversation.messages.filter((m) => m.role === "user").length,
+            userMessages: countUsers(conversation),
             filePath,
             mtimeMs: st.mtimeMs,
             size: st.size,
@@ -219,7 +300,7 @@ export function createConversationStore(
               targetDir: dir,
               title: conv.title,
               updated: conv.updated,
-              userMessages: conv.messages.filter((m) => m.role === "user").length,
+              userMessages: countUsers(conv),
               filePath: file,
               mtimeMs,
               size,
@@ -249,11 +330,11 @@ export function createConversationStore(
               id: conv.id,
               title: conv.title,
               updated: conv.updated,
-              messages: conv.messages.filter((m) => m.role === "user").length,
+              messages: countUsers(conv),
               current: conv.id === currentId,
             });
           } catch {
-            // 跳过损坏的对话文件，避免阻断对话列表读取
+            // 跳过旧版或损坏文件
           }
         }
         return items.sort((a, b) => b.updated.localeCompare(a.updated));

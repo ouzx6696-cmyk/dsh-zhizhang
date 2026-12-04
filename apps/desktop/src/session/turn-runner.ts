@@ -1,28 +1,38 @@
 /**
- * 助手单轮执行器：看门狗、瞬态重试、上下文溢出自动压缩、流式思考/正文推送与工具批处理循环。
+ * Lead Agent 单轮执行器（V4.0 KV-Cache 优先内核）：
+ *  - MAX_TOOL_ROUNDS = 24；
+ *  - 收尾轮严禁清空 tools（始终传同一份字典序 ToolSpec[]，改在尾部追加文本指令），且若模型违规返回 toolCall 则绝不落盘 raw；
+ *  - 无论本轮是否调用工具，均检查并消费作者的 mid-stream steeringQueue（实时纠偏）；
+ *  - 统一汇总主控与专家子代理的 Token/缓存/费用，实时推送 cache_stats / skill_loaded / subagent / artifact_staged。
  */
-import type { Clock } from "@zhizhang/core/clock";
-import { AppError, classify, isAppError } from "@zhizhang/core/errors";
 import {
-  calculateCost,
-  createWatchdog,
-  withRetry,
-  type ModelGateway,
-  type ModelPrice,
-} from "@zhizhang/core/model";
-import type { ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
+  addAgentUsage,
+  computeCacheTelemetry,
+  type AgentUsage,
+  type ModeAgentSpec,
+  type StagedArtifactNotice,
+} from "@zhizhang/core/agent";
+import type { Clock } from "@zhizhang/core/clock";
+import { classify, isAppError } from "@zhizhang/core/errors";
+import type { ModelGateway, ModelPrice } from "@zhizhang/core/model";
+import type { SkillRoots } from "@zhizhang/core/skills";
+import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import type { DesktopEvent, SessionEvent } from "../shared/events.js";
-import type { ContextSettings, ThinkingLevel } from "../shared/settings.js";
-import type { TaskState } from "../shared/types.js";
+import type { CollaborationMode, ContextSettings, ThinkingLevel } from "../shared/settings.js";
+import type { SubagentTraceView, TaskState } from "../shared/types.js";
 import type { CompactResult, SessionSend, Target } from "../shared/views.js";
-import type { ConversationStore } from "./history.js";
-import { contextTokens, decorateMessage, toChatMessages } from "./projection.js";
+import type { CompactOptions } from "./compact.js";
+import { activeMessages, appendMessage, type ConversationStore } from "./history.js";
+import { contextTokens, toChatMessages } from "./projection.js";
+import { resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
+import type { SubagentRunner } from "./subagent-runner.js";
 import { executeToolBatch, toolSpecs } from "./tools.js";
 import type { AssistantPort, AssistantTurnAnswer, ConversationFile } from "./types.js";
+import { createUniversalTools } from "./universal-tools.js";
 
-const MAX_TOOL_ROUNDS = 12;
+const MAX_TOOL_ROUNDS = 24;
 
-export interface AssistantBinding {
+export interface AgentBinding {
   connection: string;
   model: string;
   contextWindow: number;
@@ -38,18 +48,17 @@ export interface SessionDeps {
   store: ConversationStore;
   gateway(): ModelGateway;
   port(): AssistantPort;
-  /** 助手角色的连接绑定；未配置时抛 model.auth。 */
-  binding(): AssistantBinding;
-  tools(target: Target): ToolDefinition[];
+  bindingForTier(tier: ModelTier): AgentBinding;
+  modeSpec(mode: Target["mode"]): ModeAgentSpec;
+  skillRoots(mode: Target["mode"]): SkillRoots;
   toolCtx(target: Target): ToolCtx;
   context(): ContextSettings;
   preferences(): string;
   readonly(): boolean;
-  title(target: Target): Promise<string | undefined>;
-  profile?(target: Target): Promise<string | undefined>;
+  collaborationMode(): CollaborationMode;
   emit(event: DesktopEvent): void;
-  /** 助手忙碌状态变化（用于合并“运行中”列表）。 */
   onBusyChange?(): void;
+  fanOutStaggerMs?: number;
 }
 
 export interface TargetState {
@@ -60,32 +69,36 @@ export interface TargetState {
   thinkingStream: string;
   since: string;
   task?: TaskState;
+  activeSubagents: Map<string, SubagentTraceView>;
+  steeringQueue: string[];
   controller?: AbortController;
   pending?: Promise<void>;
-  pendingDebriefs?: string[];
 }
 
 export interface TurnRunnerHost {
   deps: SessionDeps;
+  subagents: SubagentRunner;
   keyOf(target: Target): string;
   nextId(prefix: string): string;
   emit(state: TargetState, event: SessionEvent): void;
   setBusy(state: TargetState, busy: boolean): void;
   compactThreshold(window: number): number;
-  buildSystem(state: TargetState): Promise<string>;
-  runCompact(
-    state: TargetState,
-    system: string,
-    instructions?: string,
-    signal?: AbortSignal,
-  ): Promise<CompactResult>;
-  flushDebriefs?(state: TargetState): Promise<void>;
+  runCompact(state: TargetState, system: string, options?: CompactOptions): Promise<CompactResult>;
 }
+
+const toArtifactView = (n: StagedArtifactNotice) => ({
+  kind: n.kind,
+  id: n.id,
+  title: n.title,
+  ...(n.chapterId ? { chapterId: n.chapterId } : {}),
+  ...(n.kind === "candidate" ? { candidateId: n.id } : {}),
+  ...(n.summary ? { summary: n.summary } : {}),
+});
 
 async function invokeRound(
   host: TurnRunnerHost,
   state: TargetState,
-  binding: AssistantBinding,
+  binding: AgentBinding,
   system: string,
   specs: ReturnType<typeof toolSpecs>,
   signal: AbortSignal,
@@ -93,65 +106,44 @@ async function invokeRound(
   const { deps } = host;
   const scope = host.keyOf(state.target);
   const callOnce = () =>
-    withRetry(
-      async () => {
+    runAssistantRound({
+      clock: deps.clock,
+      gateway: deps.gateway(),
+      port: deps.port(),
+      tier: "primary",
+      scope,
+      signal,
+      request: {
+        connection: binding.connection,
+        model: binding.model,
+        system,
+        messages: activeMessages(state.conversation),
+        tools: specs,
+        maxOutput: binding.maxTokens,
+        ...(binding.thinking ? { thinking: binding.thinking } : {}),
+        ...(binding.temperature !== undefined ? { temperature: binding.temperature } : {}),
+        sessionId: state.conversation.id,
+        cacheRetention: binding.cacheRetention ?? "long",
+      },
+      onStart() {
         state.stream = "";
         state.thinkingStream = "";
-        const watchdog = createWatchdog(signal);
-        try {
-          return await deps.gateway().session(
-            "assistant",
-            () =>
-              deps.port().turn(
-                {
-                  connection: binding.connection,
-                  model: binding.model,
-                  system,
-                  messages: state.conversation.messages,
-                  tools: specs,
-                  maxOutput: binding.maxTokens,
-                  ...(binding.thinking ? { thinking: binding.thinking } : {}),
-                  ...(binding.temperature !== undefined
-                    ? { temperature: binding.temperature }
-                    : {}),
-                  sessionId: state.conversation.id,
-                  cacheRetention: binding.cacheRetention ?? "short",
-                },
-                watchdog.signal,
-                (event) => {
-                  watchdog.poke();
-                  if (event.type === "text_delta") {
-                    state.stream += event.delta;
-                    host.emit(state, { type: "text_delta", delta: event.delta });
-                  } else if (event.type === "thinking_delta") {
-                    state.thinkingStream += event.delta;
-                    host.emit(state, { type: "thinking_delta", delta: event.delta });
-                  }
-                },
-              ),
-            { scope, signal: watchdog.signal },
-          );
-        } catch (err) {
-          if (watchdog.signal.aborted && !signal.aborted) {
-            const reason: unknown = watchdog.signal.reason;
-            throw reason instanceof AppError
-              ? reason
-              : new AppError("model.stalled", "模型流式响应超时");
-          }
-          throw err;
-        } finally {
-          watchdog.dispose();
+      },
+      onDelta(ev) {
+        if (ev.type === "text_delta") {
+          state.stream += ev.delta;
+          host.emit(state, { type: "text_delta", delta: ev.delta });
+        } else if (ev.type === "thinking_delta") {
+          state.thinkingStream += ev.delta;
+          host.emit(state, { type: "thinking_delta", delta: ev.delta });
         }
       },
-      deps.clock,
-      signal,
-      0.2,
-      () => {
+      onReset() {
         state.stream = "";
         state.thinkingStream = "";
         host.emit(state, { type: "stream_reset" });
       },
-    );
+    });
 
   try {
     return await callOnce();
@@ -159,10 +151,17 @@ async function invokeRound(
     if (
       isAppError(err, "model.context_overflow") &&
       deps.context().enabled &&
-      state.conversation.messages.length > 2
+      activeMessages(state.conversation).length > 2
     ) {
-      await host.runCompact(state, system, undefined, signal);
-      return await callOnce();
+      const res = await host.runCompact(state, system, {
+        signal,
+        force: true,
+        tools: specs,
+        model: binding.model,
+      });
+      if (res.tokensAfter < res.tokensBefore) {
+        return await callOnce();
+      }
     }
     throw err;
   }
@@ -172,47 +171,121 @@ export async function runSessionTurn(
   host: TurnRunnerHost,
   state: TargetState,
   send: SessionSend,
+  system: string,
   signal: AbortSignal,
 ): Promise<void> {
   const { deps } = host;
   const conv = state.conversation;
-  const tools = deps.tools(state.target);
+  const modeSpec = deps.modeSpec(state.target.mode);
+  const resolvedStylePack = await modeSpec.resolveStylePack?.(state.target).catch(() => undefined);
+  const tools: ToolDefinition[] = [
+    ...modeSpec.tools("lead", state.target),
+    ...createUniversalTools(state.target.mode, {
+      onSkillLoaded: (skillId, title) => host.emit(state, { type: "skill_loaded", skillId, title }),
+    }),
+  ];
   const specs = toolSpecs(tools);
-  const ctx = { ...deps.toolCtx(state.target), signal };
+  const baseCtx = deps.toolCtx(state.target);
+  const baseHost = baseCtx.host;
+  const emitArtifact = (artifact: StagedArtifactNotice) =>
+    host.emit(state, { type: "artifact_staged", artifact: toArtifactView(artifact) });
+
   const task: TaskState = {
     id: host.nextId("t"),
-    name: send.intent ?? "chat",
+    name: send.skillCommand ?? "agent",
     completed: [],
     current: "",
     waiting: "",
     tokens: 0,
     cachedTokens: 0,
+    cacheWriteTokens: 0,
     cost: 0,
     startedAt: deps.clock.now(),
   };
   state.task = task;
+
+  const accumulateUsage = (usage: AgentUsage) => {
+    task.tokens += totalUsageTokens(usage);
+    task.cachedTokens += usage.cachedInput;
+    task.cacheWriteTokens += usage.cacheWrite ?? 0;
+    const cost = usage.cost ?? null;
+    task.cost = task.cost === null || cost === null ? null : task.cost + cost;
+    conv.usage = addAgentUsage(conv.usage, usage);
+    host.emit(state, { type: "cache_stats", telemetry: computeCacheTelemetry(conv.usage) });
+  };
+
+  const recordAnswerUsage = (answer: AssistantTurnAnswer, binding: AgentBinding) => {
+    const turnCost = resolveTurnCost(answer, binding.price);
+    accumulateUsage({ ...answer.usage, cost: turnCost });
+  };
+
+  const ctx: ToolCtx = {
+    ...baseCtx,
+    ...(resolvedStylePack ? { stylePack: resolvedStylePack } : {}),
+    signal,
+    host: baseHost
+      ? {
+          ...baseHost,
+          stageArtifact(artifact) {
+            emitArtifact(artifact);
+            baseHost.stageArtifact(artifact);
+          },
+          async spawnSubagent(req) {
+            const res = await host.subagents.run(
+              {
+                target: state.target,
+                conversationId: conv.id,
+                frozenAnchor: conv.frozenAnchor,
+                signal,
+                emit: (event) => host.emit(state, event),
+                onTraceUpdate(trace) {
+                  if (trace.status === "running") state.activeSubagents.set(trace.id, trace);
+                  else state.activeSubagents.delete(trace.id);
+                  deps.onBusyChange?.();
+                },
+                onArtifactStaged: emitArtifact,
+              },
+              req,
+            );
+            accumulateUsage(res.usage);
+            return res;
+          },
+        }
+      : undefined,
+  };
+
+  const drainSteering = (): boolean => {
+    if (state.steeringQueue.length === 0) return false;
+    const steeredText = state.steeringQueue.splice(0).join("\n");
+    appendMessage(conv, {
+      role: "user",
+      id: host.nextId("u"),
+      text: `【作者实时纠偏】${steeredText}`,
+      at: deps.clock.now(),
+    });
+    host.emit(state, { type: "steered", text: steeredText });
+    return true;
+  };
+
   try {
-    const binding = deps.binding();
-    const system = await host.buildSystem(state);
+    const binding = deps.bindingForTier("primary");
     const maybeCompact = async () => {
       if (
         deps.context().enabled &&
-        contextTokens(system, conv.messages, specs) > host.compactThreshold(binding.contextWindow)
+        contextTokens(system, activeMessages(conv), specs, binding.model) >
+          host.compactThreshold(binding.contextWindow)
       ) {
-        await host.runCompact(state, system, undefined, signal);
+        await host.runCompact(state, system, { signal, tools: specs, model: binding.model });
       }
     };
     await maybeCompact();
+
     let completedNormally = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       if (round > 0) await maybeCompact();
       const answer = await invokeRound(host, state, binding, system, specs, signal);
-      const turnCost =
-        answer.cost !== null ? answer.cost : calculateCost(answer.usage, binding.price);
-      task.tokens += answer.usage.input + answer.usage.output;
-      task.cachedTokens = (task.cachedTokens ?? 0) + answer.usage.cachedInput;
-      task.cost = task.cost === null || turnCost === null ? null : task.cost + turnCost;
-      conv.messages.push({
+      recordAnswerUsage(answer, binding);
+      appendMessage(conv, {
         role: "assistant",
         id: host.nextId("a"),
         text: answer.text,
@@ -225,6 +298,12 @@ export async function runSessionTurn(
       state.stream = "";
       state.thinkingStream = "";
       if (answer.toolCalls.length === 0) {
+        if (drainSteering()) {
+          conv.updated = deps.clock.iso();
+          await deps.store.save(conv);
+          signal.throwIfAborted();
+          continue;
+        }
         completedNormally = true;
         break;
       }
@@ -233,43 +312,40 @@ export async function runSessionTurn(
           task.current = names.join(" / ");
           host.emit(state, { type: "task", task: { ...task } });
         },
-        onToolStart(call) {
-          host.emit(state, { type: "tool", name: call.name, phase: "start" });
-        },
+        onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
         onToolEnd(call, outcome) {
-          conv.messages.push({
+          const { name } = call;
+          const { text, isError } = outcome;
+          appendMessage(conv, {
             role: "tool",
             id: host.nextId("r"),
             callId: call.id,
-            name: call.name,
-            text: outcome.text,
-            isError: outcome.isError,
+            name,
+            text,
+            isError,
             at: deps.clock.now(),
           });
-          if (!outcome.isError) task.completed.push(call.name);
-          host.emit(state, {
-            type: "tool",
-            name: call.name,
-            phase: "end",
-            isError: outcome.isError,
-          });
+          if (!isError) task.completed.push(name);
+          host.emit(state, { type: "tool", name, phase: "end", isError });
         },
       });
       task.current = "";
+      drainSteering();
       conv.updated = deps.clock.iso();
       await deps.store.save(conv);
       signal.throwIfAborted();
     }
+
     if (!completedNormally && !signal.aborted) {
-      const finalAnswer = await invokeRound(host, state, binding, system, [], signal);
-      const turnCost =
-        finalAnswer.cost !== null
-          ? finalAnswer.cost
-          : calculateCost(finalAnswer.usage, binding.price);
-      task.tokens += finalAnswer.usage.input + finalAnswer.usage.output;
-      task.cachedTokens = (task.cachedTokens ?? 0) + finalAnswer.usage.cachedInput;
-      task.cost = task.cost === null || turnCost === null ? null : task.cost + turnCost;
-      conv.messages.push({
+      appendMessage(conv, {
+        role: "user",
+        id: host.nextId("u"),
+        text: "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
+        at: deps.clock.now(),
+      });
+      const finalAnswer = await invokeRound(host, state, binding, system, specs, signal);
+      recordAnswerUsage(finalAnswer, binding);
+      appendMessage(conv, {
         role: "assistant",
         id: host.nextId("a"),
         text: finalAnswer.text,
@@ -277,16 +353,22 @@ export async function runSessionTurn(
         toolCalls: [],
         at: deps.clock.now(),
         origin: { connection: binding.connection, model: binding.model },
-        ...(finalAnswer.raw !== undefined ? { raw: finalAnswer.raw } : {}),
+        ...(finalAnswer.raw !== undefined && finalAnswer.toolCalls.length === 0
+          ? { raw: finalAnswer.raw }
+          : {}),
       });
     }
+
     task.endedAt = deps.clock.now();
     conv.updated = deps.clock.iso();
     await deps.store.save(conv);
-    const view = toChatMessages(conv.messages);
+    const view = toChatMessages(activeMessages(conv));
     const last = view[view.length - 1];
     if (last && last.role === "assistant") {
-      host.emit(state, { type: "message_end", message: decorateMessage(state.target, last) });
+      host.emit(state, {
+        type: "message_end",
+        message: { ...last, cacheTelemetry: computeCacheTelemetry(conv.usage) },
+      });
     }
     host.emit(state, { type: "task", task: { ...task } });
     host.emit(state, { type: "end", reason: "done" });
@@ -295,19 +377,15 @@ export async function runSessionTurn(
     conv.updated = deps.clock.iso();
     await deps.store.save(conv).catch(() => undefined);
     const appErr = classify(err);
-    if (signal.aborted || appErr.code === "run.stopped") {
-      host.emit(state, { type: "end", reason: "cancelled" });
-    } else {
-      host.emit(state, {
-        type: "end",
-        reason: "failed",
-        error: { code: appErr.code, message: appErr.message },
-      });
-    }
+    host.emit(
+      state,
+      signal.aborted || appErr.code === "run.stopped"
+        ? { type: "end", reason: "cancelled" }
+        : { type: "end", reason: "failed", error: { code: appErr.code, message: appErr.message } },
+    );
   } finally {
-    if (state.pendingDebriefs?.length) {
-      await host.flushDebriefs?.(state).catch(() => undefined);
-    }
+    state.activeSubagents.clear();
+    state.steeringQueue.length = 0;
     state.stream = "";
     state.thinkingStream = "";
     state.controller = undefined;

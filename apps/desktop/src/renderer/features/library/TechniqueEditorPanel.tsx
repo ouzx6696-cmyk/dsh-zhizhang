@@ -3,6 +3,7 @@ import { Copy, Plus, Save, Trash2 } from "lucide-react";
 import { DESKTOP_COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
+import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { TechniqueCardView } from "@zhizhang/workbench/contract";
 import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
@@ -23,13 +24,13 @@ const W = C.warehouse;
 
 type ViewMode = "edit" | "split" | "preview";
 const NEW_SOURCE_ID = "__new__";
+const VIEW_MODES: ReadonlyArray<readonly [ViewMode, string]> = [
+  ["edit", W.modeEdit],
+  ["split", W.modeSplit],
+  ["preview", W.modePreview],
+];
 
-interface SourceRow {
-  id: string;
-  title: string;
-  cardCount: number;
-  builtin?: boolean;
-}
+type SourceRow = { id: string; title: string; cardCount: number; builtin?: boolean };
 
 const starterDraft = (): TechniqueCardView =>
   createEmptyTechniqueCard(0, { title: E.newCardTitle, category: E.newCardCategory });
@@ -87,14 +88,17 @@ export function TechniqueEditorPanel({
 
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const cardGuard = useRequestGuard(sourceId);
 
   const loadCards = useCallback(async () => {
     if (!libraryRoot || !sourceId || sourceId === NEW_SOURCE_ID) {
       setCards([]);
       return;
     }
+    const isCurrent = cardGuard();
     try {
       const res = await desktop.workbench("library.cards", { libraryRoot, sourceId });
+      if (!isCurrent()) return;
       setCards(res.cards);
       if (dirtyRef.current) return;
       if (res.cards.length > 0) {
@@ -113,7 +117,7 @@ export function TechniqueEditorPanel({
     } catch (err) {
       notifyError(err);
     }
-  }, [libraryRoot, sourceId]);
+  }, [libraryRoot, sourceId, cardGuard]);
 
   useEffect(() => {
     void loadCards();
@@ -321,13 +325,7 @@ export function TechniqueEditorPanel({
 
         <div className="zz-tech-editor__actions">
           <div className="zz-filter-bar" role="group" aria-label={E.previewTitle}>
-            {(
-              [
-                ["edit", W.modeEdit],
-                ["split", W.modeSplit],
-                ["preview", W.modePreview],
-              ] as const
-            ).map(([modeId, label]) => (
+            {VIEW_MODES.map(([modeId, label]) => (
               <button
                 key={modeId}
                 type="button"

@@ -5,13 +5,30 @@ import { Button, Empty } from "@zhizhang/ui/primitives";
 import type {
   AuditFinding,
   Bible,
+  BibleOp,
   EntityTimelineResult,
   KnowledgeRow,
 } from "@zhizhang/fanqie/bible";
 import type { LearningView } from "../../../shared/views";
-import { opSummary } from "../workflow/BiblePane";
 
 const C = DESKTOP_COPY;
+
+function opSummary(op: BibleOp): string {
+  switch (op.type) {
+    case "entity.upsert":
+      return `${C.bible.kind.entity} · ${op.entity.name}：${op.entity.summary}`;
+    case "state.add":
+      return `${C.bible.kind.state} · ${op.entry.entity}.${op.entry.field} = ${op.entry.value}`;
+    case "thread.upsert":
+      return `${C.bible.kind.thread} · ${op.thread.title}（${op.thread.status}）`;
+    case "knowledge.set":
+      return `${C.bible.kind.knowledge} · ${op.row.holder}：${op.row.fact}`;
+    case "chapter.record":
+      return `${C.bible.kind.chapter} · ${op.record.summary}`;
+    case "rollup.upsert":
+      return `${C.bible.kind.rollup} · ${op.rollup.title}：${op.rollup.summary}`;
+  }
+}
 
 export function BibleKnowledgeTab({ items }: { items: readonly KnowledgeRow[] }) {
   return (

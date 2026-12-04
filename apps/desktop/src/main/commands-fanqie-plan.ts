@@ -5,6 +5,7 @@ type FanqiePlanCommands =
   | "fanqie.chapter.createFromOutline"
   | "fanqie.plan.get"
   | "fanqie.plan.save"
+  | "fanqie.plan.promote"
   | "fanqie.context.preview"
   | "fanqie.bible.updateEntityLocks"
   | "fanqie.bible.upsertRollup";
@@ -42,13 +43,34 @@ export const FANQIE_PLAN_HANDLERS: { [K in FanqiePlanCommands]: CommandHandler<K
       ctx.clock,
     );
   },
+  async "fanqie.plan.promote"(input, ctx) {
+    return fanqie.promotePlanProposal(
+      ctx.inside(input.work),
+      safeId(input.proposalId, "proposalId"),
+      ctx.locks,
+      ctx.clock,
+    );
+  },
   async "fanqie.context.preview"(input, ctx) {
     const work = ctx.inside(input.work);
+    const brief = input.brief
+      ? {
+          ...(input.brief.goal ? { goal: input.brief.goal } : {}),
+          ...(input.brief.agreedBeats ? { agreedBeats: input.brief.agreedBeats } : {}),
+          ...(input.brief.mustKeepQuotes ? { mustKeepQuotes: input.brief.mustKeepQuotes } : {}),
+          ...(input.brief.avoidPatterns ? { avoidPatterns: input.brief.avoidPatterns } : {}),
+          ...(input.brief.boundCardIds ? { boundCardIds: input.brief.boundCardIds } : {}),
+        }
+      : undefined;
+    const posNum =
+      input.position !== undefined && Number.isFinite(Number(input.position))
+        ? Number(input.position)
+        : undefined;
     return previewChapterContext(
       work,
       {
         chapterId: safeId(input.chapterId, "chapterId"),
-        ...(input.position ? { position: input.position } : {}),
+        ...(posNum !== undefined ? { position: posNum } : {}),
         ...(input.note ? { note: input.note } : {}),
         ...(input.grade ? { grade: input.grade } : {}),
         ...(input.targetWords !== undefined ? { targetWords: input.targetWords } : {}),
@@ -56,7 +78,7 @@ export const FANQIE_PLAN_HANDLERS: { [K in FanqiePlanCommands]: CommandHandler<K
         ...(input.previousCandidateId
           ? { previousCandidateId: safeId(input.previousCandidateId, "previousCandidateId") }
           : {}),
-        ...(input.brief ? { brief: input.brief } : {}),
+        ...(brief ? { brief } : {}),
       },
       {
         libraryRoot: ctx.roots().library,

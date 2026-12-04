@@ -1,4 +1,4 @@
-import type { ContextBlock, ContextPacket } from "@zhizhang/core/pipeline";
+import type { ContextBlock, ContextPacket } from "@zhizhang/core/agent";
 import {
   fitItemsByBudget,
   formatEntityLine,

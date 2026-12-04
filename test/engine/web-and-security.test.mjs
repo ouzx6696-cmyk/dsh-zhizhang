@@ -9,46 +9,31 @@ import { withTempDir } from "../support/fixtures.mjs";
 
 const desk = await importBundle("test/support/desktop-entry.ts");
 
-test("RunStore 隔离损坏记录、兼容历史 budget 字段并裁剪终态历史", async () => {
-  await withTempDir("zz-runs-", async (dir) => {
-    const corruptEvents = [];
-    const store = desk.createRunStore(dir, {
-      maxTerminalRuns: 2,
-      onCorrupt: (file, err) => corruptEvents.push({ file, code: err.code }),
-    });
-
+test("ConversationStore 隔离损坏记录与旧版格式，正常读写 V4.0 PI 树状会话", async () => {
+  await withTempDir("zz-conv-corrupt-", async (dir) => {
+    const clock = createFakeClock();
+    const store = desk.createConversationStore(dir, clock);
     const target = { mode: "fanqie", path: path.join(dir, "book") };
-    const makeRec = (id, created) => ({
-      format: desk.FORMAT_VERSION,
-      id,
-      kind: "fanqie.chapter",
-      target,
-      request: {},
-      state: "applied",
-      stateHistory: [{ to: "applied", reason: "ok", at: created }],
-      steps: [],
-      usage: { calls: 0, input: 0, output: 0, cached: 0, cost: 0 },
-      budget: { inputBudget: 1000, runBudget: 10000, moneyCap: 5 },
-      created,
-      updated: created,
-    });
 
-    await store.save(makeRec("run-1", "2026-01-01T00:00:01.000Z"));
-    await store.save(makeRec("run-2", "2026-01-01T00:00:02.000Z"));
-    await store.save(makeRec("run-3", "2026-01-01T00:00:03.000Z"));
+    const c1 = await store.create(target);
+    c1.title = "正常会话一";
+    desk.appendMessage(c1, { id: "u1", role: "user", text: "你好", at: 1 });
+    await store.save(c1);
 
     const subdirs = await fs.readdir(dir, { withFileTypes: true });
     const targetSub = subdirs.find((d) => d.isDirectory());
     assert.ok(targetSub);
-    await fs.writeFile(path.join(dir, targetSub.name, "run-corrupt.json"), "{ broken json", "utf8");
+    await fs.writeFile(path.join(dir, targetSub.name, "corrupt.json"), "{ broken json", "utf8");
+    await fs.writeFile(
+      path.join(dir, targetSub.name, "legacy.json"),
+      JSON.stringify({ format: "zhizhang/3.0", id: "legacy", target, messages: [] }),
+      "utf8",
+    );
 
     const listed = await store.list(target);
-    assert.deepEqual(
-      listed.map((r) => r.id),
-      ["run-3", "run-2"],
-    );
-    assert.equal(corruptEvents.length, 1);
-    assert.ok(corruptEvents[0].file.endsWith("run-corrupt.json"));
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].id, c1.id);
+    assert.equal(listed[0].title, "正常会话一");
   });
 });
 
@@ -115,7 +100,7 @@ test("ConfigService secrets.bin 权限与 onChange；runTool 截断；SessionMan
   );
   assert.equal(outcome.isError, false);
   assert.ok(outcome.text.length < 25_000);
-  assert.ok(outcome.text.includes("工具返回已截断"));
+  assert.ok(outcome.text.includes("已按预算截断"));
 
   await withTempDir("zz-session-ro-", async (dir) => {
     const target = { mode: "fanqie", path: dir };
@@ -134,7 +119,7 @@ test("ConfigService secrets.bin 权限与 onChange；runTool 截断；SessionMan
       desk.defineTool({
         name,
         description: `只读工具${value}`,
-        roles: ["assistant"],
+        roles: ["lead"],
         readonly: true,
         params: desk.obj({}),
         run: async () => {
@@ -181,7 +166,7 @@ test("ConfigService secrets.bin 权限与 onChange；runTool 截断；SessionMan
       {
         globalConcurrency: 2,
         perRunConcurrency: 2,
-        roles: { assistant: { connection: "c1", model: "m1" } },
+        roles: { primary: { connection: "c1", model: "m1" } },
       },
       clock,
     );
@@ -191,13 +176,25 @@ test("ConfigService secrets.bin 权限与 onChange；runTool 截断；SessionMan
       store: desk.createConversationStore(path.join(dir, "conv"), clock),
       gateway: () => gateway,
       port: () => fakePi,
-      binding: () => ({ connection: "c1", model: "m1", contextWindow: 32_000, maxTokens: 4096 }),
-      tools: () => [slowRead("read_a", "A"), slowRead("read_b", "B")],
-      toolCtx: (t) => ({ role: "assistant", target: t, clock }),
+      bindingForTier: () => ({
+        connection: "c1",
+        model: "m1",
+        contextWindow: 32_000,
+        maxTokens: 4096,
+      }),
+      modeSpec: () => ({
+        mode: "fanqie",
+        systemRules: [],
+        tools: () => [slowRead("read_a", "A"), slowRead("read_b", "B")],
+        subagents: () => ({}),
+        buildWorkAnchor: async () => "测试作品",
+      }),
+      skillRoots: () => ({ builtinDir: path.join(process.cwd(), "packages/fanqie/skills") }),
+      toolCtx: () => ({ workspaceRoot: dir, readonly: false, clock }),
       context: () => desk.DEFAULT_SETTINGS.context,
       preferences: () => "",
       readonly: () => false,
-      title: async () => "测试作品",
+      collaborationMode: () => "standard",
       emit: (ev) => {
         if (ev.kind === "session" && ev.event.type === "end") resolveDone();
       },
@@ -492,21 +489,19 @@ test("Web 预览 Cookie 鉴权、登出吊销、限流/包体上限、导出下�
       const article = listOut.json.value.find((item) => item.target.mode === "toutiao");
       assert.ok(article);
       const escapeLedger = (
-        await rpcCall("workflow.start", [
-          article.target,
+        await rpcCall("workbench.call", [
           {
-            kind: "toutiao.article",
-            request: {
-              articleId: "demo",
-              genre: "短图文",
-              driver: "账本型",
-              ledgerPath: path.join(dir, "outside-ledger.csv"),
-            },
+            command: "toutiao.ledger.show",
+            input: { ledgerPath: path.join(dir, "outside-ledger.csv") },
           },
         ])
       ).json;
       assert.equal(escapeLedger.ok, false);
       assert.equal(escapeLedger.error.code, "input.invalid");
+
+      // 旧 workflow.start IPC 已彻底移除
+      const removedChannel = await rpcCall("workflow.start", [article.target, {}]);
+      assert.equal(removedChannel.json.ok, false);
 
       const privateCatalog = (
         await rpcCall("models.catalog", [
@@ -678,4 +673,87 @@ test("createUpdaterAdapter 完整驱动检查、下载进度、就绪与安装�
   assert.equal(afterInstall.state, "ready");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(installed, true);
+});
+
+test("Wave 5 安全回归：IPv4-mapped IPv6 SSRF、SSE 登出撤销、最右代理头与限流器上界", async () => {
+  // 1. SSRF: ::ffff:127.0.0.1 / ::ffff:169.254.169.254 / ::1 必须阻断；::ffff:8.8.8.8 公网应放行
+  await assert.rejects(
+    () => desk.assertPublicEndpoint("http://[::ffff:127.0.0.1]/v1"),
+    (err) => desk.isAppError(err, "input.invalid"),
+  );
+  await assert.rejects(
+    () => desk.assertPublicEndpoint("http://[::ffff:169.254.169.254]/latest/meta-data"),
+    (err) => desk.isAppError(err, "input.invalid"),
+  );
+  await assert.rejects(
+    () => desk.assertPublicEndpoint("http://[::1]:8080/v1"),
+    (err) => desk.isAppError(err, "input.invalid"),
+  );
+  const publicV4Mapped = await desk.assertPublicEndpoint("https://[::ffff:8.8.8.8]/v1");
+  assert.equal(publicV4Mapped.address, "::ffff:808:808");
+
+  // 2. SSE client authorization revocation via pruneUnauthorized
+  const hub = desk.createSseHub(4);
+  let authorized = true;
+  let ended = false;
+  const mockReq = { headers: {}, on: () => mockReq };
+  const mockRes = {
+    writableEnded: false,
+    destroyed: false,
+    writableLength: 0,
+    writeHead: () => {},
+    write: () => true,
+    end: () => {
+      ended = true;
+      mockRes.writableEnded = true;
+    },
+    destroy: () => {
+      mockRes.destroyed = true;
+    },
+    on: () => mockRes,
+  };
+  hub.add(mockReq, mockRes, undefined, () => authorized);
+  assert.equal(hub.size(), 1);
+  authorized = false;
+  hub.pruneUnauthorized();
+  assert.equal(ended, true);
+  assert.equal(hub.size(), 0);
+
+  // 3. Proxy header rightmost check (ZHIZHANG_TRUST_PROXY=1) & 10k rate limiter bound
+  const prevTrust = process.env.ZHIZHANG_TRUST_PROXY;
+  process.env.ZHIZHANG_TRUST_PROXY = "1";
+  try {
+    assert.equal(
+      desk.isSameOriginRequest({
+        headers: {
+          origin: "https://evil.example",
+          host: "127.0.0.1:3000",
+          "x-forwarded-host": "evil.example, trusted.example",
+        },
+      }),
+      false,
+    );
+    assert.equal(
+      desk.isSameOriginRequest({
+        headers: {
+          origin: "https://trusted.example",
+          host: "127.0.0.1:3000",
+          "x-forwarded-host": "evil.example, trusted.example",
+        },
+      }),
+      true,
+    );
+  } finally {
+    if (prevTrust === undefined) delete process.env.ZHIZHANG_TRUST_PROXY;
+    else process.env.ZHIZHANG_TRUST_PROXY = prevTrust;
+  }
+
+  const limiter = desk.createLoginRateLimiter(60_000, 3);
+  for (let i = 0; i < 10_050; i += 1) {
+    limiter.recordFailure(`10.0.${Math.floor(i / 250)}.${i % 250}`, 1000 + i);
+  }
+  // Oldest IP (10.0.0.0) was evicted at 10,000 cap
+  for (let i = 0; i < 3; i += 1) limiter.recordFailure("198.51.100.99", 20_000);
+  assert.equal(limiter.isBlocked("198.51.100.99", 20_001), true);
+  assert.equal(limiter.isBlocked("10.0.0.0", 20_001), false);
 });

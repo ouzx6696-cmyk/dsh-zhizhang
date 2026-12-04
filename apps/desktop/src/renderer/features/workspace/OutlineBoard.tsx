@@ -8,10 +8,11 @@ import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { BookVolume, ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
-import { openDock } from "../../state/controller";
+import { chatStore } from "../../state/chatStore";
+import { modelReady, openDock, sendMessage } from "../../state/controller";
 import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
-import { useDesktop } from "../../state/store";
+import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { OutlineEditDialog, type OutlineEditTarget } from "./OutlineEditDialog";
 import { OutlineTreeView, outlinesForAct } from "./OutlineTreeView";
@@ -119,13 +120,21 @@ export function OutlineBoard({
   };
 
   const rollActOutline = async (volume: number, actId?: string) => {
+    if (!modelReady(desktopStore.get().settings)) {
+      notify({ tone: "warning", text: C.agent.noModel });
+      return;
+    }
+    if (chatStore.get().busy) {
+      notify({ tone: "info", text: C.agent.busyGuard });
+      return;
+    }
     setBusy(`roll-${actId ?? volume}`);
     try {
-      await desktop.startRun(target, {
-        kind: "fanqie.outline",
-        request: { volume, ...(actId ? { actId } : {}) },
-      });
-      openDock("pipeline");
+      openDock();
+      await sendMessage(
+        `请使用 /plan-outline 为第 ${volume} 卷${actId ? `（幕 ${actId}）` : ""} 滚动生成接下来 5 章章纲草案。`,
+        "plan-outline",
+      );
       notify({ tone: "success", text: C.outlineBoard.rollStarted });
     } catch (err) {
       notifyError(err);

@@ -84,10 +84,12 @@ export function isSameOriginRequest(req: IncomingMessage): boolean {
   if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
     const forwarded = req.headers["x-forwarded-host"];
     if (typeof forwarded === "string" && forwarded.trim()) {
-      for (const part of forwarded.split(",")) {
-        const h = part.trim().toLowerCase();
-        if (h) allowedHosts.add(h);
-      }
+      const rightmost = forwarded
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean)
+        .at(-1);
+      if (rightmost) allowedHosts.add(rightmost);
     }
   }
   return allowedHosts.has(originHost);

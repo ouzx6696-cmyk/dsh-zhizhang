@@ -18,8 +18,10 @@ import {
 } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import type { LookupAddress } from "node:dns";
 import { AppError, classify } from "@zhizhang/core/errors";
 import type { ModelAnswer, ModelPort, ModelRequest, StreamEvent } from "@zhizhang/core/model";
+import { createPinnedPublicFetch } from "../network.js";
 import type { ModelCatalogView, ModelTestResult } from "../shared/views.js";
 import {
   configureSystemProxy,
@@ -65,20 +67,23 @@ function resolveRuntimeModel(
   const baseProvider = resolvePiProviderId(conn.provider);
   const rawCatalog = getCatalog().getModel(baseProvider, modelId);
   const reasoningEnabled = shouldEnableReasoning(modelId, rawCatalog?.reasoning, thinking);
-  const providerId = providerIdFor(conn, modelId, reasoningEnabled);
-  const cacheKey = `${providerId}\0${modelId}`;
+  const cacheKey = `${providerIdFor(conn, modelId, reasoningEnabled)}\0${modelId}`;
   const cached = resolvedModelCache.get(cacheKey);
   if (cached) return cached;
 
-  const stripCompat =
-    rawCatalog && conn.api === "anthropic-messages" && !conn.baseUrl.includes("anthropic.com");
-  const compat = stripCompat ? undefined : rawCatalog?.compat;
+  const isCustomAnthropicRelay =
+    baseProvider === "anthropic" &&
+    conn.api === "anthropic-messages" &&
+    !conn.baseUrl.includes("anthropic.com");
+  const compat = isCustomAnthropicRelay
+    ? { ...(rawCatalog?.compat ?? {}), supportsLongCacheRetention: false }
+    : rawCatalog?.compat;
   const model: Model<Api> = {
     ...(rawCatalog ?? {}),
     id: modelId,
     name: modelId,
     api: conn.api,
-    provider: providerId,
+    provider: baseProvider,
     baseUrl: conn.baseUrl,
     reasoning: reasoningEnabled,
     input: ["text"],
@@ -90,6 +95,16 @@ function resolveRuntimeModel(
   if (resolvedModelCache.size > 128) resolvedModelCache.clear();
   resolvedModelCache.set(cacheKey, model);
   return model;
+}
+
+function toLookupAddress(raw: unknown): LookupAddress | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const address = Reflect.get(raw, "address");
+  const family = Reflect.get(raw, "family");
+  if (typeof address === "string" && (family === 4 || family === 6)) {
+    return { address, family };
+  }
+  return undefined;
 }
 
 export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort {
@@ -107,7 +122,9 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
     if (!conn.keyless && !conn.apiKey) {
       throw new AppError("model.auth", `连接 ${conn.id} 尚未填写 API Key`, { connection: conn.id });
     }
-    if (options.validateEndpoint) await options.validateEndpoint(conn.baseUrl);
+    const validated = options.validateEndpoint
+      ? toLookupAddress(await options.validateEndpoint(conn.baseUrl))
+      : undefined;
     await configureSystemProxy();
     const preset = options.defaults?.(connectionId, modelId);
     const effectiveThinking = params.thinking ?? preset?.thinking;
@@ -115,11 +132,17 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
     const context = buildContext(model);
     const temperature = params.temperature ?? preset?.temperature;
     const reasoning = reasoningOf(effectiveThinking);
+    const canPinFetch = model.api !== "google-generative-ai" && model.api !== "google-vertex";
+    const pinned =
+      validated && canPinFetch
+        ? createPinnedPublicFetch(validated, new URL(conn.baseUrl).origin)
+        : undefined;
     try {
       const stream = streamSimple(model, context, {
         apiKey: conn.keyless ? "local" : conn.apiKey,
         signal,
         maxRetries: 0,
+        ...(pinned ? { fetch: pinned.fetch } : {}),
         ...(params.maxOutput ? { maxTokens: params.maxOutput } : {}),
         ...(temperature !== undefined ? { temperature } : {}),
         ...(reasoning ? { reasoning } : {}),
@@ -132,6 +155,13 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
           onDelta({ type: "thinking_delta", delta: event.delta });
         else if (event.type === "toolcall_end")
           onDelta({ type: "tool_call", name: event.toolCall.name });
+        else if (
+          event.type === "start" ||
+          event.type === "toolcall_start" ||
+          event.type === "toolcall_delta"
+        ) {
+          onDelta({ type: "activity" });
+        }
       }
       const message = await stream.result();
       if (message.stopReason === "error" || message.stopReason === "aborted") {
@@ -150,6 +180,8 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
     } catch (err) {
       if (signal.aborted) throw new AppError("run.stopped", "模型请求已取消");
       throw classify(err, { provider: true });
+    } finally {
+      pinned?.close();
     }
   }
 

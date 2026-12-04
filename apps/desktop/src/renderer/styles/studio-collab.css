@@ -136,24 +136,6 @@
   background: var(--zz-hover);
 }
 
-/* —— 共创助手增强 —— */
-.zz-live-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--zz-space-2);
-  padding: var(--zz-space-2) var(--zz-space-3);
-  border: 1px solid var(--zz-border-strong);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-surface-2);
-  font-size: var(--zz-text-meta);
-}
-
-.zz-live-strip[data-state="awaiting-author"] {
-  border-color: var(--zz-decide);
-  background: var(--zz-decide-soft);
-}
-
 .zz-tool-evidence {
   margin-bottom: var(--zz-space-2);
 }
@@ -256,69 +238,6 @@
   gap: 4px;
   color: var(--zz-text-2);
   font-size: var(--zz-text-caption);
-}
-
-.zz-kind-seg {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-surface-1);
-}
-
-.zz-kind-seg__btn {
-  height: 30px;
-  padding: 0 6px;
-  border: none;
-  border-radius: var(--zz-radius-xs);
-  background: transparent;
-  color: var(--zz-text-2);
-  font: var(--zz-weight-medium) var(--zz-text-caption) / 1 var(--zz-font-ui);
-  cursor: pointer;
-  transition:
-    background-color var(--zz-dur-1) var(--zz-ease),
-    color var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-kind-seg__btn:hover {
-  color: var(--zz-text-1);
-}
-
-.zz-kind-seg__btn[aria-pressed="true"] {
-  background: var(--zz-paper);
-  color: var(--zz-text-1);
-  font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-shadow-1);
-}
-
-.zz-workflow__auto-hint {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--zz-text-3);
-  font-size: var(--zz-text-caption);
-}
-
-.zz-workflow__fold {
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-surface-1);
-  padding: var(--zz-space-2) var(--zz-space-3);
-}
-
-.zz-workflow__fold > summary {
-  color: var(--zz-text-2);
-  font-size: var(--zz-text-caption);
-  font-weight: var(--zz-weight-medium);
-  cursor: pointer;
-}
-
-.zz-workflow__fold-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--zz-space-2);
-  margin-top: var(--zz-space-2);
 }
 
 .zz-tech-card__more {

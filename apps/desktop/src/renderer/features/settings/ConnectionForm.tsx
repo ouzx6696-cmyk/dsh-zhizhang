@@ -5,7 +5,7 @@ import {
   MODEL_APIS,
   type ConnectionInput,
   type ModelApi,
-  type ModelRole,
+  type ModelTier,
   type PublicConnection,
   type PublicSettings,
   type RoleBinding,
@@ -32,7 +32,7 @@ export interface ConnectionDraft {
 export function draftFrom(
   settings: PublicSettings,
   connectionId?: string,
-  role: ModelRole = "writer",
+  role: ModelTier = "primary",
 ): ConnectionDraft {
   const binding = settings.models.roles[role];
   const id = connectionId ?? binding?.connection;
@@ -93,14 +93,14 @@ function endpointOrigin(raw: string): string {
 export function ConnectionForm({
   settings,
   connectionId,
-  role = "writer",
+  role = "primary",
   bind = true,
   submitLabel,
   onSaved,
 }: {
   settings: PublicSettings;
   connectionId?: string;
-  role?: ModelRole;
+  role?: ModelTier;
   /** 保存时把连接与模型绑定到 role；设置页编辑已有连接时只改连接本身。 */
   bind?: boolean;
   submitLabel: string;

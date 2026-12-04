@@ -24,7 +24,6 @@ export interface FanqieData {
   finalizeChapter: Call<"fanqie.chapter.finalize">;
   acceptCandidate: Call<"fanqie.candidate.accept">;
   createWork: Call<"fanqie.work.create">;
-  exportBook: Call<"fanqie.book.export">;
 }
 
 export interface ToutiaoData {

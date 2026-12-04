@@ -1,10 +1,5 @@
 import { commands as toutiao } from "@zhizhang/toutiao";
-import {
-  assertOutPath,
-  safeId,
-  type CommandGroup,
-  type CommandHandler,
-} from "./commands-shared.js";
+import { safeId, type CommandGroup, type CommandHandler } from "./commands-shared.js";
 
 export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<K> } = {
   async "toutiao.articles"(input, ctx) {
@@ -41,15 +36,6 @@ export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<
       ctx.locks,
     );
     return { deliveryPath };
-  },
-  async "toutiao.article.export"(input, ctx) {
-    const format = input.format ?? "md";
-    return toutiao.exportArticleCommand({
-      articleDir: ctx.inside(input.articleDir),
-      outPath: assertOutPath(input.outPath, format, ctx),
-      format,
-      ...(input.includeDelivery !== undefined ? { includeDelivery: input.includeDelivery } : {}),
-    });
   },
   async "toutiao.draft.get"(input, ctx) {
     return toutiao.readDraftCommand(ctx.inside(input.articleDir));

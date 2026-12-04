@@ -8,7 +8,7 @@ import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
 import { canLeave, trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, sameTarget, useDesktop } from "../../state/store";
+import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
 import { ChapterActions } from "./ChapterActions";
@@ -21,7 +21,7 @@ const C = DESKTOP_COPY;
 const set = desktopStore.set;
 
 const CompareView = lazy(() =>
-  import("../workflow/DraftCompare").then((m) => ({ default: m.CompareView })),
+  import("../canvas/DraftCompare").then((m) => ({ default: m.CompareView })),
 );
 const OutlineBoard = lazy(() =>
   import("./OutlineBoard").then((m) => ({ default: m.OutlineBoard })),
@@ -160,8 +160,10 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
         cancelled = true;
       };
     }
-    set({ jumpChapterId: "" });
-  }, [jumpChapterId, state.chapterId, view.chapters, dispatch]);
+    if (state.phase === "ready" && !state.busyAction) {
+      set({ jumpChapterId: "" });
+    }
+  }, [jumpChapterId, state.chapterId, state.phase, state.busyAction, view.chapters, dispatch]);
 
   const currentChapterId = view.current?.id;
   const currentChapterTitle = view.current?.title;
@@ -211,8 +213,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
 
   const current = view.current;
   const compare = useDesktop((s) => s.compare);
-  const runs = useDesktop((s) => s.runs);
-  const compareKind = useDesktop((s) => s.runs.find((r) => r.id === s.compare?.runId)?.kind);
+  const stagedChapters = useDesktop((s) => s.stagedChapters);
   const comparing = compare && compare.target.path === target.path ? compare : null;
   const totalWords = view.chapters.reduce((sum, c) => sum + c.wordCount, 0);
   const [slotEl, setSlotEl] = useState<HTMLElement | null>(null);
@@ -221,18 +222,30 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     setSlotEl(document.getElementById(RAIL_LIST_SLOT_ID));
   }, [zenMode, mainView]);
 
+  // 探测全书磁盘上所有章节的未决候选稿，同步点亮左栏赭橙圆点与顶栏对照切换
+  useEffect(() => {
+    let alive = true;
+    desktop
+      .workbench("fanqie.candidate.list", { work: target.path })
+      .then(({ candidates }) => {
+        if (!alive) return;
+        const next: Record<string, string> = {};
+        for (const c of candidates) {
+          if (!c.rejected && !next[c.chapterId]) next[c.chapterId] = c.id;
+        }
+        set({ stagedChapters: next });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [target.path, chapterRev, rowsRev]);
+
   const awaitingIds = useMemo(() => {
-    const ids = new Set<string>();
-    let hasUnscopedAwaitingChapter = false;
-    for (const r of runs) {
-      if (!sameTarget(r.target, target) || r.state !== "awaiting-author") continue;
-      if (r.chapterId) ids.add(r.chapterId);
-      else if (r.kind === "fanqie.chapter") hasUnscopedAwaitingChapter = true;
-    }
-    if (hasUnscopedAwaitingChapter && current?.id) ids.add(current.id);
+    const ids = new Set<string>(Object.keys(stagedChapters));
     if (comparing?.chapter) ids.add(comparing.chapter);
     return ids;
-  }, [runs, target, current?.id, comparing?.chapter]);
+  }, [stagedChapters, comparing?.chapter]);
 
   const chapterNav = (
     <nav className="zz-rail-chapters" aria-label={C.fanqie.chapters}>
@@ -277,7 +290,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       <section className="zz-workspace__center" ref={centerRef}>
         {comparing ? (
           <Suspense fallback={null}>
-            <CompareView request={comparing} kind={compareKind ?? "fanqie.chapter"} />
+            <CompareView request={comparing} />
           </Suspense>
         ) : mainView === "bible" ? (
           <Suspense fallback={null}>
@@ -303,15 +316,15 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
               {current ? (
                 <InlinePatchBanner
                   target={target}
-                  chapterId={current.id}
-                  chapterTitle={state.chapter.title || current.title}
-                  chapterBody={state.chapter.body}
-                  chapterRevision={state.chapter.revision || current.revision}
-                  chapterReady={state.chapter.status === "ready"}
+                  docId={current.id}
+                  docTitle={state.chapter.title || current.title}
+                  docBody={state.chapter.body}
+                  docRevision={state.chapter.revision || current.revision}
+                  docReady={state.chapter.status === "ready"}
                   editing={state.edit}
                   readonly={readonly}
-                  onSelectChapter={(id) => void selectChapter(id)}
-                  onSaveChapter={(body, base) => fanqie.saveChapter(body, base)}
+                  onJumpDoc={(id) => void selectChapter(id)}
+                  onSaveDoc={(body, base) => fanqie.saveChapter(body, base)}
                 />
               ) : null}
               <Reader

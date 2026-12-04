@@ -105,8 +105,7 @@
 
 .zz-outline-vol__gates em,
 .zz-outline-act__goal em,
-.zz-outline-ch__meta em,
-.zz-ctx-coords em {
+.zz-outline-ch__meta em {
   font-style: normal;
   color: var(--zz-text-3);
   font-weight: var(--zz-weight-medium);

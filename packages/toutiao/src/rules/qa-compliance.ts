@@ -28,6 +28,10 @@ export interface ComplianceScoreResult {
   complianceGate: boolean;
 }
 
+const STORY_FACT_RE_COMPILED = new RegExp(STORY_FACT_RE);
+const STORY_RUMOR_RE = /内幕|独家爆料|知情人透露/;
+const COMPLIANCE_COMPILED = COMPLIANCE.map(([pat, why]) => [new RegExp(pat), why] as const);
+
 export function evaluateCompliance(input: {
   scan: string;
   title: string;
@@ -54,17 +58,18 @@ export function evaluateCompliance(input: {
   const risk: string[] = [];
   let cp = 100;
   let complianceGate = false;
-  for (const [rawPat, why] of COMPLIANCE) {
-    const pat = input.story && why === "未经证实信息" ? "内幕|独家爆料|知情人透露" : rawPat;
-    const m = new RegExp(pat).exec(input.scan);
+  for (const [[rawPat, why], idx] of COMPLIANCE.map((pair, i) => [pair, i] as const)) {
+    const re = input.story && why === "未经证实信息" ? STORY_RUMOR_RE : COMPLIANCE_COMPILED[idx][0];
+    const m = re.exec(input.scan);
     if (m) {
       cp -= 15;
       complianceGate = true;
       risk.push(`“${m[0]}”命中${why}`);
     }
+    void rawPat;
   }
   if (input.story) {
-    const m = new RegExp(STORY_FACT_RE).exec(input.scan);
+    const m = STORY_FACT_RE_COMPILED.exec(input.scan);
     if (m) {
       cp -= 12;
       complianceGate = true;

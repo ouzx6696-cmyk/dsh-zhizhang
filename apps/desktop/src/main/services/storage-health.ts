@@ -1,5 +1,5 @@
 /**
- * 存储健康：遗留写锁（原进程已退出）、未完成的多文件写入意图、被中断的流水线运行。
+ * 存储健康：遗留写锁（原进程已退出）与未完成的多文件写入意图。
  * 恢复动作只针对本次巡检列出的条目，并且都需要作者在界面上确认后才会发起。
  */
 import fs from "node:fs/promises";
@@ -15,7 +15,6 @@ import type {
   StorageHealth,
   WorkspaceStatus,
 } from "../../shared/views.js";
-import { summarizeRun, type RunStore } from "./runs.js";
 
 async function childDirs(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -44,10 +43,8 @@ async function pendingIntents(status: WorkspaceStatus): Promise<PendingIntentVie
 
 export function createStorageHealth(deps: {
   locks: LockService;
-  runs: RunStore;
   clock: Clock;
   workspace(): WorkspaceStatus;
-  cancelRun(action: Extract<RecoverAction, { kind: "discard-run" }>): Promise<unknown>;
 }) {
   async function inspect(): Promise<StorageHealth> {
     const status = deps.workspace();
@@ -65,23 +62,11 @@ export function createStorageHealth(deps: {
         parentLeaseLocks = found.filter((lock) => path.basename(lock.lockDir) === leaseLockName);
       }
     }
-    const staleLocks = [...parentLeaseLocks, ...innerLocks];
-    const pausedRuns = deps.runs.listPaused
-      ? await deps.runs.listPaused()
-      : (await deps.runs.listAll()).filter((run) => run.state === "paused");
-    const interruptedRuns = pausedRuns
-      .filter(
-        (run) =>
-          run.state === "paused" &&
-          run.stateHistory[run.stateHistory.length - 1]?.reason === "interrupted",
-      )
-      .map(summarizeRun);
     return {
       root: status.root,
       readonly: status.readonly,
-      staleLocks,
+      staleLocks: [...parentLeaseLocks, ...innerLocks],
       pendingIntents: await pendingIntents(status),
-      interruptedRuns,
     };
   }
 
@@ -109,7 +94,7 @@ export function createStorageHealth(deps: {
           { confirmedByAuthor: true, at: deps.clock.iso() },
           allowedRoots,
         );
-      } else if (action.kind === "replay-intents") {
+      } else {
         if (!health.pendingIntents.some((i) => i.dir === action.dir)) {
           throw new AppError("input.not_found", "没有待恢复的写入意图", { dir: action.dir });
         }
@@ -133,8 +118,6 @@ export function createStorageHealth(deps: {
             resumed: result.resumed,
           });
         }
-      } else {
-        await deps.cancelRun(action);
       }
       return inspect();
     },

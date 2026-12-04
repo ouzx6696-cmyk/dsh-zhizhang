@@ -1,11 +1,31 @@
-/** 助手会话状态（高频增量独立成 store，避免带动整个外壳重渲染）。 */
-import type { ChatMessage, TaskState } from "../../shared/types";
-import type { ContextUsageView, ConversationItem } from "../../shared/views";
+/** Agent 会话状态（高频增量独立成 store，含树状分支、缓存遥测、实时子代理轨迹与暂存产物）。 */
+import type {
+  CacheTelemetry,
+  ChatMessage,
+  StagedArtifactView,
+  SubagentTraceView,
+  TaskState,
+} from "../../shared/types";
+import type {
+  ContextUsageView,
+  ConversationBranchItem,
+  ConversationItem,
+} from "../../shared/views";
 import { createStore, useStoreSelector } from "./createStore";
+
+export const EMPTY_CACHE_TELEMETRY: CacheTelemetry = {
+  inputTokens: 0,
+  cachedTokens: 0,
+  cacheWriteTokens: 0,
+  hitRate: 0,
+};
 
 export interface ChatState {
   scope: string;
   conversationId: string;
+  activeLeafId: string;
+  activeBranchId: string;
+  branches: ConversationBranchItem[];
   messages: ChatMessage[];
   total: number;
   busy: boolean;
@@ -14,15 +34,25 @@ export interface ChatState {
   task: TaskState | null;
   /** 正在调用的工具名（界面显示中文标签）。 */
   tool: string;
+  /** 本轮正在执行的专家子代理轨迹（含并行路线进度）。 */
+  activeSubagents: SubagentTraceView[];
+  /** 本轮已加载的 Skill 徽标。 */
+  liveSkills: string[];
+  /** 本轮新暂存的沙箱产物。 */
+  liveArtifacts: StagedArtifactView[];
+  /** 会话级 KV-Cache 命中率遥测。 */
+  cacheTelemetry: CacheTelemetry;
   conversations: ConversationItem[];
   usage: ContextUsageView | null;
-  /** 最近一轮的结束原因；failed 时附错误。 */
   ended: { reason: "done" | "cancelled" | "failed"; message?: string } | null;
 }
 
 export const emptyChat: ChatState = {
   scope: "",
   conversationId: "",
+  activeLeafId: "",
+  activeBranchId: "",
+  branches: [],
   messages: [],
   total: 0,
   busy: false,
@@ -30,6 +60,10 @@ export const emptyChat: ChatState = {
   thinkingStream: "",
   task: null,
   tool: "",
+  activeSubagents: [],
+  liveSkills: [],
+  liveArtifacts: [],
+  cacheTelemetry: EMPTY_CACHE_TELEMETRY,
   conversations: [],
   usage: null,
   ended: null,

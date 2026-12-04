@@ -5,7 +5,9 @@ artifactName: Zhizhang-${version}-win-x64.${ext}
 directories:
   output: release
 files:
-  - out/**/*
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
   - package.json
   - "!**/node_modules/**/*.{d.ts,d.cts,map}"
 electronLanguages:

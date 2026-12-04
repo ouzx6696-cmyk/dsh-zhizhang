@@ -66,5 +66,5 @@ const { runFanqieMcpStdio } = await import(entryHref);
 await runFanqieMcpStdio({
   workPath,
   ...(existsSync(libraryRoot) ? { libraryRoot } : {}),
-  profileRoots: { builtinDir: path.join(REPO_ROOT, "packages/fanqie/profiles") },
+  skillRoots: { builtinDir: path.join(REPO_ROOT, "packages/fanqie/skills") },
 });

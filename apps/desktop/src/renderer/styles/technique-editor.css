@@ -243,29 +243,3 @@
   font-family: var(--zz-font-mono);
   font-size: 0.9em;
 }
-
-/* —— 方法文档双栏预览 —— */
-.zz-method-editor__body {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 0;
-  overflow: hidden;
-}
-
-.zz-method-editor__body[data-mode="split"] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.zz-method-editor__preview {
-  min-height: 0;
-  padding: var(--zz-space-4) var(--zz-space-5);
-  overflow-y: auto;
-  border-left: 1px solid var(--zz-border);
-  background: var(--zz-surface-1);
-}
-
-.zz-method-editor__body[data-mode="preview"] .zz-method-editor__preview {
-  border-left: none;
-  background: var(--zz-paper);
-}

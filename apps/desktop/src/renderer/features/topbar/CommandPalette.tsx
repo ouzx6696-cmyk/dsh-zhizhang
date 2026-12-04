@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
+import type { SkillSummaryView } from "@zhizhang/workbench/contract";
 import { isImeEvent } from "../../app/useShortcuts";
 import {
-  openPipeline,
+  modelReady,
+  openDock,
   openSettings,
   select,
+  sendMessage,
   startCreate,
   switchView,
 } from "../../state/controller";
+import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
 
@@ -22,16 +26,17 @@ interface PaletteItem {
   action: () => void;
 }
 
-/** 全局命令面板（Ctrl/Cmd+K）：快速跳转作品、章节、视图与核心动作。 */
+/** 全局命令面板（Ctrl/Cmd+K）：快速触发 / Skill 技能、跳转作品、章节、视图与核心动作。 */
 export function CommandPalette() {
   const open = useDesktop((s) => s.paletteOpen);
   const targets = useDesktop((s) => s.targets);
   const selected = useDesktop((s) => s.selected);
   const chapters = useDesktop((s) => s.chapters);
+  const settings = useDesktop((s) => s.settings);
+  const [skills, setSkills] = useState<SkillSummaryView[]>([]);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-
   const prevFocusRef = useRef<HTMLElement | null>(null);
 
   const close = () => {
@@ -48,11 +53,34 @@ export function CommandPalette() {
     setQuery("");
     setActiveIndex(0);
     requestAnimationFrame(() => inputRef.current?.focus());
-  }, [open]);
+    if (selected) {
+      desktop
+        .workbench("skills.list", { mode: selected.target.mode })
+        .then((res) => setSkills(res.skills))
+        .catch(() => setSkills([]));
+    } else {
+      setSkills([]);
+    }
+  }, [open, selected]);
 
   const items = useMemo<PaletteItem[]>(() => {
     if (!open) return [];
-    const out: PaletteItem[] = [
+    const out: PaletteItem[] = [];
+    if (selected && modelReady(settings)) {
+      for (const skill of skills) {
+        out.push({
+          id: `skill-${skill.id}`,
+          group: C.palette.groupSkills,
+          label: `/${skill.command} · ${skill.name}`,
+          detail: skill.description,
+          action: () => {
+            openDock();
+            void run(() => sendMessage(`/${skill.command} ${skill.description}`, skill.id));
+          },
+        });
+      }
+    }
+    out.push(
       {
         id: "view-hub",
         group: C.palette.groupViews,
@@ -65,7 +93,7 @@ export function CommandPalette() {
         label: C.topbar.viewWarehouse,
         action: () => run(() => switchView("warehouse")),
       },
-    ];
+    );
     if (selected) {
       out.push(
         {
@@ -108,14 +136,6 @@ export function CommandPalette() {
         action: () => run(() => select(t.target)),
       });
     }
-    if (selected) {
-      out.push({
-        id: "act-pipeline",
-        group: C.palette.groupActions,
-        label: selected.target.mode === "fanqie" ? C.rail.newPipeline : C.rail.newArticlePipeline,
-        action: () => openPipeline(desktopStore.get().focus.chapter ?? ""),
-      });
-    }
     out.push(
       {
         id: "act-new-work",
@@ -156,7 +176,7 @@ export function CommandPalette() {
         (item.detail ?? "").toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     );
-  }, [open, targets, selected, chapters, query]);
+  }, [open, targets, selected, chapters, skills, settings, query]);
 
   if (!open) return null;
 
@@ -212,6 +232,8 @@ export function CommandPalette() {
               } else if (event.key === "Enter") {
                 event.preventDefault();
                 execute(visibleItems[safeIndex]);
+              } else if (event.key === "Tab") {
+                event.preventDefault();
               }
             }}
           />
@@ -242,7 +264,11 @@ export function CommandPalette() {
             </li>
           )}
         </ul>
-        <footer className="zz-palette__foot">{C.palette.shortcutHint}</footer>
+        <footer className="zz-palette__foot">
+          {items.length > visibleItems.length
+            ? C.palette.moreHint(visibleItems.length, items.length)
+            : C.palette.shortcutHint}
+        </footer>
       </div>
     </div>
   );

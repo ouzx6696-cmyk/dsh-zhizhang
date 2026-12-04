@@ -3,8 +3,8 @@ import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Select } from "@zhizhang/ui/primitives";
 import {
-  MODEL_ROLES,
-  type ModelRole,
+  MODEL_TIERS,
+  type ModelTier,
   type PublicSettings,
   type RoleBinding,
   type RoleBindings,
@@ -18,27 +18,30 @@ import { Section } from "./fields";
 
 const NONE = "";
 
-function RoleRow({
-  role,
+function TierRow({
+  tier,
   binding,
   settings,
   onChange,
 }: {
-  role: ModelRole;
+  tier: ModelTier;
   binding: RoleBinding | undefined;
   settings: PublicSettings;
   onChange: (binding: RoleBinding | undefined) => void;
 }) {
   const options = [
-    { value: NONE, label: role === "writer" ? C.models.unbound : C.models.fallback },
+    { value: NONE, label: tier === "primary" ? C.models.unbound : C.models.fallback },
     ...settings.models.connections.map((c) => ({ value: c.id, label: c.label })),
   ];
   return (
-    <div className="zz-role" data-testid="model-role" data-role={role}>
-      <strong>{C.models.role[role]}</strong>
+    <div className="zz-role" data-testid="model-role" data-role={tier}>
+      <div>
+        <strong>{C.models.tier[tier]}</strong>
+        <p className="zz-muted">{C.models.tierHint[tier]}</p>
+      </div>
       <Select
         label={C.models.connection}
-        testId={`model-role-${role}-connection`}
+        testId={`model-role-${tier}-connection`}
         value={binding?.connection ?? NONE}
         options={options}
         onChange={(connection) =>
@@ -49,7 +52,7 @@ function RoleRow({
         label={C.models.model}
         value={binding?.model ?? ""}
         disabled={!binding}
-        testId={`model-role-${role}-model`}
+        testId={`model-role-${tier}-model`}
         onChange={(model) => binding && onChange({ ...binding, model })}
       />
     </div>
@@ -77,8 +80,8 @@ export function ModelsTab({ settings }: { settings: PublicSettings }) {
   const remove = async (id: string) => {
     if (!(await askConfirm(C.models.removeConfirm))) return;
     const nextRoles: RoleBindings = { ...roles };
-    for (const role of MODEL_ROLES)
-      if (nextRoles[role]?.connection === id) nextRoles[role] = undefined;
+    for (const tier of MODEL_TIERS)
+      if (nextRoles[tier]?.connection === id) nextRoles[tier] = undefined;
     try {
       await saveModels({ connections: connections.filter((c) => c.id !== id), roles: nextRoles });
       setRoles(nextRoles);
@@ -96,7 +99,8 @@ export function ModelsTab({ settings }: { settings: PublicSettings }) {
         <ConnectionForm
           settings={settings}
           connectionId={editing || `c-${Date.now().toString(36)}`}
-          bind={!settings.models.roles.writer}
+          role="primary"
+          bind={!settings.models.roles.primary}
           submitLabel={C.models.saveConnection}
           onSaved={(next) => {
             setRoles(next.models.roles);
@@ -145,13 +149,13 @@ export function ModelsTab({ settings }: { settings: PublicSettings }) {
           <span>{C.models.connection}</span>
           <span>{C.models.model}</span>
         </div>
-        {MODEL_ROLES.map((role) => (
-          <RoleRow
-            key={role}
-            role={role}
-            binding={roles[role]}
+        {MODEL_TIERS.map((tier) => (
+          <TierRow
+            key={tier}
+            tier={tier}
+            binding={roles[tier]}
             settings={settings}
-            onChange={(binding) => setRoles((r) => ({ ...r, [role]: binding }))}
+            onChange={(binding) => setRoles((r) => ({ ...r, [tier]: binding }))}
           />
         ))}
         <Button

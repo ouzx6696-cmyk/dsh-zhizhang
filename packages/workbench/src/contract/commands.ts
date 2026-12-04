@@ -1,15 +1,15 @@
 import type { Parser } from "@zhizhang/core/schema";
 import { FANQIE_COMMAND_SPECS } from "./fanqie.js";
 import { LIBRARY_COMMAND_SPECS } from "./library.js";
-import { PROFILE_COMMAND_SPECS } from "./profiles.js";
+import { SKILL_COMMAND_SPECS } from "./skills.js";
 import type { CommandAccess, CommandPolicy, CommandSpec } from "./spec.js";
 import { TOUTIAO_COMMAND_SPECS } from "./toutiao.js";
 
 export type {
-  ProfileFileView,
-  ProfileMethodView,
-  ProfileSummaryView,
   ReferenceBindingView,
+  SkillDetailView,
+  SkillSummaryView,
+  StylePackView,
   TechniqueCardView,
 } from "./views.js";
 export type { CommandAccess, CommandPolicy, CommandRefreshScope } from "./spec.js";
@@ -17,7 +17,7 @@ export type { CommandAccess, CommandPolicy, CommandRefreshScope } from "./spec.j
 const COMMAND_SPECS = {
   ...FANQIE_COMMAND_SPECS,
   ...TOUTIAO_COMMAND_SPECS,
-  ...PROFILE_COMMAND_SPECS,
+  ...SKILL_COMMAND_SPECS,
   ...LIBRARY_COMMAND_SPECS,
 };
 

@@ -4,6 +4,7 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson, sha256 } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { arr, bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { invalidateBibleCache } from "../bible/cache.js";
 import { StyleContractSchema } from "../bible/schemas.js";
 import type { StyleContract } from "../bible/types.js";
 import type { ClassifiedEdit, EditCategory } from "./classify.js";
@@ -52,28 +53,6 @@ const LearningPatternSchema = obj({
 const LearningStateSchema = obj({
   patterns: arr(LearningPatternSchema),
 });
-
-const BibleIndexSchema = obj(
-  {
-    format: str(),
-    hashes: obj({}, { strict: false }),
-  },
-  { strict: false },
-);
-
-async function updateStyleIndexHash(workPath: string, nextStyle: StyleContract): Promise<void> {
-  const indexPath = path.join(workPath, "bible", "index.json");
-  const existing = await readJson(indexPath, BibleIndexSchema).catch(() => undefined);
-  if (!existing) return;
-  const nextIndex = {
-    ...existing,
-    hashes: {
-      ...existing.hashes,
-      style: sha256(JSON.stringify(nextStyle)),
-    },
-  };
-  await atomicWrite(indexPath, JSON.stringify(nextIndex, null, 2));
-}
 
 const EMPTY_LEARNING: LearningState = { patterns: [] };
 const EMPTY_STYLE: StyleContract = { contract: "", rules: [], voiceSamples: [] };
@@ -181,7 +160,7 @@ export function createLearningStore(lock: LockService) {
         }
         const nextStyle: StyleContract = { ...style, rules };
         await atomicWrite(stylePath(workPath), JSON.stringify(nextStyle, null, 2));
-        await updateStyleIndexHash(workPath, nextStyle);
+        invalidateBibleCache(path.join(workPath, "bible"));
       }
 
       return { state: nextState, promotedRules };
@@ -225,7 +204,7 @@ export function createLearningStore(lock: LockService) {
           : style.rules.filter((r) => r.id !== id);
       const nextStyle: StyleContract = { ...style, rules };
       await atomicWrite(stylePath(workPath), JSON.stringify(nextStyle, null, 2));
-      await updateStyleIndexHash(workPath, nextStyle);
+      invalidateBibleCache(path.join(workPath, "bible"));
       return { state: nextState, rules };
     });
   }

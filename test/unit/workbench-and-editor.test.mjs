@@ -8,9 +8,8 @@ import { importTs } from "../support/ts-loader.mjs";
 
 const { FORMAT_VERSION } = await importTs("packages/core/src/paths.ts");
 const { APP_VERSION } = await importTs("packages/core/src/version.ts");
-const { isAppError } = await importTs("packages/core/src/errors/index.ts");
-const { loadProfile, methodFor } = await importTs("packages/core/src/methods/index.ts");
-const { TRANSITIONS, transition } = await importTs("packages/core/src/pipeline/state.ts");
+const { listSkills, listStylePacks, loadSkill, readSkillReference, validateSkillDir } =
+  await importTs("packages/core/src/skills/index.ts");
 const { alignParagraphs } = await importTs("packages/fanqie/src/learning/diff.ts");
 const { importLibrarySource, readLibraryCards, saveLibraryCards } = await importTs(
   "packages/fanqie/src/commands/library.ts",
@@ -20,39 +19,26 @@ const { bodyKey, initialState, reducer } = await importTs(
   "packages/workbench/src/client/fanqie/state.ts",
 );
 const { buildInlineDiff, buildParagraphDiff, computeDiffStats, mergeParagraphChoices } =
-  await importTs("apps/desktop/src/renderer/features/workflow/compare-diff.ts");
+  await importTs("apps/desktop/src/renderer/features/canvas/compare-diff.ts");
 const { applySuggestedPatch } = await importTs(
   "apps/desktop/src/renderer/features/workspace/patch-apply.ts",
 );
 const { moveOutlineToAct, reorderChapterOutline, swapChapterOutlines } = await importTs(
   "apps/desktop/src/renderer/features/workspace/outline-reorder.ts",
 );
-const { buildPipelineGraph, buildStudioDashboardModel } = await importTs(
-  "apps/desktop/src/renderer/features/workspace/dashboard-model.ts",
-);
-const { progressGroups, progressIndex, stageLabel } = await importTs(
-  "apps/desktop/src/renderer/features/workflow/workflow-model.ts",
-);
 const { cardInjectionTier, normalizeTechniqueCard, parseLineList, techniqueCardToMarkdown } =
   await importTs("apps/desktop/src/renderer/features/library/technique-markdown.ts");
 const { isImeEvent } = await importBundle("apps/desktop/src/renderer/app/useShortcuts.ts");
 
 const ROOT = process.cwd();
-const BUILTIN_FANQIE_PROFILES = path.join(ROOT, "packages/fanqie/profiles");
-
-function makeRecord(state = "running") {
-  return {
-    state,
-    stateHistory: [{ to: state, reason: "start", at: "2026-11-15T00:00:00.000Z" }],
-    updated: "2026-11-15T00:00:00.000Z",
-  };
-}
+const BUILTIN_FANQIE_SKILLS = path.join(ROOT, "packages/fanqie/skills");
+const BUILTIN_TOUTIAO_SKILLS = path.join(ROOT, "packages/toutiao/skills");
 
 test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies stay aligned", () => {
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(rootPkg.name, "zhizhang");
   assert.equal(rootPkg.version, APP_VERSION);
-  assert.equal(FORMAT_VERSION, "zhizhang/3.0");
+  assert.equal(FORMAT_VERSION, "zhizhang/4.0");
   assert.deepEqual(rootPkg.workspaces, ["apps/*", "packages/*"]);
 
   const corePkg = JSON.parse(
@@ -74,8 +60,9 @@ test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies
     assert.ok(pkg.name.startsWith("@zhizhang/"));
   }
 
-  assert.equal(COMMAND_POLICY["fanqie.book.export"].access, "write");
-  assert.equal(COMMAND_POLICY["toutiao.article.export"].access, "write");
+  assert.equal(COMMAND_POLICY["fanqie.chapter.review"].access, "write");
+  assert.equal(COMMAND_POLICY["fanqie.chapter.review"].refresh, "chapter");
+  assert.equal(COMMAND_POLICY["fanqie.chapter.finalize"].access, "write");
 
   // 契约层会被渲染器打包引入：禁止运行期导入仅限 Node 的子路径
   const nodeOnlyImportRe =
@@ -92,54 +79,40 @@ test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies
   }
 });
 
-test("stage-map.json exists and fanqie/toutiao default profiles have zero missing or truncated methods", async () => {
-  for (const mode of ["fanqie", "toutiao"]) {
-    const mapPath = path.join(ROOT, "packages", mode, "profiles/default/stage-map.json");
-    assert.equal(fs.existsSync(mapPath), true);
-    const parsed = JSON.parse(fs.readFileSync(mapPath, "utf8"));
-    for (const [, spec] of Object.entries(parsed)) {
-      for (const take of spec.take) {
-        assert.equal(
-          fs.existsSync(path.join(ROOT, "packages", mode, "profiles/default", take.file)),
-          true,
-        );
-      }
+test("builtin fanqie and toutiao SKILL.md packs validate cleanly with style overlays and Level-3 references", async () => {
+  const fanqieRoots = { builtinDir: BUILTIN_FANQIE_SKILLS };
+  const toutiaoRoots = { builtinDir: BUILTIN_TOUTIAO_SKILLS };
+  const fanqieSkills = await listSkills("fanqie", fanqieRoots);
+  const toutiaoSkills = await listSkills("toutiao", toutiaoRoots);
+  assert.ok(fanqieSkills.length >= 8);
+  assert.ok(toutiaoSkills.length >= 4);
+
+  for (const skill of fanqieSkills) {
+    const check = await validateSkillDir(path.join(BUILTIN_FANQIE_SKILLS, skill.id), "fanqie");
+    assert.equal(check.ok, true, `${skill.id}: ${check.ok ? "" : check.problems.join("; ")}`);
+    const loaded = await loadSkill("fanqie", skill.id, fanqieRoots);
+    assert.ok(loaded.body.length > 50, `${skill.id} body should be non-empty`);
+    for (const ref of loaded.references) {
+      const content = await readSkillReference("fanqie", skill.id, ref, fanqieRoots);
+      assert.ok(content.text.length > 20, `${skill.id}/references/${ref} should be non-empty`);
     }
   }
-
-  const profile = await loadProfile("fanqie", "default", { builtinDir: BUILTIN_FANQIE_PROFILES });
-  assert.ok(methodFor(profile, "fanqie.chapter.revise").text.includes("二阶 AI 腔"));
-  assert.ok(
-    methodFor(profile, "fanqie.chapter.review", { pace: "fast" }).text.includes(
-      "番茄快爽与打脸文五项专属审改",
-    ),
-  );
-  assert.ok(
-    !methodFor(profile, "fanqie.chapter.review", { pace: "steady" }).text.includes(
-      "番茄快爽与打脸文五项专属审改",
-    ),
-  );
-  assert.ok(methodFor(profile, "fanqie.book.concept").text.includes("女频"));
-  assert.ok(methodFor(profile, "fanqie.book.structure").text.includes("开篇与前段要交出什么"));
-
-  for (const stage of Object.keys(profile.stageMap)) {
-    for (const pace of ["fast", "steady", "slow", "layered"]) {
-      assert.deepEqual(methodFor(profile, stage, { pace }).omitted, []);
-    }
+  for (const skill of toutiaoSkills) {
+    const check = await validateSkillDir(path.join(BUILTIN_TOUTIAO_SKILLS, skill.id), "toutiao");
+    assert.equal(check.ok, true, `${skill.id}: ${check.ok ? "" : check.problems.join("; ")}`);
+    const loaded = await loadSkill("toutiao", skill.id, toutiaoRoots);
+    assert.ok(loaded.body.length > 50);
   }
-  assert.ok(
-    methodFor(profile, "fanqie.chapter.review", { pace: "layered" }).text.includes(
-      "番茄快爽与打脸文五项专属审改",
-    ),
-  );
-  const toutiaoProfile = await loadProfile("toutiao", "default", {
-    builtinDir: path.join(ROOT, "packages/toutiao/profiles"),
-  });
-  for (const stage of Object.keys(toutiaoProfile.stageMap)) {
-    assert.deepEqual(
-      methodFor(toutiaoProfile, stage, { draftTrack: "story", vertical: "民生社保" }).omitted,
-      [],
-    );
+
+  const packs = await listStylePacks("fanqie", fanqieRoots);
+  const packIds = packs.map((p) => p.id);
+  for (const expected of ["urban-fast", "mystery-noir", "ancient-female"]) {
+    assert.ok(packIds.includes(expected), `missing style pack ${expected}`);
+    const overlaid = await loadSkill("fanqie", "write-chapter", fanqieRoots, {
+      stylePack: expected,
+    });
+    assert.equal(overlaid.appliedStyle, expected, `${expected} appliedStyle missing`);
+    assert.ok(overlaid.body.includes("当前生效垂直风格包"), `${expected} overlay missing`);
   }
 });
 
@@ -177,29 +150,6 @@ test("D3 reader state preserves editor across background snapshot updates", () =
 
   state = reducer(state, { type: "edit", value: false });
   assert.notEqual(bodyKey(state), editing);
-});
-
-test("TRANSITIONS allows valid lifecycle paths and rejects invalid state changes", () => {
-  let rec = makeRecord("running");
-  rec = transition(rec, "paused", "network", "2026-11-15T00:01:00.000Z", "draft");
-  assert.equal(rec.state, "paused");
-  rec = transition(rec, "running", "resume", "2026-11-15T00:02:00.000Z");
-  rec = transition(rec, "awaiting-author", "deliver", "2026-11-15T00:03:00.000Z");
-  rec = transition(rec, "applied", "apply", "2026-11-15T00:04:00.000Z");
-  assert.equal(rec.state, "applied");
-  assert.deepEqual(TRANSITIONS.applied, []);
-
-  assert.throws(
-    () =>
-      transition(makeRecord("paused"), "awaiting-author", "deliver", "2026-11-15T00:01:00.000Z"),
-    (err) => isAppError(err, "run.invalid_transition"),
-  );
-  for (const terminal of ["applied", "discarded", "cancelled"]) {
-    assert.throws(
-      () => transition(makeRecord(terminal), "running", "retry", "2026-11-15T00:01:00.000Z"),
-      (err) => isAppError(err, "run.invalid_transition"),
-    );
-  }
 });
 
 test("alignParagraphs detects delete, expand, and dialogue hunks", () => {
@@ -334,51 +284,7 @@ test("useShortcuts ignores IME composition and removes Ctrl+. zen binding", () =
   assert.equal(src.includes('event.code === "Period"'), true);
 });
 
-describe("Studio 仪表盘模型与交互式技法编辑器", () => {
-  it("统一流水线模型与仪表盘进度计算", () => {
-    for (const kind of [
-      "fanqie.book",
-      "fanqie.chapter",
-      "fanqie.review",
-      "fanqie.revise",
-      "fanqie.ledger",
-      "fanqie.health",
-      "library.dissect",
-      "toutiao.article",
-    ]) {
-      assert.ok(progressGroups(kind).length >= 3);
-    }
-    assert.equal(stageLabel("bible-audit"), "设定集巡检");
-    assert.equal(
-      progressIndex({ kind: "fanqie.ledger", stages: ["prepare", "extract"], state: "running" }),
-      2,
-    );
-
-    const model = buildStudioDashboardModel(
-      { totalSources: 2, dissectedSources: 1, sourcesWithCards: 1, totalCards: 5 },
-      { mode: "fanqie", boundCardCount: 3, chapterCount: 4, finalCount: 2, draftedCount: 3 },
-      { stageLabels: ["准备", "节拍", "起稿", "审读", "交付"], state: "running", activeIndex: 2 },
-      {
-        dissectLabel: "拆解",
-        organizeLabel: "整理",
-        fillLabel: "填充",
-        dissectHint: (d, t) => `${d}/${t}`,
-        organizeHint: (c, s) => `${c}卡/${s}源`,
-        fillHintFanqie: (b, d, t) => `${b}卡 ${d}/${t}`,
-        fillHintToutiao: (_s, st) => st,
-      },
-    );
-    assert.equal(model.metrics[0].percent, 50);
-    assert.equal(model.nodes[2].status, "running");
-
-    const awaiting = buildPipelineGraph({
-      stageLabels: ["准备", "交付"],
-      state: "awaiting-author",
-      activeIndex: 2,
-    });
-    assert.equal(awaiting.nodes[1].status, "awaiting");
-  });
-
+describe("V4.0 技法编辑器、安全导出与 IPC 契约校验", () => {
   it("技法卡编译、规范化与原文逐字核验落盘", async () => {
     assert.equal(cardInjectionTier("scene"), "l2-craft");
     assert.equal(cardInjectionTier("book"), "l6-reference");
@@ -452,13 +358,10 @@ describe("Studio 仪表盘模型与交互式技法编辑器", () => {
     });
   });
 
-  it("桌面导出书名号去重、保留设备名拦截、IPC 参数冗余拦截与流式预览不重复扣减", async () => {
+  it("桌面导出书名号去重、保留设备名拦截、V4.0 IPC 契约（无 workflow.*）与内置 70 技法库", async () => {
     const { wordDocument } = await importBundle("apps/desktop/src/exports.ts");
     const { safeId, workDirName } = await importBundle("apps/desktop/src/main/commands-shared.ts");
     const { IPC_PARSERS } = await importBundle("apps/desktop/src/main/ipc/parsers.ts");
-    const { createRunDeltaBroadcaster } = await importBundle(
-      "apps/desktop/src/main/services/workflow-stream.ts",
-    );
 
     const docBuf = await wordDocument("书名测试", "《书名测试》\n\n第一段正文。");
     assert.ok(Buffer.isBuffer(docBuf) && docBuf.length > 0);
@@ -474,43 +377,19 @@ describe("Studio 仪表盘模型与交互式技法编辑器", () => {
       () => IPC_PARSERS["settings.save"]([{}, "extra-arg"]),
       (err) => err?.code === "ipc.invalid_args",
     );
+    assert.equal("workflow.start" in IPC_PARSERS, false);
+    assert.equal("workflow.control" in IPC_PARSERS, false);
+    assert.ok(typeof IPC_PARSERS["session.steer"] === "function");
+    assert.ok(typeof IPC_PARSERS["session.fork"] === "function");
     assert.throws(
       () =>
-        IPC_PARSERS["workflow.control"]([
-          { runId: "r1", target: { mode: "fanqie", path: "a" } },
-          "stop",
-          "extra",
-        ]),
+        IPC_PARSERS["session.steer"]([{ mode: "fanqie", path: "a" }, { text: "纠偏" }, "extra"]),
       (err) => err?.code === "ipc.invalid_args",
     );
-
-    const emitted = [];
-    const broadcaster = createRunDeltaBroadcaster(
-      (ev) => emitted.push(ev),
-      { mode: "fanqie", path: "w1" },
-      "r1",
+    assert.throws(
+      () => IPC_PARSERS["session.steer"]([{ mode: "fanqie", path: "a" }, "   "]),
+      (err) => err?.code === "input.invalid",
     );
-    broadcaster.pushDelta("s1", "a".repeat(2500));
-    broadcaster.pushDelta("s1", "b".repeat(2500));
-    broadcaster.dispose();
-    assert.equal(emitted.length, 0);
-    const emitted2 = [];
-    const broadcaster2 = createRunDeltaBroadcaster(
-      (ev) => emitted2.push(ev),
-      { mode: "fanqie", path: "w2" },
-      "r2",
-    );
-    broadcaster2.startStage("s1");
-    broadcaster2.pushDelta("s1", "a".repeat(1500));
-    broadcaster2.pushDelta("s1", "b".repeat(1500));
-    broadcaster2.pushDelta("s1", "c".repeat(2000));
-    broadcaster2.startStage("s2");
-    broadcaster2.dispose();
-    const s1Text = emitted2
-      .filter((e) => e.stageId === "s1" && typeof e.delta === "string")
-      .map((e) => e.delta)
-      .join("");
-    assert.equal(s1Text.length, 4000);
 
     const { BUILTIN_TECHNIQUE_SOURCE_ID } = await importTs(
       "packages/fanqie/src/domain/builtin-techniques.ts",
@@ -518,39 +397,5 @@ describe("Studio 仪表盘模型与交互式技法编辑器", () => {
     const builtinView = await readLibraryCards("", BUILTIN_TECHNIQUE_SOURCE_ID);
     assert.equal(builtinView.cards.length, 70);
     assert.ok(Object.keys(builtinView.symptomIndex ?? {}).length >= 7);
-
-    const { loadTargetCreativeProfile } = await importBundle(
-      "apps/desktop/src/main/services/book-profile.ts",
-    );
-    const { createLockService } = await importTs("packages/core/src/lock/index.ts");
-    const { systemClock } = await importTs("packages/core/src/clock.ts");
-    await withTempDir("zz-bp-layered-", async (tmp) => {
-      await fs.promises.mkdir(path.join(tmp, "plan"), { recursive: true });
-      await fs.promises.writeFile(
-        path.join(tmp, "plan", "card.json"),
-        JSON.stringify({ genre: "无限流", pace: "layered", hook: "规则杀" }),
-        "utf8",
-      );
-      const profileText = await loadTargetCreativeProfile(
-        { mode: "fanqie", path: tmp },
-        createLockService(systemClock),
-      );
-      assert.ok(profileText?.includes("叠档"));
-    });
-
-    for (const packId of ["urban-fast", "mystery-noir", "ancient-female"]) {
-      const packProfile = await loadProfile("fanqie", packId, {
-        builtinDir: BUILTIN_FANQIE_PROFILES,
-      });
-      for (const stage of Object.keys(packProfile.stageMap)) {
-        for (const pace of ["fast", "steady", "slow", "layered"]) {
-          const res = methodFor(packProfile, stage, { pace });
-          assert.deepEqual(res.omitted, [], `${packId}/${stage}/${pace} had omitted sections`);
-        }
-      }
-      const draftFast = methodFor(packProfile, "fanqie.chapter.draft", { pace: "fast" });
-      assert.ok(draftFast.text.includes("写前"), `${packId} missing inherited default prose`);
-      assert.ok(draftFast.text.length > 500, `${packId} missing overlay draft instructions`);
-    }
   });
 });

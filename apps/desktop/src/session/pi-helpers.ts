@@ -2,6 +2,7 @@
  * PI 适配层纯辅助模块（不含任何 @earendil-works/pi-* 导入，遵守 [G-pi] 门禁）。
  */
 import { createHash } from "node:crypto";
+import type { LookupAddress } from "node:dns";
 import type { ModelApi, ThinkingLevel } from "../shared/settings.js";
 
 export interface ResolvedConnection {
@@ -19,8 +20,8 @@ export interface PiPortOptions {
   authPath: string;
   clock?: { now(): number };
   resolve(connectionId: string): ResolvedConnection;
-  /** 发起网络请求前的端点校验钩子（Web 预览模式下用于阻断本机/内网/云元数据地址）。 */
-  validateEndpoint?(baseUrl: string): Promise<unknown>;
+  /** 发起网络请求前的端点校验钩子（Web 预览模式下用于阻断本机/内网/云元数据地址，并返回已解析公网 IP 供固定解析）。 */
+  validateEndpoint?(baseUrl: string): Promise<LookupAddress | unknown>;
   /** 角色绑定上的思考档位与温度（请求未显式指定时回落采用）。 */
   defaults?(
     connectionId: string,
@@ -87,21 +88,27 @@ export function extractThinkingParts(
 }
 
 const LOOPBACK = ["localhost", "127.0.0.1", "::1"];
-let proxyConfigured = false;
+let proxyInit: Promise<void> | undefined;
 
-export async function configureSystemProxy(): Promise<void> {
-  if (proxyConfigured) return;
-  proxyConfigured = true;
-  const proxy =
-    process.env.HTTPS_PROXY ||
-    process.env.https_proxy ||
-    process.env.HTTP_PROXY ||
-    process.env.http_proxy;
-  if (!proxy) return;
-  const { EnvHttpProxyAgent, setGlobalDispatcher } = await import("undici");
-  const declared = process.env.NO_PROXY ?? process.env.no_proxy ?? "";
-  const noProxy = [declared, ...LOOPBACK].filter((value) => value.trim()).join(",");
-  setGlobalDispatcher(new EnvHttpProxyAgent({ noProxy }));
+export function configureSystemProxy(): Promise<void> {
+  if (!proxyInit) {
+    proxyInit = (async () => {
+      const proxy =
+        process.env.HTTPS_PROXY ||
+        process.env.https_proxy ||
+        process.env.HTTP_PROXY ||
+        process.env.http_proxy;
+      if (!proxy) return;
+      const { EnvHttpProxyAgent, setGlobalDispatcher } = await import("undici");
+      const declared = process.env.NO_PROXY ?? process.env.no_proxy ?? "";
+      const noProxy = [declared, ...LOOPBACK].filter((value) => value.trim()).join(",");
+      setGlobalDispatcher(new EnvHttpProxyAgent({ noProxy }));
+    })().catch((err: unknown) => {
+      proxyInit = undefined;
+      throw err;
+    });
+  }
+  return proxyInit;
 }
 
 export function reasoningOf(

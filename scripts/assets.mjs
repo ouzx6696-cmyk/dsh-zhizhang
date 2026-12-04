@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// 织章内置方法资产的清单生成与完整性校验脚本（纯 profiles 单源模式）：
+// 织章 V4.0 内置技能包清单生成与完整性校验脚本（标准 SKILL.md 单源模式）：
 //   node scripts/assets.mjs manifest     重新生成 assets/manifest.json
-//   node scripts/assets.mjs check        校验清单 SHA-256 与 stage-map.json 文件/二级标题切片
+//   node scripts/assets.mjs check        校验清单 SHA-256、SKILL.md frontmatter 与 references 完整性
 // 通用参数：--root <目录>  在指定仓库副本上执行
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -38,12 +38,41 @@ async function walk(dir, base = dir, out = []) {
 const loadSources = async () =>
   JSON.parse(await readFile(path.join(ROOT, "assets/sources.json"), "utf8"));
 
-function kindOfProfileFile(rel) {
-  if (rel === "profile.json" || rel === "stage-map.json") return "meta";
-  if (rel.startsWith("corpus-")) return "corpus";
-  if (/^templates?-/.test(rel)) return "template";
-  if (/^examples-/.test(rel)) return "example";
-  return "method";
+function kindOfSkillFile(rel) {
+  if (rel.endsWith("/SKILL.md") || rel === "SKILL.md") return "skill";
+  if (rel.startsWith("styles/")) return "style";
+  if (rel.includes("/references/corpus-")) return "corpus";
+  if (rel.includes("/references/examples-")) return "example";
+  if (rel.includes("/references/template")) return "template";
+  return "reference";
+}
+
+function parseFrontmatterBlock(raw) {
+  const normalized = raw.replace(/^\uFEFF/, "");
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(normalized);
+  if (!m) return null;
+  const fields = {};
+  let listKey;
+  for (const line of m[1].split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith("#")) continue;
+    if (listKey && /^\s*-\s+(.+)$/.test(line)) {
+      const item = /^\s*-\s+(.+)$/.exec(line)[1].trim();
+      fields[listKey].push(item.replace(/^["']|["']$/g, ""));
+      continue;
+    }
+    listKey = undefined;
+    const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(t);
+    if (!kv) continue;
+    const [, k, rest] = kv;
+    if (!rest.trim()) {
+      fields[k] = [];
+      listKey = k;
+    } else {
+      fields[k] = rest.trim().replace(/^["']|["']$/g, "");
+    }
+  }
+  return { fields, body: m[2].trim() };
 }
 
 async function buildManifest() {
@@ -57,14 +86,15 @@ async function buildManifest() {
       kind: src.kind,
       files: 0,
       bytes: 0,
-      loadable: 0,
+      skills: 0,
+      styles: 0,
       byKind: {},
     });
     const dest = path.join(ROOT, src.dest);
     for (const rel of await walk(dest)) {
       const buf = await readFile(path.join(dest, rel));
+      const kind = kindOfSkillFile(rel);
       const id = rel.endsWith(".md") ? rel.replace(/\.md$/, "") : undefined;
-      const kind = kindOfProfileFile(rel);
       entries.push({
         source: src.id,
         ...(id ? { id, ...(src.tool ? { tool: src.tool } : {}) } : {}),
@@ -76,12 +106,13 @@ async function buildManifest() {
       });
       sum.files++;
       sum.bytes += buf.length;
-      if (id) sum.loadable++;
+      if (kind === "skill") sum.skills++;
+      if (kind === "style") sum.styles++;
       sum.byKind[kind] = (sum.byKind[kind] ?? 0) + 1;
     }
   }
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     note: "由 scripts/assets.mjs manifest 自动生成，勿手改",
     sources: summary,
     entries,
@@ -107,7 +138,7 @@ async function check() {
 
   for (const [k, e] of b) {
     const old = a.get(k);
-    if (!old) problems.push(`清单里没有：${e.path}${e.id ? `（${e.id}）` : ""}`);
+    if (!old) problems.push(`清单里没有：${e.path}`);
     else if (old.sha256 !== e.sha256) {
       problems.push(`内容变了：${e.path}（运行 npm run assets -- manifest 重建清单）`);
     } else if (old.kind !== e.kind) {
@@ -115,63 +146,48 @@ async function check() {
     }
   }
   for (const [k, e] of a) {
-    if (!b.has(k)) problems.push(`磁盘上已没有：${e.path}${e.id ? `（${e.id}）` : ""}`);
+    if (!b.has(k)) problems.push(`磁盘上已没有：${e.path}`);
   }
 
   for (const src of sources.sources) {
     const dest = path.join(ROOT, src.dest);
-    const metaPath = path.join(dest, "profile.json");
-    let parentDir;
-    if (existsSync(metaPath)) {
-      const meta = JSON.parse(await readFile(metaPath, "utf8"));
-      if (typeof meta?.extends === "string" && meta.extends.trim()) {
-        parentDir = path.join(path.dirname(dest), meta.extends.trim());
-      }
-    }
-    const stageMapPath = path.join(dest, "stage-map.json");
-    if (!existsSync(stageMapPath)) {
-      problems.push(`${src.id} 缺少 stage-map.json`);
-      continue;
-    }
-    const stageMap = JSON.parse(await readFile(stageMapPath, "utf8"));
-    const stages = stageMap.stages ?? stageMap;
-    for (const [stage, spec] of Object.entries(stages)) {
-      const refs = Array.isArray(spec)
-        ? spec
-        : [
-            ...(Array.isArray(spec?.take) ? spec.take : []),
-            ...(Array.isArray(spec?.append) ? spec.append : []),
-          ];
-      for (const entry of refs) {
-        const rel = typeof entry === "string" ? entry : entry?.file;
-        if (typeof rel !== "string") continue;
-        const fileName = rel.endsWith(".md") ? rel : `${rel}.md`;
-        const localPath = path.join(dest, fileName);
-        const parentPath = parentDir ? path.join(parentDir, fileName) : undefined;
-        const targetPath = existsSync(localPath)
-          ? localPath
-          : parentPath && existsSync(parentPath)
-            ? parentPath
-            : undefined;
-        if (!targetPath) {
-          problems.push(`${src.id} stage-map.json 阶段 ${stage} 引用的 ${fileName} 不存在`);
-          continue;
-        }
-        if (Array.isArray(entry?.sections) && entry.sections.length > 0) {
-          const md = await readFile(targetPath, "utf8");
-          const headings = new Set(
-            md
-              .split(/\r?\n/)
-              .map((line) => /^##\s+(.+?)\s*$/.exec(line)?.[1]?.trim())
-              .filter(Boolean),
-          );
-          for (const sec of entry.sections) {
-            if (!headings.has(sec)) {
-              problems.push(
-                `${src.id} stage-map.json 阶段 ${stage} 引用的 ${fileName}#${sec} 标题不存在`,
-              );
-            }
+    const dirs = await readdir(dest, { withFileTypes: true });
+    for (const d of dirs) {
+      if (!d.isDirectory() || d.name.startsWith(".")) continue;
+      if (d.name === "styles") {
+        const styleFiles = (await readdir(path.join(dest, "styles"))).filter((f) =>
+          f.endsWith(".md"),
+        );
+        for (const sf of styleFiles) {
+          const full = path.join(dest, "styles", sf);
+          const parsed = parseFrontmatterBlock(await readFile(full, "utf8"));
+          if (!parsed || !parsed.fields.name || !parsed.body) {
+            problems.push(`${src.id} 风格包格式不完整：styles/${sf}`);
           }
+        }
+        continue;
+      }
+      const skillFile = path.join(dest, d.name, "SKILL.md");
+      if (!existsSync(skillFile)) {
+        problems.push(`${src.id} 目录缺少 SKILL.md：${d.name}`);
+        continue;
+      }
+      const parsed = parseFrontmatterBlock(await readFile(skillFile, "utf8"));
+      if (!parsed) {
+        problems.push(`${src.id} SKILL.md 缺少 YAML frontmatter：${d.name}/SKILL.md`);
+        continue;
+      }
+      if (!parsed.fields.name || !parsed.fields.description || !parsed.body) {
+        problems.push(`${src.id} SKILL.md 缺少 name/description/正文：${d.name}/SKILL.md`);
+      }
+      if (parsed.fields.mode && parsed.fields.mode !== "any" && parsed.fields.mode !== src.mode) {
+        problems.push(`${src.id} SKILL.md mode 不匹配：${d.name}/SKILL.md`);
+      }
+      const refs = Array.isArray(parsed.fields.references) ? parsed.fields.references : [];
+      for (const ref of refs) {
+        const refPath = path.join(dest, d.name, "references", ref);
+        if (!existsSync(refPath)) {
+          problems.push(`${src.id} ${d.name}/SKILL.md 引用的参考文件不存在：references/${ref}`);
         }
       }
     }
@@ -183,7 +199,9 @@ try {
   if (cmd === "manifest") {
     const m = await writeManifest();
     for (const [id, s] of Object.entries(m.sources)) {
-      console.log(`${id}：${s.files} 份，可加载 ${s.loadable}，${Math.round(s.bytes / 1024)}KB`);
+      console.log(
+        `${id}：${s.files} 份（${s.skills} 项技能 / ${s.styles} 套风格包），${Math.round(s.bytes / 1024)}KB`,
+      );
     }
   } else if (cmd === "check") {
     const p = await check();
@@ -191,7 +209,7 @@ try {
       console.error(`资产检查未通过（${p.length} 项）：\n` + p.map((x) => "  - " + x).join("\n"));
       process.exit(1);
     }
-    console.log("资产检查通过：清单与方案阶段映射与磁盘一致");
+    console.log("资产检查通过：SKILL.md 技能包清单、frontmatter 与参考切片均与磁盘一致");
   } else {
     console.log("用法：node scripts/assets.mjs manifest | check [--root 目录]");
     process.exit(cmd ? 1 : 0);

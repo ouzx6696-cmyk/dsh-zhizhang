@@ -1,6 +1,6 @@
 import type { ChapterDocument } from "../domain/chapter.js";
 import { inspectChapterText } from "../domain/inspect.js";
-import { resolveWorkPace } from "../pipelines/chapter/review-context.js";
+import { resolveWorkPace } from "../context/pace-resolve.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { listChapters, readChapter } from "./chapter.js";
 
