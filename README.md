@@ -84,7 +84,7 @@ npm run mcp -- --work <番茄作品目录>
   - `长篇/`：番茄作品目录（`work.json`、`plan/`、`plan/proposals/`、`bible/`、`chapters/`、`candidates/`、`history/`、`sources/legacy-import/`）。
   - `头条/`：头条文章目录（`meta.json`、`sources/`、`drafts/`、`qa-report.json`、`交稿单.md`）与发稿台账 `ledger.csv`。
   - `拆书库/`：自定义拆书来源与技法参考卡（内置 70 张精选技法卡随引擎只读提供，不混入用户目录）。
-- **内置技能真源**：`packages/fanqie/skills/`（9 套 Skill + 3 套风格包）与 `packages/toutiao/skills/`（4 套 Skill），由 [assets/sources.json](assets/sources.json) 与 [assets/manifest.json](assets/manifest.json) 校验一致性。
+- **内置技能真源**：`packages/fanqie/skills/`（9 套 Skill + `5` 份 `_shared/` 共享参考 + 3 套风格包）与 `packages/toutiao/skills/`（4 套 Skill），由 [assets/sources.json](assets/sources.json) 与 [assets/manifest.json](assets/manifest.json) 校验一致性、零重复与零孤儿参考。
 
 ---
 

@@ -71,25 +71,21 @@
 
 ---
 
-## 5. 质量底线与单一真源规则表
+## 5. 质量底线真源指针
 
-以下常量与规则由 `scripts/guard.mjs` `[G-rules]` 持续校验：
+规则常量与状态流转由 TypeScript 真源与 [guard.mjs](../scripts/guard.mjs)（`[G-rules]`）及契约测试强制，修改后运行 `npm run check && npm test` 校验：
 
-| 规则项 | 真源位置 | 约束口径 |
-| --- | --- | --- |
-| 头条标题长度上限 | `packages/toutiao/src/rules/constants.ts` (`TITLE_MAX`) | 严格 `≤ 34` 字 |
-| 头条质检及格线 | `packages/toutiao/src/rules/constants.ts` (`PASS_SCORE`) | `≥ 84` 分、零 `fail` 项且零硬闸 |
-| 开头/结尾式词表 | `packages/toutiao/src/rules/constants.ts` | 由 `limits()` 统一下发至规划轮换与核验 |
-| 头条交稿固定末句 | `packages/toutiao/src/domain/status.ts` (`FIXED_DELIVERY_ENDING`) | `——AI 到此止步。是否采用、何时发布由你决定。`（幂等追加） |
-| 番茄章节状态流转 | `packages/fanqie/src/domain/status.ts` (`CHAPTER_STATUSES`) | `planned` → `drafting` → `drafted` → `reviewed` → `final` |
-| 头条文章/台账状态 | `packages/toutiao/src/domain/status.ts` & `rules/constants.ts` | 文章：`初稿待改` → `待验收` → `已验收` / `验收退回` → `已交稿`；台账另含 `已发` |
-| 番茄平台规则基线 | `packages/fanqie/skills/{book-health,plan-book}/references/platform.md` | 核对至 `2026-11-29`（已发章节严禁改号/合章、AI 标识合规、推荐评估 3 次/1 次规则） |
+| 规则域 | 真源位置 |
+| --- | --- |
+| 头条标题上限、及格分与轮换词表 | [constants.ts](../packages/toutiao/src/rules/constants.ts)（`TITLE_MAX`、`PASS_SCORE`、`limits()`） |
+| 番茄章节与头条文章/交稿末句状态机 | [fanqie/status.ts](../packages/fanqie/src/domain/status.ts)、[toutiao/status.ts](../packages/toutiao/src/domain/status.ts) |
+| 番茄平台创作基线 | [platform.md](../packages/fanqie/skills/_shared/platform.md) |
 
 ---
 
 ## 6. 内置技能资产维护规范
 
-- **唯一真源目录**：`packages/fanqie/skills/`（9 套 Skill + `references/` + 3 套 `styles/`）与 `packages/toutiao/skills/`（4 套 Skill + `references/`）；`[G-assets]` 门禁永久拦截旧 `skill/` 目录与 `.py` 文件。
-- **清单校验**：修改任意内置 `SKILL.md`、`references/` 或 `styles/` 文件后，依次运行：
+- **唯一真源目录**：`packages/fanqie/skills/`（9 套 Skill + `references/` + `_shared/` 共享参考 + 3 套 `styles/`）与 `packages/toutiao/skills/`（4 套 Skill + `references/`）；`[G-assets]` 禁止旧 `skill/` 目录与 `.py` 文件，`[G-assets-dedupe]` 禁止跨技能重复文件内容，`[G-assets-orphan]` 禁止未被 `SKILL.md` 引用的孤儿参考。
+- **清单校验**：修改任意内置 `SKILL.md`、`references/`、`_shared/` 或 `styles/` 文件后，依次运行：
   1. `npm run assets -- manifest`（刷新 [assets/manifest.json](../assets/manifest.json) 与 SHA-256 哈希）
-  2. `npm run assets -- check`（校验哈希、Frontmatter 合法性、正文非空与全部 `references/` 引用完整性）
+  2. `npm run assets -- check`（校验哈希、Frontmatter 合法性、正文非空、零重复/零孤儿与全部引用完整性）
