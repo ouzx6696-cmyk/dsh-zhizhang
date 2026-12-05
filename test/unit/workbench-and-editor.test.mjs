@@ -8,6 +8,8 @@ import { importTs } from "../support/ts-loader.mjs";
 
 const { FORMAT_VERSION } = await importTs("packages/core/src/paths.ts");
 const { APP_VERSION } = await importTs("packages/core/src/version.ts");
+const { fanqieSubagentConfigs, fanqieTools } = await importTs("packages/fanqie/src/index.ts");
+const { toutiaoSubagentConfigs, toutiaoTools } = await importTs("packages/toutiao/src/index.ts");
 const { listSkills, listStylePacks, loadSkill, readSkillReference, validateSkillDir } =
   await importTs("packages/core/src/skills/index.ts");
 const { alignParagraphs } = await importTs("packages/fanqie/src/learning/diff.ts");
@@ -481,6 +483,39 @@ describe("V4.0 技法编辑器、安全导出与 IPC 契约校验", () => {
           allowedQualityGateScopes.has(m[1]),
           `${rel} 引用不存在的 quality_gate scope: ${m[1]}`,
         );
+      }
+    }
+  });
+
+  it("子代理工具白名单均来自已注册工具且严禁递归调用 subagent_run", () => {
+    const universal = new Set(["skill_load", "subagent_run", "canvas_focus", "session_checkpoint"]);
+    const fanqieRegistered = new Set([
+      ...fanqieTools("lead", { mode: "fanqie", path: "dummy" }).map((t) => t.name),
+      ...universal,
+    ]);
+    for (const [kind, cfg] of Object.entries(fanqieSubagentConfigs())) {
+      assert.equal(
+        cfg.allowedTools.includes("subagent_run"),
+        false,
+        `fanqie/${kind} 禁止 subagent_run`,
+      );
+      for (const toolName of cfg.allowedTools) {
+        assert.ok(fanqieRegistered.has(toolName), `fanqie/${kind} 引用未知工具 ${toolName}`);
+      }
+    }
+
+    const toutiaoRegistered = new Set([
+      ...toutiaoTools("lead", { mode: "toutiao", path: "dummy" }).map((t) => t.name),
+      ...universal,
+    ]);
+    for (const [kind, cfg] of Object.entries(toutiaoSubagentConfigs())) {
+      assert.equal(
+        cfg.allowedTools.includes("subagent_run"),
+        false,
+        `toutiao/${kind} 禁止 subagent_run`,
+      );
+      for (const toolName of cfg.allowedTools) {
+        assert.ok(toutiaoRegistered.has(toolName), `toutiao/${kind} 引用未知工具 ${toolName}`);
       }
     }
   });

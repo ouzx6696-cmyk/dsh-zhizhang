@@ -41,6 +41,7 @@ export function analyzeSourceAst(filePath, src) {
   const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true, kind);
 
   const specifiers = [];
+  const runtimeSpecifiers = [];
   const reexports = [];
   const duplicateRuleConstants = [];
   const duplicateStatusConstants = [];
@@ -52,6 +53,26 @@ export function analyzeSourceAst(filePath, src) {
   let jsxChineseCount = 0;
   let hasWriterBridge = false;
 
+  function isTypeOnlyImportClause(clause) {
+    if (!clause) return false;
+    if (clause.isTypeOnly) return true;
+    if (clause.name) return false;
+    const nb = clause.namedBindings;
+    if (nb && ts.isNamedImports(nb) && nb.elements.length > 0) {
+      return nb.elements.every((el) => el.isTypeOnly);
+    }
+    return false;
+  }
+
+  function isTypeOnlyExportDecl(node) {
+    if (node.isTypeOnly) return true;
+    const ec = node.exportClause;
+    if (ec && ts.isNamedExports(ec) && ec.elements.length > 0) {
+      return ec.elements.every((el) => el.isTypeOnly);
+    }
+    return false;
+  }
+
   function visit(node) {
     // 1. 模块说明符（import / export / 动态 import() / import("...") 类型）
     if (
@@ -61,7 +82,11 @@ export function analyzeSourceAst(filePath, src) {
     ) {
       const spec = node.moduleSpecifier.text;
       specifiers.push(spec);
-      if (ts.isExportDeclaration(node) && !node.exportClause) {
+      const isTypeOnly = ts.isImportDeclaration(node)
+        ? isTypeOnlyImportClause(node.importClause)
+        : isTypeOnlyExportDecl(node);
+      if (!isTypeOnly) runtimeSpecifiers.push(spec);
+      if (ts.isExportDeclaration(node) && !node.exportClause && !isTypeOnly) {
         reexports.push(spec);
       }
     } else if (
@@ -71,12 +96,14 @@ export function analyzeSourceAst(filePath, src) {
       ts.isStringLiteralLike(node.arguments[0])
     ) {
       specifiers.push(node.arguments[0].text);
+      runtimeSpecifiers.push(node.arguments[0].text);
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference) &&
       ts.isStringLiteralLike(node.moduleReference.expression)
     ) {
       specifiers.push(node.moduleReference.expression.text);
+      if (!node.isTypeOnly) runtimeSpecifiers.push(node.moduleReference.expression.text);
     } else if (
       ts.isImportTypeNode(node) &&
       ts.isLiteralTypeNode(node.argument) &&
@@ -155,6 +182,7 @@ export function analyzeSourceAst(filePath, src) {
 
   return {
     specifiers,
+    runtimeSpecifiers,
     reexports,
     duplicateRuleConstants,
     duplicateStatusConstants,

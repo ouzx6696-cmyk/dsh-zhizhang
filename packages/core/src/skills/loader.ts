@@ -76,9 +76,12 @@ async function dirSignature(rootDir: string): Promise<string> {
   const st = await fs.stat(rootDir).catch(() => undefined);
   if (!st) return "missing";
   const entries = await fs.readdir(rootDir, { withFileTypes: true }).catch(() => []);
-  const parts = [`root:${st.mtimeMs}`];
+  const sharedSt = await fs.stat(path.join(rootDir, "_shared")).catch(() => undefined);
+  const parts = [`root:${st.mtimeMs}`, ...(sharedSt ? [`_shared:${sharedSt.mtimeMs}`] : [])];
   for (const e of [...entries].sort((a, b) => cmpAscii(a.name, b.name))) {
-    if (!e.isDirectory() || e.name.startsWith(".") || e.name === "styles") continue;
+    if (!e.isDirectory() || e.name.startsWith(".") || e.name === "styles" || e.name === "_shared") {
+      continue;
+    }
     const skillDir = path.join(rootDir, e.name);
     const [dirSt, skillSt, subEntries] = await Promise.all([
       fs.stat(skillDir).catch(() => undefined),
@@ -117,7 +120,14 @@ async function scanSkillRoot(
   const entries = await fs.readdir(rootDir, { withFileTypes: true }).catch(() => []);
   const out: SkillSummary[] = [];
   for (const entry of entries.sort((a, b) => cmpAscii(a.name, b.name))) {
-    if (!entry.isDirectory() || entry.name === "styles" || entry.name.startsWith(".")) continue;
+    if (
+      !entry.isDirectory() ||
+      entry.name === "styles" ||
+      entry.name === "_shared" ||
+      entry.name.startsWith(".")
+    ) {
+      continue;
+    }
     const skillDir = path.join(rootDir, entry.name);
     const skillFile = path.join(skillDir, "SKILL.md");
     const raw = await readTextIfExists(skillFile);
@@ -311,6 +321,13 @@ export async function readSkillReference(
   if (raw === undefined) {
     const secondTry = await resolveInsideAsync(target.dir, cleanRef);
     raw = await readTextIfExists(secondTry);
+  }
+  if (raw === undefined) {
+    const sharedTry = await resolveInsideAsync(
+      path.join(roots.builtinDir, "_shared"),
+      underRefs,
+    ).catch(() => undefined);
+    raw = sharedTry ? await readTextIfExists(sharedTry) : undefined;
   }
   if (raw === undefined) {
     throw new AppError("input.not_found", `技能参考文档不存在：${cleanRef}`, {

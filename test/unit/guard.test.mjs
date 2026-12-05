@@ -104,6 +104,7 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
     `,
   );
   assert.equal(dynamicAst.specifiers.length, 7);
+  assert.equal(dynamicAst.runtimeSpecifiers.length, 5);
   assert.equal(dynamicAst.hasWriterBridge, true);
 
   const violations = dynamicAst.specifiers.flatMap((spec) =>

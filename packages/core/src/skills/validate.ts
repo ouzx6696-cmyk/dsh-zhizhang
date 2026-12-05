@@ -25,7 +25,10 @@ export async function validateSkillDir(
     }
     for (const ref of parsed.meta.references) {
       const refPath = path.join(skillDir, "references", ref);
-      const stat = await fs.stat(refPath).catch(() => undefined);
+      const sharedPath = path.join(path.dirname(skillDir), "_shared", ref);
+      const stat =
+        (await fs.stat(refPath).catch(() => undefined)) ??
+        (await fs.stat(sharedPath).catch(() => undefined));
       if (!stat?.isFile()) {
         problems.push(`${dirName}/SKILL.md 引用的参考文件不存在：references/${ref}`);
       }

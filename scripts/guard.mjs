@@ -34,6 +34,7 @@ function isMainErrorScope(rel) {
 
 // 1. G-exports (package.json exports map & target existence)
 const pkgExportsMap = new Map();
+const pkgExportTargetMap = new Map();
 for (const pkgDir of fs.readdirSync(path.join(ROOT, "packages"), { withFileTypes: true })) {
   if (!pkgDir.isDirectory()) continue;
   const pkgJsonPath = path.join(ROOT, "packages", pkgDir.name, "package.json");
@@ -58,14 +59,23 @@ for (const pkgDir of fs.readdirSync(path.join(ROOT, "packages"), { withFileTypes
       const srcCandidate = targetStr.replace(/^\.\/dist\//, "./src/").replace(/\.js$/, ".ts");
       const tsxCandidate = srcCandidate.replace(/\.ts$/, ".tsx");
       const fullBase = path.join(ROOT, "packages", pkgDir.name);
-      if (
-        !fs.existsSync(path.join(fullBase, srcCandidate)) &&
-        !fs.existsSync(path.join(fullBase, tsxCandidate)) &&
-        !fs.existsSync(path.join(fullBase, targetStr))
-      ) {
+      const srcFull = path.join(fullBase, srcCandidate);
+      const tsxFull = path.join(fullBase, tsxCandidate);
+      const rawFull = path.join(fullBase, targetStr);
+      const resolvedExportFile = fs.existsSync(srcFull)
+        ? srcFull
+        : fs.existsSync(tsxFull)
+          ? tsxFull
+          : fs.existsSync(rawFull)
+            ? rawFull
+            : undefined;
+      if (!resolvedExportFile) {
         errors.push(
           `[G-exports] Missing export source for ${pkgJson.name} (${subpath}): ${targetStr}`,
         );
+      } else if (typeof pkgJson.name === "string") {
+        const importId = subpath === "." ? pkgJson.name : `${pkgJson.name}/${subpath.slice(2)}`;
+        pkgExportTargetMap.set(importId, toPosix(path.relative(ROOT, resolvedExportFile)));
       }
     }
   }
@@ -84,12 +94,14 @@ let asCount = 0;
 let mainRawErrorCount = 0;
 const reexportedFiles = new Set();
 const fileTexts = new Map();
+const runtimeImportsByRel = new Map();
 
 for (const file of allTs) {
   const txt = fs.readFileSync(file, "utf8");
   fileTexts.set(file, txt);
   const rel = toPosix(path.relative(ROOT, file));
   const ast = analyzeSourceAst(file, txt);
+  runtimeImportsByRel.set(rel, ast.runtimeSpecifiers);
 
   if (rel.startsWith("packages/core/src/") && /\b(fanqie|toutiao)\b/.test(txt)) {
     errors.push(`[G-core] Business term found in ${rel}`);
@@ -247,6 +259,61 @@ if (docFiles.length > 6) {
   errors.push(`[G-docs] Expected <= 6 docs, found ${docFiles.length}`);
 }
 
+// 6b. G-links: verify local Markdown links in root + docs/ + SKILL.md files
+const skillEntryFiles = [
+  ...walk(path.join(ROOT, "packages/fanqie/skills"), [".md"]),
+  ...walk(path.join(ROOT, "packages/toutiao/skills"), [".md"]),
+].filter((f) => path.basename(f) === "SKILL.md");
+
+for (const mdFile of [...docFiles, ...skillEntryFiles]) {
+  const mdRel = toPosix(path.relative(ROOT, mdFile));
+  const stripped = fs.readFileSync(mdFile, "utf8").replace(/```[\s\S]*?```/g, "");
+  for (const m of stripped.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
+    const rawTarget = m[1].split("#")[0];
+    if (!rawTarget || /^(?:https?:|mailto:|file:|data:|#)/i.test(rawTarget)) continue;
+    const baseDir = path.dirname(mdFile);
+    const direct = path.resolve(baseDir, rawTarget);
+    const inRefs = path.resolve(baseDir, "references", rawTarget);
+    const inShared = path.resolve(path.dirname(baseDir), "_shared", rawTarget);
+    if (!fs.existsSync(direct) && !fs.existsSync(inRefs) && !fs.existsSync(inShared)) {
+      errors.push(`[G-links] Broken local link '${m[1]}' in ${mdRel}`);
+    }
+  }
+}
+
+// 6c. G-browser-safe: browser-safe package entrypoints must not transitively import node:*
+function resolveRuntimeTsImport(fromRel, spec) {
+  if (spec.startsWith("@zhizhang/")) return pkgExportTargetMap.get(spec);
+  if (!spec.startsWith(".")) return undefined;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
+  const stem = base.replace(/\.(?:[mc]?js|tsx?)$/, "");
+  const candidates = [`${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`, `${stem}/index.tsx`, base];
+  return candidates.find((c) => runtimeImportsByRel.has(c));
+}
+
+const BROWSER_SAFE_ENTRIES = [
+  "packages/fanqie/src/schemas.ts",
+  "packages/fanqie/src/studio.ts",
+  "packages/workbench/src/editor/index.ts",
+];
+for (const entryRel of BROWSER_SAFE_ENTRIES) {
+  const queue = [entryRel];
+  const visited = new Set();
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (!cur || visited.has(cur)) continue;
+    visited.add(cur);
+    for (const spec of runtimeImportsByRel.get(cur) ?? []) {
+      if (spec.startsWith("node:")) {
+        errors.push(`[G-browser-safe] ${entryRel} transitively imports '${spec}' via ${cur}`);
+        continue;
+      }
+      const next = resolveRuntimeTsImport(cur, spec);
+      if (next && !visited.has(next)) queue.push(next);
+    }
+  }
+}
+
 // 7. G-rules: pure-TS constants.ts single source PASS_SCORE = 84 & TITLE_MAX = 34
 const rulesTs = fs.readFileSync(path.join(ROOT, "packages/toutiao/src/rules/constants.ts"), "utf8");
 if (!/PASS_SCORE\s*=\s*84/.test(rulesTs) || !/TITLE_MAX\s*=\s*34/.test(rulesTs)) {
@@ -300,6 +367,9 @@ for (const file of allCss) {
   const rel = toPosix(path.relative(ROOT, file));
   if (/--(?:ui|wb)-/.test(txt)) {
     errors.push(`[G-css] Forbidden --ui-/--wb- variable in ${rel}`);
+  }
+  if (/!\s*important/i.test(txt)) {
+    errors.push(`[G-css] Forbidden !important in ${rel}`);
   }
   const isTokenFile = rel.endsWith("tokens.css") || rel.includes("/tokens/");
   const withoutUrls = txt.replace(/url\([^)]*\)/gi, "");

@@ -55,6 +55,13 @@ export async function readSkillRaw(
       const second = await resolveInsideAsync(hit.dir, cleanRef).catch(() => undefined);
       text = second ? await readTextIfExists(second) : undefined;
     }
+    if (text === undefined) {
+      const shared = await resolveInsideAsync(
+        path.join(roots.builtinDir, "_shared"),
+        underRefs,
+      ).catch(() => undefined);
+      text = shared ? await readTextIfExists(shared) : undefined;
+    }
     if (text !== undefined) references[ref] = text;
   }
   return { skill: hit, content, references };
@@ -187,6 +194,24 @@ export async function forkBuiltinSkill(
     path.join(srcDir, "references"),
     path.join(destDir, "references"),
   );
+  const copiedSet = new Set(refFiles);
+  const preParsed = parseSkillDocument(raw, safeSource, safeMode, path.join(srcDir, "SKILL.md"));
+  for (const ref of preParsed.meta.references) {
+    const cleanRef = ref.replace(/\\/g, "/").replace(/^\.\/+/, "");
+    const underRefs = cleanRef.replace(/^references\/+/i, "");
+    if (copiedSet.has(underRefs) || copiedSet.has(cleanRef)) continue;
+    const sharedSrc = await resolveInsideAsync(
+      path.join(roots.builtinDir, "_shared"),
+      underRefs,
+    ).catch(() => undefined);
+    const sharedText = sharedSrc ? await readTextIfExists(sharedSrc) : undefined;
+    if (sharedText !== undefined) {
+      const destRef = await resolveInsideAsync(path.join(destDir, "references"), underRefs);
+      await atomicWrite(destRef, sharedText);
+      refFiles.push(underRefs);
+      copiedSet.add(underRefs);
+    }
+  }
   invalidateSkillCache();
   const parsed = parseSkillDocument(patched, safeTarget, safeMode, path.join(destDir, "SKILL.md"));
   return {

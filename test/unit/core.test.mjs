@@ -24,6 +24,7 @@ const {
   listSkills,
   listStylePacks,
   loadSkill,
+  readSkillRaw,
   readSkillReference,
   renderSkillIndex,
   saveUserSkill,
@@ -335,6 +336,29 @@ test("core/skills 通用兼容层支持块标量/嵌套字段/无头推断、任
     const reloaded = await listSkillsWithDiagnostics("fanqie", enabledRoots);
     const reloadedExt = reloaded.skills.find((s) => s.id === "ext-skill");
     assert.ok(reloadedExt?.references.includes("docs/extra.md"));
+
+    // _shared/ 单源共享参考支持：readSkillReference / readSkillRaw / forkBuiltinSkill 自动继承并自包含复制
+    const sharedBuiltinDir = path.join(dir, "shared-builtin");
+    const sharedUserDir = path.join(dir, "shared-user");
+    await fs.mkdir(path.join(sharedBuiltinDir, "_shared"), { recursive: true });
+    await fs.mkdir(path.join(sharedBuiltinDir, "demo-skill"), { recursive: true });
+    await fs.writeFile(
+      path.join(sharedBuiltinDir, "_shared", "common.md"),
+      "# 共享规范\n只保留单源。",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(sharedBuiltinDir, "demo-skill", "SKILL.md"),
+      "---\nid: demo-skill\nname: 演示技能\ncommand: demo\ndescription: 验证 _shared 共享参考。\nmode: fanqie\nreferences:\n  - common.md\n---\n\n正文指令。",
+      "utf8",
+    );
+    const sharedRoots = { builtinDir: sharedBuiltinDir, userDir: sharedUserDir };
+    const sharedRef = await readSkillReference("fanqie", "demo-skill", "common.md", sharedRoots);
+    assert.match(sharedRef.text, /只保留单源/);
+    const forked = await forkBuiltinSkill(sharedRoots, "fanqie", "demo-skill", "demo-fork");
+    assert.deepEqual(forked.references, ["common.md"]);
+    const rawFork = await readSkillRaw("fanqie", "demo-fork", sharedRoots);
+    assert.match(rawFork.references["common.md"], /只保留单源/);
   });
 });
 

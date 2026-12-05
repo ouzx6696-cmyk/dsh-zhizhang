@@ -41,6 +41,7 @@ const loadSources = async () =>
 function kindOfSkillFile(rel) {
   if (rel.endsWith("/SKILL.md") || rel === "SKILL.md") return "skill";
   if (rel.startsWith("styles/")) return "style";
+  if (rel.startsWith("_shared/")) return "shared-reference";
   if (rel.includes("/references/corpus-")) return "corpus";
   if (rel.includes("/references/examples-")) return "example";
   if (rel.includes("/references/template")) return "template";
@@ -152,8 +153,9 @@ async function check() {
   for (const src of sources.sources) {
     const dest = path.join(ROOT, src.dest);
     const dirs = await readdir(dest, { withFileTypes: true });
+    const referencedFiles = new Set();
     for (const d of dirs) {
-      if (!d.isDirectory() || d.name.startsWith(".")) continue;
+      if (!d.isDirectory() || d.name.startsWith(".") || d.name === "_shared") continue;
       if (d.name === "styles") {
         const styleFiles = (await readdir(path.join(dest, "styles"))).filter((f) =>
           f.endsWith(".md"),
@@ -185,9 +187,22 @@ async function check() {
       }
       const refs = Array.isArray(parsed.fields.references) ? parsed.fields.references : [];
       for (const ref of refs) {
-        const refPath = path.join(dest, d.name, "references", ref);
-        if (!existsSync(refPath)) {
+        const refRel = `${d.name}/references/${ref}`;
+        const sharedRel = `_shared/${ref}`;
+        if (existsSync(path.join(dest, refRel))) {
+          referencedFiles.add(refRel);
+        } else if (existsSync(path.join(dest, sharedRel))) {
+          referencedFiles.add(sharedRel);
+        } else {
           problems.push(`${src.id} ${d.name}/SKILL.md 引用的参考文件不存在：references/${ref}`);
+        }
+      }
+    }
+    for (const rel of await walk(dest)) {
+      if (!rel.endsWith(".md")) continue;
+      if (rel.startsWith("_shared/") || rel.includes("/references/")) {
+        if (!referencedFiles.has(rel)) {
+          problems.push(`[G-assets-orphan] ${src.id} 未被任何 SKILL.md 引用的参考文件：${rel}`);
         }
       }
     }
