@@ -8,7 +8,6 @@ when: 新建长篇、重塑核心卖点、规划分卷分幕承重墙与开篇�
 defaultSubagent: planner
 references:
   - overview.md
-  - genres.md
   - genres-35.md
   - examples-guide.md
   - plan-foundation.md

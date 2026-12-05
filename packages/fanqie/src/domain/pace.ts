@@ -9,7 +9,7 @@ export const PACE_LABELS: Record<BookPace, string> = {
   layered: "叠档",
 };
 
-/** 按题材与 genres.md 分档表推导默认节奏档位。 */
+/** 按题材与 genres-35.md 分档表推导默认节奏档位。 */
 export function inferPaceFromGenre(genre?: string): BookPace {
   if (!genre) return "fast";
   if (/悬疑脑洞|无限流|规则怪谈|叠档|副本|惊悚脑洞/.test(genre)) return "layered";

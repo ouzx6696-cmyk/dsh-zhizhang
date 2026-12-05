@@ -150,6 +150,17 @@ async function check() {
     if (!b.has(k)) problems.push(`磁盘上已没有：${e.path}`);
   }
 
+  // [G-assets-dedupe] 禁止内置技能包内存在 SHA-256 完全相同的重复文件
+  const seenHashes = new Map();
+  for (const e of now.entries) {
+    const prev = seenHashes.get(e.sha256);
+    if (prev) {
+      problems.push(`[G-assets-dedupe] 存在重复内容资产：${e.path} 与 ${prev}`);
+    } else {
+      seenHashes.set(e.sha256, e.path);
+    }
+  }
+
   for (const src of sources.sources) {
     const dest = path.join(ROOT, src.dest);
     const dirs = await readdir(dest, { withFileTypes: true });

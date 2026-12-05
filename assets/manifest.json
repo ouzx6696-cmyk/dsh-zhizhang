@@ -6,13 +6,14 @@
       "title": "番茄长篇标准技能包（9 项核心 SKILL.md + 参考切片 + 3 套垂直风格包）",
       "mode": "fanqie",
       "kind": "skills",
-      "files": 46,
-      "bytes": 195527,
+      "files": 39,
+      "bytes": 160866,
       "skills": 9,
       "styles": 3,
       "byKind": {
+        "shared-reference": 5,
         "skill": 9,
-        "reference": 29,
+        "reference": 17,
         "example": 3,
         "template": 2,
         "style": 3
@@ -37,6 +38,56 @@
   "entries": [
     {
       "source": "fanqie-skills",
+      "id": "_shared/continuity",
+      "tool": "skill_load",
+      "kind": "shared-reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/_shared/continuity.md",
+      "bytes": 1846,
+      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "_shared/editing-clinic",
+      "tool": "skill_load",
+      "kind": "shared-reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/_shared/editing-clinic.md",
+      "bytes": 3293,
+      "sha256": "92394115ac9e7cbec5cbefe4c0fdd8c17920238d79eb7ce0dc1fcd19c1f7f874"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "_shared/platform",
+      "tool": "skill_load",
+      "kind": "shared-reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/_shared/platform.md",
+      "bytes": 6648,
+      "sha256": "3746facc8880ef8252ae83dfafb1d9ebf3d09c4a1fd946ee86120e1b54135fd7"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "_shared/prose",
+      "tool": "skill_load",
+      "kind": "shared-reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/_shared/prose.md",
+      "bytes": 3976,
+      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "_shared/rhythm",
+      "tool": "skill_load",
+      "kind": "shared-reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/_shared/rhythm.md",
+      "bytes": 5822,
+      "sha256": "5a7f2207e0da81ce580c4eefed0d7df1f5541d7859d7ed8da1db6a390ef3cf16"
+    },
+    {
+      "source": "fanqie-skills",
       "id": "book-health/SKILL",
       "tool": "skill_load",
       "kind": "skill",
@@ -44,26 +95,6 @@
       "path": "packages/fanqie/skills/book-health/SKILL.md",
       "bytes": 2379,
       "sha256": "88af5e17c24ca4ee9ae138488ecc5cfc72065fe7b9087b631bf3dd03c599b250"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "book-health/references/continuity",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/book-health/references/continuity.md",
-      "bytes": 1846,
-      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "book-health/references/platform",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/book-health/references/platform.md",
-      "bytes": 6648,
-      "sha256": "3746facc8880ef8252ae83dfafb1d9ebf3d09c4a1fd946ee86120e1b54135fd7"
     },
     {
       "source": "fanqie-skills",
@@ -97,23 +128,13 @@
     },
     {
       "source": "fanqie-skills",
-      "id": "extract-ledger/references/continuity",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/extract-ledger/references/continuity.md",
-      "bytes": 1846,
-      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
-    },
-    {
-      "source": "fanqie-skills",
       "id": "plan-book/SKILL",
       "tool": "skill_load",
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/plan-book/SKILL.md",
-      "bytes": 2093,
-      "sha256": "12c6d1b6dd6e8cbd80ddd81285909864253b3cc91e8ccd533ab7c3e41f91c9ac"
+      "bytes": 2079,
+      "sha256": "af0f0363ed2df395e9148f0a9228b285b8274e07daa578df331492bc4417a86f"
     },
     {
       "source": "fanqie-skills",
@@ -147,16 +168,6 @@
     },
     {
       "source": "fanqie-skills",
-      "id": "plan-book/references/genres",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/plan-book/references/genres.md",
-      "bytes": 11216,
-      "sha256": "28a4be63cf06de3f5e1741fae0f30d22eec364bea367640cd268fcbc3561022c"
-    },
-    {
-      "source": "fanqie-skills",
       "id": "plan-book/references/overview",
       "tool": "skill_load",
       "kind": "reference",
@@ -184,16 +195,6 @@
       "path": "packages/fanqie/skills/plan-book/references/plan-structure.md",
       "bytes": 10135,
       "sha256": "a7c24d360b7b3cee398223449542c1f73eabfd9b2cea3ec4f993a603c545b5ec"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "plan-book/references/platform",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/plan-book/references/platform.md",
-      "bytes": 6648,
-      "sha256": "3746facc8880ef8252ae83dfafb1d9ebf3d09c4a1fd946ee86120e1b54135fd7"
     },
     {
       "source": "fanqie-skills",
@@ -227,16 +228,6 @@
     },
     {
       "source": "fanqie-skills",
-      "id": "plan-outline/references/rhythm",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/plan-outline/references/rhythm.md",
-      "bytes": 5822,
-      "sha256": "5a7f2207e0da81ce580c4eefed0d7df1f5541d7859d7ed8da1db6a390ef3cf16"
-    },
-    {
-      "source": "fanqie-skills",
       "id": "review-chapter/SKILL",
       "tool": "skill_load",
       "kind": "skill",
@@ -244,16 +235,6 @@
       "path": "packages/fanqie/skills/review-chapter/SKILL.md",
       "bytes": 2942,
       "sha256": "beff8641bd9d6907a8853c5c7ea0787d15e91598b9f02cea67bfc8037bf29fea"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "review-chapter/references/continuity",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/review-chapter/references/continuity.md",
-      "bytes": 1846,
-      "sha256": "eb3e6d9a5d3b56647f35d02b64922e8be382f78d1ec8c8a7545c1c3b3240bbbf"
     },
     {
       "source": "fanqie-skills",
@@ -267,16 +248,6 @@
     },
     {
       "source": "fanqie-skills",
-      "id": "review-chapter/references/editing-clinic",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/review-chapter/references/editing-clinic.md",
-      "bytes": 3293,
-      "sha256": "92394115ac9e7cbec5cbefe4c0fdd8c17920238d79eb7ce0dc1fcd19c1f7f874"
-    },
-    {
-      "source": "fanqie-skills",
       "id": "revise-chapter/SKILL",
       "tool": "skill_load",
       "kind": "skill",
@@ -284,26 +255,6 @@
       "path": "packages/fanqie/skills/revise-chapter/SKILL.md",
       "bytes": 3279,
       "sha256": "6f2d854032a3a9bc575c55f3a27d2fe8f881826c17f7b5893b227d1dd950ba3c"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "revise-chapter/references/editing-clinic",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/revise-chapter/references/editing-clinic.md",
-      "bytes": 3293,
-      "sha256": "92394115ac9e7cbec5cbefe4c0fdd8c17920238d79eb7ce0dc1fcd19c1f7f874"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "revise-chapter/references/prose",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/revise-chapter/references/prose.md",
-      "bytes": 3976,
-      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
     },
     {
       "source": "fanqie-skills",
@@ -374,26 +325,6 @@
       "path": "packages/fanqie/skills/write-chapter/references/examples-write.md",
       "bytes": 10725,
       "sha256": "546eab7ab1fad4084f9ad8a86a95c73845cbe04b213d5df16c7f04851510ebc9"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "write-chapter/references/prose",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/write-chapter/references/prose.md",
-      "bytes": 3976,
-      "sha256": "c8d3e24c4cdf81e9df266158c08567523acc8f075ca52ac321cf633c748f6808"
-    },
-    {
-      "source": "fanqie-skills",
-      "id": "write-chapter/references/rhythm",
-      "tool": "skill_load",
-      "kind": "reference",
-      "origin": "local",
-      "path": "packages/fanqie/skills/write-chapter/references/rhythm.md",
-      "bytes": 5822,
-      "sha256": "5a7f2207e0da81ce580c4eefed0d7df1f5541d7859d7ed8da1db6a390ef3cf16"
     },
     {
       "source": "fanqie-skills",

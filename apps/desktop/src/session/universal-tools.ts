@@ -46,7 +46,7 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
         reference: {
           type: "string",
           description:
-            "可选：Level 3 参考文件名（不带 references/ 前缀，如 genres.md、prose.md 或 s4-common.md）",
+            "可选：Level 3 参考文件名（不带 references/ 前缀，如 genres-35.md、prose.md 或 s4-common.md）",
         },
         sections: {
           type: "array",
