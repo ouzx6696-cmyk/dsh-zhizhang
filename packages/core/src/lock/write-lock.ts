@@ -261,11 +261,12 @@ export async function clearStaleLock(
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new AppError("input.invalid", `禁止清理非写锁目录或符号链接：${lock.lockDir}`);
   }
+  const canonicalResolved = await canonicalPath(resolved);
   if (allowedRoots && allowedRoots.length > 0) {
     let insideAny = false;
     for (const root of allowedRoots) {
-      const base = path.resolve(root);
-      const rel = path.relative(base, resolved);
+      const base = await canonicalPath(root);
+      const rel = path.relative(base, canonicalResolved);
       if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
         continue;
       }
@@ -285,7 +286,6 @@ export async function clearStaleLock(
   const host = os.hostname();
   const raw = await fs.readFile(ownerFileLabel(resolved), "utf8").catch(() => undefined);
 
-  const canonicalResolved = await canonicalPath(resolved);
   if (
     lock.orphan &&
     lock.host === host &&

@@ -94,7 +94,10 @@ export function createStorageHealth(deps: {
         throw new AppError("storage.locked", "只读模式下不能执行恢复", { readonly: true });
       }
       if (action.kind === "clear-lock") {
-        const lock = health.staleLocks.find((l) => l.lockDir === action.lockDir);
+        const targetLockKey = normalizePathKey(
+          await fs.realpath(action.lockDir).catch(() => path.resolve(action.lockDir)),
+        );
+        const lock = health.staleLocks.find((l) => normalizePathKey(l.lockDir) === targetLockKey);
         if (!lock)
           throw new AppError("input.not_found", "该写锁已不是遗留锁", { lockDir: action.lockDir });
         const status = deps.workspace();

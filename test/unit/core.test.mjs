@@ -448,8 +448,9 @@ test("StorageHealth 可扫描并清理位于工作区父目录的残留工作区
       }),
     });
 
+    const canonicalStaleLock = await fs.realpath(staleLeaseLock);
     const before = await health.inspect();
-    assert.ok(before.staleLocks.some((l) => l.lockDir === staleLeaseLock));
+    assert.ok(before.staleLocks.some((l) => l.lockDir === canonicalStaleLock));
 
     const after = await health.recover({ kind: "clear-lock", lockDir: staleLeaseLock });
     assert.equal(after.staleLocks.length, 0);
