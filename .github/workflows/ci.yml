@@ -2,9 +2,7 @@ name: ci
 on:
   push:
     branches: ["**"]
-    paths-ignore: ["docs/**", "README.md", "CHANGELOG.md"]
   pull_request:
-    paths-ignore: ["docs/**", "README.md", "CHANGELOG.md"]
   workflow_call:
   workflow_dispatch:
 permissions:
@@ -18,14 +16,48 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" }
       - run: npm run check
+      - name: 校验守卫基线不被静默放宽
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'allow-baseline-increase')
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const baseRef = `origin/${process.env.BASE_REF}`;
+            let prevRaw;
+            try {
+              prevRaw = execFileSync("git", ["show", `${baseRef}:scripts/any-baseline.json`], { encoding: "utf8" });
+            } catch (err) {
+              console.error(`无法读取基准分支 ${baseRef} 的 scripts/any-baseline.json: ${err.message}`);
+              process.exit(1);
+            }
+            const prev = JSON.parse(prevRaw);
+            const cur = JSON.parse(fs.readFileSync("scripts/any-baseline.json", "utf8"));
+            for (const [k, v] of Object.entries(prev)) {
+              if (typeof v !== "number") continue;
+              if (typeof cur[k] !== "number" || !Number.isFinite(cur[k])) {
+                console.error(`禁止删除或置空守卫基线项 ${k}（基准值 ${v}）`);
+                process.exit(1);
+              }
+              if (cur[k] > v) {
+                console.error(`禁止静默放宽守卫基线 ${k}: ${v} -> ${cur[k]}（如需豁免请添加 allow-baseline-increase 标签）`);
+                process.exit(1);
+              }
+            }
+          '
       - run: npm run assets -- check
       - run: npm run build
+      - run: npm run maintain -- invariants
       - name: Web 预览模式 E2E
         run: npx playwright test -c apps/desktop/playwright.web.config.mjs
       - name: 生产依赖安全审计
@@ -40,7 +72,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
@@ -53,7 +87,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
@@ -88,7 +124,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24, cache: npm }
       - run: npm ci

@@ -3,6 +3,7 @@ import type {
   AuditFinding,
   Bible,
   BibleView,
+  DecideManyResult,
   Entity,
   EntityTimelineResult,
   MemoryRollup,
@@ -12,6 +13,7 @@ import type { WorkMeta } from "@zhizhang/fanqie/storage";
 import type { ChapterRowView, FanqieSnapshotDelta } from "@zhizhang/fanqie/view";
 import type {
   CandidateView,
+  ChapterHistorySnapshot,
   ContextPreviewResult,
   MergeChaptersResult,
   PreviewLegacyWorkResult,
@@ -46,6 +48,17 @@ export const FANQIE_COMMAND_SPECS = {
     input: obj({ work: pathField, chapter: idField }),
     access: "read",
   }),
+  "fanqie.chapter.history": defineCommand<{
+    snapshots: ChapterHistorySnapshot[];
+    fileName?: string;
+    title?: string;
+    body?: string;
+    revision?: string;
+    savedAt?: number;
+  }>()({
+    input: obj({ work: pathField, chapter: idField, snapshot: opt(str({ min: 1, max: 160 })) }),
+    access: "read",
+  }),
   "fanqie.chapter.save": defineCommand<{ revision: string; row: ChapterRowView }>()({
     input: obj({
       work: pathField,
@@ -53,6 +66,8 @@ export const FANQIE_COMMAND_SPECS = {
       base: str(),
       body: str({ max: 2_000_000 }),
       title: opt(str({ max: 100, trim: true })),
+      createOnly: opt(bool),
+      allowEmpty: opt(bool),
     }),
     access: "write",
     refresh: "chapter",
@@ -67,13 +82,13 @@ export const FANQIE_COMMAND_SPECS = {
       chapter: idField,
       verdict: lit("pass", "revise", "reject"),
       quotes: opt(arr(str({ max: 400 }), { max: 20 })),
-      base: opt(str()),
+      base: str({ min: 1, trim: true }),
     }),
     access: "write",
     refresh: "chapter",
   }),
   "fanqie.chapter.finalize": defineCommand<{ status: "final" }>()({
-    input: obj({ work: pathField, chapter: idField, base: opt(str()) }),
+    input: obj({ work: pathField, chapter: idField, base: str({ min: 1, trim: true }) }),
     access: "write",
     refresh: "chapter",
   }),
@@ -230,15 +245,21 @@ export const FANQIE_COMMAND_SPECS = {
     refresh: "bible",
   }),
   "fanqie.bible.decide": defineCommand<{ ok: true }>()({
-    input: obj({ work: pathField, id: idField, decision: decisionField }),
+    input: obj({
+      work: pathField,
+      id: idField,
+      decision: decisionField,
+      overrideConflict: opt(bool),
+    }),
     access: "write",
     refresh: "bible",
   }),
-  "fanqie.bible.decideMany": defineCommand<{ applied: number }>()({
+  "fanqie.bible.decideMany": defineCommand<DecideManyResult>()({
     input: obj({
       work: pathField,
       ids: arr(idField, { max: 200 }),
       decision: lit("accept", "reject"),
+      overrideConflict: opt(bool),
     }),
     access: "write",
     refresh: "bible",

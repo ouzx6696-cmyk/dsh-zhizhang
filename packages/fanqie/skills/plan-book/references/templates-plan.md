@@ -3,7 +3,7 @@
 什么时候用：要落一份根基、人物卡、规则卡、卷纲、幕纲、章纲、精简拆解或技法卡时，照下面的字段填。
 用法：字段是容器，不是必填表。没有的写“无”或删掉那一行，不为填满而编；【】里的提示语不能留在成品里，审读与机械自检会把它判为占位。各字段怎么写好见 plan-foundation、plan-structure、plan-outline、library。
 
-## 1. 故事根基（立项流程 `fanqie_start_book` 产出，可在设定集查看与维护）
+## 1. 故事根基（立项流程 `/plan-book` 产出，可在设定集查看与维护）
 
 ```markdown
 premise（一句话卖点）：【表面处境】靠【独有办法】撬动【阻力】，近期拿到【什么】
@@ -24,7 +24,7 @@ characters：（每个关键人物一段，格式见第 2 节，写摘要）
 threads：伏笔名｜表面含义｜真实用途｜计划埋点｜计划回收｜状态（计划中／已埋／已回收／明确留白）
 readerKnowledge：读者已知、而人物未知的事
 style：人称与讲法、语言取舍、禁用写法
-happened：（只在定稿后由 `fanqie_start_ledger` 记账流程逐章追加）
+happened：（只在定稿后由 `/ledger` 记账流程逐章追加）
 ```
 
 ## 2. 人物卡
@@ -93,7 +93,7 @@ happened：（只在定稿后由 `fanqie_start_ledger` 记账流程逐章追加�
 - 未定项：（不能拿来撑已完成章纲的关键因果）
 ```
 
-## 6. 章纲（`fanqie_start_outline` 产出，写入章纲结构）
+## 6. 章纲（`/plan-outline` 产出，写入章纲结构）
 
 ```markdown
 chapter：c001　title：

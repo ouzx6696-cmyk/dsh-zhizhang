@@ -249,6 +249,78 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
     assert.equal(settingsPropRes.proposal.payload.publishedThrough, "ch-001");
     assert.equal(settingsPropRes.proposal.payload.dailyTargetChars, 4000);
 
+    // chapter.create 命中已有章节（含大小写别名）直接抛错不发卡片
+    const dupCreate = await desk.executeTool(
+      byName("propose_mutation"),
+      { kind: "chapter.create", chapterId: "CH-001", chapterTitle: "撞名新章" },
+      ctx,
+    );
+    assert.deepEqual([dupCreate.ok, dupCreate.code], [false, "storage.conflict"]);
+
+    // review/finalize 携带当前章节 revision 基线；merge/library/outline 展示完整关键字段
+    const reviewProp = await desk.executeTool(
+      byName("propose_mutation"),
+      {
+        kind: "chapter.review",
+        chapterId: "ch-001",
+        reviewVerdict: "pass",
+        reviewQuotes: ["引文1", "引文2", "引文3", "引文4"],
+      },
+      ctx,
+    );
+    assert.equal(reviewProp.ok, true);
+    assert.ok(reviewProp.proposal.payload.base);
+    assert.ok(reviewProp.proposal.fields.some((f) => f.label === "基于版本"));
+    assert.ok(reviewProp.proposal.fields.some((f) => f.label.includes("共 4 条")));
+
+    const finalizeProp = await desk.executeTool(
+      byName("propose_mutation"),
+      { kind: "chapter.finalize", chapterId: "ch-001" },
+      ctx,
+    );
+    assert.equal(finalizeProp.ok, true);
+    assert.equal(finalizeProp.proposal.payload.base, reviewProp.proposal.payload.base);
+
+    const mergeProp = await desk.executeTool(
+      byName("propose_mutation"),
+      {
+        kind: "chapter.merge",
+        sourceChapterIds: ["ch-001", "ch-002"],
+        renumberSubsequent: true,
+      },
+      ctx,
+    );
+    assert.equal(mergeProp.ok, true);
+    assert.ok(
+      mergeProp.proposal.fields.some((f) => f.label === "后续章节重排" && f.value.includes("是")),
+    );
+
+    const libCards = Array.from({ length: 8 }, (_, idx) => ({
+      id: `card-${idx + 1}`,
+      title: `技法 ${idx + 1}`,
+      category: "hook",
+      pattern: `模式 ${idx + 1}`,
+      example: `示例 ${idx + 1}`,
+      steps: ["步骤 1"],
+      usage: "章末",
+      mustNotCopy: ["禁止照搬"],
+    }));
+    const libSaveProp = await desk.executeTool(
+      byName("propose_mutation"),
+      { kind: "library.save", sourceId: "src-1", cards: libCards },
+      ctx,
+    );
+    assert.equal(libSaveProp.ok, true);
+    assert.ok(libSaveProp.proposal.fields.some((f) => f.value.includes("共 8 张")));
+    assert.ok(libSaveProp.proposal.fields.length >= 10);
+
+    const badSettings = await desk.executeTool(
+      byName("propose_mutation"),
+      { kind: "work.settings", publishedThrough: "第 30 章!!" },
+      ctx,
+    );
+    assert.deepEqual([badSettings.ok, badSettings.code], [false, "input.invalid"]);
+
     // patch_propose 精确校验原句，不改盘
     const badPatch = await desk.executeTool(
       byName("patch_propose"),

@@ -8,6 +8,7 @@ import { TOUTIAO_COMMAND_SPECS } from "./toutiao.js";
 export type {
   ReferenceBindingView,
   SkillDetailView,
+  SkillDiagnosticView,
   SkillSummaryView,
   StylePackView,
   TechniqueCardView,

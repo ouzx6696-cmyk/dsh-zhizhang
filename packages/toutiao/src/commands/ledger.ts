@@ -28,7 +28,7 @@ export const LedgerStatusReq = obj({
 
 export const MetricsImportReq = obj({
   articleId: str({ min: 1 }),
-  metricsJson: str({ min: 1 }),
+  metricsJson: str({ min: 1, max: 65_536 }),
   ledgerPath: str({ min: 1 }),
   url: opt(str()),
 });
@@ -78,6 +78,20 @@ export async function ledgerStatusCommand(rawInput: unknown): Promise<LedgerMuta
 
 export async function metricsImportCommand(rawInput: unknown): Promise<LedgerMutateResult> {
   const input = MetricsImportReq(rawInput);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input.metricsJson);
+  } catch {
+    throw new AppError("input.invalid", "metricsJson 不是合法的 JSON");
+  }
+  const count = Array.isArray(parsed)
+    ? parsed.length
+    : typeof parsed === "object" && parsed !== null
+      ? Object.keys(parsed).length
+      : -1;
+  if (count < 0 || count > 100) {
+    throw new AppError("input.invalid", "metricsJson 须为 JSON 对象或数组，且条目数不超过 100");
+  }
   const bridge = createRulesBridge();
   const res = await bridge.metricsImport({
     articleId: input.articleId,

@@ -9,8 +9,8 @@ import { withTempDir } from "../support/fixtures.mjs";
 import { importTs } from "../support/ts-loader.mjs";
 
 const execFileAsync = promisify(execFile);
-const { createNodeDraftBackend, readDraftFile, writeDraftFile } = await importTs(
-  "packages/workbench/src/editor/index.ts",
+const { clearDraftFile, createNodeDraftBackend, readDraftFile, writeDraftFile } = await importTs(
+  "packages/workbench/src/editor/drafts-node.ts",
 );
 const desk = await importBundle("test/support/desktop-entry.ts");
 
@@ -80,6 +80,9 @@ test("workbench Node 后端以原子写入保存草稿且 writeDraftFile 支持�
       files.some((name) => name.endsWith(".tmp")),
       false,
     );
+
+    await clearDraftFile(dir, "ch-001", backend);
+    assert.equal(await readDraftFile(dir, "ch-001", backend), null);
   });
 });
 
@@ -88,6 +91,12 @@ test("scripts/backup.mjs creates verified backups, checks containment, and does 
     const src = path.join(dir, "workspace");
     const dest = path.join(dir, "backup-out");
     await fs.mkdir(src, { recursive: true });
+    await fs.mkdir(path.join(src, ".zhizhang", "trash"), { recursive: true });
+    await fs.mkdir(path.join(src, ".zhizhang", "drafts"), { recursive: true });
+    await fs.writeFile(path.join(src, ".zhizhang", "trash", "old.md"), "trash", "utf8");
+    await fs.writeFile(path.join(src, ".zhizhang", "drafts", "tmp.json"), "{}", "utf8");
+    await fs.writeFile(path.join(src, ".zhizhang", "index.sqlite"), "sqlite", "utf8");
+    await fs.writeFile(path.join(src, ".zhizhang", "index.sqlite-wal"), "wal", "utf8");
     await fs.writeFile(path.join(src, "note.md"), "# 笔记\n内容\n", "utf8");
     const linkTarget = path.join(dir, "outside.txt");
     await fs.writeFile(linkTarget, "secret", "utf8");
@@ -109,6 +118,14 @@ test("scripts/backup.mjs creates verified backups, checks containment, and does 
     await execFileAsync(process.execPath, ["scripts/backup.mjs", "--verify", dest], {
       cwd: process.cwd(),
     });
+
+    // 回收站、草稿暂存与索引侧车不应进入备份目录
+    await assert.rejects(() => fs.lstat(path.join(dest, "root-1", ".zhizhang", "trash")));
+    await assert.rejects(() => fs.lstat(path.join(dest, "root-1", ".zhizhang", "drafts")));
+    await assert.rejects(() => fs.lstat(path.join(dest, "root-1", ".zhizhang", "index.sqlite")));
+    await assert.rejects(() =>
+      fs.lstat(path.join(dest, "root-1", ".zhizhang", "index.sqlite-wal")),
+    );
 
     if (createdSymlink) {
       await assert.rejects(() => fs.lstat(path.join(dest, "root-1", "ext-link.txt")));

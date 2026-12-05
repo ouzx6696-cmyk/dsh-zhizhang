@@ -114,10 +114,14 @@ export interface ConversationFile {
   archived?: boolean;
   /** 本会话曾经通过 skill_load 加载过的 Skill id 列表（供结构化压缩保活）。 */
   loadedSkills?: string[];
+  /** 已裁决的结构化提案卡决定（随会话持久化，避免依赖易失的浏览器本地存储）。 */
+  proposalDecisions?: Record<string, "applied" | "dismissed">;
   /** 最近一次结构化纪元压缩账单（增量合并防递归漂移）。 */
   compactionState?: StructuredCompactionState;
   /** 若由上一会话沉淀交接而来，记录交接胶囊与来源 id。 */
   handoffFrom?: ConversationHandoff;
+  /** 仅内存态：解析磁盘会话时检测到的局部损坏告警（保存时剥离）。 */
+  parseWarnings?: string[];
   created: string;
   updated: string;
   /** Tier 0 冻结技能索引：首轮捕获并持久化，避免中途增删用户技能破坏会话 KV-Cache。 */

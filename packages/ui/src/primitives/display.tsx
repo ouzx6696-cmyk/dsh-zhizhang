@@ -1,6 +1,11 @@
+import { COMMON_COPY } from "../copy/common.js";
 import { cx, progressStepState, type BrandProps, type StepsProps } from "./types.js";
 
-export function Brand({ label = "织章", className, children = "织" }: BrandProps) {
+export function Brand({
+  label = COMMON_COPY["app.name"],
+  className,
+  children = COMMON_COPY["app.mark"],
+}: BrandProps) {
   return (
     <span className={cx("zz-brand", className)} aria-label={label}>
       {children}

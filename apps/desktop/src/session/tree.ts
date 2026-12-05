@@ -205,6 +205,8 @@ export function listBranches(conv: ConversationFile): ConversationBranchItem[] {
 
 /** 清理任何命名分支与当前活跃叶子均不可达的孤儿节点，防止压缩后会话文件持续膨胀。 */
 function pruneUnreachableNodes(conv: ConversationFile): void {
+  // 解析阶段检测到局部损坏时禁止自动裁剪，防止永久删除本可抢救的历史节点
+  if (conv.parseWarnings?.length) return;
   const reachable = new Set<string>();
   const seeds = new Set<string>(conv.branches.map((b) => b.leafId).filter(Boolean));
   if (conv.activeLeafId) seeds.add(conv.activeLeafId);

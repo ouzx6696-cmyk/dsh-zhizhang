@@ -433,7 +433,9 @@ test("bible audit detects due_unpaid, forgotten_thread, knowledge_leak, and stat
       ],
       prov,
     );
-    for (const p of proposals) await store.decide(dir, p.id, "accept");
+    for (const p of proposals) {
+      await store.decide(dir, p.id, "accept", { overrideConflict: true });
+    }
 
     const firstRead = await store.read(dir);
     assert.equal(firstRead.entities.length, 1);
@@ -1740,10 +1742,30 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
     });
     assert.equal(serialPulse.stage, "serializing");
     assert.equal(serialPulse.publishedPosition, 10);
-    assert.equal(serialPulse.bufferChapters, 20);
-    assert.equal(serialPulse.runwayDays, 14);
+    // 统一口径：存稿仅统计 publishedThrough 之后连续的 final 定稿（10 章 × 2800 / 4000 = 7 天）
+    assert.equal(serialPulse.bufferChapters, 10);
+    assert.equal(serialPulse.runwayDays, 7);
     assert.ok(serialPulse.reminders.some((r) => r.kind === "settlement"));
     assert.ok(serialPulse.reminders.some((r) => r.kind === "milestone_chapters"));
+
+    // 删除旧幕后，新增无 ID 幕按最大序号 + 1 生成且不撞车
+    const volsWithGap = normalizeVolumes([
+      {
+        volume: 1,
+        title: "第一卷",
+        summary: "主线",
+        startChapter: 1,
+        endChapter: 30,
+        acts: [
+          { id: "v1-a2", title: "保留二幕", goal: "g2", startChapter: 1, endChapter: 15 },
+          { title: "补建新幕", goal: "g3", startChapter: 16, endChapter: 30 },
+        ],
+      },
+    ]);
+    assert.deepEqual(
+      volsWithGap[0].acts.map((a) => a.id),
+      ["v1-a2", "v1-a3"],
+    );
 
     const wordMilestonePulse = studio.computeWorkLifecyclePulse({
       chapters: Array.from({ length: 12 }, (_, i) => ({
@@ -1756,5 +1778,22 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
       volumesCount: 1,
     });
     assert.ok(wordMilestonePulse.reminders.some((r) => r.kind === "milestone_words"));
+
+    // 出稿扫雷与番茄纯文本一键复制格式化
+    const scanRes = studio.scanForbiddenWords(
+      '这里有待补充的段落，以及自定敏感词"暗号"。',
+      ["暗号"],
+      true,
+    );
+    assert.equal(scanRes.totalHits, 2);
+    const cleanedCopy = studio.formatForPlatformCopy('## 小节\n\n**加粗**第一段。\n\n"第二段"。', {
+      indent: true,
+      stripMarkdown: true,
+      normalizeQuotes: true,
+    });
+    assert.equal(
+      cleanedCopy,
+      "\u3000\u3000小节\n\n\u3000\u3000加粗第一段。\n\n\u3000\u3000“第二段”。",
+    );
   });
 });

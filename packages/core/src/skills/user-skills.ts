@@ -5,8 +5,14 @@ import { classify } from "../errors/classify.js";
 import { atomicWrite } from "../fs/atomic.js";
 import { isEnoent, readTextIfExists } from "../fs/read.js";
 import { resolveInsideAsync, resolveResourcePathAsync } from "../fs/sandbox.js";
+import { detectSkillCompatibility, scanSkillReferences } from "./compat.js";
 import { parseSkillDocument } from "./frontmatter.js";
-import { invalidateSkillCache, listSkills, type SkillRoots, type SkillSummary } from "./loader.js";
+import {
+  invalidateSkillCache,
+  listSkillsWithDiagnostics,
+  type SkillRoots,
+  type SkillSummary,
+} from "./loader.js";
 
 function assertSafeId(value: string, label: string): string {
   const clean = value.trim();
@@ -32,8 +38,8 @@ export async function readSkillRaw(
   skillId: string,
   roots: SkillRoots,
 ): Promise<{ skill: SkillSummary; content: string; references: Record<string, string> }> {
-  const all = await listSkills(mode, roots);
-  const hit = all.find((s) => s.id === skillId);
+  const { skills } = await listSkillsWithDiagnostics(mode, roots, { includeDisabled: true });
+  const hit = skills.find((s) => s.id === skillId);
   if (!hit) {
     throw new AppError("input.not_found", `未找到技能：${skillId}`, { mode, skillId });
   }
@@ -41,18 +47,22 @@ export async function readSkillRaw(
   const references: Record<string, string> = {};
   const refsDir = path.join(hit.dir, "references");
   for (const ref of hit.references) {
-    const resolved = await resolveInsideAsync(refsRootOrFallback(refsDir), ref).catch(
-      () => undefined,
-    );
-    if (!resolved) continue;
-    const text = await readTextIfExists(resolved);
+    const cleanRef = ref.replace(/\\/g, "/").replace(/^\.\/+/, "");
+    const underRefs = cleanRef.replace(/^references\/+/i, "");
+    const first = await resolveInsideAsync(refsDir, underRefs).catch(() => undefined);
+    let text = first ? await readTextIfExists(first) : undefined;
+    if (text === undefined) {
+      const second = await resolveInsideAsync(hit.dir, cleanRef).catch(() => undefined);
+      text = second ? await readTextIfExists(second) : undefined;
+    }
     if (text !== undefined) references[ref] = text;
   }
   return { skill: hit, content, references };
 }
 
-function refsRootOrFallback(refsDir: string): string {
-  return refsDir;
+export interface SkillReferenceInput {
+  path: string;
+  content: string;
 }
 
 export async function saveUserSkill(
@@ -60,18 +70,36 @@ export async function saveUserSkill(
   mode: string,
   skillId: string,
   content: string,
+  references: readonly SkillReferenceInput[] = [],
 ): Promise<SkillSummary> {
   const safeMode = assertSafeMode(mode);
   const safeId = assertSafeId(skillId, "skillId");
   const skillDir = await resolveResourcePathAsync(userDir, safeMode, safeId);
   const skillFile = path.join(skillDir, "SKILL.md");
-  const parsed = parseSkillDocument(content, safeId, safeMode, skillFile);
+  const parsed = parseSkillDocument(content, safeId, safeMode, skillFile, {
+    tolerateMissingFrontmatter: true,
+  });
   await atomicWrite(skillFile, content);
+  for (const ref of references) {
+    const cleanRel = ref.path
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^\.\/+/, "");
+    if (!cleanRel || !cleanRel.endsWith(".md") || cleanRel === "SKILL.md") {
+      throw new AppError("input.invalid", `非法技能参考路径：${ref.path}`, { path: ref.path });
+    }
+    const dest = await resolveInsideAsync(skillDir, cleanRel);
+    await atomicWrite(dest, ref.content);
+  }
   invalidateSkillCache();
+  const refs = await scanSkillReferences(skillDir, parsed.body, parsed.meta.references);
   return {
     ...parsed.meta,
     id: parsed.meta.id || safeId,
+    references: refs,
     source: "user",
+    enabled: true,
+    compat: detectSkillCompatibility("user", parsed.body),
     dir: skillDir,
   };
 }
@@ -165,6 +193,8 @@ export async function forkBuiltinSkill(
     ...parsed.meta,
     references: refFiles.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     source: "user",
+    enabled: true,
+    compat: detectSkillCompatibility("user", parsed.body),
     dir: destDir,
   };
 }

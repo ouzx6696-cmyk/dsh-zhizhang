@@ -1,7 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import "@zhizhang/ui/components.css";
-import "@zhizhang/workbench/styles.css";
 import "../styles/index.css";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, Button, Skeleton, Spinner } from "@zhizhang/ui/primitives";
@@ -18,7 +16,7 @@ import { ProjectHub } from "../features/hub/ProjectHub";
 import { CommandPalette } from "../features/topbar/CommandPalette";
 import { LeftRail } from "../features/topbar/LeftRail";
 import { ZenNoticeToast } from "../features/topbar/LeftRailParts";
-import { RootErrorBoundary, reportUnhandledRejection } from "./crash";
+import { RootErrorBoundary, reportUnhandledRejection, reportWindowError } from "./crash";
 import { useAppearance } from "./useAppearance";
 import { useShortcuts } from "./useShortcuts";
 
@@ -49,7 +47,7 @@ function StudioFallback() {
   );
 }
 
-type AuthPhase = "checking" | "locked" | "ready";
+type AuthPhase = "checking" | "locked" | "ready" | "error";
 
 function App() {
   const bootState = useDesktop((state) => state.boot);
@@ -64,6 +62,7 @@ function App() {
   const [authPhase, setAuthPhase] = useState<AuthPhase>(() =>
     window.zhizhangBridge ? "ready" : "checking",
   );
+  const [authError, setAuthError] = useState("");
   useAppearance(appearance);
   useShortcuts();
   const showWarehouse = view === "warehouse";
@@ -84,20 +83,23 @@ function App() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
   useEffect(() => {
-    if (window.zhizhangBridge) return;
+    if (window.zhizhangBridge || authPhase !== "checking") return;
     let active = true;
     checkWebAuthStatus()
       .then((status) => {
         if (!active) return;
+        setAuthError("");
         setAuthPhase(status.required && !status.authenticated ? "locked" : "ready");
       })
-      .catch(() => {
-        if (active) setAuthPhase("ready");
+      .catch((error: unknown) => {
+        if (!active) return;
+        setAuthError(errorText(error));
+        setAuthPhase("error");
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [authPhase]);
   useEffect(() => {
     if (authPhase !== "ready") return;
     const unsubscribe = subscribeDesktopEvents();
@@ -110,6 +112,18 @@ function App() {
 
   if (authPhase === "locked") {
     return <WebPasscodeGate onUnlocked={() => setAuthPhase("ready")} />;
+  }
+
+  if (authPhase === "error") {
+    return (
+      <div className="zz-empty-page" role="alert" data-testid="auth-check-error">
+        <h1>{C.shell.bootFailed}</h1>
+        <p>{authError}</p>
+        <Button variant="primary" onClick={() => setAuthPhase("checking")}>
+          {C.shell.retry}
+        </Button>
+      </div>
+    );
   }
 
   if (authPhase === "checking" || bootState === "loading")
@@ -181,6 +195,7 @@ function App() {
 
 const root = document.getElementById("root");
 if (root) {
+  window.addEventListener("error", reportWindowError);
   window.addEventListener("unhandledrejection", reportUnhandledRejection);
   createRoot(root).render(
     <RootErrorBoundary>

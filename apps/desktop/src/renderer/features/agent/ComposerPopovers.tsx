@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { AlertCircle, X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { PREF, readPref, writePref } from "@zhizhang/workbench/client";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
@@ -30,6 +30,7 @@ export function useComposerDraft(scope: string): [string, (value: string) => voi
 }
 
 export function ComposerAttachments({
+  dirty,
   selectedSkill,
   selectedSkillLabel,
   selection,
@@ -38,6 +39,7 @@ export function ComposerAttachments({
   onClearSelection,
   onRemoveMention,
 }: {
+  dirty?: boolean;
   selectedSkill: string;
   selectedSkillLabel?: string;
   selection?: FocusSelection;
@@ -46,34 +48,48 @@ export function ComposerAttachments({
   onClearSelection: () => void;
   onRemoveMention: (mention: ContextMention) => void;
 }) {
-  if (!selectedSkill && !selection && (!mentions || mentions.length === 0)) return null;
+  if (!dirty && !selectedSkill && !selection && (!mentions || mentions.length === 0)) return null;
   return (
-    <div className="zz-composer__attachments">
-      {selectedSkill ? (
-        <span className="zz-attach-tag zz-attach-tag--skill" data-testid="agent-skill-chip">
-          {selectedSkillLabel || `/${selectedSkill}`}
-          <button type="button" aria-label={C.selection.clear} onClick={onClearSkill}>
-            <X size={11} />
-          </button>
-        </span>
+    <>
+      {dirty ? (
+        <div className="zz-composer__dirty" data-testid="composer-dirty-notice">
+          <AlertCircle size={12} aria-hidden="true" />
+          <span>{C.agent.dirtyWarning}</span>
+        </div>
       ) : null}
-      {selection ? (
-        <span className="zz-attach-tag" data-testid="agent-selection-chip">
-          {C.selection.attached(selection.text.length)}
-          <button type="button" aria-label={C.selection.clear} onClick={onClearSelection}>
-            <X size={11} />
-          </button>
-        </span>
+      {selectedSkill || selection || (mentions && mentions.length > 0) ? (
+        <div className="zz-composer__attachments">
+          {selectedSkill ? (
+            <span className="zz-attach-tag zz-attach-tag--skill" data-testid="agent-skill-chip">
+              {selectedSkillLabel || `/${selectedSkill}`}
+              <button type="button" aria-label={C.selection.clear} onClick={onClearSkill}>
+                <X size={11} />
+              </button>
+            </span>
+          ) : null}
+          {selection ? (
+            <span className="zz-attach-tag" data-testid="agent-selection-chip">
+              {C.selection.attached(selection.text.length)}
+              <button type="button" aria-label={C.selection.clear} onClick={onClearSelection}>
+                <X size={11} />
+              </button>
+            </span>
+          ) : null}
+          {(mentions ?? []).map((m) => (
+            <span key={`${m.kind}:${m.id}`} className="zz-attach-tag">
+              @{m.label || m.id}
+              <button
+                type="button"
+                aria-label={C.selection.clear}
+                onClick={() => onRemoveMention(m)}
+              >
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
       ) : null}
-      {(mentions ?? []).map((m) => (
-        <span key={`${m.kind}:${m.id}`} className="zz-attach-tag">
-          @{m.label || m.id}
-          <button type="button" aria-label={C.selection.clear} onClick={() => onRemoveMention(m)}>
-            <X size={11} />
-          </button>
-        </span>
-      ))}
-    </div>
+    </>
   );
 }
 

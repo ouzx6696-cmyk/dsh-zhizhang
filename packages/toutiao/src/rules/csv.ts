@@ -26,6 +26,7 @@ export function parseCsvRows(input: string): string[][] {
   let row: string[] = [];
   let cell = "";
   let inQuotes = false;
+  let quoteClosed = false;
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
@@ -36,13 +37,34 @@ export function parseCsvRows(input: string): string[][] {
           i += 1;
         } else {
           inQuotes = false;
+          quoteClosed = true;
         }
       } else {
         cell += ch;
       }
       continue;
     }
+    if (quoteClosed) {
+      if (ch === ",") {
+        row.push(cell);
+        cell = "";
+        quoteClosed = false;
+      } else if (ch === "\r" || ch === "\n") {
+        if (ch === "\r" && text[i + 1] === "\n") i += 1;
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = "";
+        quoteClosed = false;
+      } else {
+        throw new AppError("input.invalid", "CSV 闭合引号后存在非法字符");
+      }
+      continue;
+    }
     if (ch === '"') {
+      if (cell.length > 0) {
+        throw new AppError("input.invalid", "CSV 未加引号的单元格中不允许出现双引号");
+      }
       inQuotes = true;
     } else if (ch === ",") {
       row.push(cell);
@@ -65,7 +87,7 @@ export function parseCsvRows(input: string): string[][] {
   if (inQuotes) {
     throw new AppError("input.invalid", "CSV 内容存在未闭合的双引号");
   }
-  if (cell.length > 0 || row.length > 0) {
+  if (cell.length > 0 || row.length > 0 || quoteClosed) {
     row.push(cell);
     rows.push(row);
   }

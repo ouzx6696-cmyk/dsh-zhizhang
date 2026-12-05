@@ -101,8 +101,21 @@ export async function updateWorkSettings(
 ): Promise<WorkMeta> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const meta = await readWorkMeta(workPath);
+    const nextPublishedThrough =
+      patch.publishedThrough === undefined
+        ? meta.publishedThrough
+        : patch.publishedThrough.trim() || undefined;
+    if (nextPublishedThrough !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(nextPublishedThrough)) {
+      throw new AppError(
+        "input.invalid",
+        `已发布章号格式无效：${nextPublishedThrough}（需为字母、数字、下划线或连字符，如 ch-030）`,
+        { field: "publishedThrough", value: nextPublishedThrough },
+      );
+    }
+    const baseMeta = { ...meta };
+    delete baseMeta.publishedThrough;
     const updated: WorkMeta = {
-      ...meta,
+      ...baseMeta,
       grade: patch.grade ?? meta.grade,
       ...(patch.scale !== undefined ? { scale: patch.scale } : {}),
       profile: patch.profile ?? meta.profile,
@@ -110,7 +123,7 @@ export async function updateWorkSettings(
       ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
       ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
       ...(patch.targetTotalWords !== undefined ? { targetTotalWords: patch.targetTotalWords } : {}),
-      ...(patch.publishedThrough !== undefined ? { publishedThrough: patch.publishedThrough } : {}),
+      ...(nextPublishedThrough !== undefined ? { publishedThrough: nextPublishedThrough } : {}),
       ...(patch.dailyTargetChars !== undefined ? { dailyTargetChars: patch.dailyTargetChars } : {}),
       ...(patch.synopsis !== undefined ? { synopsis: patch.synopsis } : {}),
       updatedAt: systemClock.iso(),

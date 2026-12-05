@@ -86,8 +86,21 @@ export function createSseHub(maxClients: number) {
       safeWrite(res, ": connected\n\n");
       const lastId = parseLastEventId(req);
       if (lastId !== null) {
+        const restarted = lastId > seq;
+        const gapped =
+          !restarted &&
+          ((ring.length > 0 && lastId < ring[0].id - 1) || (ring.length === 0 && lastId < seq));
+        if (restarted || gapped) {
+          safeWrite(
+            res,
+            `event: resync\ndata: ${JSON.stringify({ reason: restarted ? "restart" : "gap" })}\n\n`,
+          );
+          if (restarted && startupNotice) {
+            safeWrite(res, `data: ${JSON.stringify(startupNotice)}\n\n`);
+          }
+        }
         for (const item of ring) {
-          if (item.id > lastId) safeWrite(res, item.frame);
+          if (restarted || item.id > lastId) safeWrite(res, item.frame);
         }
       } else if (startupNotice) {
         safeWrite(res, `data: ${JSON.stringify(startupNotice)}\n\n`);

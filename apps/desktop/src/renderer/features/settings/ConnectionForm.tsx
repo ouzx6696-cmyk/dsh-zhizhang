@@ -153,6 +153,17 @@ function endpointOrigin(raw: string): string {
   }
 }
 
+function isNonLoopbackHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && host !== "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 export function ConnectionForm({
   settings,
   connectionId,
@@ -296,14 +307,19 @@ export function ConnectionForm({
         onChange={(keyless) => patch({ keyless })}
       />
       {!draft.keyless ? (
-        <TextField
-          label={C.models.apiKey}
-          type="password"
-          value={draft.apiKey}
-          onChange={(apiKey) => patch({ apiKey })}
-          testId="connection-api-key"
-          hint={configured ? C.models.apiKeyKept : C.models.apiKeyHint}
-        />
+        <>
+          {isNonLoopbackHttpUrl(draft.baseUrl) ? (
+            <Notice tone="warn" message={C.models.insecureHttpWarning} />
+          ) : null}
+          <TextField
+            label={C.models.apiKey}
+            type="password"
+            value={draft.apiKey}
+            onChange={(apiKey) => patch({ apiKey })}
+            testId="connection-api-key"
+            hint={configured ? C.models.apiKeyKept : C.models.apiKeyHint}
+          />
+        </>
       ) : null}
       <TextField
         label={C.models.model}

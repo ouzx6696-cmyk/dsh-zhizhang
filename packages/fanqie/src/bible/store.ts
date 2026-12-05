@@ -1,13 +1,10 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { isEnoent } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
-import type { Parser } from "@zhizhang/core/schema";
 import { auditBibleData, detectOpConflict, extractOpEvidence } from "./audit.js";
 import {
   bibleDirSignature,
@@ -15,6 +12,7 @@ import {
   invalidateBibleCache,
   setCachedBible,
 } from "./cache.js";
+import { EMPTY_BIBLE, readBibleFile, serializeDataFile } from "./io.js";
 import {
   BibleHotStateSchema,
   BibleOpSchema,
@@ -45,43 +43,20 @@ import {
   type BibleDataFile,
 } from "./view.js";
 
-const EMPTY_BIBLE: Bible = {
-  entities: [],
-  states: [],
-  threads: [],
-  knowledge: [],
-  chapters: [],
-  rollups: [],
-  style: { contract: "", rules: [], voiceSamples: [] },
-  pending: [],
-};
-
 export interface ProposeOpMeta {
   evidence?: Evidence;
   located?: boolean;
   settlement?: SettlementKind;
 }
 
-async function readBibleFile<T>(file: string, parser: Parser<T>, fallback: T): Promise<T> {
-  try {
-    const raw = await fs.readFile(file, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return parser(parsed, file);
-  } catch (err) {
-    if (isEnoent(err)) return structuredClone(fallback);
-    throw new AppError("storage.format_unsupported", `Invalid bible file: ${file}`, { file });
-  }
+export interface DecideOptions {
+  overrideConflict?: boolean;
 }
 
-function serializeDataFile(bible: Bible, file: BibleDataFile): string {
-  if (file === "entities.json") return JSON.stringify(bible.entities, null, 2);
-  if (file === "states.json") return JSON.stringify(bible.states, null, 2);
-  if (file === "threads.json") return JSON.stringify(bible.threads, null, 2);
-  if (file === "knowledge.json") return JSON.stringify(bible.knowledge, null, 2);
-  if (file === "rollups.json") return JSON.stringify(bible.rollups ?? [], null, 2);
-  if (file === "hot-state.json") return JSON.stringify(bible.hotState ?? null, null, 2);
-  if (file === "style.json") return JSON.stringify(bible.style, null, 2);
-  return JSON.stringify(bible.chapters, null, 2);
+export interface DecideManyResult {
+  applied: number;
+  accepted: string[];
+  skipped: Array<{ id: string; conflictsWith: string }>;
 }
 
 export function createBibleStore(lock: LockService, clock: Clock = systemClock) {
@@ -163,7 +138,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         const meta = metaList?.[i];
         const evidence = meta?.evidence ?? extractOpEvidence(op);
         const located = meta?.located ?? evidence?.located ?? true;
-        const conflictsWith = detectOpConflict(bible, op);
+        const conflictsWith = detectOpConflict(bible, op, meta?.settlement);
         const item: PendingItem = {
           id: `pend-${baseTs}-${i}-${nonce}`,
           op,
@@ -195,6 +170,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     workPath: string,
     id: string,
     decision: "accept" | "reject" | { edit: BibleOp },
+    opts?: DecideOptions,
   ): Promise<void> {
     return lock.write({ kind: "work", path: workPath }, async () => {
       const bible = await readMutable(workPath);
@@ -207,6 +183,30 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       if (decision !== "reject") {
         const op =
           typeof decision === "object" ? BibleOpSchema(decision.edit, "decision.edit") : item.op;
+        const conflictNow = detectOpConflict(bible, op, item.settlement);
+        const conflict =
+          typeof decision === "object" ? conflictNow : (conflictNow ?? item.conflictsWith);
+        if (conflict && !opts?.overrideConflict) {
+          if (item.conflictsWith !== conflict) {
+            item.conflictsWith = conflict;
+            await saveIntent(
+              workPath,
+              dir,
+              `bible-conflict-${id}-${clock.now()}`,
+              [
+                await makeIntentWrite(
+                  path.join(dir, "pending.json"),
+                  JSON.stringify(bible.pending, null, 2),
+                ),
+              ],
+              { operation: "bible.decide.conflict", id },
+            );
+          }
+          throw new AppError("storage.conflict", "该提案与现有设定冲突，需逐条裁决确认", {
+            id,
+            conflictsWith: conflict,
+          });
+        }
         const changedFile = applyBibleOp(bible, op, item.settlement);
         writes.push(
           await makeIntentWrite(path.join(dir, changedFile), serializeDataFile(bible, changedFile)),
@@ -233,35 +233,49 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     workPath: string,
     ids: readonly string[],
     decision: "accept" | "reject",
-  ): Promise<{ applied: number }> {
+    opts?: DecideOptions,
+  ): Promise<DecideManyResult> {
     const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
-    if (uniqueIds.length === 0) return { applied: 0 };
+    if (uniqueIds.length === 0) return { applied: 0, accepted: [], skipped: [] };
     return lock.write({ kind: "work", path: workPath }, async () => {
       const bible = await readMutable(workPath);
       const byId = new Map(bible.pending.map((item) => [item.id, item]));
       const changedFiles = new Set<BibleDataFile>();
+      const accepted: string[] = [];
+      const skipped: Array<{ id: string; conflictsWith: string }> = [];
       for (const id of uniqueIds) {
         const item = byId.get(id);
         if (!item) throw new AppError("input.not_found", `Pending item not found: ${id}`, { id });
         if (decision === "accept") {
+          const conflictNow = detectOpConflict(bible, item.op, item.settlement);
+          const conflict = conflictNow ?? item.conflictsWith;
+          if (conflict && !opts?.overrideConflict) {
+            item.conflictsWith = conflict;
+            skipped.push({ id, conflictsWith: conflict });
+            continue;
+          }
           changedFiles.add(applyBibleOp(bible, item.op, item.settlement));
         }
+        accepted.push(id);
       }
-      const processed = new Set(uniqueIds);
+      const processed = new Set(accepted);
       bible.pending = bible.pending.filter((p) => !processed.has(p.id));
       const dir = dirOf(workPath);
-      const writes = await Promise.all([
-        ...[...changedFiles].map((file) =>
-          makeIntentWrite(path.join(dir, file), serializeDataFile(bible, file)),
-        ),
-        makeIntentWrite(path.join(dir, "pending.json"), JSON.stringify(bible.pending, null, 2)),
-      ]);
-      await saveIntent(workPath, dir, `bible-decide-many-${clock.now()}`, writes, {
-        operation: "bible.decideMany",
-        count: String(uniqueIds.length),
-        decision,
-      });
-      return { applied: uniqueIds.length };
+      if (accepted.length > 0 || skipped.length > 0) {
+        const writes = await Promise.all([
+          ...[...changedFiles].map((file) =>
+            makeIntentWrite(path.join(dir, file), serializeDataFile(bible, file)),
+          ),
+          makeIntentWrite(path.join(dir, "pending.json"), JSON.stringify(bible.pending, null, 2)),
+        ]);
+        await saveIntent(workPath, dir, `bible-decide-many-${clock.now()}`, writes, {
+          operation: "bible.decideMany",
+          count: String(accepted.length),
+          skipped: String(skipped.length),
+          decision,
+        });
+      }
+      return { applied: accepted.length, accepted, skipped };
     });
   }
 
@@ -344,32 +358,22 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     };
     return lock.write({ kind: "work", path: workPath }, async () => {
       const dir = dirOf(workPath);
-      const writes = await Promise.all([
-        makeIntentWrite(
-          path.join(dir, "entities.json"),
-          JSON.stringify(validated.entities, null, 2),
+      const pairs: ReadonlyArray<readonly [string, unknown]> = [
+        ["entities.json", validated.entities],
+        ["states.json", validated.states],
+        ["threads.json", validated.threads],
+        ["knowledge.json", validated.knowledge],
+        ["chapters.json", validated.chapters],
+        ["rollups.json", validated.rollups ?? []],
+        ["hot-state.json", validated.hotState ?? null],
+        ["style.json", validated.style],
+        ["pending.json", validated.pending],
+      ];
+      const writes = await Promise.all(
+        pairs.map(([file, data]) =>
+          makeIntentWrite(path.join(dir, file), JSON.stringify(data, null, 2)),
         ),
-        makeIntentWrite(path.join(dir, "states.json"), JSON.stringify(validated.states, null, 2)),
-        makeIntentWrite(path.join(dir, "threads.json"), JSON.stringify(validated.threads, null, 2)),
-        makeIntentWrite(
-          path.join(dir, "knowledge.json"),
-          JSON.stringify(validated.knowledge, null, 2),
-        ),
-        makeIntentWrite(
-          path.join(dir, "chapters.json"),
-          JSON.stringify(validated.chapters, null, 2),
-        ),
-        makeIntentWrite(
-          path.join(dir, "rollups.json"),
-          JSON.stringify(validated.rollups ?? [], null, 2),
-        ),
-        makeIntentWrite(
-          path.join(dir, "hot-state.json"),
-          JSON.stringify(validated.hotState ?? null, null, 2),
-        ),
-        makeIntentWrite(path.join(dir, "style.json"), JSON.stringify(validated.style, null, 2)),
-        makeIntentWrite(path.join(dir, "pending.json"), JSON.stringify(validated.pending, null, 2)),
-      ]);
+      );
       await saveIntent(workPath, dir, `bible-replace-${clock.now()}`, writes, meta);
     });
   }

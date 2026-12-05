@@ -56,16 +56,21 @@ async function readLedgerWithHeader(
   }
   const grid = parseCsvRows(text).filter((r) => r.some((cell) => cell.length > 0));
   if (grid.length === 0) return { header: [], rows: [] };
-  const header = grid[0];
+  const header = grid[0].map((col) => unescapeCsvFormula(col));
+  if (header.some((col) => !col) || new Set(header).size !== header.length) {
+    throw new AppError("input.invalid", "台账表头存在空列名或重复列名");
+  }
   const out: Array<Record<string, string>> = [];
   for (let i = 1; i < grid.length; i += 1) {
     const raw = grid[i];
-    const record: Record<string, string> = {};
-    for (let j = 0; j < header.length; j += 1) {
-      const key = header[j];
-      if (!key) continue;
-      record[key] = unescapeCsvFormula(raw[j] ?? "");
+    if (raw.length !== header.length) {
+      throw new AppError(
+        "input.invalid",
+        `台账第 ${i + 1} 行列数（${raw.length}）与表头（${header.length}）不一致`,
+      );
     }
+    const record: Record<string, string> = {};
+    for (let j = 0; j < header.length; j += 1) record[header[j]] = unescapeCsvFormula(raw[j] ?? "");
     out.push(record);
   }
   return { header, rows: out };
@@ -86,21 +91,13 @@ async function writeLedgerFile(
     fields.push("文章ID");
   }
   const seen = new Set(fields);
-  for (const col of existingHeader) {
+  for (const col of [...existingHeader, ...rows.flatMap((r) => Object.keys(r))]) {
     if (col && !seen.has(col)) {
       seen.add(col);
       fields.push(col);
     }
   }
-  for (const r of rows) {
-    for (const col of Object.keys(r)) {
-      if (col && !seen.has(col)) {
-        seen.add(col);
-        fields.push(col);
-      }
-    }
-  }
-  const lines: string[] = [fields.map(formatCsvCell).join(",")];
+  const lines: string[] = [fields.map((col) => formatCsvCell(escapeCsvFormula(col))).join(",")];
   for (const raw of rows) {
     const row = { ...raw };
     if (!row["内容线"]) row["内容线"] = lineOf(row);

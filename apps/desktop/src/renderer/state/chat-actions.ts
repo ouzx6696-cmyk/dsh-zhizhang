@@ -31,6 +31,7 @@ function applyConversationView(
     ...(view.scopeRef ? { scopeRef: view.scopeRef } : { scopeRef: undefined }),
     archived: Boolean(view.archived),
     loadedSkills: view.loadedSkills ?? [],
+    proposalDecisions: view.proposalDecisions ?? {},
     handoffFrom: view.handoffFrom ?? null,
     compactionEpoch: view.compactionEpoch ?? 0,
     activeLeafId: view.activeLeafId,
@@ -41,6 +42,13 @@ function applyConversationView(
     cacheTelemetry: view.cacheTelemetry,
     ...extra,
   });
+  if (view.parseWarnings?.length) {
+    notify({
+      tone: "warning",
+      text: C.agent.corruptHistoryWarning(view.parseWarnings.length),
+      detail: view.parseWarnings.join("\n"),
+    });
+  }
 }
 
 let chatSeq = 0;
@@ -195,6 +203,29 @@ export async function manageConversation(action: ConversationManageAction): Prom
     return;
   }
   chatStore.set({ conversations });
+}
+
+export async function recordProposalDecision(
+  proposalId: string,
+  decision: "pending" | "applied" | "dismissed",
+): Promise<void> {
+  const target = selectedTarget();
+  const conversationId = chatStore.get().conversationId;
+  chatStore.set((chat) => {
+    const next = { ...chat.proposalDecisions };
+    if (decision === "pending") delete next[proposalId];
+    else next[proposalId] = decision;
+    return { proposalDecisions: next };
+  });
+  if (!target || !conversationId || desktopStore.get().workspace?.readonly) return;
+  await desktop
+    .manageConversation(target, {
+      action: "decide_proposal",
+      conversationId,
+      proposalId,
+      decision,
+    })
+    .catch(() => undefined);
 }
 
 export async function handoffConversation(options?: SessionHandoffOptions): Promise<boolean> {

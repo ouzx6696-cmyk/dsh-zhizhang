@@ -1,0 +1,329 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { AtSign, BookOpen, Check, Copy, History, Search, ShieldAlert, X } from "lucide-react";
+import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { notify } from "@zhizhang/ui/notify";
+import { Button, IconButton, Skeleton } from "@zhizhang/ui/primitives";
+import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
+import type { WorkPlanView } from "@zhizhang/fanqie";
+import type { Bible } from "@zhizhang/fanqie/bible";
+import { RHYTHM_INTENT_LABELS, hotStateAsOf } from "@zhizhang/fanqie/studio";
+import { addFocusMention, switchView, toggleCompanionDrawer } from "../../state/controller";
+import { desktop } from "../../state/desktop";
+import { desktopStore, useDesktop, type CompanionTab } from "../../state/store";
+import { run } from "../../format";
+import { CompanionHistoryTab } from "./CompanionHistoryTab";
+import { CompanionPreflightTab } from "./CompanionPreflightTab";
+
+export function CompanionDrawer({
+  workPath,
+  chapterId,
+  chapterPosition,
+  chapterTitle,
+  chapterBody,
+  chapterRevision,
+  readonly,
+  onRestored,
+}: {
+  workPath: string;
+  chapterId: string;
+  chapterPosition: number;
+  chapterTitle: string;
+  chapterBody: string;
+  chapterRevision: string;
+  readonly: boolean;
+  onRestored: () => Promise<void>;
+}) {
+  const tab = useDesktop((s) => s.companionTab);
+  const bibleRev = useDesktop((s) => s.revisions.bible);
+  const rowsRev = useDesktop((s) => s.revisions.rows);
+  const [bible, setBible] = useState<Bible | null>(null);
+  const [plan, setPlan] = useState<WorkPlanView | null>(null);
+  const [query, setQuery] = useState("");
+  const guard = useRequestGuard(workPath);
+
+  useEffect(() => {
+    const isCurrent = guard();
+    Promise.all([
+      desktop.workbench("fanqie.bible.get", { work: workPath }).catch(() => null),
+      desktop.workbench("fanqie.plan.get", { work: workPath }).catch(() => null),
+    ])
+      .then(([b, p]) => {
+        if (!isCurrent()) return;
+        setBible(b);
+        setPlan(p);
+      })
+      .catch(() => undefined);
+  }, [workPath, bibleRev, rowsRev, guard]);
+
+  const outline = useMemo(
+    () => plan?.outlines.find((o) => o.position === chapterPosition),
+    [plan, chapterPosition],
+  );
+  const currentAct = useMemo(() => {
+    if (!plan) return undefined;
+    for (const v of plan.volumes) {
+      const hit = v.acts.find(
+        (a) => chapterPosition >= a.startChapter && chapterPosition <= a.endChapter,
+      );
+      if (hit) return hit;
+    }
+    return undefined;
+  }, [plan, chapterPosition]);
+  const hot = useMemo(
+    () => (bible ? hotStateAsOf(bible, chapterPosition) : undefined),
+    [bible, chapterPosition],
+  );
+
+  const needle = query.trim().toLowerCase();
+  const filteredEntities = useMemo(() => {
+    const list = bible?.entities ?? [];
+    if (!needle) return list;
+    return list.filter(
+      (e) =>
+        e.name.toLowerCase().includes(needle) ||
+        e.summary.toLowerCase().includes(needle) ||
+        e.aliases.some((a) => a.toLowerCase().includes(needle)),
+    );
+  }, [bible, needle]);
+  const filteredThreads = useMemo(() => {
+    const list = (bible?.threads ?? []).filter((t) => t.status === "open");
+    if (!needle) return list;
+    return list.filter(
+      (t) =>
+        t.title.toLowerCase().includes(needle) ||
+        t.beats.some((b) => b.note.toLowerCase().includes(needle)),
+    );
+  }, [bible, needle]);
+
+  const citeEntity = (id: string, name: string) => {
+    addFocusMention({ kind: "entity", id, label: name });
+    notify({ tone: "success", text: C.companion.citedToast(name) });
+  };
+
+  const tabs: Array<{ id: CompanionTab; label: string }> = [
+    { id: "chapter", label: C.companion.tabChapter },
+    { id: "bible", label: C.companion.tabBible },
+    { id: "history", label: C.companion.tabHistory },
+    { id: "preflight", label: C.companion.tabPreflight },
+  ];
+
+  return (
+    <aside
+      className="zz-split-ref zz-companion"
+      data-testid="split-reference-fanqie"
+      aria-label={C.companion.title}
+    >
+      <header className="zz-companion__head">
+        <div className="zz-companion__tabs" role="tablist" aria-label={C.companion.title}>
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              data-testid={`companion-tab-${item.id}`}
+              aria-selected={tab === item.id}
+              className="zz-companion__tab"
+              onClick={() => desktopStore.set({ companionTab: item.id })}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <IconButton
+          size="xs"
+          variant="ghost"
+          label={C.companion.close}
+          icon={<X size={14} />}
+          onClick={() => toggleCompanionDrawer(false)}
+        />
+      </header>
+
+      <div className="zz-split-ref__body">
+        {tab === "chapter" ? (
+          <>
+            <section className="zz-split-ref__section">
+              <div className="zz-companion__sec-head">
+                <h4>{C.companion.outlineTitle}</h4>
+                <Button size="xs" variant="ghost" onClick={() => run(() => switchView("board"))}>
+                  <BookOpen size={12} aria-hidden="true" />
+                  {C.companion.openBoard}
+                </Button>
+              </div>
+              {outline ? (
+                <div className="zz-ref-item">
+                  <strong>{outline.title}</strong>
+                  <span>{outline.synopsis}</span>
+                  {outline.hook ? <span>{outline.hook}</span> : null}
+                  {outline.rhythmIntent ? (
+                    <span className="zz-meta-tag">
+                      {C.companion.rhythmLabel} · {RHYTHM_INTENT_LABELS[outline.rhythmIntent]}
+                    </span>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="zz-muted">{C.companion.noOutline}</p>
+              )}
+            </section>
+
+            {currentAct ? (
+              <section className="zz-split-ref__section">
+                <h4>{C.companion.actWallTitle}</h4>
+                <div className="zz-ref-item">
+                  <strong>{currentAct.title}</strong>
+                  {currentAct.hookTrigger ? (
+                    <span>
+                      {C.companion.actTrigger}: {currentAct.hookTrigger}
+                    </span>
+                  ) : null}
+                  {currentAct.antagonistAgenda ? (
+                    <span>
+                      {C.companion.actAntagonist}: {currentAct.antagonistAgenda}
+                    </span>
+                  ) : null}
+                  {currentAct.focalMinorCast ? (
+                    <span>
+                      {C.companion.actMinor}: {currentAct.focalMinorCast}
+                    </span>
+                  ) : null}
+                  {currentAct.stateLockIn || currentAct.stateLockOut ? (
+                    <span>
+                      {C.companion.actLock}: {currentAct.stateLockIn || "—"} →{" "}
+                      {currentAct.stateLockOut || "—"}
+                    </span>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+
+            {hot ? (
+              <section className="zz-split-ref__section">
+                <h4>{C.companion.hotStateTitle}</h4>
+                <div className="zz-ref-item">
+                  {hot.storyClock ? <strong>{hot.storyClock}</strong> : null}
+                  {hot.freezeFrame ? <span>{hot.freezeFrame}</span> : null}
+                  {hot.presentCast.length > 0 ? (
+                    <span>
+                      {C.bibleCenter.hotStatePresent}: {hot.presentCast.join("、")}
+                    </span>
+                  ) : null}
+                  {hot.awayCast.length > 0 ? (
+                    <span>
+                      {C.bibleCenter.hotStateAway}: {hot.awayCast.join("、")}
+                    </span>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === "bible" ? (
+          <>
+            <div className="zz-companion__search">
+              <Search size={13} aria-hidden="true" />
+              <input
+                type="search"
+                className="zz-input"
+                data-testid="companion-bible-search"
+                value={query}
+                placeholder={C.companion.searchPlaceholder}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            {!bible ? (
+              <Skeleton lines={5} />
+            ) : (
+              <>
+                <section className="zz-split-ref__section">
+                  <h4>{C.split.entitiesTitle}</h4>
+                  {filteredEntities.length ? (
+                    <ul className="zz-ref-list">
+                      {filteredEntities.map((entity) => (
+                        <li key={entity.id} className="zz-ref-item">
+                          <div className="zz-companion__item-head">
+                            <strong>{entity.name}</strong>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={() => citeEntity(entity.id, entity.name)}
+                            >
+                              <AtSign size={11} aria-hidden="true" />
+                              {C.companion.citeAction}
+                            </Button>
+                          </div>
+                          <span>{entity.summary}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="zz-muted">{C.bibleCenter.emptyEntities}</p>
+                  )}
+                </section>
+                <section className="zz-split-ref__section">
+                  <h4>{C.split.threadsTitle}</h4>
+                  {filteredThreads.length ? (
+                    <ul className="zz-ref-list">
+                      {filteredThreads.map((thread) => (
+                        <li key={thread.id} className="zz-ref-item">
+                          <strong>{thread.title}</strong>
+                          <span>
+                            {C.bibleCenter.threadOpenedAt(thread.opened)}
+                            {thread.plannedPayoff
+                              ? ` · ${C.bibleCenter.threadPlanned(thread.plannedPayoff)}`
+                              : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="zz-muted">{C.bibleCenter.emptyThreads}</p>
+                  )}
+                </section>
+              </>
+            )}
+          </>
+        ) : null}
+
+        {tab === "history" ? (
+          <CompanionHistoryTab
+            workPath={workPath}
+            chapterId={chapterId}
+            currentBody={chapterBody}
+            currentRevision={chapterRevision}
+            readonly={readonly}
+            onRestored={onRestored}
+          />
+        ) : null}
+
+        {tab === "preflight" ? (
+          <CompanionPreflightTab chapterTitle={chapterTitle} body={chapterBody} />
+        ) : null}
+      </div>
+
+      <footer className="zz-companion__foot">
+        {tab === "bible" ? (
+          <Button size="xs" variant="ghost" onClick={() => run(() => switchView("bible"))}>
+            <BookOpen size={12} aria-hidden="true" />
+            {C.split.openBibleCenter}
+          </Button>
+        ) : tab === "history" ? (
+          <span className="zz-muted">
+            <History size={12} aria-hidden="true" /> {chapterId}
+          </span>
+        ) : tab === "preflight" ? (
+          <span className="zz-muted">
+            <ShieldAlert size={12} aria-hidden="true" /> {C.companion.tabPreflight}
+          </span>
+        ) : (
+          <span className="zz-muted">
+            <Check size={12} aria-hidden="true" /> {COPY["app.name"]}
+          </span>
+        )}
+        <Button size="xs" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
+          <Copy size={12} aria-hidden="true" />
+          {C.split.openWarehouse}
+        </Button>
+      </footer>
+    </aside>
+  );
+}

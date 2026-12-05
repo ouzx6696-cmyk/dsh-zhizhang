@@ -441,3 +441,90 @@ test("toutiao 统一草稿读取、台账状态校验、重复指标拦截及内
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("头条标题字素统一计数、严格 CSV 引号校验、行列齐整与表头公式转义往返", async () => {
+  const { countTitleLength } = await importTs("packages/toutiao/src/rules/text-length.ts");
+  const { validateTitleMatrix } = await importTs("packages/toutiao/src/domain/article-rules.ts");
+  const { parseCsvRows } = await importTs("packages/toutiao/src/rules/csv.ts");
+  const { readLedgerFile } = await importTs("packages/toutiao/src/rules/ledger-store.ts");
+
+  // 17 个基础 emoji、ZWJ 复合 emoji、组合字符与扩展区汉字（𠮷）统一按字素簇计
+  const emojiTitle = "🔥".repeat(17);
+  assert.equal(emojiTitle.length, 34);
+  assert.equal(countTitleLength(emojiTitle), 17);
+  assert.equal(countTitleLength("👨‍👩‍👧‍👦e\u0301𠮷"), 3);
+
+  // 20 个 emoji（UTF-16 长度 40，字素长度 20）在立项矩阵与 QA 质检两处都判定合法（<= 34）
+  const twentyEmoji = "🔥".repeat(20);
+  const matrix = validateTitleMatrix(
+    [
+      { text: twentyEmoji, motif: "m1" },
+      { text: `${twentyEmoji}一`, motif: "m2" },
+      { text: `${twentyEmoji}二`, motif: "m3" },
+      { text: `${twentyEmoji}三`, motif: "m1" },
+      { text: `${twentyEmoji}四`, motif: "m2" },
+    ],
+    34,
+  );
+  assert.equal(matrix.valid.length, 5);
+
+  const bridge = createRulesBridge();
+  const qaEmoji = await bridge.qa({
+    text: `# ${twentyEmoji}\n\n清晨七点老陈在菜场口算账，一斤西红柿三块五。\n\n邻居王姨顺手递过布袋笑着接话。\n\n你家附近菜价最近涨了吗？`,
+    mode: "short",
+  });
+  assert.equal(qaEmoji.title_len, 20);
+  assert.equal(
+    qaEmoji.hard_gates.some((g) => g.includes("标题超")),
+    false,
+  );
+
+  // 35 个 emoji 触发硬闸
+  const tooLongEmoji = "🔥".repeat(35);
+  const qaOver = await bridge.qa({
+    text: `# ${tooLongEmoji}\n\n清晨七点老陈出门买菜。\n\n你觉得呢？`,
+    mode: "short",
+  });
+  assert.equal(qaOver.title_len, 35);
+  assert.equal(
+    qaOver.hard_gates.some((g) => g.includes("标题超")),
+    true,
+  );
+
+  // 严格引号位置校验
+  assert.throws(() => parseCsvRows('a,"b"c,d\n'), /非法字符/);
+  assert.throws(() => parseCsvRows('a,b"c,d\n'), /双引号/);
+
+  // 超出表头列数拒绝；表头公式字符转义后读写往返保真
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zz-tt-csv-"));
+  try {
+    const badLedger = path.join(dir, "bad.csv");
+    await fs.writeFile(badLedger, "日期,标题\n2026-12-01,测试,多余列\n", "utf8");
+    await assert.rejects(() => readLedgerFile(badLedger), /不一致/);
+    await fs.writeFile(badLedger, "日期,标题\n2026-12-01\n", "utf8");
+    await assert.rejects(() => readLedgerFile(badLedger), /不一致/);
+    await fs.writeFile(badLedger, "日期,日期\n2026-12-01,x\n", "utf8");
+    await assert.rejects(() => readLedgerFile(badLedger), /重复列名/);
+
+    const formulaLedger = path.join(dir, "formula.csv");
+    await fs.writeFile(
+      formulaLedger,
+      "日期,主标题,体裁,主驱动,状态,=HYPERLINK\n2026-12-01,测,短图文,实用型,已验收,正常值\n",
+      "utf8",
+    );
+    const updated = await runLedgerStatus({
+      ledger: formulaLedger,
+      title: "测",
+      to: "已发",
+    });
+    assert.equal(updated.ok, true);
+    const rawDisk = await fs.readFile(formulaLedger, "utf8");
+    assert.match(rawDisk, /'=HYPERLINK/);
+    const roundTripped = await readLedgerFile(formulaLedger);
+    assert.equal(roundTripped.length, 1);
+    assert.equal(roundTripped[0]["=HYPERLINK"], "正常值");
+    assert.equal(roundTripped[0]["状态"], "已发");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

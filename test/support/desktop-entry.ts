@@ -30,7 +30,11 @@ export {
 export { piModelCatalog } from "../../apps/desktop/src/session/pi-adapter.js";
 export { shouldEnableReasoning } from "../../apps/desktop/src/session/pi-helpers.js";
 export { createLoginRateLimiter, createSseHub } from "../../apps/desktop/src/server/sse.js";
-export { isSameOriginRequest } from "../../apps/desktop/src/server/http-io.js";
+export {
+  isAllowedHostHeader,
+  isSameOriginRequest,
+  normalizeHostname,
+} from "../../apps/desktop/src/server/http-io.js";
 export { compactConversation } from "../../apps/desktop/src/session/compact.js";
 export {
   repairOrphanedToolCalls,

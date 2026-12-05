@@ -6,7 +6,29 @@
  */
 import { classify } from "@zhizhang/core/errors";
 import { executeTool, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
-import type { AgentToolCall, AssistantToolSpec } from "./types.js";
+import type { AgentToolCall, AssistantToolSpec, AssistantTurnAnswer } from "./types.js";
+
+export function toAssistantRecord(
+  id: string,
+  answer: AssistantTurnAnswer,
+  at: number,
+  origin: { connection: string; model: string },
+  includeToolCalls = true,
+) {
+  const toolCalls = includeToolCalls ? answer.toolCalls : [];
+  return {
+    role: "assistant" as const,
+    id,
+    text: answer.text,
+    ...(answer.thinking ? { thinking: answer.thinking } : {}),
+    toolCalls,
+    at,
+    origin,
+    ...(answer.raw !== undefined && (includeToolCalls || answer.toolCalls.length === 0)
+      ? { raw: answer.raw }
+      : {}),
+  };
+}
 
 const DEFAULT_MAX_TOOL_OUTPUT_CHARS = 24_000;
 
@@ -73,6 +95,29 @@ export interface ToolBatchCallbacks {
   onBatchStart(names: string[]): void;
   onToolStart(call: AgentToolCall): void;
   onToolEnd(call: AgentToolCall, outcome: ToolOutcome): void;
+}
+
+/** 计算单轮工具调用批的确定性指纹，用于检测连续重复打转。 */
+function canonicalJson(val: unknown): string {
+  if (Array.isArray(val)) return `[${val.map(canonicalJson).join(",")}]`;
+  if (val && typeof val === "object") {
+    const entries = Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(val);
+}
+
+export function advanceLoopGuard(
+  prev: { fingerprint: string; repeats: number },
+  calls: readonly AgentToolCall[],
+  errorFlags: readonly boolean[],
+  limit = 3,
+): { fingerprint: string; repeats: number; tripped: boolean } {
+  const fingerprint = calls
+    .map((c, idx) => `${c.name}:${canonicalJson(c.args)}:${errorFlags[idx] ? 1 : 0}`)
+    .join("|");
+  const repeats = fingerprint && fingerprint === prev.fingerprint ? prev.repeats + 1 : 1;
+  return { fingerprint, repeats, tripped: repeats >= limit };
 }
 
 /** 连续无副作用只读工具并发批处理，其余工具严格串行执行。 */

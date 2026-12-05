@@ -13,7 +13,9 @@ if (process.platform !== "win32")
 npm(["run", "check"]);
 npm(["run", "assets", "--", "check"]);
 npm(["run", "build"]);
+npm(["run", "maintain", "--", "invariants"]);
 npm(["test"]);
+npm(["run", "test:e2e:web"]);
 npm(["run", "test:e2e"]);
 execFileSync(
   "npx",

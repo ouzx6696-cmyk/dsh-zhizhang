@@ -52,7 +52,15 @@ export const DESKTOP_WORKSPACE_COPY = {
     applied: "已写入",
     dismissed: "已取消",
     appliedToast: "已按确认内容写入本地文件",
+    appliedPartialConflicts: (applied: number, skipped: number) =>
+      applied > 0
+        ? `已写入 ${applied} 条无冲突设定；另有 ${skipped} 条与现有设定冲突，已留在设定集待决`
+        : `全部 ${skipped} 条均与现有设定冲突，已留在设定集待决，请逐条裁决`,
+    showRawPayload: "展开完整载荷",
+    hideRawPayload: "收起完整载荷",
+    payloadTruncated: (preview: string, total: number) => `${preview}…（共 ${total} 字符）`,
     openBible: "查看设定集",
+    openBiblePending: "前往设定集待决",
     openBoard: "查看大纲看板",
     openChapter: "打开章节",
     openWarehouse: "查看技法库",
@@ -60,6 +68,11 @@ export const DESKTOP_WORKSPACE_COPY = {
     destructiveConfirm: (title: string) =>
       `「${title}」将对正式稿件或目录产生不可逆改动，确定继续写入吗？`,
     missingParam: (detail: string) => `提案内容不完整：${detail}`,
+    batchConfirm: (n: number) => `批量确认本轮 ${n} 项非冲突提案`,
+    batchDone: (applied: number, skipped: number) =>
+      skipped > 0
+        ? `已写入 ${applied} 项提案；另有 ${skipped} 项需逐条处理`
+        : `已批量写入 ${applied} 项提案`,
   },
   bible: {
     title: "设定集",
@@ -69,8 +82,18 @@ export const DESKTOP_WORKSPACE_COPY = {
     noPending: "暂无待确认条目",
     accept: "按新事实更新",
     reject: "保留旧事实",
-    acceptAllLocated: (n: number) => `一键采纳全部已定位项（${n}）`,
+    acceptAllLocated: (n: number) => `一键采纳全部已定位无冲突项（${n}）`,
     acceptAllDone: (n: number) => `已批量采纳 ${n} 条已定位更新`,
+    acceptAllPartial: (applied: number, skipped: number) =>
+      `已采纳 ${applied} 条；另有 ${skipped} 条存在设定冲突，已保留在待决队列`,
+    conflictBadge: (conflict: string) =>
+      conflict.startsWith("lock:")
+        ? `冲突：触碰实体「${conflict.slice(5)}」锁定规则`
+        : `冲突：与已有记录（${conflict}）矛盾`,
+    conflictOverrideConfirm: (conflict: string) =>
+      `该待决项与现有设定存在冲突（${
+        conflict.startsWith("lock:") ? `实体「${conflict.slice(5)}」锁定规则` : conflict
+      }），确定仍按新事实强制覆盖吗？`,
     audit: "巡检连续性",
     clean: "巡检未发现问题",
     kind: {
@@ -110,6 +133,8 @@ export const DESKTOP_WORKSPACE_COPY = {
     compact: "整理上下文",
     compactConfirm: "整理会调用模型把较早的对话压成摘要，可能产生费用。继续吗？",
     compacted: (before: number, after: number) => `上下文已整理：${before} → ${after} tokens`,
+    corruptHistoryWarning: (count: number) =>
+      `当前对话记录检测到 ${count} 处局部损坏，已安全回退并跳过损坏节点`,
     emptyTitle: "输入想法，或键入 / 唤起专业写作技能",
     suggest: "常用技能快捷入口",
     emptyHint: "按需调用专业写作技法、分工起草与审读；所有正式正文与设定落盘都经你确认后才会写入。",
@@ -119,6 +144,8 @@ export const DESKTOP_WORKSPACE_COPY = {
     cachePill: (rate: number) => `缓存 ${Math.round(rate)}%`,
     cacheTooltip: (cached: number, input: number, write: number) =>
       `上下文复用 ${cached.toLocaleString("zh-CN")} / 总输入 ${input.toLocaleString("zh-CN")} tokens（新增缓存 ${write.toLocaleString("zh-CN")}）`,
+    telemetryInfo: "模型与缓存信息",
+    dirtyWarning: "当前正文有未保存修改，创作搭档读取的仍是上次保存版本",
     usingTool: (label: string) => `正在${label}…`,
     stopped: "已停止，已生成的内容已保留",
     failed: "本轮回复未完成",

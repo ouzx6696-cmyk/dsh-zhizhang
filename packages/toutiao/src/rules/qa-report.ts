@@ -11,6 +11,7 @@ import {
   WEIGHTS,
 } from "./constants.js";
 import { clamp, punctIssues } from "./qa-parse.js";
+import { countTitleLength } from "./text-length.js";
 
 export interface QaItem {
   key: string;
@@ -127,7 +128,9 @@ export function buildQaReport(d: BuildQaReportInput): QaReport {
     ),
     mk(
       "title",
-      (d.micro ? `首句${d.effectiveTitle.length}字` : `${d.effectiveTitle.length}字`) +
+      (d.micro
+        ? `首句${countTitleLength(d.effectiveTitle)}字`
+        : `${countTitleLength(d.effectiveTitle)}字`) +
         (new RegExp(NUM_T).test(d.effectiveTitle) ? "" : "，无数字（非必需）") +
         (d.titleTooLong ? `，超 ${TITLE_MAX} 字硬上限` : ""),
     ),
@@ -208,6 +211,6 @@ export function buildQaReport(d: BuildQaReportInput): QaReport {
     hints,
     verdict,
     title: d.effectiveTitle,
-    title_len: d.effectiveTitle.length,
+    title_len: countTitleLength(d.effectiveTitle),
   };
 }

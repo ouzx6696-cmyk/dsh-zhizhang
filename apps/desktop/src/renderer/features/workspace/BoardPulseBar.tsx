@@ -12,6 +12,13 @@ import { notifyError } from "../../format";
 import { desktop } from "../../state/desktop";
 import { TextField } from "./TextField";
 
+const SKILL_SLASH_COMMAND: Record<string, string> = {
+  "takeover-book": "takeover",
+  "extract-ledger": "ledger",
+  "book-health": "health",
+  "write-chapter": "write",
+};
+
 /** 大纲看板顶部：发布进度/存稿续航胶囊 + 非侵入式生命周期脉搏提示条 + 发布设置弹窗。 */
 export function BoardPulseBar({
   workPath,
@@ -136,7 +143,7 @@ export function BoardPulseBar({
               onClick={() =>
                 onTriggerSkill(
                   topReminder.suggestedSkill,
-                  `/${topReminder.suggestedSkill} ${topReminder.detail}`,
+                  `/${SKILL_SLASH_COMMAND[topReminder.suggestedSkill] ?? topReminder.suggestedSkill} ${topReminder.detail}`,
                 )
               }
             >

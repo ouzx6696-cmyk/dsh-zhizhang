@@ -103,7 +103,9 @@ export function createConversationStore(
 
   const save = async (conversation: ConversationFile): Promise<void> => {
     const filePath = fileOf(conversation.target, conversation.id);
-    await atomicWrite(filePath, JSON.stringify(conversation, null, 2));
+    const { parseWarnings: _ignoredWarnings, ...persistable } = conversation;
+    await atomicWrite(filePath, JSON.stringify(persistable, null, 2));
+    delete conversation.parseWarnings;
     const st = await fs.stat(filePath).catch(() => undefined);
     if (st) {
       try {

@@ -1,5 +1,5 @@
 export * from "./types.js";
-export { createBibleStore } from "./store.js";
+export { createBibleStore, type DecideManyResult, type DecideOptions } from "./store.js";
 export { BibleHotStateSchema, BibleOpSchema } from "./schemas.js";
 export {
   assessHotStateHealth,

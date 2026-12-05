@@ -1,4 +1,5 @@
 import { AppError } from "@zhizhang/core/errors";
+import { countTitleLength } from "../rules/text-length.js";
 import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import { HUMAN_MARKERS, PARTICLE_RE } from "../rules/constants.js";
 import { extractClaimCandidates, type ClaimCandidate } from "./claims.js";
@@ -33,7 +34,7 @@ export function validateTitleMatrix(
   const valid: Array<{ text: string; motif: string }> = [];
   const dropped: string[] = [];
   for (const item of candidates) {
-    if (item.text.length <= titleMax) valid.push(item);
+    if (countTitleLength(item.text) <= titleMax) valid.push(item);
     else dropped.push(`${item.text}（超出 ${titleMax} 字）`);
   }
   const motifs = new Set(valid.map((v) => v.motif));

@@ -91,7 +91,11 @@ export function useFanqie(workPath?: string) {
   }, [chapterBodyKey, activeWork, state.chapterId]);
 
   const saveChapter = useCallback(
-    async (body: string, base: string, opts?: { title?: string; stayEditing?: boolean }) => {
+    async (
+      body: string,
+      base: string,
+      opts?: { title?: string; stayEditing?: boolean; allowEmpty?: boolean },
+    ) => {
       const current = stateRef.current;
       const work = workPath ?? current.work;
       if (!work || !current.chapterId) return;
@@ -103,6 +107,7 @@ export function useFanqie(workPath?: string) {
           base,
           body,
           ...(opts?.title ? { title: opts.title } : {}),
+          ...(opts?.allowEmpty ? { allowEmpty: true } : {}),
         });
         dispatch({
           type: "chapterSaved",
@@ -120,11 +125,18 @@ export function useFanqie(workPath?: string) {
 
   const finalizeChapter = useCallback(
     async (chapterId: string) => {
-      const work = workPath ?? stateRef.current.work;
+      const current = stateRef.current;
+      const work = workPath ?? current.work;
       if (!work) return;
+      const base =
+        (current.chapterId === chapterId && current.chapter.status === "ready"
+          ? current.chapter.revision
+          : "") ||
+        current.rowSnapshot.byId[chapterId]?.revision ||
+        "";
       dispatch({ type: "busy", action: "finalize" });
       try {
-        await fanqie.finalizeChapter({ work, chapter: chapterId });
+        await fanqie.finalizeChapter({ work, chapter: chapterId, base });
         dispatch({ type: "closeDialog" });
         await refresh();
       } finally {

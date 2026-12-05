@@ -1,9 +1,7 @@
 /**
  * Lead Agent 单轮执行器（V4.0 KV-Cache 优先内核）：
- *  - MAX_TOOL_ROUNDS = 24；
- *  - 收尾轮严禁清空 tools（始终传同一份字典序 ToolSpec[]，改在尾部追加文本指令），且若模型违规返回 toolCall 则绝不落盘 raw；
- *  - 无论本轮是否调用工具，均检查并消费作者的 mid-stream steeringQueue（实时纠偏）；
- *  - 统一汇总主控与专家子代理的 Token/缓存/费用，实时推送 cache_stats / skill_loaded / subagent / artifact_staged。
+ *  - MAX_TOOL_ROUNDS = 24（含重复工具调用早期熔断），收尾轮严禁清空 tools；
+ *  - 支持 mid-stream steeringQueue 实时纠偏并统一推送遥测/子代理/暂存事件。
  */
 import {
   addAgentUsage,
@@ -26,7 +24,7 @@ import { activeMessages, appendMessage, type ConversationStore } from "./history
 import { contextTokens, toChatMessages } from "./projection.js";
 import { resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
 import type { SubagentRunner } from "./subagent-runner.js";
-import { executeToolBatch, toolSpecs } from "./tools.js";
+import { advanceLoopGuard, executeToolBatch, toAssistantRecord, toolSpecs } from "./tools.js";
 import type { AssistantPort, AssistantTurnAnswer, ConversationFile } from "./types.js";
 import { createUniversalTools } from "./universal-tools.js";
 
@@ -144,7 +142,6 @@ async function invokeRound(
         host.emit(state, { type: "stream_reset" });
       },
     });
-
   try {
     return await callOnce();
   } catch (err) {
@@ -159,9 +156,7 @@ async function invokeRound(
         tools: specs,
         model: binding.model,
       });
-      if (res.tokensAfter < res.tokensBefore) {
-        return await callOnce();
-      }
+      if (res.tokensAfter < res.tokensBefore) return await callOnce();
     }
     throw err;
   }
@@ -286,20 +281,14 @@ export async function runSessionTurn(
     await maybeCompact();
 
     let completedNormally = false;
+    let loopBroken = false;
+    let loopGuard = { fingerprint: "", repeats: 0 };
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       if (round > 0) await maybeCompact();
       const answer = await invokeRound(host, state, binding, system, specs, signal);
       recordAnswerUsage(answer, binding);
-      appendMessage(conv, {
-        role: "assistant",
-        id: host.nextId("a"),
-        text: answer.text,
-        ...(answer.thinking ? { thinking: answer.thinking } : {}),
-        toolCalls: answer.toolCalls,
-        at: deps.clock.now(),
-        origin: { connection: binding.connection, model: binding.model },
-        ...(answer.raw !== undefined ? { raw: answer.raw } : {}),
-      });
+      const origin = { connection: binding.connection, model: binding.model };
+      appendMessage(conv, toAssistantRecord(host.nextId("a"), answer, deps.clock.now(), origin));
       state.stream = "";
       state.thinkingStream = "";
       if (answer.toolCalls.length === 0) {
@@ -312,6 +301,7 @@ export async function runSessionTurn(
         completedNormally = true;
         break;
       }
+      const roundErrors: boolean[] = [];
       await executeToolBatch(tools, answer.toolCalls, ctx, {
         onBatchStart(names) {
           task.current = names.join(" / ");
@@ -319,49 +309,58 @@ export async function runSessionTurn(
         },
         onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
         onToolEnd(call, outcome) {
-          const { name } = call;
-          const { text, isError } = outcome;
+          roundErrors.push(outcome.isError);
           appendMessage(conv, {
             role: "tool",
             id: host.nextId("r"),
             callId: call.id,
-            name,
-            text,
-            isError,
+            name: call.name,
+            text: outcome.text,
+            isError: outcome.isError,
             at: deps.clock.now(),
           });
-          if (!isError) task.completed.push(name);
-          host.emit(state, { type: "tool", name, phase: "end", isError });
+          if (!outcome.isError) task.completed.push(call.name);
+          host.emit(state, {
+            type: "tool",
+            name: call.name,
+            phase: "end",
+            isError: outcome.isError,
+          });
         },
       });
       task.current = "";
-      drainSteering();
+      const steered = drainSteering();
       conv.updated = deps.clock.iso();
       await deps.store.save(conv);
       signal.throwIfAborted();
+      if (steered) {
+        loopGuard = { fingerprint: "", repeats: 0 };
+      } else {
+        const nextGuard = advanceLoopGuard(loopGuard, answer.toolCalls, roundErrors);
+        loopGuard = nextGuard;
+        if (nextGuard.tripped) {
+          loopBroken = true;
+          break;
+        }
+      }
     }
 
     if (!completedNormally && !signal.aborted) {
       appendMessage(conv, {
         role: "user",
         id: host.nextId("u"),
-        text: "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
+        text: loopBroken
+          ? "检测到连续重复调用同一工具未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
+          : "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
         at: deps.clock.now(),
       });
       const finalAnswer = await invokeRound(host, state, binding, system, specs, signal);
       recordAnswerUsage(finalAnswer, binding);
-      appendMessage(conv, {
-        role: "assistant",
-        id: host.nextId("a"),
-        text: finalAnswer.text,
-        ...(finalAnswer.thinking ? { thinking: finalAnswer.thinking } : {}),
-        toolCalls: [],
-        at: deps.clock.now(),
-        origin: { connection: binding.connection, model: binding.model },
-        ...(finalAnswer.raw !== undefined && finalAnswer.toolCalls.length === 0
-          ? { raw: finalAnswer.raw }
-          : {}),
-      });
+      const origin = { connection: binding.connection, model: binding.model };
+      appendMessage(
+        conv,
+        toAssistantRecord(host.nextId("a"), finalAnswer, deps.clock.now(), origin, false),
+      );
     }
 
     task.endedAt = deps.clock.now();

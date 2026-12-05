@@ -70,13 +70,23 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
+async function canonicalPath(target: string): Promise<string> {
+  const rawResolved = path.resolve(target);
+  return fs.realpath(rawResolved).catch(async () => {
+    const parentReal = await fs
+      .realpath(path.dirname(rawResolved))
+      .catch(() => path.dirname(rawResolved));
+    return path.join(parentReal, path.basename(rawResolved));
+  });
+}
+
 export async function withWriteLock<T>(
   resource: ResourceKey,
   clock: Clock,
   fn: () => Promise<T>,
   waitMs = 10_000,
 ): Promise<T> {
-  const resolved = path.resolve(resource.path);
+  const resolved = await canonicalPath(resource.path);
   const held = activeLocks.getStore() ?? new Map<string, HeldLockToken>();
   const key = normalizeLockKey(resource.kind, resolved);
   if (held.get(key)?.active) return fn();
@@ -175,10 +185,11 @@ export async function inspectStaleLocks(
   const host = os.hostname();
   const graceMs = opts?.orphanGraceMs ?? DEFAULT_ORPHAN_GRACE_MS;
   const nowMs = opts?.clock?.now() ?? Date.now();
-  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  const canonicalRoot = await canonicalPath(root);
+  const entries = await fs.readdir(canonicalRoot, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(LOCK_DIR_NAME)) continue;
-    const lockDir = path.join(root, entry.name);
+    const lockDir = path.join(canonicalRoot, entry.name);
     const raw = await fs.readFile(ownerFileLabel(lockDir), "utf8").catch(() => undefined);
     if (!raw) {
       const orphan = await inspectOrphanLock(lockDir, host, graceMs, nowMs);
@@ -274,11 +285,12 @@ export async function clearStaleLock(
   const host = os.hostname();
   const raw = await fs.readFile(ownerFileLabel(resolved), "utf8").catch(() => undefined);
 
+  const canonicalResolved = await canonicalPath(resolved);
   if (
     lock.orphan &&
     lock.host === host &&
     lock.pid === process.pid &&
-    !activeLockDirs.has(normalizePathKey(resolved))
+    !activeLockDirs.has(normalizePathKey(canonicalResolved))
   ) {
     if (raw) {
       try {

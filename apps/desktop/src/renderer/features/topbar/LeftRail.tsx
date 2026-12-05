@@ -8,9 +8,7 @@ import {
   Newspaper,
   Search,
   Settings as SettingsIcon,
-  Sparkles,
   Sun,
-  Table2,
 } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, IconButton, Menu } from "@zhizhang/ui/primitives";
@@ -34,7 +32,7 @@ export const RAIL_LIST_SLOT_ID = "zz-rail-list-slot";
 /**
  * 极简纸面 3.0 左栏（240px，安静的目录树与按需检查器入口）：
  * 品牌 → 番茄长篇/今日头条切换 → 搜索（Ctrl K）→ 当前作品封面与进度 →
- * 章节/文章列表挂载区 → 资料与视图（写作 / 设定集 / 大纲看板 / 技能与技法库 / 项目）→ 本地保存状态。
+ * 章节/文章列表挂载区 → 全局入口（返回写作 / 技能与技法库 / 项目；作品内视图已统合至中栏顶条）→ 本地保存状态。
  */
 export function LeftRail() {
   const selected = useDesktop((s) => s.selected);
@@ -96,7 +94,6 @@ export function LeftRail() {
   const chaptersFinal = selected?.finalCount ?? 0;
   const progressPct =
     chaptersTotal > 0 ? Math.min(100, Math.round((chaptersFinal / chaptersTotal) * 100)) : 0;
-  const pendingBible = selected?.pendingBible ?? 0;
 
   return (
     <aside className="zz-rail" data-testid="left-rail" aria-label={C.topbar.views}>
@@ -275,51 +272,19 @@ export function LeftRail() {
         ) : null}
       </div>
 
-      {/* 6. 资料与视图 */}
+      {/* 6. 全局入口（作品内视图已统合至中栏顶条） */}
       <nav className="zz-rail__resources" aria-label={C.rail.resources}>
         <div className="zz-rail__section-head">{C.rail.resources}</div>
-        {selected ? (
-          <>
-            <button
-              type="button"
-              className="zz-rail__nav-link"
-              data-testid="view-writing"
-              aria-current={view === "writing" ? "page" : undefined}
-              onClick={() => navTo("writing")}
-            >
-              <BookOpen size={14} aria-hidden="true" />
-              <span className="zz-rail__nav-text">{C.topbar.viewWriting}</span>
-            </button>
-            {selected.target.mode === "fanqie" ? (
-              <button
-                type="button"
-                className="zz-rail__nav-link"
-                data-testid="view-bible"
-                aria-current={view === "bible" ? "page" : undefined}
-                onClick={() => navTo("bible")}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                <span className="zz-rail__nav-text">{C.topbar.viewBible}</span>
-                {pendingBible > 0 ? (
-                  <span className="zz-rail__badge-warn" data-testid="rail-bible-badge">
-                    {pendingBible}
-                  </span>
-                ) : null}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="zz-rail__nav-link"
-              data-testid="view-board"
-              aria-current={view === "board" ? "page" : undefined}
-              onClick={() => navTo("board")}
-            >
-              <Table2 size={14} aria-hidden="true" />
-              <span className="zz-rail__nav-text">
-                {selected.target.mode === "toutiao" ? C.topbar.viewLedger : C.topbar.viewBoard}
-              </span>
-            </button>
-          </>
+        {selected && !inStudio ? (
+          <button
+            type="button"
+            className="zz-rail__nav-link"
+            data-testid="view-writing"
+            onClick={() => navTo("writing")}
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            <span className="zz-rail__nav-text">{C.topbar.viewWriting}</span>
+          </button>
         ) : null}
         {workspace?.configured ? (
           <button

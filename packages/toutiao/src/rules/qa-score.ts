@@ -28,6 +28,7 @@ import {
   TITLE_MAX,
 } from "./constants.js";
 import { evaluateCompliance } from "./qa-compliance.js";
+import { countTitleLength } from "./text-length.js";
 import { clamp, cnLen, countMatches, countStr, splitSents, titleScore } from "./qa-parse.js";
 import { buildQaReport, type QaItem, type QaReport } from "./qa-report.js";
 
@@ -178,7 +179,7 @@ export function analyzeManuscript(input: {
   const hookLine = paras[0] ? (splitSents(paras[0])[0] ?? "") : "";
   const effectiveTitle = micro ? hookLine : title;
   const hl = titleScore(effectiveTitle, micro, input.names ?? []);
-  const titleTooLong = !micro && title.length > TITLE_MAX;
+  const titleTooLong = !micro && countTitleLength(title) > TITLE_MAX;
 
   // 4. 细节密度
   const digits = countMatches(text, "\\d+(?:\\.\\d+)?");

@@ -9,8 +9,10 @@ import { AppError } from "@zhizhang/core/errors";
 import { normalizePathKey } from "@zhizhang/core/fs";
 import { replayIntents } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
+import { commands as fanqie } from "@zhizhang/fanqie";
 import type {
   PendingIntentView,
+  PendingMergeView,
   RecoverAction,
   StorageHealth,
   WorkspaceStatus,
@@ -41,6 +43,19 @@ async function pendingIntents(status: WorkspaceStatus): Promise<PendingIntentVie
   return out;
 }
 
+async function pendingMerges(status: WorkspaceStatus): Promise<PendingMergeView[]> {
+  if (!status.root) return [];
+  const works = await childDirs(status.roots.fanqie);
+  const lists = await Promise.all(works.map((w) => fanqie.listPendingMerges(w).catch(() => [])));
+  return lists.flat().map((item) => ({
+    workPath: item.workPath,
+    backupDir: item.backupDir,
+    keptChapterId: item.keptChapterId,
+    remainingSteps: item.remainingSteps,
+    createdAt: item.createdAt,
+  }));
+}
+
 export function createStorageHealth(deps: {
   locks: LockService;
   clock: Clock;
@@ -67,6 +82,7 @@ export function createStorageHealth(deps: {
       readonly: status.readonly,
       staleLocks: [...parentLeaseLocks, ...innerLocks],
       pendingIntents: await pendingIntents(status),
+      pendingMerges: await pendingMerges(status),
     };
   }
 
@@ -94,6 +110,20 @@ export function createStorageHealth(deps: {
           { confirmedByAuthor: true, at: deps.clock.iso() },
           allowedRoots,
         );
+      } else if (action.kind === "resume-merge" || action.kind === "rollback-merge") {
+        const hit = (health.pendingMerges ?? []).find(
+          (m) => m.workPath === action.workPath && m.backupDir === action.backupDir,
+        );
+        if (!hit) {
+          throw new AppError("input.not_found", "没有待收尾的合章记录", {
+            backupDir: action.backupDir,
+          });
+        }
+        if (action.kind === "resume-merge") {
+          await fanqie.resumePendingMerge(hit.workPath, hit.backupDir, deps.locks, deps.clock);
+        } else {
+          await fanqie.rollbackPendingMerge(hit.workPath, hit.backupDir, deps.locks);
+        }
       } else {
         if (!health.pendingIntents.some((i) => i.dir === action.dir)) {
           throw new AppError("input.not_found", "没有待恢复的写入意图", { dir: action.dir });

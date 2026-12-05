@@ -7,7 +7,7 @@
  */
 import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
-import { loadSkill, readSkillReference } from "@zhizhang/core/skills";
+import { loadSkill, readSkillReference, renderCompatBridge } from "@zhizhang/core/skills";
 import { defineTool, type SubagentKind, type ToolDefinition } from "@zhizhang/core/tool";
 import type { Mode } from "../shared/views.js";
 import { totalUsageTokens } from "./round.js";
@@ -80,14 +80,33 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
         ...(input.sections ? { sections: input.sections } : {}),
       });
       hooks?.onSkillLoaded?.(loaded.id, loaded.name);
+      const toolMap =
+        mode === "toutiao"
+          ? [
+              "- 读稿/查来源/查台账 → `tt_read`、`tt_search_ledger`",
+              "- 写立项/起稿/修订 → 暂存沙箱 `tt_plan_stage`、`tt_draft_stage`",
+              "- 质检与事实核验 → `tt_quality_gate`",
+              "- 正式改稿建议/入台账/交稿 → `tt_patch_propose`、`tt_propose_mutation`",
+            ]
+          : [
+              "- 读作品/章节/设定/上下文 → `work_read`、`chapter_read`、`bible_query`、`work_search`、`context_build`",
+              "- 写规划/章节起稿 → 暂存沙箱 `plan_stage`、`draft_stage`（勿直接覆盖正式稿）",
+              "- 机械质检/跨章接缝核查 → `quality_gate`",
+              "- 局部改写/正式设定/大纲/定稿 → `patch_propose`、`propose_mutation`（交作者确认）",
+            ];
+      const body =
+        loaded.compat === "adapted"
+          ? `${renderCompatBridge(loaded.name, toolMap, loaded.allowedTools)}\n\n---\n\n${loaded.body}`
+          : loaded.body;
       return {
         skillId: loaded.id,
         name: loaded.name,
         source: loaded.source,
+        compat: loaded.compat,
         references: loaded.references,
         ...(loaded.appliedStyle ? { appliedStyle: loaded.appliedStyle } : {}),
         ...(loaded.omitted.length ? { omitted: loaded.omitted } : {}),
-        content: loaded.body,
+        content: body,
       };
     },
   });

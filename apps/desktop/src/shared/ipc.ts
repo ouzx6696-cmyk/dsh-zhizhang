@@ -51,6 +51,13 @@ export interface ModelCatalogRequest {
   source: "pi" | "endpoint";
 }
 
+export interface RendererDiagnosticReport {
+  source: "boundary" | "unhandledrejection" | "window_error";
+  name?: string;
+  message: string;
+  stack?: string;
+}
+
 export interface IpcMap {
   "workbench.call": { args: [WorkbenchCall]; result: CommandResult<WorkbenchCommand> };
 
@@ -102,6 +109,7 @@ export interface IpcMap {
   "backup.start": { args: []; result: BackupResult | null };
   "backup.cancel": { args: []; result: void };
   "diagnostics.export": { args: []; result: DiagnosticsResult };
+  "diagnostics.report": { args: [RendererDiagnosticReport]; result: void };
   "storage.health": { args: []; result: StorageHealth };
   "storage.recover": { args: [RecoverAction]; result: StorageHealth };
   "updates.check": { args: [UpdateAction]; result: UpdateStatus };
@@ -180,6 +188,7 @@ export interface DesktopApi {
   backup(): Promise<BackupResult | null>;
   cancelBackup(): Promise<void>;
   diagnostics(): Promise<DiagnosticsResult>;
+  reportDiagnostic(entry: RendererDiagnosticReport): Promise<void>;
   storageHealth(): Promise<StorageHealth>;
   recover(action: RecoverAction): Promise<StorageHealth>;
   updates(action?: UpdateAction): Promise<UpdateStatus>;
@@ -249,6 +258,7 @@ export function createDesktopApi(bridge: () => DesktopBridge): DesktopApi {
     backup: () => call("backup.start"),
     cancelBackup: () => call("backup.cancel"),
     diagnostics: () => call("diagnostics.export"),
+    reportDiagnostic: (entry) => call("diagnostics.report", entry),
     storageHealth: () => call("storage.health"),
     recover: (action) => call("storage.recover", action),
     updates: (action = "status") => call("updates.check", action),

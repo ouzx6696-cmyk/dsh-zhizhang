@@ -2,6 +2,7 @@
  * ConfigService + 密钥：settings.json（非机密）与 secrets.bin（系统密钥库加密的 API Key）。
  * 不依赖 electron：密钥加解密由组合根注入（safeStorage），测试可注入假实现。
  */
+import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError, classify, isAppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
@@ -92,9 +93,11 @@ export async function createConfigService(opts: {
         }
         const stored =
           "keys" in data && typeof data.keys === "object" && data.keys !== null ? data.keys : {};
+        const stagedKeys = new Map<string, string>();
         for (const [id, value] of Object.entries(stored)) {
-          if (typeof value === "string") keys.set(id, opts.cipher.decrypt(value));
+          if (typeof value === "string") stagedKeys.set(id, opts.cipher.decrypt(value));
         }
+        for (const [id, value] of stagedKeys) keys.set(id, value);
       } catch (err) {
         secretsIssue = isAppError(err)
           ? issueOf(err)
@@ -104,21 +107,36 @@ export async function createConfigService(opts: {
             };
       }
     }
+  } else {
+    const existingSecrets = await readTextIfExists(secretsFile);
+    if (existingSecrets !== undefined) {
+      secretsIssue = {
+        code: "storage.locked",
+        message: "系统加密暂不可用，已保存的密钥文件未加载",
+      };
+    }
+  }
+
+  function serializeEncryptedSecrets(source: ReadonlyMap<string, string>): string | undefined {
+    if (!opts.cipher.available()) return undefined;
+    const out: Record<string, string> = {};
+    for (const [id, key] of source) out[id] = opts.cipher.encrypt(key);
+    return JSON.stringify({ format: FORMAT_VERSION, keys: out }, null, 2);
+  }
+
+  async function writeSettingsDisk(next: AppSettings): Promise<void> {
+    await atomicWrite(settingsFile, `${JSON.stringify(next, null, 2)}\n`);
   }
 
   async function persistSettings(next: AppSettings): Promise<void> {
-    await atomicWrite(settingsFile, `${JSON.stringify(next, null, 2)}\n`);
+    await writeSettingsDisk(next);
     current = next;
     for (const listener of listeners) listener(next);
   }
 
-  async function persistSecrets(source: ReadonlyMap<string, string> = keys): Promise<void> {
-    if (!opts.cipher.available()) return;
-    const out: Record<string, string> = {};
-    for (const [id, key] of source) out[id] = opts.cipher.encrypt(key);
-    await atomicWrite(secretsFile, JSON.stringify({ format: FORMAT_VERSION, keys: out }, null, 2), {
-      mode: 0o600,
-    });
+  async function writeSecretsDisk(payload: string | undefined): Promise<void> {
+    if (payload === undefined) return;
+    await atomicWrite(secretsFile, payload, { mode: 0o600 });
   }
 
   function assertEditable(): void {
@@ -190,17 +208,48 @@ export async function createConfigService(opts: {
             }
             continue;
           }
-          if (conn.apiKey === "") nextKeys.delete(conn.id);
-          else nextKeys.set(conn.id, conn.apiKey.trim());
+          const trimmedKey = conn.apiKey.trim();
+          if (trimmedKey === "") nextKeys.delete(conn.id);
+          else nextKeys.set(conn.id, trimmedKey);
         }
         for (const id of [...nextKeys.keys()]) {
           if (!connections.some((c) => c.id === id)) nextKeys.delete(id);
         }
-        await persistSecrets(nextKeys);
-        secretsIssue = undefined;
+        // 先在内存预加密，快照旧 secrets.bin，写盘失败时回滚 secrets.bin 且绝不污染内存态
+        const encryptedPayload = serializeEncryptedSecrets(nextKeys);
+        const prevSecretsRaw =
+          encryptedPayload !== undefined || nextKeys.size === 0
+            ? await readTextIfExists(secretsFile)
+            : undefined;
+        let clearedSecretsOnDisk = false;
+        if (encryptedPayload !== undefined) {
+          await writeSecretsDisk(encryptedPayload);
+        } else if (nextKeys.size === 0 && prevSecretsRaw !== undefined) {
+          // 加密不可用但用户已清空全部密钥，需移除磁盘遗留 secrets.bin 防旧密钥复活
+          await fs.rm(secretsFile, { force: true });
+          clearedSecretsOnDisk = true;
+        }
+        try {
+          await writeSettingsDisk(next);
+        } catch (err) {
+          if (encryptedPayload !== undefined || clearedSecretsOnDisk) {
+            if (prevSecretsRaw !== undefined) {
+              await atomicWrite(secretsFile, prevSecretsRaw, { mode: 0o600 }).catch(
+                () => undefined,
+              );
+            } else {
+              await fs.rm(secretsFile, { force: true }).catch(() => undefined);
+            }
+          }
+          throw err;
+        }
+        if (encryptedPayload !== undefined || clearedSecretsOnDisk) {
+          secretsIssue = undefined;
+        }
         keys.clear();
         for (const [id, value] of nextKeys) keys.set(id, value);
-        await persistSettings(next);
+        current = next;
+        for (const listener of listeners) listener(next);
         return publicSettings();
       });
     },
@@ -215,7 +264,13 @@ export async function createConfigService(opts: {
         issue = undefined;
         secretsIssue = undefined;
         keys.clear();
-        await persistSecrets();
+        const emptySecrets = serializeEncryptedSecrets(keys);
+        if (emptySecrets !== undefined) {
+          await writeSecretsDisk(emptySecrets);
+        } else {
+          // 加密不可用期间重置，必须清理磁盘遗留 secrets.bin 防止恢复后旧密钥复活
+          await fs.rm(secretsFile, { force: true }).catch(() => undefined);
+        }
         await persistSettings({ ...DEFAULT_SETTINGS, workspaceRoot: current.workspaceRoot });
         return publicSettings();
       });

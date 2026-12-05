@@ -20,10 +20,24 @@ export function assertRevisionMatch(
   expected: string | undefined,
   actual: string,
   message: string,
-  opts?: { allowEmptyExpected?: boolean; details?: Record<string, unknown> },
+  opts?: {
+    allowEmptyExpected?: boolean;
+    requireExpected?: boolean;
+    details?: Record<string, unknown>;
+  },
 ): void {
-  if (expected === undefined) return;
-  if (!opts?.allowEmptyExpected && expected === "") return;
+  if (opts?.requireExpected) {
+    if (expected === undefined || (!opts.allowEmptyExpected && expected.trim() === "")) {
+      throw new AppError("input.invalid", `${message}（缺少版本基线）`, {
+        expected,
+        actual,
+        ...opts.details,
+      });
+    }
+  } else {
+    if (expected === undefined) return;
+    if (!opts?.allowEmptyExpected && expected === "") return;
+  }
   if (expected !== actual) {
     throw new AppError("storage.conflict", message, {
       expected,

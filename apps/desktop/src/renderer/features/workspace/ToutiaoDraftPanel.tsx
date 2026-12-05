@@ -153,46 +153,35 @@ export function ToutiaoDraftPanel({
   const overflowTransitions = primaryTransition ? transitions.slice(1) : transitions;
   const shownTitle = draft.title || row.title || row.id;
   const words = draft.body.replace(/\s+/g, "").length;
-  const moreItems: MenuItem[] = [
-    ...overflowTransitions.map((to) => ({
-      id: `to-${to}`,
-      label: C.toutiao.moveTo(statusLabel("toutiao", to)),
-      disabled: readonly || busy,
-      onSelect: () => onTransition(to),
-    })),
-    ...(overflowTransitions.length ? [{ id: "sep", label: "", separator: true }] : []),
-    {
-      id: "split-ref",
-      label: (
-        <span className="zz-menu__icon-label" data-testid="toggle-split-ref">
-          <Columns2 size={14} aria-hidden="true" />
-          {splitRefOpen ? C.split.close : C.split.toggle}
-        </span>
-      ),
-      onSelect: () => set({ splitRefOpen: !splitRefOpen }),
-    },
-  ];
+  const moreItems: MenuItem[] = overflowTransitions.map((to) => ({
+    id: `to-${to}`,
+    label: C.toutiao.moveTo(statusLabel("toutiao", to)),
+    disabled: readonly || busy,
+    onSelect: () => onTransition(to),
+  }));
   const actions = (
     <>
-      <div className="wb-bar-more zz-menu-root">
-        <IconButton
-          size="sm"
-          label={C.toutiao.more}
-          aria-haspopup="menu"
-          aria-expanded={moreOpen}
-          data-testid="article-more"
-          icon={<Ellipsis size={16} />}
-          onClick={() => setMoreOpen((v) => !v)}
-        />
-        {moreOpen ? (
-          <Menu
+      {moreItems.length > 0 ? (
+        <div className="wb-bar-more zz-menu-root">
+          <IconButton
+            size="sm"
             label={C.toutiao.more}
-            items={moreItems}
-            className="zz-menu--end"
-            onClose={() => setMoreOpen(false)}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            data-testid="article-more"
+            icon={<Ellipsis size={16} />}
+            onClick={() => setMoreOpen((v) => !v)}
           />
-        ) : null}
-      </div>
+          {moreOpen ? (
+            <Menu
+              label={C.toutiao.more}
+              items={moreItems}
+              className="zz-menu--end"
+              onClose={() => setMoreOpen(false)}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {primaryTransition ? (
         <Button
           size="sm"

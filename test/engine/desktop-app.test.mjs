@@ -47,7 +47,19 @@ async function setupCommands(base) {
   return { base, root, roots, ctx };
 }
 
-const run = (ctx, command, input) => desk.dispatchWorkbenchCommand({ command, input }, ctx);
+const succeededCommands = new Set();
+const erroredCommands = new Set();
+
+const run = async (ctx, command, input) => {
+  try {
+    const result = await desk.dispatchWorkbenchCommand({ command, input }, ctx);
+    succeededCommands.add(command);
+    return result;
+  } catch (err) {
+    erroredCommands.add(command);
+    throw err;
+  }
+};
 
 async function expectCode(promise, code) {
   await assert.rejects(promise, (err) => {
@@ -165,18 +177,122 @@ test("设置解析、局部保存、历史预算键兼容、模型源变更清�
       prompt: "should-drop-text",
     });
     const outFile = path.join(dir, "diag.json");
+    const circular = { self: null };
+    circular.self = circular;
     await diag.export(outFile, {
       apiKey: "sk-must-not-appear",
-      note: "failed at /Users/alice/secret.txt using rk-anothersecret99",
+      passcode: "lan-secret-123",
+      circular,
+      err: new Error(
+        "failed at file:///C:/Users/bob/proj?key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz1234",
+      ),
+      note: [
+        "failed at C:/Users/alice/secret.txt",
+        "UNC \\\\fileserver\\share\\draft.md",
+        "JWT eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF1234567890",
+        "zhipu 1234567890abcdef12345678.AbCdEfGhIjKlMnOp",
+        "ghp_abcdefghijklmnopqrstuvwxyz123456",
+        "Basic dXNlcjpwYXNzMTIzNDU=",
+        "https://alice:topsecret@api.example.com/v1?api_key=my_query_secret",
+        "zhizhang_session=deadbeef12345678",
+        "rk-anothersecret99",
+        '{"x-api-key": "quotedJsonSecret999"}',
+        'api_key="quotedEqSecret888"',
+        "Error at C:\\Users\\John Doe\\Novels\\secret.md with code 500",
+      ].join(" | "),
     });
     const exportedText = await fs.readFile(outFile, "utf8");
-    assert.doesNotMatch(exportedText, /sk-secret12345678/);
-    assert.doesNotMatch(exportedText, /sk-must-not-appear/);
-    assert.doesNotMatch(exportedText, /rk-anothersecret99/);
-    assert.doesNotMatch(exportedText, /abcdef123456/);
-    assert.doesNotMatch(exportedText, /C:\\Users\\bob/);
-    assert.doesNotMatch(exportedText, /\/Users\/alice/);
-    assert.doesNotMatch(exportedText, /should-drop-text/);
+    for (const leaked of [
+      "sk-secret12345678",
+      "sk-must-not-appear",
+      "lan-secret-123",
+      "rk-anothersecret99",
+      "abcdef123456",
+      "C:\\Users\\bob",
+      "C:/Users/alice",
+      "\\\\fileserver\\share",
+      "AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz1234",
+      "eyJhbGciOiJIUzI1NiJ9",
+      "1234567890abcdef12345678.AbCdEfGhIjKlMnOp",
+      "ghp_abcdefghijklmnopqrstuvwxyz123456",
+      "dXNlcjpwYXNzMTIzNDU=",
+      "topsecret",
+      "my_query_secret",
+      "deadbeef12345678",
+      "quotedJsonSecret999",
+      "quotedEqSecret888",
+      "John Doe",
+      "Novels",
+      "secret.md",
+      "should-drop-text",
+    ]) {
+      assert.equal(exportedText.includes(leaked), false, `诊断包泄露了敏感片段：${leaked}`);
+    }
+  });
+
+  // saveModels 设置写盘失败时回滚 secrets.bin 与内存态；加密不可用时 reset 清理遗留 secrets.bin
+  await withTempDir("zz-cfg-atomic-", async (dir) => {
+    const cipher = {
+      available: () => true,
+      encrypt: (v) => `enc:${v}`,
+      decrypt: (v) => v.replace(/^enc:/, ""),
+    };
+    const cfg = await desk.createConfigService({ stateRoot: dir, cipher });
+    await cfg.saveModels({
+      connections: [
+        {
+          id: "c1",
+          label: "旧端",
+          provider: "openai-compatible",
+          api: "openai-completions",
+          baseUrl: "https://old.example.com/v1",
+          contextWindow: 128000,
+          maxTokens: 4096,
+          keyless: false,
+          apiKey: "old-secret-key",
+        },
+      ],
+      roles: { primary: { connection: "c1", model: "m1" } },
+    });
+    assert.equal(cfg.apiKey("c1"), "old-secret-key");
+
+    // 制造 settings.json 写入失败：把 settings.json 替换为同名目录（atomicWrite 重命名必失败）
+    const settingsPath = path.join(dir, "settings.json");
+    await fs.rm(settingsPath, { force: true });
+    await fs.mkdir(settingsPath);
+    await assert.rejects(() =>
+      cfg.saveModels({
+        connections: [
+          {
+            id: "c1",
+            label: "新端",
+            provider: "openai-compatible",
+            api: "openai-completions",
+            baseUrl: "https://new.example.com/v1",
+            contextWindow: 128000,
+            maxTokens: 4096,
+            keyless: false,
+            apiKey: "new-secret-key",
+          },
+        ],
+        roles: { primary: { connection: "c1", model: "m2" } },
+      }),
+    );
+    // 内存密钥与磁盘 secrets.bin 均保持旧密钥，未发生错发/漂移
+    assert.equal(cfg.apiKey("c1"), "old-secret-key");
+    const diskSecrets = await fs.readFile(path.join(dir, "secrets.bin"), "utf8");
+    assert.match(diskSecrets, /enc:old-secret-key/);
+    assert.doesNotMatch(diskSecrets, /new-secret-key/);
+
+    // 清理目录后模拟加密不可用期间 reset()，必须删除磁盘 secrets.bin
+    await fs.rm(settingsPath, { recursive: true, force: true });
+    const unavailableCfg = await desk.createConfigService({
+      stateRoot: dir,
+      cipher: { available: () => false, encrypt: () => "", decrypt: () => "" },
+    });
+    assert.ok(unavailableCfg.issue());
+    await unavailableCfg.reset();
+    await assert.rejects(() => fs.stat(path.join(dir, "secrets.bin")));
   });
 });
 
@@ -246,17 +362,35 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
     assert.match(chapter.body, /攥紧拳头/);
     const same = await run(ctx, "fanqie.snapshot", { work, since: snap.revision });
     assert.equal(same.full, false);
+    const histList = await run(ctx, mark("fanqie.chapter.history"), { work, chapter: "ch-001" });
+    assert.equal(histList.snapshots.length, 1);
+    const histSnap = await run(ctx, "fanqie.chapter.history", {
+      work,
+      chapter: "ch-001",
+      snapshot: histList.snapshots[0].fileName,
+    });
+    assert.match(histSnap.body ?? "", /说道：走吧/);
 
     // requireEditorPass 开启时，drafted 章节不可直接定稿；需先 fanqie.chapter.review(pass)
     await run(ctx, "fanqie.work.settings", { work, requireEditorPass: true });
+    // 缺少 base 版本基线时直接被契约拒绝
     await expectCode(
-      run(ctx, mark("fanqie.chapter.finalize"), { work, chapter: "ch-001" }),
+      run(ctx, "fanqie.chapter.finalize", { work, chapter: "ch-001" }),
+      "input.invalid",
+    );
+    await expectCode(
+      run(ctx, mark("fanqie.chapter.finalize"), {
+        work,
+        chapter: "ch-001",
+        base: chapter.revision,
+      }),
       "gate.denied",
     );
     const reviewed = await run(ctx, mark("fanqie.chapter.review"), {
       work,
       chapter: "ch-001",
       verdict: "pass",
+      base: chapter.revision,
     });
     assert.equal(reviewed.status, "reviewed");
     assert.equal(reviewed.verdict, "pass");
@@ -383,7 +517,7 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
         ids: batchProposed.items.map((item) => item.id),
         decision: "accept",
       }),
-      { applied: 1 },
+      { applied: 1, accepted: batchProposed.items.map((item) => item.id), skipped: [] },
     );
     assert.equal((await run(ctx, "fanqie.bible.get", { work })).entities.length, 1);
     assert.ok(
@@ -498,7 +632,7 @@ test("番茄命令：建书 → 写章 → 候选 → 导出 → 设定集，读
   });
 });
 
-test("头条、技能与拆书库命令分派覆盖全部 50 条 V4.0 契约命令", async () => {
+test("头条、技能与拆书库命令分派覆盖全部 51 条契约命令", async () => {
   await withTempDir("zz-cmd-tt-", async (base) => {
     const { roots, ctx } = await setupCommands(base);
 
@@ -829,14 +963,20 @@ test("头条、技能与拆书库命令分派覆盖全部 50 条 V4.0 契约命�
     const planAfterPromote = await run(ctx, "fanqie.plan.get", { work: createdWork.workPath });
     assert.equal(planAfterPromote.outlines.length, 1);
 
-    // 覆盖契约中全部 50 条 V4.0 命令并拦截未知/非法参数
+    // 覆盖契约中全部 51 条命令并拦截未知/非法参数
     const all = Object.keys(desk.COMMAND_POLICY);
-    assert.equal(all.length, 50);
+    assert.equal(all.length, 51);
     for (const command of all) assert.equal(desk.isWorkbenchCommand(command), true, command);
     assert.deepEqual(
       all.filter((c) => !covered.has(c)),
       [],
     );
+    assert.deepEqual(
+      all.filter((c) => !succeededCommands.has(c)),
+      [],
+      "all 51 workbench commands must succeed at least once",
+    );
+    assert.ok(erroredCommands.size >= 10, "error paths should also be exercised");
     await expectCode(run(ctx, "fanqie.chapter.delete", {}), "input.invalid");
     await expectCode(run(ctx, "fanqie.chapter.get", { work: "x" }), "input.invalid");
   });
@@ -851,15 +991,17 @@ test("V4.0 AppRuntime 端到端：2-Tier 模型路由、协作档位、内置技
       initialWorkspaceRoot: wsRoot,
       backupScriptPath: path.join(ROOT, "scripts", "backup.mjs"),
       host: {
+        kind: "electron",
+        packaged: false,
         platform: process.platform,
         cipher: plainCipher,
-        pickFolder: async () => null,
-        pickTextFile: async () => null,
-        saveFile: async () => null,
+        pickDirectory: async () => null,
+        pickSave: async () => null,
+        openTextFile: async () => null,
+        copyText: () => {},
         openExternal: async () => {},
         openPath: async () => {},
-        revealPath: async () => {},
-        copyText: () => {},
+        runBackup: async () => {},
       },
       builtinSkillsDir: (mode) => path.join(ROOT, "packages", mode, "skills"),
       emit: () => {},

@@ -61,6 +61,8 @@ export const DESKTOP_SETTINGS_COPY = {
     remove: "删除",
     removeConfirm: "删除这条连接？绑定到它的档位会清空。",
     secretsMemory: "系统密钥库不可用：API Key 只在本次运行内保存在内存中。",
+    insecureHttpWarning:
+      "当前非本机接口使用明文 HTTP 协议且携带 API Key，密钥与正文将在网络中明文传输，强烈建议改为 HTTPS。",
   },
   engine: {
     title: "协作偏好与引擎",
@@ -70,6 +72,7 @@ export const DESKTOP_SETTINGS_COPY = {
       flow: "心流流畅（低摩擦自动流转暂存，仍由作者终审）",
     },
     cacheRetention: "上下文缓存保活策略",
+    showTelemetry: "在指挥舱顶栏常驻显示模型与缓存遥测",
     cacheRetentions: {
       long: "长驻 1 小时（推荐，跨章连续写作更省费）",
       short: "短驻 5 分钟（轻量对话）",
@@ -117,6 +120,9 @@ export const DESKTOP_SETTINGS_COPY = {
     clear: "清除",
     pendingIntent: (dir: string) => `待恢复的保存记录：${dir}`,
     replay: "立即恢复",
+    pendingMerge: (kept: string, steps: number) => `未完成的合章收尾（${kept}，剩 ${steps} 步）`,
+    resumeMerge: "继续收尾",
+    rollbackMerge: "从备份回滚",
     recheck: "重新检查",
     backup: "离线备份",
     backupHint: "把写作文件夹完整复制到你选的位置；不含机器本地的状态目录。",

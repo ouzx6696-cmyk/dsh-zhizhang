@@ -80,7 +80,10 @@ const sessionNewOptions: Parser<SessionNewOptions> = obj({
 });
 
 const sessionManageAction: Parser<ConversationManageAction> = (value, at = "$") => {
-  const head = obj({ action: lit("rename", "archive", "delete") }, { strict: false })(value, at);
+  const head = obj(
+    { action: lit("rename", "archive", "delete", "decide_proposal") },
+    { strict: false },
+  )(value, at);
   if (head.action === "rename") {
     return obj({
       action: lit("rename"),
@@ -93,6 +96,14 @@ const sessionManageAction: Parser<ConversationManageAction> = (value, at = "$") 
       action: lit("archive"),
       conversationId: str({ min: 1, max: 80 }),
       archived: bool,
+    })(value, at);
+  }
+  if (head.action === "decide_proposal") {
+    return obj({
+      action: lit("decide_proposal"),
+      conversationId: str({ min: 1, max: 80 }),
+      proposalId: str({ min: 1, max: 160 }),
+      decision: lit("pending", "applied", "dismissed"),
     })(value, at);
   }
   return obj({
@@ -114,9 +125,24 @@ const optionalConversationOpt = obj({ conversationId: opt(str({ min: 1, max: 80 
 const draftConnection = ConnectionInputSchema;
 
 const recoverAction: Parser<RecoverAction> = (value, at = "$") => {
-  const head = obj({ kind: lit("clear-lock", "replay-intents") }, { strict: false })(value, at);
+  const head = obj(
+    { kind: lit("clear-lock", "replay-intents", "resume-merge", "rollback-merge") },
+    { strict: false },
+  )(value, at);
   if (head.kind === "clear-lock")
     return obj({ kind: lit("clear-lock"), lockDir: str({ min: 1 }) })(value, at);
+  if (head.kind === "resume-merge")
+    return obj({
+      kind: lit("resume-merge"),
+      workPath: str({ min: 1 }),
+      backupDir: str({ min: 1 }),
+    })(value, at);
+  if (head.kind === "rollback-merge")
+    return obj({
+      kind: lit("rollback-merge"),
+      workPath: str({ min: 1 }),
+      backupDir: str({ min: 1 }),
+    })(value, at);
   return obj({ kind: lit("replay-intents"), dir: str({ min: 1 }) })(value, at);
 };
 
@@ -235,6 +261,14 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
   "backup.start": none,
   "backup.cancel": none,
   "diagnostics.export": none,
+  "diagnostics.report": one(
+    obj({
+      source: lit("boundary", "unhandledrejection", "window_error"),
+      name: opt(str({ max: 120 })),
+      message: str({ min: 1, max: 1000 }),
+      stack: opt(str({ max: 2000 })),
+    }),
+  ),
   "storage.health": none,
   "storage.recover": one(recoverAction),
   "updates.check": one(lit("status", "check", "download", "install")),

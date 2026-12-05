@@ -74,6 +74,17 @@ function normalizeActsForVolume(volume: BookVolume): NormalizedAct[] {
   const totalChapters = volEnd - volStart + 1;
   const span = Math.max(1, Math.floor(totalChapters / rawActs.length));
 
+  const actSeqRe = new RegExp(`^v${volume.volume}-a(\\d+)$`);
+  const usedIds = new Set<string>();
+  let maxActSeq = 0;
+  for (const act of rawActs) {
+    const id = act.id?.trim();
+    if (!id) continue;
+    usedIds.add(id);
+    const m = actSeqRe.exec(id);
+    if (m) maxActSeq = Math.max(maxActSeq, Number(m[1]));
+  }
+
   return rawActs.map((act, idx) => {
     const defaultStart = Math.min(volEnd, volStart + idx * span);
     const defaultEnd =
@@ -84,8 +95,16 @@ function normalizeActsForVolume(volume: BookVolume): NormalizedAct[] {
       act.endChapter !== undefined && act.endChapter >= startChapter
         ? act.endChapter
         : Math.max(startChapter, defaultEnd);
+    let actId = act.id?.trim() ?? "";
+    if (!actId) {
+      do {
+        maxActSeq += 1;
+        actId = `v${volume.volume}-a${maxActSeq}`;
+      } while (usedIds.has(actId));
+      usedIds.add(actId);
+    }
     return {
-      id: act.id?.trim() || `v${volume.volume}-a${idx + 1}`,
+      id: actId,
       volume: volume.volume,
       index: idx + 1,
       title: act.title,

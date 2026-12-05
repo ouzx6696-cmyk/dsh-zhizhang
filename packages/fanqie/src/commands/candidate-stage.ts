@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
-import { atomicWrite, resolveResourcePath, sha256 } from "@zhizhang/core/fs";
+import { resolveResourcePath, sha256 } from "@zhizhang/core/fs";
+import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { resolveWorkPace } from "../context/pace-resolve.js";
 import { gateDraft } from "../domain/draft-rules.js";
 import type { DerivedFrom, GateReport, ReviewResult } from "../domain/draft-schemas.js";
@@ -64,41 +66,59 @@ export async function stageCandidateDraft(
       { title: cleanTitle, body: normalizedBody },
       { targetWords, baselineWords: input.baselineWords, pace, rhythmIntent },
     );
-    const candidateId =
-      input.candidateId?.trim() ||
-      `cand-${clock.now().toString(36)}-${randomBytes(2).toString("hex")}`;
-    const candDir = resolveResourcePath(workPath, "candidates", input.chapterId);
-    const mdFile = path.join(candDir, `${candidateId}.md`);
-    const metaFile = path.join(candDir, `${candidateId}.meta.json`);
+    const candidateId = input.candidateId?.trim()
+      ? input.candidateId.trim()
+      : `cand-${clock.now().toString(36)}-${randomBytes(2).toString("hex")}`;
+    const mdFile = resolveResourcePath(
+      workPath,
+      "candidates",
+      input.chapterId,
+      `${candidateId}.md`,
+    );
+    const metaFile = resolveResourcePath(
+      workPath,
+      "candidates",
+      input.chapterId,
+      `${candidateId}.meta.json`,
+    );
     const bodyHash = sha256(normalizedBody);
-    await atomicWrite(mdFile, `# ${cleanTitle}\n\n${normalizedBody}\n`);
-    await atomicWrite(
-      metaFile,
-      JSON.stringify(
-        {
-          runId: candidateId,
-          chapterId: input.chapterId,
-          title: cleanTitle,
-          wordCount: gate.wordCount,
-          editorPass: input.review?.verdict === "pass",
-          editorRejections: 0,
-          bodyHash,
-          gate,
-          ...(input.review ? { review: input.review } : {}),
-          ...(input.routeGroup ? { routeGroup: input.routeGroup } : {}),
-          ...(input.routeIndex !== undefined ? { routeIndex: input.routeIndex } : {}),
-          ...(input.routeLabel ? { routeLabel: input.routeLabel } : {}),
-          ...(input.routeSummary ? { routeSummary: input.routeSummary } : {}),
-          ...(input.isPrimary !== undefined ? { isPrimary: input.isPrimary } : {}),
-          ...(input.derivedFrom ? { derivedFrom: input.derivedFrom } : {}),
-          ...(input.sourceConversationId
-            ? { sourceConversationId: input.sourceConversationId }
-            : {}),
-          createdAt: clock.iso(),
-        },
-        null,
-        2,
-      ),
+    const metaJson = JSON.stringify(
+      {
+        runId: candidateId,
+        chapterId: input.chapterId,
+        title: cleanTitle,
+        wordCount: gate.wordCount,
+        editorPass: input.review?.verdict === "pass",
+        editorRejections: 0,
+        bodyHash,
+        gate,
+        ...(input.review ? { review: input.review } : {}),
+        ...(input.routeGroup ? { routeGroup: input.routeGroup } : {}),
+        ...(input.routeIndex !== undefined ? { routeIndex: input.routeIndex } : {}),
+        ...(input.routeLabel ? { routeLabel: input.routeLabel } : {}),
+        ...(input.routeSummary ? { routeSummary: input.routeSummary } : {}),
+        ...(input.isPrimary !== undefined ? { isPrimary: input.isPrimary } : {}),
+        ...(input.derivedFrom ? { derivedFrom: input.derivedFrom } : {}),
+        ...(input.sourceConversationId ? { sourceConversationId: input.sourceConversationId } : {}),
+        createdAt: clock.iso(),
+      },
+      null,
+      2,
+    );
+    const writes = await Promise.all([
+      makeIntentWrite(mdFile, `# ${cleanTitle}\n\n${normalizedBody}\n`),
+      makeIntentWrite(metaFile, metaJson),
+    ]);
+    await commitIntent(
+      path.join(workPath, ".journal"),
+      {
+        format: FORMAT_VERSION,
+        id: `stage-candidate-${input.chapterId}-${candidateId}-${clock.now()}`,
+        writes,
+        meta: { operation: "candidate.stage", chapterId: input.chapterId, candidateId },
+      },
+      lock,
+      { kind: "work", path: workPath },
     );
     return {
       candidateId,

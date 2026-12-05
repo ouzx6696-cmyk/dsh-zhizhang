@@ -30,6 +30,7 @@ import {
 import { alignTwoLevel, classifyHunks, createLearningStore } from "../learning/index.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
+import { findExistingChapterId, saveChapterHistorySnapshot } from "./chapter-history.js";
 
 const CHAPTER_STATUS_SET = new Set<string>(CHAPTER_STATUSES);
 
@@ -94,13 +95,41 @@ export async function saveChapter(
     expectedRevision?: string;
     status?: ChapterStatus;
     outline?: Record<string, string>;
+    createOnly?: boolean;
+    allowEmpty?: boolean;
   },
   lock: LockService = createLockService(systemClock),
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
+    const collision = await findExistingChapterId(workPath, input.chapterId);
+    if (collision && !collision.exact) {
+      throw new AppError(
+        "storage.conflict",
+        `章节编号与已有章节大小写冲突：${collision.existingId}`,
+        { chapterId: input.chapterId, existingId: collision.existingId },
+      );
+    }
+
     const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
     const existingRaw = await readTextIfExists(filePath);
-    const prev = existingRaw ? parseChapterMarkdown(existingRaw) : undefined;
+    const prev = existingRaw !== undefined ? parseChapterMarkdown(existingRaw) : undefined;
+
+    if ((prev || collision) && input.createOnly) {
+      throw new AppError("storage.conflict", "章节已存在，不能按新建写入", {
+        chapterId: input.chapterId,
+      });
+    }
+
+    if (
+      prev &&
+      prev.body.trim().length > 0 &&
+      input.body.trim().length === 0 &&
+      !input.allowEmpty
+    ) {
+      throw new AppError("input.invalid", "拒绝用空正文覆盖已有章节", {
+        chapterId: input.chapterId,
+      });
+    }
 
     if (prev) {
       assertRevisionMatch(
@@ -111,6 +140,9 @@ export async function saveChapter(
     }
 
     const bodyChanged = !prev || prev.body !== input.body;
+    if (prev && prev.body.trim().length > 0 && bodyChanged) {
+      await saveChapterHistorySnapshot(workPath, input.chapterId, prev, systemClock);
+    }
     const nextStatus: ChapterStatus =
       input.status ??
       (prev ? (bodyChanged ? downgradeOnEdit(prev.meta.status) : prev.meta.status) : "drafted");
@@ -158,7 +190,9 @@ export async function reviewChapter(
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const doc = await readChapter(workPath, input.chapterId);
-    assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法标记审读");
+    assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法标记审读", {
+      requireExpected: true,
+    });
 
     const round = (doc.meta.review?.round ?? 0) + 1;
     const updated: ChapterDocument = {
@@ -194,7 +228,9 @@ export async function finalizeChapter(
   return lock.write({ kind: "work", path: workPath }, async () => {
     const workMeta = await readWorkMeta(workPath);
     const doc = await readChapter(workPath, input.chapterId);
-    assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法定稿");
+    assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法定稿", {
+      requireExpected: true,
+    });
 
     assertCanFinalize({
       status: doc.meta.status,

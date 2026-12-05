@@ -1,12 +1,21 @@
-import React, { useState } from "react";
-import { ArrowRight, Check, FileCheck2, RotateCcw, X } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileCheck2,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
+import { useChat } from "../../state/chatStore";
 import { askConfirm } from "../../state/confirm";
-import { switchView } from "../../state/controller";
+import { recordProposalDecision, switchView } from "../../state/controller";
 import { scopeKey, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { applyProposal, readString } from "./proposal-apply";
@@ -15,11 +24,17 @@ type ProposalStatus = "pending" | "applied" | "dismissed";
 
 const STORAGE_KEY = "zz.proposal.decisions.v1";
 const MAX_STORED_DECISIONS = 2000;
-const DESTRUCTIVE_PROPOSALS = new Set<ActionProposal["kind"]>([
+export const DESTRUCTIVE_PROPOSALS = new Set<ActionProposal["kind"]>([
+  "fanqie.chapter",
   "fanqie.chapter.merge",
   "fanqie.chapter.finalize",
   "toutiao.deliver",
 ]);
+
+export function readLegacyProposalStatus(target: Target, id: string): ProposalStatus {
+  const map = readDecisionMap();
+  return map[decisionKey(target, id)] ?? "pending";
+}
 
 function readDecisionMap(): Record<string, ProposalStatus> {
   try {
@@ -43,12 +58,11 @@ function decisionKey(target: Target, id: string): string {
   return `${scopeKey(target)}:${id}`;
 }
 
-function readStatus(target: Target, id: string): ProposalStatus {
-  const map = readDecisionMap();
-  return map[decisionKey(target, id)] ?? "pending";
-}
-
-function writeStatus(target: Target, id: string, status: ProposalStatus): void {
+export function writeLegacyProposalStatus(
+  target: Target,
+  id: string,
+  status: ProposalStatus,
+): void {
   try {
     const map = readDecisionMap();
     const key = decisionKey(target, id);
@@ -65,11 +79,38 @@ function writeStatus(target: Target, id: string, status: ProposalStatus): void {
   }
 }
 
+const MAX_PAYLOAD_STRING = 400;
+
+function formatPayloadPreview(payload: Record<string, unknown>): string {
+  return JSON.stringify(
+    payload,
+    (_key, value: unknown) => {
+      if (typeof value === "string" && value.length > MAX_PAYLOAD_STRING) {
+        return C.proposal.payloadTruncated(value.slice(0, MAX_PAYLOAD_STRING), value.length);
+      }
+      return value;
+    },
+    2,
+  );
+}
+
 /** 对话内联提案确认卡：支持全 13 类结构化落盘提案，作者一键确认写入或取消并持久记录决定。 */
 export function ProposalCard({ target, proposal }: { target: Target; proposal: ActionProposal }) {
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
-  const [status, setStatus] = useState<ProposalStatus>(() => readStatus(target, proposal.id));
+  const sessionDecision = useChat((c): ProposalStatus | undefined =>
+    Object.hasOwn(c.proposalDecisions, proposal.id) ? c.proposalDecisions[proposal.id] : undefined,
+  );
+  const [legacyStatus, setLegacyStatus] = useState<ProposalStatus>(() =>
+    readLegacyProposalStatus(target, proposal.id),
+  );
+  const status: ProposalStatus = sessionDecision ?? legacyStatus;
   const [busy, setBusy] = useState(false);
+  const [showPayload, setShowPayload] = useState(false);
+  const [jumpPending, setJumpPending] = useState(false);
+  const payloadPreview = useMemo(
+    () => (showPayload ? formatPayloadPreview(proposal.payload) : ""),
+    [showPayload, proposal.payload],
+  );
 
   const onConfirm = async () => {
     if (DESTRUCTIVE_PROPOSALS.has(proposal.kind)) {
@@ -82,10 +123,15 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
     }
     setBusy(true);
     try {
-      await applyProposal(target, proposal);
-      writeStatus(target, proposal.id, "applied");
-      setStatus("applied");
-      notify({ tone: "success", text: C.proposal.appliedToast });
+      const outcome = await applyProposal(target, proposal);
+      writeLegacyProposalStatus(target, proposal.id, "applied");
+      setLegacyStatus("applied");
+      void recordProposalDecision(proposal.id, "applied");
+      if (outcome?.jumpBiblePending) setJumpPending(true);
+      notify({
+        tone: outcome?.toastTone ?? "success",
+        text: outcome?.toast ?? C.proposal.appliedToast,
+      });
     } catch (error) {
       notifyError(error);
     } finally {
@@ -94,18 +140,20 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
   };
 
   const onDismiss = () => {
-    writeStatus(target, proposal.id, "dismissed");
-    setStatus("dismissed");
+    writeLegacyProposalStatus(target, proposal.id, "dismissed");
+    setLegacyStatus("dismissed");
+    void recordProposalDecision(proposal.id, "dismissed");
   };
 
   const onReopen = () => {
-    writeStatus(target, proposal.id, "pending");
-    setStatus("pending");
+    writeLegacyProposalStatus(target, proposal.id, "pending");
+    setLegacyStatus("pending");
+    void recordProposalDecision(proposal.id, "pending");
   };
 
   const openAfterApply = () => {
     if (proposal.kind === "fanqie.bible") {
-      run(() => switchView("bible"));
+      run(() => switchView("bible", jumpPending ? { jumpBibleTab: "pending" } : undefined));
     } else if (
       proposal.kind === "fanqie.outline" ||
       proposal.kind === "fanqie.plan.promote" ||
@@ -134,7 +182,9 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
 
   const viewLinkLabel =
     proposal.kind === "fanqie.bible"
-      ? C.proposal.openBible
+      ? jumpPending
+        ? C.proposal.openBiblePending
+        : C.proposal.openBible
       : proposal.kind === "fanqie.outline" ||
           proposal.kind === "fanqie.plan.promote" ||
           proposal.kind === "fanqie.chapter.merge" ||
@@ -183,6 +233,27 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
           ))}
         </dl>
       ) : null}
+      <div className="zz-proposal-card__payload">
+        <button
+          type="button"
+          className="zz-proposal-card__payload-toggle"
+          data-testid="proposal-payload-toggle"
+          aria-expanded={showPayload}
+          onClick={() => setShowPayload((prev) => !prev)}
+        >
+          {showPayload ? (
+            <ChevronDown size={12} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={12} aria-hidden="true" />
+          )}
+          {showPayload ? C.proposal.hideRawPayload : C.proposal.showRawPayload}
+        </button>
+        {showPayload ? (
+          <pre className="zz-proposal-card__payload-pre" data-testid="proposal-payload-preview">
+            {payloadPreview}
+          </pre>
+        ) : null}
+      </div>
       <footer className="zz-proposal-card__actions">
         {status === "pending" ? (
           <>

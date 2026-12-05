@@ -1,114 +1,16 @@
-import React, { useEffect, useState } from "react";
-import { BookOpen, Layers, X } from "lucide-react";
+import React, { useState } from "react";
+import { Layers, X } from "lucide-react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, IconButton, Skeleton } from "@zhizhang/ui/primitives";
+import { Button, IconButton } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
-import type { Bible } from "@zhizhang/fanqie/bible";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import { switchView } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
+import { desktopStore } from "../../state/store";
 import { notifyError, run } from "../../format";
 
 const C = DESKTOP_COPY;
-
-export function FanqieSplitReference({ work }: { work: string }) {
-  const revision = useDesktop((s) => s.revisions.bible);
-  const [bible, setBible] = useState<Bible | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    setFailed(false);
-    desktop
-      .workbench("fanqie.bible.get", { work })
-      .then((value) => {
-        if (alive) setBible(value);
-      })
-      .catch(() => {
-        if (alive) setFailed(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [work, revision]);
-
-  const openThreads = bible ? bible.threads.filter((t) => t.status === "open") : [];
-  return (
-    <aside
-      className="zz-split-ref"
-      data-testid="split-reference-fanqie"
-      aria-label={C.split.fanqieTitle}
-    >
-      <header className="zz-split-ref__head">
-        <h3>{C.split.fanqieTitle}</h3>
-        <div className="zz-split-ref__links">
-          <Button size="sm" variant="ghost" onClick={() => run(() => switchView("bible"))}>
-            <BookOpen size={13} aria-hidden="true" />
-            {C.split.openBibleCenter}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
-            <Layers size={13} aria-hidden="true" />
-            {C.split.openWarehouse}
-          </Button>
-          <IconButton
-            size="xs"
-            variant="ghost"
-            label={COPY.close}
-            icon={<X size={14} />}
-            onClick={() => desktopStore.set({ splitRefOpen: false })}
-          />
-        </div>
-      </header>
-      <div className="zz-split-ref__body">
-        {failed ? (
-          <p className="zz-muted">{C.bibleCenter.loadFailed}</p>
-        ) : !bible ? (
-          <Skeleton lines={6} />
-        ) : (
-          <>
-            <section className="zz-split-ref__section">
-              <h4>{C.split.entitiesTitle}</h4>
-              {bible.entities.length ? (
-                <ul className="zz-ref-list">
-                  {bible.entities.slice(0, 12).map((entity) => (
-                    <li key={entity.id} className="zz-ref-item">
-                      <strong>{entity.name}</strong>
-                      <span>{entity.summary}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="zz-muted">{C.bibleCenter.emptyEntities}</p>
-              )}
-            </section>
-            <section className="zz-split-ref__section">
-              <h4>{C.split.threadsTitle}</h4>
-              {openThreads.length ? (
-                <ul className="zz-ref-list">
-                  {openThreads.slice(0, 10).map((thread) => (
-                    <li key={thread.id} className="zz-ref-item">
-                      <strong>{thread.title}</strong>
-                      <span>
-                        {C.bibleCenter.threadOpenedAt(thread.opened)}
-                        {thread.plannedPayoff
-                          ? ` · ${C.bibleCenter.threadPlanned(thread.plannedPayoff)}`
-                          : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="zz-muted">{C.bibleCenter.emptyThreads}</p>
-              )}
-            </section>
-          </>
-        )}
-      </div>
-    </aside>
-  );
-}
 
 export function ToutiaoSplitReference({
   articleDir,

@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fakeModel } from "./fake-model.mjs";
+import { assertNoDuplicateTestIds } from "./invariants.mjs";
 
 /**
  * V4.0 桌面端核心旅程（串行共享一个应用实例，状态逐步累积）：
@@ -97,6 +98,8 @@ test.afterAll(async () => {
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus && page) {
     await info.attach("desktop", { body: await page.screenshot(), contentType: "image/png" });
+  } else if (page && !page.isClosed()) {
+    await assertNoDuplicateTestIds(page);
   }
   expect(pageErrors.splice(0)).toEqual([]);
 });
@@ -247,10 +250,21 @@ test("(e) 头条：新建文章、编辑草稿、状态流转", async () => {
   await expect(tid("article-status")).not.toHaveText(before);
 });
 
-test("(f) 无障碍检查：主工作区无 critical/serious 违规", async () => {
+test("(f) 无障碍检查：主工作区与设置弹窗无 critical/serious 违规", async () => {
   const results = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
   const severe = results.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious",
   );
   expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+
+  await tid("model-status").click();
+  await expect(tid("settings-dialog")).toBeVisible();
+  await expect(tid("settings-dialog")).toHaveCSS("opacity", "1");
+  const dialogResults = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
+  const dialogSevere = dialogResults.violations.filter(
+    (v) => v.impact === "critical" || v.impact === "serious",
+  );
+  expect(dialogSevere, JSON.stringify(dialogSevere, null, 2)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(tid("settings-dialog")).toHaveCount(0);
 });

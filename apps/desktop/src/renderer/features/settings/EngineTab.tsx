@@ -7,6 +7,7 @@ import type {
   ContextSettings,
   EngineSettings,
   PublicSettings,
+  WriterSettings,
 } from "../../../shared/settings";
 import { saveSettings } from "../../state/controller";
 import { notifyError } from "../../format";
@@ -20,18 +21,22 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
   const [engine, setEngine] = useState<EngineSettings>(settings.engine);
   const [context, setContext] = useState<ContextSettings>(settings.context);
   const [preferences, setPreferences] = useState(settings.assistant.preferences);
+  const [writer, setWriter] = useState<WriterSettings>(
+    settings.writer ?? { forbiddenWords: [], showTelemetry: false },
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setEngine(settings.engine);
     setContext(settings.context);
     setPreferences(settings.assistant.preferences);
+    setWriter(settings.writer ?? { forbiddenWords: [], showTelemetry: false });
   }, [settings]);
 
   const save = async () => {
     setBusy(true);
     try {
-      await saveSettings({ engine, context, assistant: { preferences } });
+      await saveSettings({ engine, context, assistant: { preferences }, writer });
       notify({ tone: "success", text: C.settings.saved });
     } catch (error) {
       notifyError(error);
@@ -99,6 +104,12 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
             }
           />
         </div>
+        <Toggle
+          label={C.engine.showTelemetry}
+          checked={Boolean(writer.showTelemetry)}
+          testId="engine-show-telemetry"
+          onChange={(showTelemetry) => setWriter({ ...writer, showTelemetry })}
+        />
       </Section>
       <Section title={C.engine.assistant}>
         <Toggle

@@ -5,14 +5,28 @@ import { sha256 } from "../fs/hash.js";
 import { readTextIfExists } from "../fs/read.js";
 import { normalizePathKey, resolveInsideAsync } from "../fs/sandbox.js";
 import type { SubagentKind } from "../tool/roles.js";
+import {
+  detectSkillCompatibility,
+  scanSkillReferences,
+  type SkillCompatMode,
+  type SkillDiagnostic,
+  type SkillSource,
+} from "./compat.js";
 import { parseSkillDocument } from "./frontmatter.js";
 import { extractMarkdownSections, truncateAtBoundary } from "./markdown.js";
+import { loadStylePack } from "./style-packs.js";
 
 export interface SkillRoots {
   /** 当前模式内置技能包目录，例如 packages/<mode>/skills */
   builtinDir: string;
   /** 用户自定义技能目录，例如 ~/.zhizhang/skills（支持扁平放置与按 mode 分目录） */
   userDir?: string;
+  /** 工作区随书技能目录，例如 <workspace>/.zhizhang/skills */
+  workspaceDir?: string;
+  /** 用户挂载的外部只读技能目录列表 */
+  extraDirs?: readonly string[];
+  /** 已停用的技能 ID 集合（热插拔屏蔽） */
+  disabledIds?: ReadonlySet<string>;
 }
 
 export interface SkillSummary {
@@ -25,7 +39,10 @@ export interface SkillSummary {
   defaultSubagent?: SubagentKind;
   styleOverlay: boolean;
   references: string[];
-  source: "builtin" | "user";
+  source: SkillSource;
+  enabled: boolean;
+  compat: SkillCompatMode;
+  allowedTools?: string[];
   dir: string;
 }
 
@@ -36,16 +53,6 @@ export interface LoadedSkill extends SkillSummary {
   omitted: string[];
 }
 
-export interface StylePackSummary {
-  id: string;
-  name: string;
-  description: string;
-  mode: string;
-  source: "builtin" | "user";
-  body: string;
-  hash: string;
-}
-
 interface CacheEntry<T> {
   sig: string;
   value: T;
@@ -53,28 +60,16 @@ interface CacheEntry<T> {
 
 const MAX_SKILL_CACHE = 64;
 const skillBodyCache = new Map<string, CacheEntry<{ body: string; hash: string }>>();
-const skillListCache = new Map<string, CacheEntry<SkillSummary[]>>();
+const skillListCache = new Map<
+  string,
+  CacheEntry<{ skills: SkillSummary[]; diagnostics: SkillDiagnostic[] }>
+>();
 
 const cmpAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function invalidateSkillCache(): void {
   skillBodyCache.clear();
   skillListCache.clear();
-}
-
-async function scanRefsRecursive(refsDir: string, prefix = ""): Promise<string[]> {
-  const entries = await fs.readdir(refsDir, { withFileTypes: true }).catch(() => []);
-  const out: string[] = [];
-  for (const entry of [...entries].sort((a, b) => cmpAscii(a.name, b.name))) {
-    if (entry.name.startsWith(".")) continue;
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      out.push(...(await scanRefsRecursive(path.join(refsDir, entry.name), rel)));
-    } else if (entry.isFile() && entry.name.endsWith(".md")) {
-      out.push(rel);
-    }
-  }
-  return out;
 }
 
 async function dirSignature(rootDir: string): Promise<string> {
@@ -84,10 +79,20 @@ async function dirSignature(rootDir: string): Promise<string> {
   const parts = [`root:${st.mtimeMs}`];
   for (const e of [...entries].sort((a, b) => cmpAscii(a.name, b.name))) {
     if (!e.isDirectory() || e.name.startsWith(".") || e.name === "styles") continue;
-    const skillSt = await fs.stat(path.join(rootDir, e.name, "SKILL.md")).catch(() => undefined);
-    const refsSt = await fs.stat(path.join(rootDir, e.name, "references")).catch(() => undefined);
+    const skillDir = path.join(rootDir, e.name);
+    const [dirSt, skillSt, subEntries] = await Promise.all([
+      fs.stat(skillDir).catch(() => undefined),
+      fs.stat(path.join(skillDir, "SKILL.md")).catch(() => undefined),
+      fs.readdir(skillDir, { withFileTypes: true }).catch(() => []),
+    ]);
+    const subParts: string[] = [];
+    for (const sub of [...subEntries].sort((a, b) => cmpAscii(a.name, b.name))) {
+      if (!sub.isDirectory() || sub.name.startsWith(".")) continue;
+      const subSt = await fs.stat(path.join(skillDir, sub.name)).catch(() => undefined);
+      subParts.push(`${sub.name}=${subSt?.mtimeMs ?? -1}`);
+    }
     parts.push(
-      `${e.name}:${skillSt?.mtimeMs ?? -1}:${skillSt?.size ?? -1}:${refsSt?.mtimeMs ?? -1}`,
+      `${e.name}:${dirSt?.mtimeMs ?? -1}:${skillSt?.mtimeMs ?? -1}:${skillSt?.size ?? -1}:${subParts.join(",")}`,
     );
   }
   return parts.join("|");
@@ -105,8 +110,9 @@ function rememberCache(key: string, sig: string, value: { body: string; hash: st
 async function scanSkillRoot(
   rootDir: string,
   mode: string,
-  source: "builtin" | "user",
+  source: SkillSource,
   allowAnyMode: boolean,
+  diagnostics: SkillDiagnostic[],
 ): Promise<SkillSummary[]> {
   const entries = await fs.readdir(rootDir, { withFileTypes: true }).catch(() => []);
   const out: SkillSummary[] = [];
@@ -117,109 +123,92 @@ async function scanSkillRoot(
     const raw = await readTextIfExists(skillFile);
     if (raw === undefined) continue;
     try {
-      const parsed = parseSkillDocument(raw, entry.name, allowAnyMode ? "any" : mode, skillFile);
+      const parsed = parseSkillDocument(raw, entry.name, allowAnyMode ? "any" : mode, skillFile, {
+        tolerateMissingFrontmatter: source !== "builtin",
+      });
       if (parsed.meta.mode !== "any" && parsed.meta.mode !== mode) continue;
-      const refsDir = path.join(skillDir, "references");
-      const diskRefs = (await scanRefsRecursive(refsDir)).sort(cmpAscii);
-      const refs = parsed.meta.references.length > 0 ? parsed.meta.references : diskRefs;
+      const refs = await scanSkillReferences(skillDir, parsed.body, parsed.meta.references);
       out.push({
         ...parsed.meta,
         references: refs,
         source,
+        enabled: true,
+        compat: detectSkillCompatibility(source, parsed.body),
         dir: skillDir,
       });
-    } catch {
-      // 跳过单个格式损坏的自定义技能，不阻断整个工作区加载
+    } catch (err) {
+      diagnostics.push({
+        dir: skillDir,
+        file: skillFile,
+        source,
+        reason: err instanceof Error ? err.message : String(err),
+      });
     }
   }
   return out;
 }
 
 /**
- * 列出当前模式可用的全部 Skill（Level 1 轻量索引）：
- * 扫描顺序：内置 skills/ → 用户根目录 ~/.zhizhang/skills/（兼容社区 SKILL.md）→ 用户模式目录 ~/.zhizhang/skills/<mode>/。
- * 同 id 时用户技能覆盖内置技能；最终严格按 UTF-16 码点字典序输出以保证 Tier 0 前缀跨平台稳定。
+ * 列出当前模式可用的全部 Skill 及解析诊断（支持多根发现与热插拔启停）。
+ * 扫描优先级：内置 → 外部挂载 → 工作区 → 用户目录（同 id 后者覆盖前者）。
  */
-export async function listSkills(mode: string, roots: SkillRoots): Promise<SkillSummary[]> {
-  const userModeDir = roots.userDir ? path.join(roots.userDir, mode) : undefined;
-  const cacheKey = `${mode}\0${normalizePathKey(roots.builtinDir)}\0${roots.userDir ? normalizePathKey(roots.userDir) : ""}`;
-  const sigParts = [await dirSignature(roots.builtinDir)];
-  if (roots.userDir) {
-    sigParts.push(await dirSignature(roots.userDir));
-    if (userModeDir) sigParts.push(await dirSignature(userModeDir));
-  }
-  const sig = sigParts.join("||");
-  const hit = skillListCache.get(cacheKey);
-  if (hit && hit.sig === sig) return hit.value;
+export async function listSkillsWithDiagnostics(
+  mode: string,
+  roots: SkillRoots,
+  opts: { includeDisabled?: boolean } = {},
+): Promise<{ skills: SkillSummary[]; diagnostics: SkillDiagnostic[] }> {
+  const extraDirs = (roots.extraDirs ?? []).map((d) => d.trim()).filter(Boolean);
+  const sigDirs = [roots.builtinDir];
+  for (const dir of extraDirs) sigDirs.push(dir, path.join(dir, mode));
+  if (roots.workspaceDir) sigDirs.push(roots.workspaceDir, path.join(roots.workspaceDir, mode));
+  if (roots.userDir) sigDirs.push(roots.userDir, path.join(roots.userDir, mode));
 
-  const byId = new Map<string, SkillSummary>();
-  const builtin = await scanSkillRoot(roots.builtinDir, mode, "builtin", false);
-  for (const s of builtin) byId.set(s.id, s);
-
-  if (roots.userDir) {
-    const userTop = await scanSkillRoot(roots.userDir, mode, "user", true);
-    for (const s of userTop) byId.set(s.id, s);
-    if (userModeDir) {
-      const userMode = await scanSkillRoot(userModeDir, mode, "user", false);
-      for (const s of userMode) byId.set(s.id, s);
+  const cacheKey = `${mode}\0${sigDirs.map((d) => normalizePathKey(d)).join("\0")}`;
+  const sig = (await Promise.all(sigDirs.map((d) => dirSignature(d)))).join("||");
+  let base = skillListCache.get(cacheKey);
+  if (!base || base.sig !== sig) {
+    const diagnostics: SkillDiagnostic[] = [];
+    const byId = new Map<string, SkillSummary>();
+    const absorb = async (dir: string, source: SkillSource, anyMode: boolean) => {
+      const items = await scanSkillRoot(dir, mode, source, anyMode, diagnostics);
+      for (const s of items) byId.set(s.id, s);
+    };
+    await absorb(roots.builtinDir, "builtin", false);
+    for (const dir of extraDirs) {
+      await absorb(dir, "external", true);
+      await absorb(path.join(dir, mode), "external", false);
     }
+    if (roots.workspaceDir) {
+      await absorb(roots.workspaceDir, "workspace", true);
+      await absorb(path.join(roots.workspaceDir, mode), "workspace", false);
+    }
+    if (roots.userDir) {
+      await absorb(roots.userDir, "user", true);
+      await absorb(path.join(roots.userDir, mode), "user", false);
+    }
+    const sorted = [...byId.values()].sort((a, b) => cmpAscii(a.id, b.id));
+    if (skillListCache.size >= 32) skillListCache.clear();
+    base = { sig, value: { skills: sorted, diagnostics } };
+    skillListCache.set(cacheKey, base);
   }
 
-  const list = [...byId.values()].sort((a, b) => cmpAscii(a.id, b.id));
-  if (skillListCache.size >= 32) skillListCache.clear();
-  skillListCache.set(cacheKey, { sig, value: list });
-  return list;
+  const disabled = roots.disabledIds;
+  const withEnabled = base.value.skills.map((s) => ({
+    ...s,
+    enabled: !(disabled?.has(s.id) ?? false),
+  }));
+  const skills = opts.includeDisabled ? withEnabled : withEnabled.filter((s) => s.enabled);
+  return { skills, diagnostics: base.value.diagnostics };
+}
+
+/** 列出当前模式已启用的 Skill（Level 1 轻量索引，严格按 UTF-16 码点字典序输出）。 */
+export async function listSkills(mode: string, roots: SkillRoots): Promise<SkillSummary[]> {
+  const { skills } = await listSkillsWithDiagnostics(mode, roots);
+  return skills;
 }
 
 function normalizeLookupKey(raw: string): string {
   return raw.trim().replace(/^\/+/, "").toLowerCase();
-}
-
-export async function listStylePacks(mode: string, roots: SkillRoots): Promise<StylePackSummary[]> {
-  const byId = new Map<string, StylePackSummary>();
-  const scanStyles = async (stylesDir: string, source: "builtin" | "user") => {
-    const entries = await fs.readdir(stylesDir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      const full = path.join(stylesDir, entry.name);
-      const raw = await readTextIfExists(full);
-      if (raw === undefined) continue;
-      const fallbackId = entry.name.slice(0, -3);
-      try {
-        const parsed = parseSkillDocument(raw, fallbackId, mode, full);
-        if (parsed.meta.mode !== "any" && parsed.meta.mode !== mode) continue;
-        byId.set(parsed.meta.id, {
-          id: parsed.meta.id,
-          name: parsed.meta.name,
-          description: parsed.meta.description,
-          mode,
-          source,
-          body: parsed.body,
-          hash: sha256(parsed.body),
-        });
-      } catch {
-        // 跳过损坏风格包
-      }
-    }
-  };
-
-  await scanStyles(path.join(roots.builtinDir, "styles"), "builtin");
-  if (roots.userDir) {
-    await scanStyles(path.join(roots.userDir, "styles"), "user");
-    await scanStyles(path.join(roots.userDir, mode, "styles"), "user");
-  }
-  return [...byId.values()].sort((a, b) => cmpAscii(a.id, b.id));
-}
-
-export async function loadStylePack(
-  mode: string,
-  styleId: string,
-  roots: SkillRoots,
-): Promise<StylePackSummary | undefined> {
-  const key = styleId.trim().toLowerCase();
-  if (!key || key === "default") return undefined;
-  const packs = await listStylePacks(mode, roots);
-  return packs.find((p) => p.id.toLowerCase() === key);
 }
 
 /**
@@ -257,7 +246,9 @@ export async function loadSkill(
     if (raw === undefined) {
       throw new AppError("input.not_found", `技能文件不存在：${skillFile}`, { file: skillFile });
     }
-    const parsed = parseSkillDocument(raw, target.id, mode, skillFile);
+    const parsed = parseSkillDocument(raw, target.id, mode, skillFile, {
+      tolerateMissingFrontmatter: target.source !== "builtin",
+    });
     body = parsed.body;
     rememberCache(cacheKey, sig, { body, hash: sha256(body) });
   }
@@ -292,7 +283,7 @@ export async function loadSkill(
   };
 }
 
-/** Level 3：按需读取 Skill 附带的 references/ 参考素材或章节切片。 */
+/** Level 3：按需读取 Skill 附带的参考素材（兼容 references/ 与技能目录内任意相对路径）。 */
 export async function readSkillReference(
   mode: string,
   idOrCommand: string,
@@ -311,12 +302,16 @@ export async function readSkillReference(
   const strippedRef = refFile
     .trim()
     .replace(/\\/g, "/")
-    .replace(/^\.\/+/, "")
-    .replace(/^references\/+/i, "");
+    .replace(/^\.\/+/, "");
   const cleanRef = strippedRef.endsWith(".md") ? strippedRef : `${strippedRef}.md`;
+  const underRefs = cleanRef.replace(/^references\/+/i, "");
   const refsRoot = path.join(target.dir, "references");
-  const resolved = await resolveInsideAsync(refsRoot, cleanRef);
-  const raw = await readTextIfExists(resolved);
+  const firstTry = await resolveInsideAsync(refsRoot, underRefs).catch(() => undefined);
+  let raw = firstTry ? await readTextIfExists(firstTry) : undefined;
+  if (raw === undefined) {
+    const secondTry = await resolveInsideAsync(target.dir, cleanRef);
+    raw = await readTextIfExists(secondTry);
+  }
   if (raw === undefined) {
     throw new AppError("input.not_found", `技能参考文档不存在：${cleanRef}`, {
       skill: target.id,
@@ -330,8 +325,9 @@ export async function readSkillReference(
     for (const m of sliced.missing) omitted.push(`${cleanRef}#${m}`);
     text = sliced.text;
   }
-  if (opts.maxChars !== undefined && text.length > opts.maxChars) {
-    text = truncateAtBoundary(text, opts.maxChars);
+  const maxChars = opts.maxChars ?? 32_000;
+  if (text.length > maxChars) {
+    text = truncateAtBoundary(text, maxChars);
     omitted.push(`${cleanRef}(truncated)`);
   }
   return {

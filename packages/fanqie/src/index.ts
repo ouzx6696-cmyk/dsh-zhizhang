@@ -98,6 +98,7 @@ export * from "./view/index.js";
 export * as commands from "./commands/index.js";
 export type {
   CandidateView,
+  ChapterHistorySnapshot,
   ExportPreflightIssue,
   ExportPreflightReport,
   LibrarySourceMeta,

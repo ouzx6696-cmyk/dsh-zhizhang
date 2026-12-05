@@ -50,7 +50,16 @@ function failMissing(_kind: string, detail: string): never {
   throw new Error(C.proposal.missingParam(detail));
 }
 
-export async function applyProposal(target: Target, proposal: ActionProposal): Promise<void> {
+export interface ApplyProposalResult {
+  toast?: string;
+  toastTone?: "success" | "warning";
+  jumpBiblePending?: boolean;
+}
+
+export async function applyProposal(
+  target: Target,
+  proposal: ActionProposal,
+): Promise<ApplyProposalResult | void> {
   const payload = proposal.payload;
   switch (proposal.kind) {
     case "fanqie.bible": {
@@ -64,12 +73,24 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
         ops,
         from,
       });
-      if (proposed.items.length > 0) {
-        await desktop.workbench("fanqie.bible.decideMany", {
+      const cleanIds = proposed.items.filter((item) => !item.conflictsWith).map((item) => item.id);
+      let skippedCount = proposed.items.length - cleanIds.length;
+      let appliedCount = 0;
+      if (cleanIds.length > 0) {
+        const decided = await desktop.workbench("fanqie.bible.decideMany", {
           work: target.path,
-          ids: proposed.items.map((item) => item.id),
+          ids: cleanIds,
           decision: "accept",
         });
+        appliedCount = decided.applied;
+        skippedCount += decided.skipped.length;
+      }
+      if (skippedCount > 0) {
+        return {
+          toast: C.proposal.appliedPartialConflicts(appliedCount, skippedCount),
+          toastTone: "warning",
+          jumpBiblePending: true,
+        };
       }
       return;
     }
@@ -88,6 +109,9 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
         const title = readString(raw, "title");
         if (!position || !title) continue;
         added += 1;
+        const rhythmIntent = readString(raw, "rhythmIntent");
+        const involvedEntities = readStrings(raw, "involvedEntities");
+        const payoffThreads = readStrings(raw, "payoffThreads");
         map.set(position, {
           position,
           ...(readNumber(raw, "volume") !== undefined ? { volume: readNumber(raw, "volume") } : {}),
@@ -99,6 +123,14 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
           ...(readString(raw, "emotionBeat")
             ? { emotionBeat: readString(raw, "emotionBeat") }
             : {}),
+          ...(rhythmIntent === "short_cliff" ||
+          rhythmIntent === "steady" ||
+          rhythmIntent === "buildup" ||
+          rhythmIntent === "climax"
+            ? { rhythmIntent }
+            : {}),
+          ...(involvedEntities.length > 0 ? { involvedEntities } : {}),
+          ...(payoffThreads.length > 0 ? { payoffThreads } : {}),
         });
       }
       if (added === 0) failMissing(proposal.kind, "有效章纲条目为空");
@@ -116,24 +148,31 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
       const chapter = readString(payload, "chapter") || readString(payload, "chapterId");
       const title = readString(payload, "title");
       if (!chapter) failMissing(proposal.kind, "章节编号");
-      let base = readString(payload, "base");
-      let undoSnapshot: { target: Target; chapter: string; title: string; body: string } | null =
-        null;
-      try {
-        const existing = await desktop.workbench("fanqie.chapter.get", {
+      const hasBody = typeof payload.body === "string" && payload.body.trim().length > 0;
+      if (!hasBody) {
+        await desktop.workbench("fanqie.chapter.save", {
           work: target.path,
           chapter,
+          base: "",
+          body: "",
+          title: title || undefined,
+          createOnly: true,
         });
-        if (!base) base = existing.revision;
-        undoSnapshot = {
-          target,
-          chapter,
-          title: existing.title,
-          body: existing.body,
-        };
-      } catch {
-        // 新建或尚未落盘的章节无需回退快照
+        await switchView("writing", { jumpChapterId: chapter });
+        return;
       }
+      const base = readString(payload, "base").trim();
+      if (!base) failMissing(proposal.kind, "章节版本基线 base（请重新生成提案）");
+      const existing = await desktop.workbench("fanqie.chapter.get", {
+        work: target.path,
+        chapter,
+      });
+      const undoSnapshot = {
+        target,
+        chapter,
+        title: existing.title,
+        body: existing.body,
+      };
       await desktop.workbench("fanqie.chapter.save", {
         work: target.path,
         chapter,
@@ -141,34 +180,38 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
         body: readString(payload, "body"),
         title: title || undefined,
       });
-      if (undoSnapshot) desktopStore.set({ adoptedUndo: undoSnapshot });
+      desktopStore.set({ adoptedUndo: undoSnapshot });
       await switchView("writing", { jumpChapterId: chapter });
       return;
     }
     case "fanqie.chapter.review": {
       const chapter = readString(payload, "chapter") || readString(payload, "chapterId");
+      const base = readString(payload, "base").trim();
       const verdictRaw = readString(payload, "verdict");
       const verdict =
         verdictRaw === "pass" || verdictRaw === "revise" || verdictRaw === "reject"
           ? verdictRaw
           : "pass";
       if (!chapter) failMissing(proposal.kind, "chapterId");
+      if (!base) failMissing(proposal.kind, "章节版本基线 base（请重新生成审读提案）");
       await desktop.workbench("fanqie.chapter.review", {
         work: target.path,
         chapter,
         verdict,
         quotes: readStrings(payload, "quotes"),
-        ...(readString(payload, "base") ? { base: readString(payload, "base") } : {}),
+        base,
       });
       return;
     }
     case "fanqie.chapter.finalize": {
       const chapter = readString(payload, "chapter") || readString(payload, "chapterId");
+      const base = readString(payload, "base").trim();
       if (!chapter) failMissing(proposal.kind, "chapterId");
+      if (!base) failMissing(proposal.kind, "章节版本基线 base（请重新生成定稿提案）");
       await desktop.workbench("fanqie.chapter.finalize", {
         work: target.path,
         chapter,
-        ...(readString(payload, "base") ? { base: readString(payload, "base") } : {}),
+        base,
       });
       return;
     }
@@ -235,7 +278,6 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
       const profile = readString(payload, "profile") || readString(payload, "stylePack");
       const tagsRaw = readStrings(payload, "tags");
       const targetWords = readNumber(payload, "targetWords");
-      const publishedThrough = readString(payload, "publishedThrough");
       const dailyTargetChars = readNumber(payload, "dailyTargetChars");
       const targetTotalWords = readNumber(payload, "targetTotalWords");
       const patch: {
@@ -250,7 +292,9 @@ export async function applyProposal(target: Target, proposal: ActionProposal): P
         tags?: string[];
       } = {};
       if (targetWords !== undefined) patch.targetWords = targetWords;
-      if (publishedThrough) patch.publishedThrough = publishedThrough;
+      if (typeof payload.publishedThrough === "string") {
+        patch.publishedThrough = payload.publishedThrough.trim();
+      }
       if (dailyTargetChars !== undefined) patch.dailyTargetChars = dailyTargetChars;
       if (targetTotalWords !== undefined) patch.targetTotalWords = targetTotalWords;
       if (gradeRaw === "economy" || gradeRaw === "standard" || gradeRaw === "premium") {

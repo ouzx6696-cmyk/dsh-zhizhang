@@ -15,7 +15,7 @@
 | --- | --- | --- | --- |
 | 1. 拆书建库 | 抽离可迁移机制，不复制原著表达 | `dissect-source`（短样章直出 / 长样章分层抽样提炼）+ `work_read(scope: "library")` 召回技法库 | `library` |
 | 2. 三步立项 | 立住卖点、卷幕因果链与前序章纲 | `plan-book` + `plan-outline`（立项根基 → 卷幕结构 → 章纲） | `genres`、`plan-foundation`、`plan-structure`、`plan-outline` |
-| 3. 章节起稿 | 基于 L0–L6 上下文把章纲写成可亲历正文 | `write-chapter`（按需分场与 `context_build` → 单轨/关键章多路线 `candidate_stage` → `quality_gate`） | `write-chapter`、`scene`、`prose`、`rhythm` |
+| 3. 章节起稿 | 基于 L0–L6 上下文把章纲写成可亲历正文 | `write-chapter`（按需分场与 `context_build` → 单轨/关键章多路线 `draft_stage` → `quality_gate`） | `write-chapter`、`scene`、`prose`、`rhythm` |
 | 4. 专项精修 | 针对已有正文做审改、去 AI 腔或轻润色 | `review-chapter` / `revise-chapter` → 候选稿与局部修改建议待裁决 | `edit`、`revise`、`prose` |
 | 5. 定稿与记账 | 封口短期状态、沉淀长期事实与章末交接 | 作者确认定稿 → `extract-ledger`（沉淀设定提案、本章摘要与章末交接） | `continuity` |
 | 6. 连续性体检 | 跨章核对伏笔超期、知情越界与状态冲突 | `book-health` + `quality_gate` 机械巡检 + `bible_query(scope: "as_of" / "trace")` 回查 | `continuity`、`platform` |

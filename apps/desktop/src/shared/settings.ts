@@ -89,6 +89,18 @@ export const ContextSchema = obj({
 });
 export type ContextSettings = Infer<typeof ContextSchema>;
 
+export const SkillsSettingsSchema = obj({
+  disabled: arr(str({ min: 1, max: 80 }), { max: 200 }),
+  extraDirs: arr(str({ min: 1, max: 400 }), { max: 10 }),
+});
+export type SkillsSettings = Infer<typeof SkillsSettingsSchema>;
+
+export const WriterSettingsSchema = obj({
+  forbiddenWords: arr(str({ min: 1, max: 60 }), { max: 500 }),
+  showTelemetry: opt(bool),
+});
+export type WriterSettings = Infer<typeof WriterSettingsSchema>;
+
 export const SettingsSchema = obj({
   workspaceRoot: opt(str()),
   engine: EngineSchema,
@@ -99,6 +111,8 @@ export const SettingsSchema = obj({
     connections: arr(ConnectionSchema, { max: 20 }),
     roles: RolesSchema,
   }),
+  skills: opt(SkillsSettingsSchema),
+  writer: opt(WriterSettingsSchema),
 });
 export type AppSettings = Infer<typeof SettingsSchema>;
 
@@ -127,6 +141,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
       primary: undefined,
       fast: undefined,
     },
+  },
+  skills: {
+    disabled: [],
+    extraDirs: [],
+  },
+  writer: {
+    forbiddenWords: [],
+    showTelemetry: false,
   },
 };
 
@@ -163,6 +185,8 @@ export interface SettingsPatch {
   appearance?: AppearanceSettings;
   context?: ContextSettings;
   assistant?: { preferences: string };
+  skills?: SkillsSettings;
+  writer?: WriterSettings;
 }
 
 export function parseSettingsPatch(raw: unknown): SettingsPatch {
@@ -171,12 +195,16 @@ export function parseSettingsPatch(raw: unknown): SettingsPatch {
     appearance: opt(AppearanceSchema),
     context: opt(ContextSchema),
     assistant: opt(obj({ preferences: str({ max: 4000 }) })),
+    skills: opt(SkillsSettingsSchema),
+    writer: opt(WriterSettingsSchema),
   })(raw, "$patch");
   const patch: SettingsPatch = {};
   if (parsed.engine !== undefined) patch.engine = parsed.engine;
   if (parsed.appearance !== undefined) patch.appearance = parsed.appearance;
   if (parsed.context !== undefined) patch.context = parsed.context;
   if (parsed.assistant !== undefined) patch.assistant = parsed.assistant;
+  if (parsed.skills !== undefined) patch.skills = parsed.skills;
+  if (parsed.writer !== undefined) patch.writer = parsed.writer;
   return patch;
 }
 
@@ -188,6 +216,8 @@ export function mergeSettingsPatch(current: AppSettings, patch: SettingsPatch): 
     ...(patch.appearance !== undefined ? { appearance: patch.appearance } : {}),
     ...(patch.context !== undefined ? { context: patch.context } : {}),
     ...(patch.assistant !== undefined ? { assistant: patch.assistant } : {}),
+    ...(patch.skills !== undefined ? { skills: patch.skills } : {}),
+    ...(patch.writer !== undefined ? { writer: patch.writer } : {}),
   };
 }
 

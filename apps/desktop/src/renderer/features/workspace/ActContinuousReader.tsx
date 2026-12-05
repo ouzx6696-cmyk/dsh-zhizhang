@@ -11,21 +11,16 @@ import { notifyError } from "../../format";
 import { chatStore } from "../../state/chatStore";
 import { modelReady, openDock, sendMessage } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore } from "../../state/store";
+import { desktopStore, type ActReadRequest } from "../../state/store";
 
-export interface ActReadRequest {
-  title: string;
-  goal?: string;
-  actId?: string;
-  volume?: number;
-  startChapter: number;
-  endChapter: number;
-}
+export type { ActReadRequest };
 
 interface LoadedActChapter {
   row: ChapterRowView;
   body: string;
 }
+
+const ACT_PAGE_SIZE = 20;
 
 /** 中栏「去章题按幕连读 + 接缝透视」视图：以读者直连视角通读整幕，并在物理接缝实时标注微倒带/气象起手/跨多日误用昨天。 */
 export function ActContinuousReader({
@@ -47,16 +42,23 @@ export function ActContinuousReader({
   const [bible, setBible] = useState<Bible | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [showMarks, setShowMarks] = useState(false);
-  const guard = useRequestGuard(`${workPath}:${request.startChapter}-${request.endChapter}`);
+  const [visibleLimit, setVisibleLimit] = useState(ACT_PAGE_SIZE);
+  const rangeKey = `${workPath}:${request.startChapter}-${request.endChapter}`;
+  const guard = useRequestGuard(rangeKey);
 
-  const pickedRows = useMemo(
+  useEffect(() => {
+    setVisibleLimit(ACT_PAGE_SIZE);
+  }, [rangeKey]);
+
+  const allActRows = useMemo(
     () =>
       [...chapters]
         .filter((c) => c.position >= request.startChapter && c.position <= request.endChapter)
-        .sort((a, b) => a.position - b.position)
-        .slice(0, 16),
+        .sort((a, b) => a.position - b.position),
     [chapters, request.startChapter, request.endChapter],
   );
+
+  const pickedRows = useMemo(() => allActRows.slice(0, visibleLimit), [allActRows, visibleLimit]);
 
   useEffect(() => {
     const isCurrent = guard();
@@ -138,8 +140,14 @@ export function ActContinuousReader({
               <BookOpenText size={14} aria-hidden="true" />
               {request.title}
             </strong>
-            <span className="zz-muted zz-tabular">
-              {C.outlineBoard.actReaderSummary(docs.length, totalWords, totalIssues)}
+            <span className="zz-muted zz-tabular" data-testid="act-reader-summary">
+              {C.outlineBoard.actReaderSummary(
+                pickedRows.length,
+                allActRows.length,
+                docs.length,
+                totalWords,
+                totalIssues,
+              )}
             </span>
           </div>
         </div>
@@ -182,7 +190,24 @@ export function ActContinuousReader({
         {loading ? (
           <p className="zz-muted zz-act-reader__loading">{C.outlineBoard.actReaderLoading}</p>
         ) : docs.length === 0 ? (
-          <Empty title={C.outlineBoard.actReaderEmpty} />
+          <div className="zz-act-reader__empty">
+            <Empty title={C.outlineBoard.actReaderEmpty} />
+            {pickedRows.length < allActRows.length ? (
+              <div className="zz-row">
+                <Button
+                  size="sm"
+                  variant="soft"
+                  data-testid="act-reader-load-more"
+                  onClick={() => setVisibleLimit((prev) => prev + ACT_PAGE_SIZE)}
+                >
+                  {C.outlineBoard.actReaderLoadMore(
+                    allActRows.length - pickedRows.length,
+                    Math.min(ACT_PAGE_SIZE, allActRows.length - pickedRows.length),
+                  )}
+                </Button>
+              </div>
+            ) : null}
+          </div>
         ) : (
           <article className="zz-act-reader__sheet">
             {docs.map((item, idx) => {
@@ -264,6 +289,21 @@ export function ActContinuousReader({
                 </React.Fragment>
               );
             })}
+            {pickedRows.length < allActRows.length ? (
+              <div className="zz-row">
+                <Button
+                  size="sm"
+                  variant="soft"
+                  data-testid="act-reader-load-more"
+                  onClick={() => setVisibleLimit((prev) => prev + ACT_PAGE_SIZE)}
+                >
+                  {C.outlineBoard.actReaderLoadMore(
+                    allActRows.length - pickedRows.length,
+                    Math.min(ACT_PAGE_SIZE, allActRows.length - pickedRows.length),
+                  )}
+                </Button>
+              </div>
+            ) : null}
           </article>
         )}
       </div>

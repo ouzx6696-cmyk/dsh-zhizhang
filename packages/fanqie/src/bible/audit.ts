@@ -5,6 +5,7 @@ import type {
   Entity,
   Evidence,
   KnowledgeRow,
+  SettlementKind,
   StateEntry,
 } from "./types.js";
 
@@ -75,21 +76,41 @@ function buildEntityLookup(entities: readonly Entity[]): Map<string, Entity> {
   return map;
 }
 
-export function detectOpConflict(bible: Bible, op: BibleOp): string | undefined {
+export function describeOpConflict(conflict: string): string {
+  if (conflict.startsWith("lock:")) {
+    return `与实体「${conflict.slice(5)}」的锁定规则冲突`;
+  }
+  return `与已有设定记录（${conflict}）冲突`;
+}
+
+export function detectOpConflict(
+  bible: Bible,
+  op: BibleOp,
+  settlement?: SettlementKind,
+): string | undefined {
   if (op.type === "state.add") {
     const entityLookup = buildEntityLookup(bible.entities);
     const targetEntity = entityLookup.get(op.entry.entity);
+    const keyOf = (entity: string) => entityLookup.get(entity)?.id ?? entity;
+    const targetKey = keyOf(op.entry.entity);
     if (stateBreaksLock(targetEntity, op.entry)) {
       return `lock:${targetEntity?.id ?? op.entry.entity}`;
     }
-    const conflict = bible.states.find(
-      (s) =>
-        s.entity === op.entry.entity &&
-        s.field === op.entry.field &&
-        s.value !== op.entry.value &&
-        (s.mode === "replace" || op.entry.mode === "replace") &&
-        statesOverlap(s, op.entry),
-    );
+    const conflict = bible.states.find((s) => {
+      if (keyOf(s.entity) !== targetKey || s.field !== op.entry.field) return false;
+      if (s.value === op.entry.value) return false;
+      if (s.mode !== "replace" && op.entry.mode !== "replace") return false;
+      // 正常的跨章状态推进（开放式 replace 状态在后续章节被新 replace 状态接替）由 applyBibleOp 自动闭环，不算冲突
+      if (
+        s.mode === "replace" &&
+        op.entry.mode === "replace" &&
+        s.until === undefined &&
+        s.since < op.entry.since
+      ) {
+        return false;
+      }
+      return statesOverlap(s, op.entry);
+    });
     return conflict?.id;
   }
 
@@ -125,15 +146,20 @@ export function detectOpConflict(bible: Bible, op: BibleOp): string | undefined 
       const nextText = `${op.entity.name}\n${op.entity.summary}`;
       const prevText = `${existing.name}\n${existing.summary}`;
       const nextLocked = new Set(op.entity.locked.map((s) => s.trim()).filter(Boolean));
-      const droppedLock = existing.locked.some(
-        (lockedTerm) => lockedTerm.trim().length > 0 && !nextLocked.has(lockedTerm.trim()),
-      );
-      const brokenText = existing.locked.some(
-        (lockedTerm) =>
-          lockedTerm.trim().length > 0 &&
-          prevText.includes(lockedTerm) &&
-          !nextText.includes(lockedTerm),
-      );
+      const isAuthorReplace = op.entity.provenance.source === "author" && settlement === undefined;
+      const droppedLock =
+        isAuthorReplace &&
+        existing.locked.some(
+          (lockedTerm) => lockedTerm.trim().length > 0 && !nextLocked.has(lockedTerm.trim()),
+        );
+      const brokenText =
+        settlement !== "update_profile" &&
+        existing.locked.some(
+          (lockedTerm) =>
+            lockedTerm.trim().length > 0 &&
+            prevText.includes(lockedTerm) &&
+            !nextText.includes(lockedTerm),
+        );
       if (droppedLock || brokenText) return `lock:${existing.id}`;
     }
     return undefined;

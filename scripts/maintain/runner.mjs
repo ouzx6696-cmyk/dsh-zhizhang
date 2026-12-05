@@ -1,0 +1,367 @@
+/**
+ * 维护层执行引擎：统一调度 doctor / changed / invariants / watch / logs。
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { checkBuildWarnings, runInvariants } from "./invariants.mjs";
+import {
+  dedupeFindings,
+  formatSummary,
+  parseEslintOutput,
+  parseGuardOutput,
+  parseNodeTestOutput,
+  parsePlaywrightOutput,
+  parsePrettierOutput,
+  parseTscOutput,
+  writeReport,
+} from "./parsers.mjs";
+import { listAllTestFiles, planScope, readChangedFiles } from "./scope.mjs";
+
+const IS_WIN = process.platform === "win32";
+const npmCmd = () => (IS_WIN ? "npm.cmd" : "npm");
+const npxCmd = () => (IS_WIN ? "npx.cmd" : "npx");
+
+function runCmd(cmd, args, cwd, extraEnv) {
+  const t0 = Date.now();
+  const useShell = IS_WIN && cmd !== process.execPath;
+  const res = spawnSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    shell: useShell,
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const durationMs = Date.now() - t0;
+  const output = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+  return {
+    ok: res.status === 0,
+    status: res.status ?? 1,
+    durationMs,
+    output,
+  };
+}
+
+function finalizeStage(name, res, parse, fallbackCode) {
+  const parsed = parse(res.output);
+  if (!res.ok && parsed.length === 0) {
+    const tail = res.output.trim().split(/\r?\n/).slice(-3).join(" | ");
+    parsed.push({
+      category: name,
+      severity: "error",
+      code: fallbackCode,
+      message: tail || `${name} 阶段失败（退出码 ${res.status}）`,
+    });
+  }
+  return {
+    stage: { name, ok: res.ok, durationMs: res.durationMs },
+    findings: parsed,
+  };
+}
+
+function finalizeReport(rootDir, mode, stages, rawFindings) {
+  const findings = dedupeFindings(rawFindings);
+  const errors = findings.filter((f) => f.severity === "error").length;
+  const ok = stages.every((s) => s.ok) && errors === 0;
+  const report = {
+    at: new Date().toISOString(),
+    mode,
+    ok,
+    stages,
+    findings,
+  };
+  writeReport(rootDir, report);
+  console.log(formatSummary(report));
+  return ok ? 0 : 1;
+}
+
+export function runDoctor(rootDir, opts = {}) {
+  const stages = [];
+  const findings = [];
+  const steps = [
+    ["tsc", npxCmd(), ["tsc", "-b"], (t) => parseTscOutput(t, rootDir), "TSC_FAIL"],
+    [
+      "eslint",
+      npxCmd(),
+      ["eslint", "--max-warnings=0", "."],
+      (t) => parseEslintOutput(t, rootDir),
+      "ESLINT_FAIL",
+    ],
+    [
+      "prettier",
+      npxCmd(),
+      ["prettier", "--check", "."],
+      (t) => parsePrettierOutput(t, rootDir),
+      "PRETTIER_FAIL",
+    ],
+    ["guard", process.execPath, ["scripts/guard.mjs"], parseGuardOutput, "GUARD_FAIL"],
+    ["assets", process.execPath, ["scripts/assets.mjs", "check"], () => [], "ASSETS_FAIL"],
+    ["test", process.execPath, ["scripts/run-tests.mjs"], parseNodeTestOutput, "TEST_FAIL"],
+  ];
+
+  for (const [name, cmd, args, parser, fallback] of steps) {
+    const r = finalizeStage(name, runCmd(cmd, args, rootDir), parser, fallback);
+    stages.push(r.stage);
+    findings.push(...r.findings);
+  }
+
+  if (opts.build) {
+    for (const [label, script] of [
+      ["build-web", "build"],
+      ["build-desktop", "desktop:build"],
+    ]) {
+      const res = runCmd(npmCmd(), ["run", script], rootDir);
+      const warnFindings = checkBuildWarnings(res.output, label);
+      stages.push({
+        name: label,
+        ok: res.ok && warnFindings.length === 0,
+        durationMs: res.durationMs,
+      });
+      findings.push(...warnFindings);
+      if (!res.ok && warnFindings.length === 0) {
+        findings.push({
+          category: "build",
+          severity: "error",
+          code: "BUILD_FAIL",
+          message: `${label} 失败（退出码 ${res.status}）`,
+        });
+      }
+    }
+  }
+
+  const inv0 = Date.now();
+  const invFindings = runInvariants(rootDir);
+  stages.push({ name: "invariants", ok: invFindings.length === 0, durationMs: Date.now() - inv0 });
+  findings.push(...invFindings);
+
+  if (opts.e2e) {
+    for (const [name, script] of [
+      ["e2e-web", "test:e2e:web"],
+      ["e2e-desktop", "test:e2e"],
+    ]) {
+      const r = finalizeStage(
+        name,
+        runCmd(npmCmd(), ["run", script], rootDir),
+        parsePlaywrightOutput,
+        "E2E_FAIL",
+      );
+      stages.push(r.stage);
+      findings.push(...r.findings);
+    }
+  }
+
+  return finalizeReport(rootDir, "doctor", stages, findings);
+}
+
+function runTargetedTests(rootDir, testFiles) {
+  const cacheParent = path.join(rootDir, ".cache", "zhizhang-test");
+  fs.mkdirSync(cacheParent, { recursive: true });
+  const cacheDir = fs.mkdtempSync(path.join(cacheParent, "chg-"));
+  try {
+    return runCmd(process.execPath, ["--test", ...testFiles], rootDir, {
+      ZHIZHANG_TEST_CACHE: cacheDir,
+    });
+  } finally {
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+}
+
+export function runChanged(rootDir, opts = {}) {
+  const changed = opts.files ?? readChangedFiles(rootDir, opts.baseRef);
+  if (changed.length === 0) {
+    console.log("[maintain:changed] 无待检文件改动。");
+    return 0;
+  }
+  const allTests = listAllTestFiles(rootDir);
+  const scope = planScope(changed, allTests, rootDir);
+  console.log(
+    `[maintain:changed] 改动 ${scope.changedFiles.length} 个文件 → 目标测试 ${scope.tests.length} 份`,
+  );
+
+  const stages = [];
+  const findings = [];
+  const tsc = finalizeStage(
+    "tsc",
+    runCmd(npxCmd(), ["tsc", "-b"], rootDir),
+    (t) => parseTscOutput(t, rootDir),
+    "TSC_FAIL",
+  );
+  stages.push(tsc.stage);
+  findings.push(...tsc.findings);
+
+  if (scope.lintFiles.length > 0) {
+    const lint = finalizeStage(
+      "eslint",
+      runCmd(npxCmd(), ["eslint", "--max-warnings=0", ...scope.lintFiles], rootDir),
+      (t) => parseEslintOutput(t, rootDir),
+      "ESLINT_FAIL",
+    );
+    stages.push(lint.stage);
+    findings.push(...lint.findings);
+  }
+
+  if (scope.prettierFiles.length > 0) {
+    const fmt = finalizeStage(
+      "prettier",
+      runCmd(npxCmd(), ["prettier", "--check", ...scope.prettierFiles], rootDir),
+      (t) => parsePrettierOutput(t, rootDir),
+      "PRETTIER_FAIL",
+    );
+    stages.push(fmt.stage);
+    findings.push(...fmt.findings);
+  }
+
+  const guard = finalizeStage(
+    "guard",
+    runCmd(process.execPath, ["scripts/guard.mjs"], rootDir),
+    parseGuardOutput,
+    "GUARD_FAIL",
+  );
+  stages.push(guard.stage);
+  findings.push(...guard.findings);
+
+  if (scope.needAssets) {
+    const assets = finalizeStage(
+      "assets",
+      runCmd(process.execPath, ["scripts/assets.mjs", "check"], rootDir),
+      () => [],
+      "ASSETS_FAIL",
+    );
+    stages.push(assets.stage);
+    findings.push(...assets.findings);
+  }
+
+  if (scope.tests.length > 0) {
+    const t = finalizeStage(
+      "test",
+      runTargetedTests(rootDir, scope.tests),
+      parseNodeTestOutput,
+      "TEST_FAIL",
+    );
+    stages.push(t.stage);
+    findings.push(...t.findings);
+  }
+
+  if (scope.needInvariants) {
+    const t0 = Date.now();
+    const inv = runInvariants(rootDir);
+    stages.push({ name: "invariants", ok: inv.length === 0, durationMs: Date.now() - t0 });
+    findings.push(...inv);
+  }
+
+  return finalizeReport(rootDir, "changed", stages, findings);
+}
+
+export function runInvariantsCmd(rootDir) {
+  const t0 = Date.now();
+  const merged = dedupeFindings(runInvariants(rootDir));
+  return finalizeReport(
+    rootDir,
+    "invariants",
+    [{ name: "invariants", ok: merged.length === 0, durationMs: Date.now() - t0 }],
+    merged,
+  );
+}
+
+export function runLogs(rootDir, opts = {}) {
+  const fallback = path.join(rootDir, ".cache", "web-preview", "state", "logs", "main.log");
+  const candidates = opts.logPath
+    ? [path.resolve(rootDir, opts.logPath)]
+    : [
+        ...(process.env.ZHIZHANG_STATE_ROOT
+          ? [path.join(process.env.ZHIZHANG_STATE_ROOT, "logs", "main.log")]
+          : []),
+        fallback,
+        path.join(os.homedir(), ".zhizhang", "logs", "main.log"),
+      ];
+  const candidate =
+    candidates.find((p) => fs.existsSync(p)) ?? (opts.logPath ? candidates[0] : fallback);
+  if (!fs.existsSync(candidate)) {
+    console.log(`[maintain:logs] 未发现日志文件：${candidate}`);
+    return 0;
+  }
+  const lines = fs.readFileSync(candidate, "utf8").split(/\r?\n/).filter(Boolean);
+  const grouped = new Map();
+  for (const line of lines) {
+    try {
+      const rec = JSON.parse(line);
+      const isErr =
+        rec.event === "renderer_error" ||
+        String(rec.event).endsWith("_failed") ||
+        rec.event === "settings_invalid" ||
+        Boolean(rec.code);
+      if (!isErr) continue;
+      const key = `${rec.event}:${rec.code ?? rec.source ?? "unknown"}`;
+      const prev = grouped.get(key) ?? { count: 0, lastAt: "", sample: "" };
+      grouped.set(key, {
+        count: prev.count + 1,
+        lastAt: rec.at ?? prev.lastAt,
+        sample: rec.message ?? prev.sample,
+      });
+    } catch {
+      // 忽略损坏单行
+    }
+  }
+  if (grouped.size === 0) {
+    console.log(`[maintain:logs] ${path.relative(rootDir, candidate)} 无异常事件。`);
+    return 0;
+  }
+  console.log(`[maintain:logs] 异常事件汇总（${grouped.size} 类）：`);
+  for (const [key, info] of grouped) {
+    console.log(`  ${key} ×${info.count} (${info.lastAt}) ${info.sample}`);
+  }
+  return 0;
+}
+
+export function runWatch(rootDir) {
+  const watchRoots = ["packages", "apps/desktop/src", "scripts", "test"]
+    .map((rel) => ({ rel, abs: path.join(rootDir, rel) }))
+    .filter((entry) => fs.existsSync(entry.abs));
+  const pending = new Set();
+  let timer = null;
+  let running = false;
+  let queued = false;
+
+  const flush = () => {
+    timer = null;
+    if (running) {
+      queued = true;
+      return;
+    }
+    const files = [...pending];
+    pending.clear();
+    if (files.length === 0) return;
+    running = true;
+    try {
+      runChanged(rootDir, { files });
+    } finally {
+      running = false;
+      if (queued || pending.size > 0) {
+        queued = false;
+        timer = setTimeout(flush, 300);
+      }
+    }
+  };
+
+  const watchers = watchRoots.map(({ rel, abs }) =>
+    fs.watch(abs, { recursive: true }, (_event, filename) => {
+      if (!filename) return;
+      const norm = `${rel}/${String(filename).replace(/\\/g, "/")}`;
+      if (/\/(?:node_modules|dist|out|\.cache)\/|\.tsbuildinfo$/.test(norm)) return;
+      pending.add(norm);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(flush, 500);
+    }),
+  );
+
+  console.log("[maintain:watch] 增量监听已启动（Ctrl+C 退出）...");
+  const stop = () => {
+    if (timer) clearTimeout(timer);
+    for (const w of watchers) w.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  return null;
+}

@@ -6,6 +6,16 @@ import { createStore, useStoreSelector } from "./createStore";
 export type MainView = "hub" | "writing" | "board" | "bible" | "warehouse";
 export type SettingsTab = "models" | "engine" | "appearance" | "workspace" | "about";
 export type CreateKind = "fanqie" | "toutiao";
+export type CompanionTab = "chapter" | "bible" | "history" | "preflight";
+
+export interface ActReadRequest {
+  title: string;
+  goal?: string;
+  actId?: string;
+  volume?: number;
+  startChapter: number;
+  endChapter: number;
+}
 
 /** 写作区数据变化的计数；收到 workspace.changed 时按范围加一，写作区据此重读。 */
 export interface Revisions {
@@ -59,7 +69,10 @@ export interface DesktopState {
   paletteOpen: boolean;
   zenMode: boolean;
   splitRefOpen: boolean;
+  companionTab: CompanionTab;
+  actRead: ActReadRequest | null;
   jumpChapterId: string;
+  jumpBibleTab: string;
   /** 当前番茄作品的章节列表（@ 引用、设定集巡检与看板共用）。 */
   chapters: { id: string; title: string; status: string; wordCount: number }[];
   /** 已在沙箱中暂存候选稿的章节 id → 最新 candidateId（用于左栏赭石色小点与顶栏对照切换）。 */
@@ -103,7 +116,10 @@ export const desktopStore = createStore<DesktopState>({
   paletteOpen: false,
   zenMode: false,
   splitRefOpen: false,
+  companionTab: "chapter",
+  actRead: null,
   jumpChapterId: "",
+  jumpBibleTab: "",
   chapters: [],
   stagedChapters: {},
   compare: null,

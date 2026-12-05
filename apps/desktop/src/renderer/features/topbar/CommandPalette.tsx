@@ -58,7 +58,7 @@ export function CommandPalette() {
     if (selected) {
       desktop
         .workbench("skills.list", { mode: selected.target.mode })
-        .then((res) => setSkills(res.skills))
+        .then((res) => setSkills(res.skills.filter((s) => s.enabled !== false)))
         .catch(() => setSkills([]));
     } else {
       setSkills([]);

@@ -2,6 +2,7 @@
  * 头条文稿解析、标点规范检查、标题力评分与标记密集区检测。
  */
 import fs from "node:fs/promises";
+import { countTitleLength, sliceGraphemes } from "./text-length.js";
 import {
   EXT_SHINGLE,
   HEAD8_EXTRA,
@@ -191,17 +192,18 @@ export async function loadManuscript(filePath: string): Promise<LoadedManuscript
 
 export function titleScore(t: string, micro: boolean, names: readonly string[]): number {
   const validNames = names.filter((n) => n && n.length >= 2).map(escapeRe);
+  const len = countTitleLength(t);
   let hl = 55;
   if (micro) {
-    hl += t.length >= 8 && t.length <= 30 ? 20 : t.length <= 45 ? 10 : 0;
+    hl += len >= 8 && len <= 30 ? 20 : len <= 45 ? 10 : 0;
   } else {
-    hl += t.length >= 18 && t.length <= 28 ? 20 : t.length >= 14 ? 10 : 0;
+    hl += len >= 18 && len <= 28 ? 20 : len >= 14 ? 10 : 0;
   }
   if (NUM_T_RE.test(t)) hl += 6;
   const person = validNames.length ? `${PERSON_T}|${validNames.join("|")}` : PERSON_T;
   if (new RegExp(person).test(t)) hl += 8;
   if (HOOK_T_RE.test(t)) hl += 6;
-  if (new RegExp(`${NUM_T}|${person}|${HOOK_T}${HEAD8_EXTRA}`).test(t.slice(0, 8))) hl += 5;
+  if (new RegExp(`${NUM_T}|${person}|${HOOK_T}${HEAD8_EXTRA}`).test(sliceGraphemes(t, 8))) hl += 5;
   else hl -= 6;
   if (/[？！?!]/.test(t)) hl += 3;
   if (TITLE_BAN_RE.test(t)) hl -= 35;
