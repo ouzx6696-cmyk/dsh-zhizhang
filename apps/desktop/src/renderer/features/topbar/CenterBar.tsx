@@ -1,14 +1,19 @@
-import React, { useState } from "react";
-import { Download, Maximize2, Minimize2, PanelRight, RotateCcw } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Columns2, Download, Maximize2, Minimize2, PanelRight, RotateCcw } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton, Menu } from "@zhizhang/ui/primitives";
 import type { ExportRequest, TargetItem } from "../../../shared/views";
-import { openCompare } from "../../state/controller";
+import {
+  openActReadForPosition,
+  openCompare,
+  switchView,
+  toggleCompanionDrawer,
+} from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, sameTarget, useDesktop } from "../../state/store";
 import { triggerWebDownload } from "../../state/web-bridge";
-import { notifyError } from "../../format";
+import { notifyError, run } from "../../format";
 
 const set = desktopStore.set;
 
@@ -43,13 +48,16 @@ async function exportAs(request: ExportRequest) {
 }
 
 /**
- * 中栏极简顶条：面包屑 + 单稿/对照切换（本章存在暂存候选稿时显示）+ 采纳撤销条 + 专注模式 + 导出 + 指挥舱开关。
+ * 中栏统合顶条：面包屑 + 作品工作面切换（正文 / 按幕连读 / 大纲 / 设定 / 对照）+ 伴写侧屉 + 采纳撤销条 + 专注模式 + 导出 + 指挥舱开关。
  */
 export function CenterBar({ item }: { item: TargetItem }) {
   const focus = useDesktop((s) => s.focus);
   const view = useDesktop((s) => s.view);
   const stagedChapters = useDesktop((s) => s.stagedChapters);
   const compare = useDesktop((s) => s.compare);
+  const actRead = useDesktop((s) => s.actRead);
+  const chapters = useDesktop((s) => s.chapters);
+  const splitRefOpen = useDesktop((s) => s.splitRefOpen);
   const zenMode = useDesktop((s) => s.zenMode);
   const dockOpen = useDesktop((s) => s.dockOpen);
   const adoptedUndo = useDesktop((s) => s.adoptedUndo);
@@ -60,6 +68,12 @@ export function CenterBar({ item }: { item: TargetItem }) {
   const stagedCandidateId = activeChapter ? stagedChapters[activeChapter] : undefined;
   const comparing = Boolean(compare && sameTarget(compare.target, item.target));
   const hasCompare = Boolean((stagedCandidateId || comparing) && item.target.mode === "fanqie");
+  const isFanqie = item.target.mode === "fanqie";
+  const pendingBible = item.pendingBible ?? 0;
+  const activePos = useMemo(() => {
+    const idx = chapters.findIndex((c) => c.id === activeChapter);
+    return idx >= 0 ? idx + 1 : 1;
+  }, [chapters, activeChapter]);
 
   const exportOptions: Array<{ id: string; label: string; request: ExportRequest }> =
     item.target.mode === "toutiao"
@@ -125,6 +139,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
           base: current.revision,
           body: adoptedUndo.body,
           title: adoptedUndo.title || undefined,
+          allowEmpty: true,
         });
       }
       set({ adoptedUndo: null });
@@ -181,18 +196,62 @@ export function CenterBar({ item }: { item: TargetItem }) {
         ) : null}
       </div>
 
-      <div className="zz-centerbar__tools">
-        {hasCompare && view === "writing" ? (
-          <div className="zz-centerbar__seg" role="tablist" aria-label={C.compare.title}>
+      {!zenMode ? (
+        <nav
+          className="zz-centerbar__seg zz-centerbar__views"
+          role="tablist"
+          aria-label={C.topbar.views}
+        >
+          <button
+            type="button"
+            role="tab"
+            data-testid="view-writing"
+            aria-selected={view === "writing" && !comparing && !actRead}
+            className="zz-centerbar__seg-btn"
+            onClick={() => run(() => switchView("writing"))}
+          >
+            {C.topbar.viewWriting}
+          </button>
+          {isFanqie && chapters.length > 0 ? (
             <button
               type="button"
               role="tab"
-              aria-selected={!comparing}
+              data-testid="toggle-act-read"
+              aria-selected={view === "writing" && Boolean(actRead) && !comparing}
               className="zz-centerbar__seg-btn"
-              onClick={() => set({ compare: null })}
+              onClick={() => run(() => openActReadForPosition(item.target.path, activePos))}
             >
-              {C.rail.singleView}
+              {C.topbar.viewActRead}
             </button>
+          ) : null}
+          <button
+            type="button"
+            role="tab"
+            data-testid="view-board"
+            aria-selected={view === "board"}
+            className="zz-centerbar__seg-btn"
+            onClick={() => run(() => switchView("board"))}
+          >
+            {isFanqie ? C.topbar.viewBoard : C.topbar.viewLedger}
+          </button>
+          {isFanqie ? (
+            <button
+              type="button"
+              role="tab"
+              data-testid="view-bible"
+              aria-selected={view === "bible"}
+              className="zz-centerbar__seg-btn"
+              onClick={() => run(() => switchView("bible"))}
+            >
+              {C.topbar.viewBible}
+              {pendingBible > 0 ? (
+                <span className="zz-centerbar__badge" data-testid="rail-bible-badge">
+                  {pendingBible}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          {hasCompare ? (
             <button
               type="button"
               role="tab"
@@ -200,13 +259,28 @@ export function CenterBar({ item }: { item: TargetItem }) {
               data-testid="center-compare-tab"
               className="zz-centerbar__seg-btn"
               onClick={() => {
-                if (activeChapter) openCompare(activeChapter, stagedCandidateId);
+                if (activeChapter) void openCompare(activeChapter, stagedCandidateId);
               }}
             >
               <span className="zz-centerbar__decide-dot" aria-hidden="true" />
-              {C.rail.compareView}
+              {C.topbar.viewCompareShort}
             </button>
-          </div>
+          ) : null}
+        </nav>
+      ) : null}
+
+      <div className="zz-centerbar__tools">
+        {view === "writing" && !actRead && !comparing ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            data-testid="toggle-split-ref"
+            aria-pressed={splitRefOpen}
+            onClick={() => toggleCompanionDrawer()}
+          >
+            <Columns2 size={13} aria-hidden="true" />
+            <span>{C.topbar.viewCompanion}</span>
+          </Button>
         ) : null}
 
         {view === "writing" || zenMode ? (

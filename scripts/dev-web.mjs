@@ -42,7 +42,7 @@ const vite = await createViteServer({
 const { startWebPreviewServer } = await import(pathToFileURL(serverBundle).href);
 const preview = await startWebPreviewServer({
   repoRoot,
-  host: process.env.HOST ?? "127.0.0.1",
+  host: process.env.ZHIZHANG_WEB_HOST ?? process.env.HOST ?? "127.0.0.1",
   port: Number(process.env.PORT ?? 3000),
   middleware: (req, res, next) => vite.middlewares(req, res, next),
 });

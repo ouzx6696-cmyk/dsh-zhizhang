@@ -11,6 +11,8 @@ export const DESKTOP_PLAN_COPY = {
     addAct: "新增一幕",
     addChapterOutline: "新增章纲",
     rollActOutline: "滚动生成章纲",
+    rollActPrompt: (volume: number, actId?: string) =>
+      `请使用 /plan-outline 为第 ${volume} 卷${actId ? `（幕 ${actId}）` : ""} 滚动生成接下来 5 章章纲草案。`,
     rollStarted: "已启动按幕滚动生成章纲，完成后待你确认合并",
     acceptAct: "按幕验收",
     actAcceptStarted: "已向创作搭档发起按幕整体验收与幕末归档",
@@ -52,8 +54,16 @@ export const DESKTOP_PLAN_COPY = {
     actReaderHideMarks: "隐藏章号水印",
     actReaderEmpty: "当前连读范围内尚无已写正文。",
     actReaderLoading: "正在装入本幕正文与接缝诊断…",
-    actReaderSummary: (chapters: number, words: number, issues: number) =>
-      `${chapters} 章 · ${words.toLocaleString("zh-CN")} 字 · ${issues > 0 ? `发现 ${issues} 处接缝线索` : "接缝顺畅"}`,
+    actReaderSummary: (
+      loaded: number,
+      totalInAct: number,
+      nonEmpty: number,
+      words: number,
+      issues: number,
+    ) =>
+      `本幕共 ${totalInAct} 章，已载入 ${loaded} 章（${nonEmpty} 章有正文） · ${words.toLocaleString("zh-CN")} 字 · ${issues > 0 ? `发现 ${issues} 处接缝线索` : "接缝顺畅"}`,
+    actReaderLoadMore: (remaining: number, nextBatch: number) =>
+      `继续载入后续 ${nextBatch} 章（本幕还剩 ${remaining} 章未载入）`,
     actReaderSeamClean: (prev: string, curr: string) => `${prev} → ${curr} · 接缝顺畅`,
     actReaderOpenChapter: "精修本章",
     actReaderFixSeam: "微创缝合",

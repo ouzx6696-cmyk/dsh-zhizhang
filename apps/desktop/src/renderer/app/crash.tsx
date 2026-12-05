@@ -1,8 +1,37 @@
 import React from "react";
 import { CRASH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
+import type { RendererDiagnosticReport } from "../../shared/ipc";
+import { desktop } from "../state/desktop";
 
-const messageOf = (value: unknown) => (value instanceof Error ? value.message : String(value));
+const messageOf = (value: unknown) => {
+  const msg = value instanceof Error ? value.message : String(value);
+  return msg.trim() || "Unknown error";
+};
+
+function sendRendererDiagnostic(
+  source: RendererDiagnosticReport["source"],
+  value: unknown,
+  extraStack?: string,
+) {
+  try {
+    const name = value instanceof Error && value.name ? value.name.slice(0, 120) : undefined;
+    const stack = (extraStack ?? (value instanceof Error ? value.stack : undefined))?.slice(
+      0,
+      2000,
+    );
+    void desktop
+      .reportDiagnostic({
+        source,
+        ...(name ? { name } : {}),
+        message: messageOf(value).slice(0, 1000),
+        ...(stack ? { stack } : {}),
+      })
+      .catch(() => undefined);
+  } catch {
+    // 诊断上报绝不能引发二次异常
+  }
+}
 
 interface BoundaryState {
   failed: boolean;
@@ -25,6 +54,7 @@ export class RootErrorBoundary extends React.Component<
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error(error, info.componentStack);
+    sendRendererDiagnostic("boundary", error, info.componentStack ?? undefined);
   }
 
   render() {
@@ -47,8 +77,16 @@ export class RootErrorBoundary extends React.Component<
   }
 }
 
-/** 没人接住的 Promise 失败：给作者一条 danger 提示，原始错误照样进控制台。 */
+/** 没人接住的 Promise 失败：给作者一条 danger 提示，并去敏写入主进程诊断日志。 */
 export function reportUnhandledRejection(event: PromiseRejectionEvent) {
   console.error(event.reason);
+  sendRendererDiagnostic("unhandledrejection", event.reason);
   notify({ tone: "danger", text: CRASH_COPY.rejected + messageOf(event.reason) });
+}
+
+/** 渲染层未捕获同步运行时异常：同步写入主进程诊断日志。 */
+export function reportWindowError(event: ErrorEvent) {
+  const err = event.error ?? event.message;
+  if (!err) return;
+  sendRendererDiagnostic("window_error", err);
 }

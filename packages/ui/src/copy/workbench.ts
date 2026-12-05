@@ -57,6 +57,7 @@ export const WORKBENCH_COPY = {
     replacedAll: (n: number) => `已替换 ${n} 处`,
     words: (n: number) => `${n.toLocaleString("zh-CN")} 字`,
     leave: "有未保存修改，离开将放弃这些修改。是否继续？",
+    confirmClearChapter: "即将清空整章正文并保存，旧正文会自动备份至 history/。确定清空吗？",
   },
   find: {
     panel: "查找与替换",

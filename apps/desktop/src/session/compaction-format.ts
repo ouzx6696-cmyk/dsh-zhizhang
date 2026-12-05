@@ -117,7 +117,7 @@ export function parseCompactionState(value: unknown): StructuredCompactionState 
         .map((s) => ({
           skillId: strVal(s.skillId),
           ...(strVal(s.stylePack) ? { stylePack: strVal(s.stylePack) } : {}),
-          references: strArr(s.references, 12),
+          references: strArr(s.references, 64),
         }))
         .filter((s) => Boolean(s.skillId))
     : [];

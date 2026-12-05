@@ -7,7 +7,7 @@
       "mode": "fanqie",
       "kind": "skills",
       "files": 46,
-      "bytes": 194530,
+      "bytes": 195527,
       "skills": 9,
       "styles": 3,
       "byKind": {
@@ -23,7 +23,7 @@
       "mode": "toutiao",
       "kind": "skills",
       "files": 33,
-      "bytes": 97777,
+      "bytes": 97790,
       "skills": 4,
       "styles": 0,
       "byKind": {
@@ -72,8 +72,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/dissect-source/SKILL.md",
-      "bytes": 1362,
-      "sha256": "9e9d48b38be0edf76af4db19fc4e8fc20b96693d5144f9f1fa7824a5d4c931e1"
+      "bytes": 1610,
+      "sha256": "71f7eacfc829b5630ca43184ff3f44d3a6c885838db8ad05d3a10d537e8d4714"
     },
     {
       "source": "fanqie-skills",
@@ -162,8 +162,8 @@
       "kind": "reference",
       "origin": "local",
       "path": "packages/fanqie/skills/plan-book/references/overview.md",
-      "bytes": 5151,
-      "sha256": "0a6b0ec71402d8b9ee001873040d2c6db6fd31dcee8cc9f9f2e033ca9fe8a0b8"
+      "bytes": 5147,
+      "sha256": "19eb50ff73e39f9b231d3f3124af4e98c01be22f678fba34f4cd0c64e06eeb63"
     },
     {
       "source": "fanqie-skills",
@@ -202,8 +202,8 @@
       "kind": "template",
       "origin": "local",
       "path": "packages/fanqie/skills/plan-book/references/templates-plan.md",
-      "bytes": 7018,
-      "sha256": "21c6a11bfff4c41c5753eb794e9985252e58cf7dd49daf31ab461d41696dae0e"
+      "bytes": 6992,
+      "sha256": "0ec5bda09494f999d2920d994fde50949692d5cb3d43c1e1812acc4e49cbe828"
     },
     {
       "source": "fanqie-skills",
@@ -352,8 +352,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/takeover-book/SKILL.md",
-      "bytes": 3807,
-      "sha256": "5c0bc0cf90c1564ac7f3478505a2a32cf156fa41e0ca54e2837633a6cc9d7592"
+      "bytes": 4600,
+      "sha256": "834cdc2afa146fb623d55c48a5ff4c567bd32f1e0baebd35710892e3fc23970d"
     },
     {
       "source": "fanqie-skills",
@@ -482,8 +482,8 @@
       "kind": "template",
       "origin": "local",
       "path": "packages/fanqie/skills/write-chapter/references/templates-write.md",
-      "bytes": 4164,
-      "sha256": "cd2a90e8140cfc04b8e06e552cf86f8c36f836f7ee5ca743b776461ed79f0eb7"
+      "bytes": 4150,
+      "sha256": "96c0112b3e27c5c2a486dd7fcb254df11f1710774df9be633ed80a7b20964ed4"
     },
     {
       "source": "fanqie-skills",
@@ -542,8 +542,8 @@
       "kind": "reference",
       "origin": "local",
       "path": "packages/toutiao/skills/tt-plan/references/overview.md",
-      "bytes": 3145,
-      "sha256": "07e1b67a8cd606cb62b7a5046d79cd67645397dab33448e2a77ebf29716a015e"
+      "bytes": 3158,
+      "sha256": "61ac990145d8af150421b9a8bb5876c9b90b5853edbc7127daa0ac7e2a5a8782"
     },
     {
       "source": "toutiao-skills",

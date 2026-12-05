@@ -33,10 +33,17 @@ export async function checkWebAuthStatus(): Promise<{
     headers: authHeaders(),
     credentials: "same-origin",
   });
-  if (!res.ok) return { required: false, authenticated: true };
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
   const parsed: unknown = await res.json();
-  if (typeof parsed !== "object" || parsed === null) {
-    return { required: false, authenticated: true };
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    typeof Reflect.get(parsed, "required") !== "boolean" ||
+    typeof Reflect.get(parsed, "authenticated") !== "boolean"
+  ) {
+    throw new Error("Invalid auth status response");
   }
   return {
     required: Reflect.get(parsed, "required") === true,
@@ -156,6 +163,11 @@ export function getWebDesktopBridge(): DesktopBridge {
       reconnectTimer = null;
     }
     source = new EventSource("/api/events", { withCredentials: true });
+    source.addEventListener("resync", () => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("zhizhang:sse-reconnect"));
+      }
+    });
     source.onopen = () => {
       reconnectAttempt = 0;
       if (!wasDisconnected) return;
@@ -183,11 +195,13 @@ export function getWebDesktopBridge(): DesktopBridge {
             };
             for (const fn of listeners) fn(event);
           }
+        })
+        .catch(() => undefined)
+        .finally(() => {
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("zhizhang:sse-reconnect"));
           }
-        })
-        .catch(() => undefined);
+        });
     };
     source.onerror = () => {
       wasDisconnected = true;

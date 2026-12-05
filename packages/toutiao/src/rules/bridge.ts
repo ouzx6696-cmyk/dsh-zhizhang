@@ -19,6 +19,7 @@ import {
 import { runLedgerAdd, runLedgerShow, runLedgerStatus, runMetricsImport } from "./ledger-store.js";
 import { QAInputError, evaluateDraftFile, loadCardFile, validateCardTypes } from "./qa-card.js";
 import type { QaItem } from "./qa-score.js";
+import { countTitleLength } from "./text-length.js";
 
 export interface RulesLimits {
   rules_version: string;
@@ -145,8 +146,9 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
           errors.push(`主驱动「${driver}」无效，须为 ${Object.keys(DRIVERS).join("/")}`);
         }
         const mainTitle = typeof valid["主标题"] === "string" ? valid["主标题"].trim() : "";
-        if (mainTitle && [...mainTitle].length > TITLE_MAX) {
-          errors.push(`主标题长度 ${[...mainTitle].length} 字，超出上限 ${TITLE_MAX} 字`);
+        const mainTitleLen = mainTitle ? countTitleLength(mainTitle) : 0;
+        if (mainTitle && mainTitleLen > TITLE_MAX) {
+          errors.push(`主标题长度 ${mainTitleLen} 字，超出上限 ${TITLE_MAX} 字`);
         }
         return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] };
       } catch (err) {

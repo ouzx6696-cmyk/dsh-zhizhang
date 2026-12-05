@@ -33,7 +33,7 @@ function parseToolCall(value: unknown): AgentToolCall | undefined {
 }
 
 function parseMessage(value: unknown): AgentMessage | undefined {
-  if (!isRecord(value) || typeof value.id !== "string") return undefined;
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id.trim()) return undefined;
   const parentId =
     typeof value.parentId === "string" && value.parentId ? value.parentId : undefined;
   const base = { id: value.id, at: num(value.at), ...(parentId ? { parentId } : {}) };
@@ -144,6 +144,53 @@ function parseHandoff(value: unknown): ConversationHandoff | undefined {
   return { fromConversationId, summary, at: text(value.at) };
 }
 
+function findDeepestLeafId(nodes: Record<string, AgentMessage>): string {
+  const depthMemo = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depthOf = (id: string): number => {
+    const cached = depthMemo.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return 0;
+    const node = nodes[id];
+    if (!node) return 0;
+    visiting.add(id);
+    const parentDepth = node.parentId && nodes[node.parentId] ? depthOf(node.parentId) : 0;
+    visiting.delete(id);
+    const depth = parentDepth + 1;
+    depthMemo.set(id, depth);
+    return depth;
+  };
+  let bestId = "";
+  let bestDepth = -1;
+  let bestAt = -1;
+  for (const [id, node] of Object.entries(nodes)) {
+    const depth = depthOf(id);
+    if (depth > bestDepth || (depth === bestDepth && node.at > bestAt)) {
+      bestId = id;
+      bestDepth = depth;
+      bestAt = node.at;
+    }
+  }
+  return bestId;
+}
+
+function parseProposalDecisions(
+  value: unknown,
+): Record<string, "applied" | "dismissed"> | undefined {
+  if (!isRecord(value)) return undefined;
+  const out: Record<string, "applied" | "dismissed"> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(value)) {
+    if (!k) continue;
+    if (v === "applied" || v === "dismissed") {
+      out[k] = v;
+      count += 1;
+      if (count >= 2000) break;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
 export function parseConversation(raw: string, file: string): ConversationFile {
   let data: unknown;
   try {
@@ -162,9 +209,34 @@ export function parseConversation(raw: string, file: string): ConversationFile {
   }
   const mode = data.target.mode === "toutiao" ? "toutiao" : "fanqie";
   const nodes: Record<string, AgentMessage> = {};
+  const warnings: string[] = [];
+  let droppedNodes = 0;
   for (const [id, rawNode] of Object.entries(data.nodes)) {
     const parsed = parseMessage(rawNode);
-    if (parsed) nodes[id] = parsed;
+    if (parsed && parsed.id === id) nodes[id] = parsed;
+    else droppedNodes += 1;
+  }
+  if (droppedNodes > 0) {
+    warnings.push(`检测到 ${droppedNodes} 条损坏消息节点已跳过`);
+  }
+  let brokenLinks = 0;
+  for (const node of Object.values(nodes)) {
+    if (node.parentId && !nodes[node.parentId]) brokenLinks += 1;
+  }
+  if (brokenLinks > 0) {
+    warnings.push(`检测到 ${brokenLinks} 处父节点断链，历史上下文可能不完整`);
+  }
+  let activeLeafId = text(data.activeLeafId);
+  if (activeLeafId && !nodes[activeLeafId]) {
+    const fallbackLeaf = findDeepestLeafId(nodes);
+    warnings.push(
+      fallbackLeaf
+        ? `活跃叶节点 ${activeLeafId} 缺失，已自动回退到最长分支叶节点 ${fallbackLeaf}`
+        : `活跃叶节点 ${activeLeafId} 缺失且无可用回退节点`,
+    );
+    activeLeafId = fallbackLeaf;
+  } else if (!activeLeafId && Object.keys(nodes).length > 0) {
+    activeLeafId = findDeepestLeafId(nodes);
   }
   const activeBranchId = text(data.activeBranchId) || undefined;
   const frozenSkillIndex = text(data.frozenSkillIndex) || undefined;
@@ -175,6 +247,7 @@ export function parseConversation(raw: string, file: string): ConversationFile {
     : undefined;
   const compactionState = parseCompactionState(data.compactionState);
   const handoffFrom = parseHandoff(data.handoffFrom);
+  const proposalDecisions = parseProposalDecisions(data.proposalDecisions);
   return {
     format: FORMAT_VERSION,
     id: data.id,
@@ -184,14 +257,16 @@ export function parseConversation(raw: string, file: string): ConversationFile {
     ...(scopeRef ? { scopeRef } : {}),
     ...(data.archived === true ? { archived: true } : {}),
     ...(loadedSkills?.length ? { loadedSkills } : {}),
+    ...(proposalDecisions ? { proposalDecisions } : {}),
     ...(compactionState ? { compactionState } : {}),
     ...(handoffFrom ? { handoffFrom } : {}),
+    ...(warnings.length ? { parseWarnings: warnings } : {}),
     created: text(data.created),
     updated: text(data.updated),
     ...(frozenSkillIndex ? { frozenSkillIndex } : {}),
     frozenAnchor: text(data.frozenAnchor),
     lastDeltaSnapshot: text(data.lastDeltaSnapshot),
-    activeLeafId: text(data.activeLeafId),
+    activeLeafId,
     ...(activeBranchId ? { activeBranchId } : {}),
     nodes,
     branches: parseBranches(data.branches),

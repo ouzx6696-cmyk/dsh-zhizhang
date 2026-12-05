@@ -243,9 +243,9 @@ export function extractDeterministicFacts(
   }
 
   return {
-    loadedSkills: [...skills.values()].slice(-12),
-    stagedArtifacts: [...artifacts.values()].slice(-12),
-    pendingProposals: [...proposals.values()].slice(-12),
+    loadedSkills: [...skills.values()],
+    stagedArtifacts: [...artifacts.values()].slice(-64),
+    pendingProposals: [...proposals.values()].slice(-64),
     ...(checkpoint ? { checkpoint } : {}),
   };
 }

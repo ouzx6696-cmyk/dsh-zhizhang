@@ -1436,4 +1436,205 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       await manager.dispose();
     });
   });
+
+  it("并发冷热首次加载共用单运行槽、损坏会话记录产生告警且不裁剪、技能并集超 12 项完整保活", async () => {
+    const { FORMAT_VERSION, createConversationStore, createSessionManager } = await desktop();
+    const { parseConversation } = await importTs("apps/desktop/src/session/history-parse.ts");
+    const { replaceActiveBranchWithSummary } = await importTs("apps/desktop/src/session/tree.ts");
+    const { extractDeterministicFacts } = await importTs(
+      "apps/desktop/src/session/compaction-state.ts",
+    );
+
+    // 缺 id、未知 role 与悬空 activeLeafId 产生 parseWarnings 并回退最长分支，且禁用 pruneUnreachableNodes
+    const corruptRaw = JSON.stringify({
+      format: FORMAT_VERSION,
+      id: "c-corrupt",
+      target: { mode: "fanqie", path: "/tmp/book" },
+      title: "损坏测试",
+      created: "2026-12-01T00:00:00Z",
+      updated: "2026-12-01T00:00:00Z",
+      activeLeafId: "m-missing-leaf",
+      nodes: {
+        "m-1": { id: "m-1", role: "user", text: "第一句", at: 1 },
+        "m-2": {
+          id: "m-2",
+          parentId: "m-1",
+          role: "assistant",
+          text: "回复",
+          toolCalls: [],
+          at: 2,
+        },
+        "m-bad-role": { id: "m-bad-role", role: "unknown_role", text: "坏节点", at: 3 },
+        "m-no-id": { role: "user", text: "缺 ID", at: 4 },
+        "m-orphan": { id: "m-orphan", parentId: "m-gone", role: "user", text: "孤儿", at: 5 },
+      },
+      branches: [],
+    });
+    const parsed = parseConversation(corruptRaw, "c-corrupt.json");
+    assert.ok(parsed.parseWarnings && parsed.parseWarnings.length >= 2);
+    assert.equal(parsed.activeLeafId, "m-2");
+    replaceActiveBranchWithSummary(
+      parsed,
+      { id: "m-sum", role: "summary", text: "摘要", at: 10, replaced: 1 },
+      [parsed.nodes["m-2"]],
+      (p) => `${p}-x`,
+    );
+    // 因存在 parseWarnings，孤儿节点不被永久删除
+    assert.ok(parsed.nodes["m-orphan"]);
+
+    // 超过 12 个 loadedSkills 完整保活
+    const manySkillMsgs = Array.from({ length: 15 }, (_, idx) => ({
+      id: `t-${idx}`,
+      role: "tool",
+      callId: `c-${idx}`,
+      name: "skill_load",
+      text: JSON.stringify({ ok: true, skillId: `skill-${idx}` }),
+      isError: false,
+      at: idx + 1,
+    }));
+    const facts = extractDeterministicFacts(manySkillMsgs);
+    assert.equal(facts.loadedSkills.length, 15);
+
+    // 并发冷启动 store.current 与并发显式 store.open 仅调用一次底层 I/O 且返回同一会话
+    await withTempDir("zz-p25-slot-", async (dir) => {
+      const clock = createFakeClock(7000);
+      const baseStore = createConversationStore(path.join(dir, "sessions"), clock);
+      let currentCalls = 0;
+      let openCalls = 0;
+      const slowStore = {
+        ...baseStore,
+        async current(target) {
+          currentCalls += 1;
+          await new Promise((r) => setTimeout(r, 25));
+          return baseStore.current(target);
+        },
+        async open(target, id) {
+          openCalls += 1;
+          await new Promise((r) => setTimeout(r, 25));
+          return baseStore.open(target, id);
+        },
+      };
+      const manager = createSessionManager({
+        clock,
+        store: slowStore,
+        gateway: () => ({}),
+        port: () => ({}),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const [coldA, coldB] = await Promise.all([manager.view(TARGET), manager.view(TARGET)]);
+      assert.equal(currentCalls, 1);
+      assert.equal(coldA.conversationId, coldB.conversationId);
+
+      // 显式并发打开同一个磁盘未缓存会话（新建独立 manager 模拟冷槽）
+      const seeded = await baseStore.create(TARGET, { title: "并发开槽" });
+      await baseStore.save(seeded);
+      const [warmA, warmB] = await Promise.all([
+        manager.view(TARGET, { conversationId: seeded.id }),
+        manager.view(TARGET, { conversationId: seeded.id }),
+      ]);
+      assert.equal(openCalls, 1);
+      assert.equal(warmA.conversationId, seeded.id);
+      assert.equal(warmB.conversationId, seeded.id);
+      await manager.dispose();
+    });
+  });
+
+  it("重复工具打转连续 3 轮触发早期熔断，且提案决定随会话持久化恢复", async () => {
+    const { createConversationStore, createSessionManager } = await desktop();
+    const { advanceLoopGuard } = await importTs("apps/desktop/src/session/tools.ts");
+
+    // 1. advanceLoopGuard 连续 3 次同签名熔断，参数变化即复位
+    let guard = { fingerprint: "", repeats: 0 };
+    const callA = [{ id: "1", name: "work_read", args: { b: 2, a: 1 } }];
+    const callASame = [{ id: "2", name: "work_read", args: { a: 1, b: 2 } }];
+    const callB = [{ id: "3", name: "work_read", args: { a: 2, b: 2 } }];
+    guard = advanceLoopGuard(guard, callA, [false]);
+    assert.equal(guard.tripped, false);
+    guard = advanceLoopGuard(guard, callASame, [false]);
+    assert.equal(guard.repeats, 2);
+    assert.equal(guard.tripped, false);
+    guard = advanceLoopGuard(guard, callB, [false]);
+    assert.equal(guard.repeats, 1);
+    guard = advanceLoopGuard(guard, callASame, [false]);
+    guard = advanceLoopGuard(guard, callASame, [false]);
+    guard = advanceLoopGuard(guard, callASame, [false]);
+    assert.equal(guard.tripped, true);
+
+    // 2. 真实 SessionManager 端到端：连续 3 轮重复工具在第 3 轮熔断并收束；proposalDecisions 落盘可恢复
+    await withTempDir("zz-loop-guard-", async (dir) => {
+      const clock = createFakeClock(9000);
+      const store = createConversationStore(path.join(dir, "sessions"), clock);
+      const gw = await makeGateway(clock);
+      let roundIdx = 0;
+      const manager = createSessionManager({
+        clock,
+        store,
+        gateway: () => gw,
+        port: () => ({
+          async turn(req) {
+            roundIdx += 1;
+            const last = req.messages[req.messages.length - 1];
+            if (last?.role === "user" && last.text.includes("连续重复调用同一工具")) {
+              return {
+                text: "已停下重复读取，请确认后续步骤。",
+                toolCalls: [],
+                usage: { input: 20, cachedInput: 0, output: 10 },
+                cost: 0,
+              };
+            }
+            return {
+              text: "",
+              toolCalls: [{ id: `tc-${roundIdx}`, name: "work_read", args: { scope: "overview" } }],
+              usage: { input: 20, cachedInput: 0, output: 10 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const sent = await manager.send(TARGET, { text: "测试熔断" });
+      await manager.idle(TARGET);
+      assert.equal(roundIdx, 4);
+      const view1 = await manager.view(TARGET, { conversationId: sent.conversationId });
+      assert.match(view1.messages[view1.messages.length - 1]?.text ?? "", /已停下重复读取/);
+
+      await manager.manage(TARGET, {
+        action: "decide_proposal",
+        conversationId: sent.conversationId,
+        proposalId: "prop-1",
+        decision: "applied",
+      });
+      await manager.dispose();
+
+      const reloaded = createConversationStore(path.join(dir, "sessions"), clock);
+      const diskConv = await reloaded.open(TARGET, sent.conversationId);
+      assert.equal(diskConv.proposalDecisions?.["prop-1"], "applied");
+    });
+  });
 });

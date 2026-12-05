@@ -8,10 +8,13 @@ import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { defineTool, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
+import { describeOpConflict, detectOpConflict } from "../bible/audit.js";
+import { readBible } from "../commands/bible.js";
 import { TechniqueCardSchema } from "../domain/dissect.js";
 import { ChapterOutlineSchema } from "../domain/plan-schemas.js";
 import { WORK_SCALES } from "../storage/work.js";
 import { BibleEntryInput, buildBibleOpsFromEntries } from "./mutation-bible.js";
+import { buildChapterMutationProposal } from "./mutation-chapter.js";
 
 const ProposeMutationArgs = obj({
   kind: desc(
@@ -81,13 +84,13 @@ const ProposeMutationArgs = obj({
   tags: desc(opt(arr(str({ min: 1, max: 40 }), { max: 20 })), "kind=work.settings 题材标签"),
 });
 
-const VERDICT_LABEL = { pass: "通过（可定稿）", revise: "需修订", reject: "退回重写" } as const;
+const PUBLISHED_THROUGH_PATTERN = /^[\w-]+$/;
 
 function makeId(): string {
   return `prop-${crypto.randomUUID().slice(0, 12)}`;
 }
 
-export function fanqieMutationTools(): ToolDefinition[] {
+export function fanqieMutationTools(work: string): ToolDefinition[] {
   const proposeMutationTool = defineTool({
     name: "propose_mutation",
     description:
@@ -108,13 +111,29 @@ export function fanqieMutationTools(): ToolDefinition[] {
           });
         }
         const built = buildBibleOpsFromEntries(items, now);
+        const currentBible = await readBible(work).catch(() => undefined);
+        const conflictFields: Array<{ label: string; value: string }> = [];
+        if (currentBible) {
+          for (let i = 0; i < built.ops.length; i += 1) {
+            const conflict = detectOpConflict(currentBible, built.ops[i]);
+            if (conflict) {
+              const title = built.fields[i]?.label ?? `条目 #${i + 1}`;
+              conflictFields.push({
+                label: `冲突预警 · ${title}`,
+                value: `${describeOpConflict(conflict)}（确认后将留在设定集待决队列，需逐条裁决）`,
+              });
+            }
+          }
+        }
         return {
           proposal: {
             id: makeId(),
             kind: "fanqie.bible",
             title: args.title?.trim() || `写入设定集（${built.ops.length} 项）`,
-            summary: "确认后合并入设定集（保留已有锁定铁律与声线锚点）",
-            fields: built.fields,
+            summary: conflictFields.length
+              ? `发现 ${conflictFields.length} 项与现有设定冲突：无冲突项将直接写入，冲突项留待逐条裁决`
+              : "确认后合并入设定集（保留已有锁定铁律与声线锚点）",
+            fields: [...conflictFields, ...built.fields],
             payload: { ops: built.ops, from: built.from },
           },
         };
@@ -128,9 +147,19 @@ export function fanqieMutationTools(): ToolDefinition[] {
           });
         }
         for (const o of list) {
+          const scopeBits = [
+            o.volume !== undefined ? `卷 ${o.volume}` : "",
+            o.actId ? `幕 ${o.actId}` : "",
+          ].filter(Boolean);
+          const detailBits = [
+            o.synopsis,
+            o.conflict ? `冲突：${o.conflict}` : "",
+            `钩子：${o.hook}`,
+            o.emotionBeat ? `情绪：${o.emotionBeat}` : "",
+          ].filter(Boolean);
           fields.push({
-            label: `第 ${o.position} 章 · ${o.title}`,
-            value: `${o.synopsis}｜钩子：${o.hook}`,
+            label: `第 ${o.position} 章 · ${o.title}${scopeBits.length ? `（${scopeBits.join(" / ")}）` : ""}`,
+            value: detailBits.join("｜"),
           });
         }
         return {
@@ -145,27 +174,26 @@ export function fanqieMutationTools(): ToolDefinition[] {
         };
       }
 
-      if (args.kind === "chapter.create") {
-        const chapter = args.chapterId?.trim() ?? "";
-        const title = args.chapterTitle?.trim() || args.title?.trim() || "";
-        if (!chapter) {
-          throw new AppError("input.invalid", "chapter.create 缺少 chapterId", {
-            field: "chapterId",
-          });
-        }
-        return {
-          proposal: {
-            id: makeId(),
-            kind: "fanqie.chapter",
-            title: `新建章节：${title || chapter}`,
-            summary: `编号 ${chapter}`,
-            fields: [
-              { label: "章节编号", value: chapter },
-              ...(title ? [{ label: "章节标题", value: title }] : []),
-            ],
-            payload: { chapter, title },
+      if (
+        args.kind === "chapter.create" ||
+        args.kind === "chapter.review" ||
+        args.kind === "chapter.finalize" ||
+        args.kind === "chapter.merge"
+      ) {
+        return buildChapterMutationProposal(
+          work,
+          {
+            kind: args.kind,
+            title: args.title,
+            chapterId: args.chapterId,
+            chapterTitle: args.chapterTitle,
+            reviewVerdict: args.reviewVerdict,
+            reviewQuotes: args.reviewQuotes,
+            sourceChapterIds: args.sourceChapterIds,
+            renumberSubsequent: args.renumberSubsequent,
           },
-        };
+          makeId,
+        );
       }
 
       if (args.kind === "plan.promote") {
@@ -187,87 +215,13 @@ export function fanqieMutationTools(): ToolDefinition[] {
         };
       }
 
-      if (args.kind === "chapter.review") {
-        const chapter = args.chapterId?.trim() ?? "";
-        const verdict = args.reviewVerdict ?? "pass";
-        if (!chapter) {
-          throw new AppError("input.invalid", "chapter.review 缺少 chapterId", {
-            field: "chapterId",
-          });
-        }
-        const quotes = args.reviewQuotes ?? [];
-        return {
-          proposal: {
-            id: makeId(),
-            kind: "fanqie.chapter.review",
-            title: args.title?.trim() || `记录审读结论：${chapter}`,
-            summary: `审读判定：${VERDICT_LABEL[verdict]}`,
-            fields: [
-              { label: "目标章节", value: chapter },
-              { label: "审读结论", value: VERDICT_LABEL[verdict] },
-              ...(quotes.length
-                ? [{ label: "红笔摘录", value: quotes.slice(0, 3).join("；") }]
-                : []),
-            ],
-            payload: { chapter, verdict, quotes },
-          },
-        };
-      }
-
-      if (args.kind === "chapter.finalize") {
-        const chapter = args.chapterId?.trim() ?? "";
-        if (!chapter) {
-          throw new AppError("input.invalid", "chapter.finalize 缺少 chapterId", {
-            field: "chapterId",
-          });
-        }
-        return {
-          proposal: {
-            id: makeId(),
-            kind: "fanqie.chapter.finalize",
-            title: args.title?.trim() || `定稿章节：${chapter}`,
-            summary: "确认后推进章节为定稿状态",
-            fields: [{ label: "目标章节", value: chapter }],
-            payload: { chapter },
-          },
-        };
-      }
-
-      if (args.kind === "chapter.merge") {
-        const ids = args.sourceChapterIds ?? [];
-        if (ids.length < 2) {
-          throw new AppError("input.invalid", "chapter.merge 至少需要 2 个源章节 ID", {
-            field: "sourceChapterIds",
-          });
-        }
-        const mergeTitle = args.chapterTitle?.trim();
-        return {
-          proposal: {
-            id: makeId(),
-            kind: "fanqie.chapter.merge",
-            title: args.title?.trim() || `合并章节：${ids.join(" + ")}`,
-            summary: "合并前自动备份原稿并重映射纲要与设定集",
-            fields: [
-              { label: "待合并章节", value: ids.join("、") },
-              ...(mergeTitle ? [{ label: "合并后标题", value: mergeTitle }] : []),
-            ],
-            payload: {
-              chapterIds: ids,
-              ...(mergeTitle ? { title: mergeTitle } : {}),
-              ...(args.renumberSubsequent !== undefined
-                ? { renumberSubsequent: args.renumberSubsequent }
-                : {}),
-            },
-          },
-        };
-      }
-
       if (args.kind === "library.bind") {
         const sourceId = args.sourceId?.trim() ?? "";
         const cardIds = args.cardIds ?? [];
         if (!sourceId || cardIds.length === 0) {
           throw new AppError("input.invalid", "library.bind 需提供 sourceId 与 cardIds");
         }
+        const scope = args.bindScope ?? "work";
         return {
           proposal: {
             id: makeId(),
@@ -277,11 +231,13 @@ export function fanqieMutationTools(): ToolDefinition[] {
             fields: [
               { label: "技法源", value: sourceId },
               { label: "卡片", value: cardIds.join("、") },
+              { label: "绑定范围", value: scope === "chapter" ? "单章（L2）" : "全书（L6）" },
+              ...(args.chapterId ? [{ label: "目标章节", value: args.chapterId }] : []),
             ],
             payload: {
               sourceId,
               cardIds,
-              scope: args.bindScope ?? "work",
+              scope,
               ...(args.chapterId ? { chapterId: args.chapterId } : {}),
             },
           },
@@ -294,25 +250,50 @@ export function fanqieMutationTools(): ToolDefinition[] {
         if (!sourceId || cards.length === 0) {
           throw new AppError("input.invalid", "library.save 需提供 sourceId 与至少 1 张 cards");
         }
+        const cardFields = cards.map((c) => ({
+          label: `${c.category} · ${c.title}`,
+          value: `${c.pattern.slice(0, 100)}${c.pattern.length > 100 ? `…（共 ${c.pattern.length} 字）` : ""}`,
+        }));
         return {
           proposal: {
             id: makeId(),
             kind: "fanqie.library.save",
-            title: args.title?.trim() || `保存拆书技法卡（${cards.length} 张）`,
-            summary: `写入拆书源 ${sourceId} 并执行逐字引文核验`,
-            fields: cards.slice(0, 6).map((c) => ({
-              label: `${c.category} · ${c.title}`,
-              value: c.pattern.slice(0, 100),
-            })),
+            title: args.title?.trim() || `保存拆书技法卡（共 ${cards.length} 张）`,
+            summary: `共 ${cards.length} 张技法卡，写入拆书源 ${sourceId} 并执行逐字引文核验`,
+            fields: [
+              { label: "拆书源", value: sourceId },
+              { label: "卡片总数", value: `共 ${cards.length} 张` },
+              ...cardFields,
+            ],
             payload: { sourceId, cards },
           },
         };
       }
 
+      if (args.publishedThrough !== undefined) {
+        const trimmed = args.publishedThrough.trim();
+        if (trimmed.length > 0 && !PUBLISHED_THROUGH_PATTERN.test(trimmed)) {
+          throw new AppError(
+            "input.invalid",
+            "publishedThrough 必须为合法章节编号（如 ch-030）或空字符串表示清除",
+            { field: "publishedThrough" },
+          );
+        }
+      }
+
       const patch: Record<string, unknown> = {};
+      const publishedThroughDisplay =
+        args.publishedThrough !== undefined
+          ? args.publishedThrough.trim() || "清除已发布边界"
+          : undefined;
       const settingRows: Array<[string, string, unknown, string?]> = [
         ["targetWords", "每章目标字数", args.targetWords, `${args.targetWords} 字`],
-        ["publishedThrough", "已公开发布至", args.publishedThrough, args.publishedThrough],
+        [
+          "publishedThrough",
+          "已公开发布至",
+          args.publishedThrough !== undefined ? args.publishedThrough.trim() : undefined,
+          publishedThroughDisplay,
+        ],
         ["dailyTargetChars", "日更目标", args.dailyTargetChars, `${args.dailyTargetChars} 字`],
         ["targetTotalWords", "全书目标字数", args.targetTotalWords, `${args.targetTotalWords} 字`],
         ["grade", "写作档位", args.grade, args.grade],

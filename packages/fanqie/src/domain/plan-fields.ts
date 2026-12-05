@@ -39,7 +39,7 @@ function createActSchema(bounded: boolean) {
       acceptedAt: o(120),
       status: actStatusField,
     },
-    { strict: false },
+    { strict: bounded },
   );
 }
 
@@ -57,7 +57,7 @@ function createVolumeSchema(bounded: boolean, actSchema: ReturnType<typeof creat
       exitGoal: o(1000),
       acts: opt(arr(actSchema, { max: 20 })),
     },
-    { strict: false },
+    { strict: bounded },
   );
 }
 
@@ -77,7 +77,7 @@ function createOutlineSchema(bounded: boolean) {
       involvedEntities: opt(arr(str({ min: 1, max: 60 }), { max: 20 })),
       payoffThreads: opt(arr(str({ min: 1, max: 120 }), { max: 12 })),
     },
-    { strict: false },
+    { strict: bounded },
   );
 }
 

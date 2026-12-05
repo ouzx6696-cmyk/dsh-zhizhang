@@ -6,7 +6,7 @@ import { notify } from "@zhizhang/ui/notify";
 import { canLeaveEdit, type EditorGuardSnapshot } from "@zhizhang/workbench/client";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/settings";
 import { bindingFor } from "../../shared/roles";
-import type { Focus, Target } from "../../shared/views";
+import type { ContextMention, Focus, Target } from "../../shared/views";
 import { askConfirm } from "./confirm";
 import { loadChat } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
@@ -30,6 +30,11 @@ let editor: EditorGuardSnapshot | null = null;
 
 export function trackEditor(snapshot: EditorGuardSnapshot | null): void {
   editor = snapshot;
+  const nextDirty = Boolean(snapshot?.dirty);
+  const curFocus = desktopStore.get().focus;
+  if (Boolean(curFocus.dirty) !== nextDirty) {
+    set({ focus: { ...curFocus, dirty: nextDirty } });
+  }
 }
 
 export function hasUnsavedChanges(): boolean {
@@ -129,11 +134,73 @@ export const openSettings = (tab = desktopStore.get().settingsTab) =>
   set({ settingsOpen: true, settingsTab: tab });
 export const startCreate = (creating: CreateKind) => set({ creating });
 
+export function toggleCompanionDrawer(force?: boolean): void {
+  const cur = desktopStore.get();
+  const next = force ?? !cur.splitRefOpen;
+  const narrow = typeof window !== "undefined" && window.innerWidth < 1360;
+  set({
+    splitRefOpen: next,
+    ...(next && narrow ? { dockOpen: false } : {}),
+  });
+}
+
+export function addFocusMention(mention: ContextMention): void {
+  const cur = desktopStore.get().focus;
+  const existing = cur.mentions ?? [];
+  if (existing.some((m) => m.kind === mention.kind && m.id === mention.id)) return;
+  set({
+    focus: {
+      ...cur,
+      mentions: [...existing.slice(-7), mention],
+    },
+  });
+}
+
+export async function openActReadForPosition(workPath: string, pos: number): Promise<void> {
+  if (!(await canLeave())) return;
+  const plan = await desktop.workbench("fanqie.plan.get", { work: workPath }).catch(() => ({
+    volumes: [],
+    outlines: [],
+  }));
+  for (const vol of plan.volumes) {
+    const hit = vol.acts.find((a) => pos >= a.startChapter && pos <= a.endChapter);
+    if (hit) {
+      set({
+        view: "writing",
+        compare: null,
+        actRead: {
+          title: hit.title,
+          goal: hit.goal,
+          actId: hit.id,
+          volume: vol.volume,
+          startChapter: hit.startChapter,
+          endChapter: hit.endChapter,
+        },
+      });
+      return;
+    }
+  }
+  const start = Math.max(1, pos - 2);
+  set({
+    view: "writing",
+    compare: null,
+    actRead: {
+      title: C.outlineBoard.chapterRange(start, start + 5),
+      startChapter: start,
+      endChapter: start + 5,
+    },
+  });
+}
+
 export async function openCompare(chapter: string, candidateId?: string): Promise<void> {
   const target = desktopStore.get().selected?.target;
   if (!target || !chapter) return;
   if (!(await canLeave())) return;
-  set({ compare: { target, chapter, ...(candidateId ? { candidateId } : {}) }, view: "writing" });
+  set({
+    compare: { target, chapter, ...(candidateId ? { candidateId } : {}) },
+    actRead: null,
+    view: "writing",
+  });
 }
 
 // ── 目标选择 ─────────────────────────────────────────────────────────────────
@@ -142,16 +209,26 @@ let selectSeq = 0;
 
 export async function switchView(
   view: MainView,
-  opts?: { jumpChapterId?: string },
+  opts?: { jumpChapterId?: string; jumpBibleTab?: string },
 ): Promise<boolean> {
   const cur = desktopStore.get();
-  if (cur.view === view && !cur.compare && !opts?.jumpChapterId) return true;
+  if (
+    cur.view === view &&
+    !cur.compare &&
+    !cur.actRead &&
+    !opts?.jumpChapterId &&
+    !opts?.jumpBibleTab
+  ) {
+    return true;
+  }
   if (!(await canLeave())) return false;
   set({
     view,
     compare: null,
+    actRead: null,
     ...(view === "hub" || view === "warehouse" ? { zenMode: false } : {}),
     ...(opts?.jumpChapterId ? { jumpChapterId: opts.jumpChapterId } : {}),
+    ...(opts?.jumpBibleTab ? { jumpBibleTab: opts.jumpBibleTab } : {}),
   });
   return true;
 }
@@ -179,6 +256,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     focus,
     view: "writing",
     compare: null,
+    actRead: null,
     chapters: [],
     stagedChapters: {},
     pendingPatch: null,
@@ -275,6 +353,7 @@ export {
   manageConversation,
   newConversation,
   openConversation,
+  recordProposalDecision,
   refreshUsage,
   sendMessage,
   steerAssistant,

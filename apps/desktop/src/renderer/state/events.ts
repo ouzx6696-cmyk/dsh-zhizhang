@@ -43,7 +43,7 @@ function createStreamBuffer() {
       pendingText = "";
       pendingThinking = "";
       const current = chatStore.get();
-      if (`${current.scope}#${current.conversationId}` === key) {
+      if (current.busy && `${current.scope}#${current.conversationId}` === key) {
         chatStore.set((chat) => ({
           ...(text ? { stream: chat.stream + text } : {}),
           ...(thinking ? { thinkingStream: chat.thinkingStream + thinking } : {}),
@@ -94,6 +94,7 @@ function handleSession(
   const streamKey = `${scope}#${conversationId}`;
   switch (event.type) {
     case "busy":
+      if (!event.busy) stream.clear();
       chatStore.set((current) => ({
         busy: event.busy,
         ...(event.busy ? { ended: null, liveSkills: [], liveArtifacts: [] } : {}),
@@ -103,9 +104,11 @@ function handleSession(
       }));
       return;
     case "text_delta":
+      if (!chat.busy) return;
       stream.pushText(streamKey, event.delta);
       return;
     case "thinking_delta":
+      if (!chat.busy) return;
       stream.pushThinking(streamKey, event.delta);
       return;
     case "stream_reset":
@@ -136,9 +139,11 @@ function handleSession(
       });
       return;
     case "tool":
+      if (!chat.busy) return;
       chatStore.set({ tool: event.phase === "start" ? event.name : "" });
       return;
     case "skill_loaded":
+      if (!chat.busy) return;
       chatStore.set((current) => ({
         liveSkills: current.liveSkills.includes(event.skillId)
           ? current.liveSkills
@@ -146,12 +151,14 @@ function handleSession(
       }));
       return;
     case "subagent":
+      if (!chat.busy) return;
       chatStore.set((current) => {
         const rest = current.activeSubagents.filter((item) => item.id !== event.trace.id);
         return { activeSubagents: [...rest, event.trace] };
       });
       return;
     case "artifact_staged":
+      if (!chat.busy) return;
       chatStore.set((current) => ({
         liveArtifacts: [
           ...current.liveArtifacts.filter((item) => item.id !== event.artifact.id),
@@ -320,9 +327,21 @@ export function subscribeDesktopEvents(): () => void {
     }
   });
   const onSseReconnect = () => {
+    set((state) => ({
+      revisions: {
+        rows: state.revisions.rows + 1,
+        chapter: state.revisions.chapter + 1,
+        bible: state.revisions.bible + 1,
+        article: state.revisions.article + 1,
+        draft: state.revisions.draft + 1,
+        skills: state.revisions.skills + 1,
+        library: state.revisions.library + 1,
+      },
+    }));
+    scheduleRefreshTargets();
     const selected = desktopStore.get().selected?.target;
     const chat = chatStore.get();
-    if (selected && chat.busy) {
+    if (selected) {
       loadChat(selected, {
         ...(chat.conversationId ? { conversationId: chat.conversationId } : {}),
       }).catch(() => undefined);

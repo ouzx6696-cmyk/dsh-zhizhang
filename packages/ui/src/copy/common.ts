@@ -2,6 +2,7 @@
 
 export const COMMON_COPY = {
   "app.name": "织章",
+  "app.mark": "织",
   cancel: "取消",
   close: "关闭",
   remove: "移除",

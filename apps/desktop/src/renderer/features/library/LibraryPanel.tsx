@@ -128,10 +128,7 @@ export function LibraryPanel({
     try {
       await switchView("writing");
       openDock();
-      await sendMessage(
-        `请使用 /dissect-source 技能拆解拆书库素材「${source.title}」（sourceId=${source.id}），提炼结构化技法参考卡。`,
-        "dissect-source",
-      );
+      await sendMessage(C.warehouse.dissectPrompt(source.title, source.id), "dissect-source");
       notify({ tone: "info", text: C.warehouse.dissectStarted });
     } catch (err) {
       notifyError(err);

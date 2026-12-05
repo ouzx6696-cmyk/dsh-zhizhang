@@ -210,3 +210,20 @@
   font: var(--zz-text-meta) / 1.6 var(--zz-font-ui);
   white-space: pre-wrap;
 }
+
+li[data-conflict="true"] {
+  border-left: 3px solid var(--zz-warn);
+  background: color-mix(in srgb, var(--zz-warn) 8%, var(--zz-surface));
+}
+
+.zz-bible-conflict-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--zz-warn) 16%, var(--zz-surface));
+  color: var(--zz-warn);
+  font-size: var(--zz-text-caption);
+  font-weight: var(--zz-weight-medium);
+}

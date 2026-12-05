@@ -19,8 +19,12 @@ import type { SecretCipher } from "../main/services/config.js";
 import { createWebAuth, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "./auth.js";
 import {
   cleanupExpiredExports,
+  isAllowedHostHeader,
+  isLoopbackHost,
   isSameOriginRequest,
+  isSecureRequest,
   readJsonBody,
+  resolveClientIp,
   runNodeBackup,
   sendJson,
   serveExport,
@@ -50,22 +54,17 @@ export interface WebPreviewOptions {
 const MAX_SSE_CLIENTS = 32;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
-
-function isSecureRequest(req: IncomingMessage): boolean {
-  const encrypted = Reflect.get(req.socket, "encrypted") === true;
-  if (encrypted) return true;
-  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
-    return req.headers["x-forwarded-proto"] === "https";
-  }
-  return false;
-}
 
 export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
-  const host = (opts.host ?? process.env.HOST ?? "127.0.0.1").trim();
+  const host = (
+    opts.host ??
+    process.env.ZHIZHANG_WEB_HOST ??
+    process.env.HOST ??
+    "127.0.0.1"
+  ).trim();
   const auth = createWebAuth(opts.passcode);
   if (
-    !LOOPBACK_HOSTS.has(host) &&
+    !isLoopbackHost(host) &&
     !auth.required &&
     process.env.ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN !== "1"
   ) {
@@ -160,6 +159,14 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
 
+      if (url.pathname.startsWith("/api/") && !isAllowedHostHeader(req, host)) {
+        sendJson(res, 403, {
+          ok: false,
+          error: { code: "gate.denied", message: "拒绝非法 Host 请求头" },
+        });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/health") {
         sendJson(res, 200, {
           ok: true,
@@ -203,17 +210,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
             });
             return;
           }
-          const forwarded =
-            process.env.ZHIZHANG_TRUST_PROXY === "1" ? req.headers["x-forwarded-for"] : undefined;
-          const forwardedIp =
-            typeof forwarded === "string"
-              ? forwarded
-                  .split(",")
-                  .map((part) => part.trim())
-                  .filter(Boolean)
-                  .at(-1)
-              : undefined;
-          const ip = forwardedIp || req.socket.remoteAddress || "unknown";
+          const ip = resolveClientIp(req);
           const now = Date.now();
           if (loginLimiter.isBlocked(ip, now)) {
             sendJson(res, 429, {
@@ -326,6 +323,14 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
             },
           });
         }
+        return;
+      }
+
+      if (url.pathname.startsWith("/api/")) {
+        sendJson(res, 404, {
+          ok: false,
+          error: { code: "input.not_found", message: `未找到 API 路由：${url.pathname}` },
+        });
         return;
       }
 

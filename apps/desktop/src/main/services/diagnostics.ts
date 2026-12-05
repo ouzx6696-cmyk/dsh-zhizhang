@@ -9,7 +9,8 @@ import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 
 const MAX_LOG_BYTES = 1024 * 1024;
-const SECRET_KEYS = /key|token|secret|password|authorization/i;
+const SECRET_KEYS =
+  /key|token|secret|password|authorization|passcode|passphrase|cookie|credential|bearer/i;
 const TEXT_KEYS = /^(text|body|content|prompt|system|user|preferences|summary)$/i;
 
 export type DiagnosticFields = Record<string, string | number | boolean | null | undefined>;
@@ -32,9 +33,33 @@ export function toDiagnosticFields(data: Record<string, unknown>): DiagnosticFie
 function redactSecretsAndPaths(raw: string): string {
   return raw
     .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{8,}\b/g, "<redacted-key>")
-    .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/gi, "Bearer <redacted>")
-    .replace(/[A-Za-z]:\\[^\s"',;)]+/g, "<path>")
-    .replace(/\/(?:Users|home|var|tmp|mnt)\/[^\s"',;)]+/g, "<path>");
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "<redacted-key>")
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "<redacted-key>")
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, "<redacted-key>")
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "<redacted-jwt>")
+    .replace(/\b[0-9a-f]{16,32}\.[A-Za-z0-9_-]{12,}\b/gi, "<redacted-key>")
+    .replace(/Bearer\s+[A-Za-z0-9._+/=-]{8,}/gi, "Bearer <redacted>")
+    .replace(/Basic\s+[A-Za-z0-9+/=-]{8,}/gi, "Basic <redacted>")
+    .replace(/\bzhizhang_session=[A-Za-z0-9_-]+/gi, "zhizhang_session=<redacted>")
+    .replace(
+      /(?:"|')?(?:x-api-key|api[_-]?key)(?:"|')?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"',;&)]+)/gi,
+      "api_key=<redacted>",
+    )
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s"',;)]+/gi, "$1<redacted>")
+    .replace(/(https?:\/\/)[^@\s/]+:[^@\s/]+@/gi, "$1<redacted>@")
+    .replace(/file:\/\/\/[^\s"',;)]+/gi, "<path>")
+    .replace(
+      /\\\\[^\\\s"',;)]+\\[^\s"',;)]+(?: [^\s"',;)]+[\\/][^\s"',;)]+| [^\s"',;)]+\.[A-Za-z0-9]{1,8})*/g,
+      "<path>",
+    )
+    .replace(
+      /[A-Za-z]:[\\/][^\s"',;)]+(?: [^\s"',;)]+[\\/][^\s"',;)]+| [^\s"',;)]+\.[A-Za-z0-9]{1,8})*/g,
+      "<path>",
+    )
+    .replace(
+      /\/(?:Users|home|var|tmp|mnt|opt|root|Volumes|private)\/[^\s"',;)]+(?: [^\s"',;)]+\/[^\s"',;)]+| [^\s"',;)]+\.[A-Za-z0-9]{1,8})*/g,
+      "<path>",
+    );
 }
 
 function scrub(fields: DiagnosticFields): DiagnosticFields {
@@ -46,19 +71,34 @@ function scrub(fields: DiagnosticFields): DiagnosticFields {
   return out;
 }
 
-function scrubObject(value: Record<string, unknown>): Record<string, unknown> {
+function scrubObject(
+  value: Record<string, unknown>,
+  seen: WeakSet<object> = new WeakSet(),
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
     if (SECRET_KEYS.test(k) || TEXT_KEYS.test(k)) continue;
-    out[k] = scrubUnknown(v);
+    out[k] = scrubUnknown(v, seen);
   }
   return out;
 }
 
-function scrubUnknown(value: unknown): unknown {
+function scrubUnknown(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
   if (typeof value === "string") return redactSecretsAndPaths(value);
-  if (Array.isArray(value)) return value.map((item) => scrubUnknown(item));
-  if (typeof value === "object" && value !== null) return scrubObject({ ...value });
+  if (value instanceof Error) {
+    const code = Reflect.get(value, "code");
+    return {
+      name: value.name,
+      message: redactSecretsAndPaths(value.message),
+      ...(typeof code === "string" ? { code } : {}),
+    };
+  }
+  if (typeof value === "object" && value !== null) {
+    if (seen.has(value)) return "<circular>";
+    seen.add(value);
+    if (Array.isArray(value)) return value.map((item) => scrubUnknown(item, seen));
+    return scrubObject({ ...value }, seen);
+  }
   return value;
 }
 

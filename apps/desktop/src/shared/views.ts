@@ -141,7 +141,13 @@ export interface SessionNewOptions {
 export type ConversationManageAction =
   | { action: "rename"; conversationId: string; title: string }
   | { action: "archive"; conversationId: string; archived: boolean }
-  | { action: "delete"; conversationId: string };
+  | { action: "delete"; conversationId: string }
+  | {
+      action: "decide_proposal";
+      conversationId: string;
+      proposalId: string;
+      decision: "pending" | "applied" | "dismissed";
+    };
 
 export interface SessionHandoffOptions {
   conversationId?: string;
@@ -191,6 +197,7 @@ export interface SessionView {
   scopeRef?: ConversationScopeRef;
   archived?: boolean;
   loadedSkills?: string[];
+  proposalDecisions?: Record<string, "applied" | "dismissed">;
   handoffFrom?: ConversationHandoff;
   compactionEpoch?: number;
   activeLeafId: string;
@@ -206,6 +213,8 @@ export interface SessionView {
   task?: TaskState;
   cacheTelemetry: CacheTelemetry;
   activeSubagents: SubagentTraceView[];
+  /** 解析磁盘会话时检测到的局部损坏告警（供界面提醒，不静默截短）。 */
+  parseWarnings?: string[];
 }
 
 export interface ContextUsageView {
@@ -285,15 +294,27 @@ export interface PendingIntentView {
   id: string;
 }
 
+export interface PendingMergeView {
+  workPath: string;
+  backupDir: string;
+  keptChapterId: string;
+  remainingSteps: string[];
+  createdAt: string;
+}
+
 export interface StorageHealth {
   root: string;
   readonly: boolean;
   staleLocks: StaleLock[];
   pendingIntents: PendingIntentView[];
+  pendingMerges?: PendingMergeView[];
 }
 
 export type RecoverAction =
-  { kind: "clear-lock"; lockDir: string } | { kind: "replay-intents"; dir: string };
+  | { kind: "clear-lock"; lockDir: string }
+  | { kind: "replay-intents"; dir: string }
+  | { kind: "resume-merge"; workPath: string; backupDir: string }
+  | { kind: "rollback-merge"; workPath: string; backupDir: string };
 
 export interface OpenedText {
   path: string;

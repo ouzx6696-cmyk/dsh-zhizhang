@@ -16,7 +16,7 @@ export function fanqieTools(role: Role, target: ModeTarget): ToolDefinition[] {
     ...fanqieSearchTools(work),
     ...fanqieGateTools(work),
     ...fanqieStageTools(work),
-    ...fanqieMutationTools(),
+    ...fanqieMutationTools(work),
   ];
   return all
     .filter((tool) => tool.roles.includes(role))

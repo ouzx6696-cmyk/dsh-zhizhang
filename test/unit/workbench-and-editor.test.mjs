@@ -398,4 +398,90 @@ describe("V4.0 技法编辑器、安全导出与 IPC 契约校验", () => {
     assert.equal(builtinView.cards.length, 70);
     assert.ok(Object.keys(builtinView.symptomIndex ?? {}).length >= 7);
   });
+
+  it("契约防漂移：全仓 SKILL.md 与 references/*.md 引用的工具、kind 与 scope 均真实存在", async () => {
+    const allowedMutationKinds = new Set([
+      "bible.upsert",
+      "outline.upsert",
+      "chapter.create",
+      "work.settings",
+      "plan.promote",
+      "chapter.review",
+      "chapter.finalize",
+      "chapter.merge",
+      "library.bind",
+      "library.save",
+    ]);
+    const allowedTtMutationKinds = new Set([
+      "source.register",
+      "article.transition",
+      "article.deliver",
+    ]);
+    const allowedWorkReadScopes = new Set(["overview", "plan", "learning", "library", "health"]);
+    const allowedChapterReadScopes = new Set(["list", "chapter", "candidates", "candidate"]);
+    const allowedQualityGateScopes = new Set([
+      "text",
+      "chapter",
+      "range",
+      "export",
+      "seam",
+      "panels",
+      "profile_compare",
+      "audit_refs",
+      "act",
+    ]);
+    const forbiddenLegacyNames = [
+      "candidate_stage",
+      "fanqie_start_book",
+      "fanqie_start_ledger",
+      "fanqie_start_outline",
+      "fanqie_bible_view",
+      "tt_evidence_check",
+    ];
+    const collectMd = (dir) => {
+      const out = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectMd(full));
+        else if (entry.name.endsWith(".md")) out.push(full);
+      }
+      return out;
+    };
+    const allMd = [
+      ...collectMd(path.join(ROOT, "packages/fanqie/skills")),
+      ...collectMd(path.join(ROOT, "packages/toutiao/skills")),
+    ];
+    assert.ok(allMd.length >= 70);
+    for (const file of allMd) {
+      const text = fs.readFileSync(file, "utf8");
+      const rel = path.relative(ROOT, file);
+      for (const legacy of forbiddenLegacyNames) {
+        assert.equal(text.includes(legacy), false, `${rel} 仍包含已废弃名称 ${legacy}`);
+      }
+      for (const m of text.matchAll(/(?<!tt_)propose_mutation\([^)]*kind:\s*"([^"]+)"/g)) {
+        assert.ok(allowedMutationKinds.has(m[1]), `${rel} 引用不存在的 mutation kind: ${m[1]}`);
+      }
+      for (const m of text.matchAll(/tt_propose_mutation\([^)]*kind:\s*"([^"]+)"/g)) {
+        assert.ok(
+          allowedTtMutationKinds.has(m[1]),
+          `${rel} 引用不存在的 tt_propose_mutation kind: ${m[1]}`,
+        );
+      }
+      for (const m of text.matchAll(/work_read\([^)]*scope:\s*"([^"]+)"/g)) {
+        assert.ok(allowedWorkReadScopes.has(m[1]), `${rel} 引用不存在的 work_read scope: ${m[1]}`);
+      }
+      for (const m of text.matchAll(/chapter_read\([^)]*scope:\s*"([^"]+)"/g)) {
+        assert.ok(
+          allowedChapterReadScopes.has(m[1]),
+          `${rel} 引用不存在的 chapter_read scope: ${m[1]}`,
+        );
+      }
+      for (const m of text.matchAll(/(?<!tt_)quality_gate\([^)]*scope:\s*"([^"]+)"/g)) {
+        assert.ok(
+          allowedQualityGateScopes.has(m[1]),
+          `${rel} 引用不存在的 quality_gate scope: ${m[1]}`,
+        );
+      }
+    }
+  });
 });

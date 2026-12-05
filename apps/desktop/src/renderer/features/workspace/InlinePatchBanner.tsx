@@ -108,6 +108,7 @@ export function InlinePatchBanner({
                         base: cur.revision,
                         body: snap.body,
                         title: snap.title || undefined,
+                        allowEmpty: true,
                       }),
                     );
             void undoPromise

@@ -1,6 +1,6 @@
 {
   "name": "zhizhang",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "private": true,
   "description": "织章：本地优先的中文写作桌面工作台（番茄长篇与今日头条）",
   "type": "module",
@@ -12,6 +12,9 @@
     "start": "node apps/desktop/out/server/web-server.mjs",
     "lint": "eslint --max-warnings=0 .",
     "check": "tsc -b && eslint --max-warnings=0 . && prettier --check . && node scripts/guard.mjs",
+    "maintain": "node scripts/maintain.mjs",
+    "maintain:changed": "node scripts/maintain.mjs changed",
+    "maintain:watch": "node scripts/maintain.mjs watch",
     "test": "node scripts/run-tests.mjs",
     "test:coverage": "node scripts/run-tests.mjs --coverage",
     "test:e2e": "npm run build -w @zhizhang/desktop && playwright test -c apps/desktop/playwright.config.mjs",

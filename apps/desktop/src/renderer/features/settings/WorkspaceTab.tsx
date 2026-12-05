@@ -31,7 +31,11 @@ export function WorkspaceTab() {
       setBackingUp(false);
     }
   };
-  const clean = health && !health.staleLocks.length && !health.pendingIntents.length;
+  const clean =
+    health &&
+    !health.staleLocks.length &&
+    !health.pendingIntents.length &&
+    !(health.pendingMerges?.length ?? 0);
   return (
     <div className="zz-stack" data-testid="settings-workspace">
       <Section title={C.workspace.folder}>
@@ -65,6 +69,39 @@ export function WorkspaceTab() {
             <span>{C.workspace.pendingIntent(intent.dir)}</span>
             <Button size="sm" onClick={() => recover({ kind: "replay-intents", dir: intent.dir })}>
               {C.workspace.replay}
+            </Button>
+          </div>
+        ))}
+        {health?.pendingMerges?.map((merge) => (
+          <div key={merge.backupDir} className="zz-row" data-testid="pending-merge">
+            <span>
+              {C.workspace.pendingMerge(merge.keptChapterId, merge.remainingSteps.length)}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                recover({
+                  kind: "resume-merge",
+                  workPath: merge.workPath,
+                  backupDir: merge.backupDir,
+                })
+              }
+            >
+              {C.workspace.resumeMerge}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                recover({
+                  kind: "rollback-merge",
+                  workPath: merge.workPath,
+                  backupDir: merge.backupDir,
+                })
+              }
+            >
+              {C.workspace.rollbackMerge}
             </Button>
           </div>
         ))}

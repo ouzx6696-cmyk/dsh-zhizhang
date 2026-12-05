@@ -8,7 +8,17 @@ export interface SkillSummaryView {
   defaultSubagent?: string;
   styleOverlay: boolean;
   references: string[];
-  source: "builtin" | "user";
+  source: "builtin" | "user" | "workspace" | "external";
+  enabled?: boolean;
+  compat?: "native" | "adapted";
+  allowedTools?: string[];
+}
+
+export interface SkillDiagnosticView {
+  dir: string;
+  file: string;
+  source: string;
+  reason: string;
 }
 
 export interface SkillDetailView {

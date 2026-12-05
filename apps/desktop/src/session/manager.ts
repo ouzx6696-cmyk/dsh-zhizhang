@@ -37,6 +37,7 @@ import {
   listSlotsWithRuntime,
   stampConversationTurnMeta,
 } from "./manager-ops.js";
+import { createSlotRegistry } from "./manager-slots.js";
 import {
   buildStableSystemPrompt,
   computeWorkspaceDelta,
@@ -51,13 +52,11 @@ import {
   type TargetState,
   type TurnRunnerHost,
 } from "./turn-runner.js";
-import type { ConversationFile } from "./types.js";
 import { createUniversalTools } from "./universal-tools.js";
 
 export { toChatMessages } from "./projection.js";
 export type { AgentBinding, SessionDeps } from "./turn-runner.js";
 
-const MAX_CACHED_SLOTS = 32;
 const keyOf = (target: Target) => `${target.mode}:${normalizePathKey(target.path)}`;
 const slotKeyOf = (target: Target, conversationId: string) => `${keyOf(target)}#${conversationId}`;
 
@@ -86,52 +85,13 @@ export function createSessionManager(deps: SessionDeps) {
     ...(deps.fanOutStaggerMs !== undefined ? { staggerMs: deps.fanOutStaggerMs } : {}),
   });
 
-  function evictIdleSlots(): void {
-    if (states.size <= MAX_CACHED_SLOTS) return;
-    for (const [k, s] of states) {
-      if (states.size <= MAX_CACHED_SLOTS) break;
-      if (!s.busy && activeByTarget.get(keyOf(s.target)) !== s.conversation.id) states.delete(k);
-    }
-  }
-
-  function createSlot(target: Target, conversation: ConversationFile): TargetState {
-    const slot: TargetState = {
-      target,
-      conversation,
-      busy: false,
-      stream: "",
-      thinkingStream: "",
-      since: deps.clock.iso(),
-      activeSubagents: new Map(),
-      steeringQueue: [],
-    };
-    states.set(slotKeyOf(target, conversation.id), slot);
-    evictIdleSlots();
-    return slot;
-  }
-
-  async function resolveSlot(target: Target, explicitId?: string): Promise<TargetState> {
-    const tKey = keyOf(target);
-    const id = explicitId || activeByTarget.get(tKey);
-    if (id) {
-      const sKey = slotKeyOf(target, id);
-      const hit = states.get(sKey);
-      if (hit) {
-        states.delete(sKey);
-        states.set(sKey, hit);
-        return hit;
-      }
-      if (explicitId) return createSlot(target, await deps.store.open(target, explicitId));
-      try {
-        return createSlot(target, await deps.store.open(target, id));
-      } catch {
-        activeByTarget.delete(tKey);
-      }
-    }
-    const conv = await deps.store.current(target);
-    activeByTarget.set(tKey, conv.id);
-    return states.get(slotKeyOf(target, conv.id)) ?? createSlot(target, conv);
-  }
+  const { createSlot, resolveSlot } = createSlotRegistry(
+    deps,
+    states,
+    activeByTarget,
+    keyOf,
+    slotKeyOf,
+  );
 
   function emit(state: TargetState, event: SessionEvent): void {
     deps.emit({
@@ -222,10 +182,12 @@ export function createSessionManager(deps: SessionDeps) {
       options: { conversationId?: string; leafId?: string; branchId?: string; limit?: number } = {},
     ): Promise<SessionView> {
       const state = await resolveSlot(target, options.conversationId);
-      return serial(slotKeyOf(target, state.conversation.id), async () => {
-        activeByTarget.set(keyOf(target), state.conversation.id);
-        return applyViewSelection(deps, state, target, options);
-      });
+      const runView = () =>
+        serial(slotKeyOf(target, state.conversation.id), async () => {
+          activeByTarget.set(keyOf(target), state.conversation.id);
+          return applyViewSelection(deps, state, target, options);
+        });
+      return options.conversationId ? serial(`target:${keyOf(target)}`, runView) : runView();
     },
 
     async send(target: Target, send: SessionSend): Promise<{ conversationId: string }> {
@@ -323,25 +285,34 @@ export function createSessionManager(deps: SessionDeps) {
 
     list: listWithRuntime,
 
-    async newConversation(target: Target, options?: SessionNewOptions): Promise<ConversationItem> {
-      const conv = await deps.store.create(target, options);
-      createSlot(target, conv);
-      activeByTarget.set(keyOf(target), conv.id);
-      return buildConversationItem(conv);
-    },
+    newConversation: (target: Target, options?: SessionNewOptions): Promise<ConversationItem> =>
+      serial(`target:${keyOf(target)}`, async () => {
+        const conv = await deps.store.create(target, options);
+        createSlot(target, conv);
+        activeByTarget.set(keyOf(target), conv.id);
+        return buildConversationItem(conv);
+      }),
 
     manage: (target: Target, action: ConversationManageAction) =>
-      serial(slotKeyOf(target, action.conversationId), () =>
-        executeManageAction(opsHost, target, action),
-      ),
+      action.action === "delete"
+        ? serial(`target:${keyOf(target)}`, () =>
+            serial(slotKeyOf(target, action.conversationId), () =>
+              executeManageAction(opsHost, target, action),
+            ),
+          )
+        : serial(slotKeyOf(target, action.conversationId), () =>
+            executeManageAction(opsHost, target, action),
+          ),
 
     async handoff(
       target: Target,
       options: SessionHandoffOptions = {},
     ): Promise<SessionHandoffResult> {
       const source = await resolveSlot(target, options.conversationId);
-      return serial(slotKeyOf(target, source.conversation.id), () =>
-        executeHandoff(opsHost, target, source, options),
+      return serial(`target:${keyOf(target)}`, () =>
+        serial(slotKeyOf(target, source.conversation.id), () =>
+          executeHandoff(opsHost, target, source, options),
+        ),
       );
     },
 

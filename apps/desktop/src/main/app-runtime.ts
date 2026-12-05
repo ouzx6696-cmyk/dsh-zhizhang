@@ -9,6 +9,7 @@ import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
 import { createLockService, createSerialRunner } from "@zhizhang/core/lock";
 import type { ToolHost } from "@zhizhang/core/tool";
+import { invalidateSkillCache } from "@zhizhang/core/skills";
 import { APP_VERSION } from "@zhizhang/core/version";
 import { commands as fanqie, createLearningStore } from "@zhizhang/fanqie";
 import type { ChangeScope, DesktopEvent } from "../shared/events.js";
@@ -104,11 +105,28 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     authPath: path.join(opts.stateRoot, "pi", "auth.json"),
     allowPrivateEndpoints: opts.host.allowPrivateModelEndpoints ?? opts.host.kind !== "web",
   });
-  const unbindModels = config.onChange(() => models.rebuild());
+  const unbindModels = config.onChange(() => {
+    models.rebuild();
+    invalidateSkillCache();
+  });
 
   const skillDirs: SkillDirs = {
     builtin: opts.builtinSkillsDir,
     userDir: path.join(opts.stateRoot, "skills"),
+    workspaceDir: () => workspace.status().root || undefined,
+    extraDirs: () => {
+      const dirs = config.settings().skills?.extraDirs ?? [];
+      if (opts.host.kind !== "web") return dirs;
+      return dirs.filter((d) => {
+        try {
+          workspace.assertInside(d);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    },
+    disabledIds: () => new Set(config.settings().skills?.disabled ?? []),
   };
 
   const commands: CommandCtx = {
@@ -276,6 +294,14 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
             .map(([role]) => role),
         },
         engine: settings.engine,
+      });
+    },
+    reportDiagnostic(entry) {
+      diagnostics.write("renderer_error", {
+        source: entry.source,
+        ...(entry.name ? { name: entry.name } : {}),
+        message: entry.message,
+        ...(entry.stack ? { stack: entry.stack } : {}),
       });
     },
     updates,

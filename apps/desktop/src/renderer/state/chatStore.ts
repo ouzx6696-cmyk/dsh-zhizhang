@@ -31,6 +31,7 @@ export interface ChatState {
   scopeRef?: ConversationScopeRef;
   archived: boolean;
   loadedSkills: string[];
+  proposalDecisions: Record<string, "applied" | "dismissed">;
   handoffFrom: ConversationHandoff | null;
   compactionEpoch: number;
   activeLeafId: string;
@@ -64,6 +65,7 @@ export const emptyChat: ChatState = {
   title: "",
   archived: false,
   loadedSkills: [],
+  proposalDecisions: {},
   handoffFrom: null,
   compactionEpoch: 0,
   activeLeafId: "",

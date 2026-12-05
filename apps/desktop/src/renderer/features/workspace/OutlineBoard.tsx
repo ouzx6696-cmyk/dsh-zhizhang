@@ -94,7 +94,20 @@ export function OutlineBoard({
   }) => {
     setBusy("save");
     try {
-      const updated = await desktop.workbench("fanqie.plan.save", { work: target.path, ...patch });
+      const cleanVolumes = patch.volumes?.map((vol) => ({
+        ...vol,
+        acts: (vol.acts ?? []).map((act) => {
+          const copy = { ...act };
+          Reflect.deleteProperty(copy, "volume");
+          Reflect.deleteProperty(copy, "index");
+          return copy;
+        }),
+      }));
+      const updated = await desktop.workbench("fanqie.plan.save", {
+        work: target.path,
+        ...(cleanVolumes ? { volumes: cleanVolumes } : {}),
+        ...(patch.outlines ? { outlines: patch.outlines } : {}),
+      });
       setPlan(updated);
       setEditing(null);
       notify({ tone: "success", text: C.outlineBoard.planSaved });
@@ -151,7 +164,7 @@ export function OutlineBoard({
   const rollActOutline = (volume: number, actId?: string) =>
     dispatchActPrompt(
       `roll-${actId ?? volume}`,
-      `请使用 /plan-outline 为第 ${volume} 卷${actId ? `（幕 ${actId}）` : ""} 滚动生成接下来 5 章章纲草案。`,
+      C.outlineBoard.rollActPrompt(volume, actId),
       "plan-outline",
       C.outlineBoard.rollStarted,
     );

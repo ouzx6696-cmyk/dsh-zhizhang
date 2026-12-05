@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
-import { APP_VERSION } from "../../packages/core/src/version";
+import { APP_VERSION } from "../../packages/core/src/version.ts";
 
 const desktopDir = path.dirname(fileURLToPath(import.meta.url));
 

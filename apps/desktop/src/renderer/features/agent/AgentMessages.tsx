@@ -10,6 +10,7 @@ import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { run } from "../../format";
 import { ArtifactCard } from "./ArtifactCard";
+import { ProposalBatchBar } from "./ProposalBatchBar";
 import { ProposalCard } from "./ProposalCard";
 import { SubagentTraceCard } from "./SubagentTraceCard";
 
@@ -200,6 +201,7 @@ const MessageItem = React.memo(function MessageItem({
       {proposals.map((proposal) => (
         <ProposalCard key={proposal.id} target={target} proposal={proposal} />
       ))}
+      {proposals.length > 1 ? <ProposalBatchBar target={target} proposals={proposals} /> : null}
       {citation ? <CitationCard match={citation} onContinuityAudit={onContinuityAudit} /> : null}
       {canFork && message.role === "assistant" && !message.id.startsWith("local-") ? (
         <div className="zz-message__foot">

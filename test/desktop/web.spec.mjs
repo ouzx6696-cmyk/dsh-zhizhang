@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fakeModel } from "./fake-model.mjs";
+import { assertNoDuplicateTestIds } from "./invariants.mjs";
 
 /**
  * Web 预览模式真实浏览器 E2E：
@@ -101,6 +102,8 @@ test.afterAll(async () => {
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus && page) {
     await info.attach("web", { body: await page.screenshot(), contentType: "image/png" });
+  } else if (page && !page.isClosed()) {
+    await assertNoDuplicateTestIds(page);
   }
   expect(pageErrors.splice(0)).toEqual([]);
 });
@@ -178,33 +181,73 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   expect(allEntities.some((raw) => raw.includes("顾青"))).toBe(true);
 });
 
-test("(4) SSE 事件流携带单调 id 并支持 Last-Event-ID 断线重放", async () => {
+test("(4) SSE 事件流携带单调递增数字 id 并支持 Last-Event-ID 断线精准重放", async () => {
   const cookies = await context.cookies(baseUrl);
   const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-  const controller = new AbortController();
-  const res = await fetch(`${baseUrl}/api/events`, {
-    headers: { Cookie: cookieHeader, "Last-Event-ID": "1" },
-    signal: controller.signal,
-  });
-  expect(res.status).toBe(200);
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let chunkText = "";
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline && !chunkText.includes("id:")) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    chunkText += decoder.decode(value, { stream: true });
+  const readSseIds = async (lastEventId, minEvents) => {
+    const controller = new AbortController();
+    const res = await fetch(`${baseUrl}/api/events`, {
+      headers: {
+        Cookie: cookieHeader,
+        ...(lastEventId ? { "Last-Event-ID": String(lastEventId) } : {}),
+      },
+      signal: controller.signal,
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    const ids = [];
+    const deadline = Date.now() + 5000;
+    try {
+      while (Date.now() < deadline && ids.length < minEvents) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        for (const match of buf.matchAll(/^id:\s*(\d+)\s*$/gm)) {
+          const n = Number(match[1]);
+          if (!ids.includes(n)) ids.push(n);
+        }
+      }
+    } finally {
+      controller.abort();
+    }
+    return { ids, raw: buf };
+  };
+
+  // 从 id=1 开始重放历史环中前序事件（建书、写章、对话流等已产生多条单调事件）
+  const first = await readSseIds(1, 2);
+  expect(first.ids.length).toBeGreaterThanOrEqual(2);
+  expect(first.ids[0]).toBeGreaterThan(1);
+  for (let i = 1; i < first.ids.length; i++) {
+    expect(first.ids[i]).toBeGreaterThan(first.ids[i - 1]);
   }
-  controller.abort();
-  expect(chunkText).toContain("id:");
-  expect(chunkText).toContain("data:");
+  expect(first.raw).toContain("data:");
+
+  // 携带首条 id 断线重连：服务端只重放严格大于该 id 的事件
+  const pivotId = first.ids[0];
+  const replayed = await readSseIds(pivotId, 1);
+  expect(replayed.ids.length).toBeGreaterThanOrEqual(1);
+  for (const id of replayed.ids) {
+    expect(id).toBeGreaterThan(pivotId);
+  }
 });
 
-test("(5) Web 模式无障碍扫描：主工作区无 critical/serious 违规", async () => {
-  const results = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
-  const severe = results.violations.filter(
+test("(5) Web 模式无障碍扫描：主工作区与设置弹窗无 critical/serious 违规", async () => {
+  const mainResults = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
+  const mainSevere = mainResults.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious",
   );
-  expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+  expect(mainSevere, JSON.stringify(mainSevere, null, 2)).toEqual([]);
+
+  await tid("model-status").click();
+  await expect(tid("settings-dialog")).toBeVisible();
+  await expect(tid("settings-dialog")).toHaveCSS("opacity", "1");
+  const dialogResults = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
+  const dialogSevere = dialogResults.violations.filter(
+    (v) => v.impact === "critical" || v.impact === "serious",
+  );
+  expect(dialogSevere, JSON.stringify(dialogSevere, null, 2)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(tid("settings-dialog")).toHaveCount(0);
 });

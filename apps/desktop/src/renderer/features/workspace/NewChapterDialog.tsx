@@ -38,6 +38,7 @@ export function NewChapterDialog({
         base: "",
         body: "",
         title: title.trim() || undefined,
+        createOnly: true,
       });
       onCreated(id.trim());
     } catch (error) {

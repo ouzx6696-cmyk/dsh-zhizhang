@@ -16,7 +16,7 @@
 | 0. 选题判断 | 先过合规红线，再看切身性与撞题 | 主代理预筛 | `s1-hot`（资讯）、`s1-evergreen`（故事） |
 | 1. 合并规划 | 一次产出立项卡、标题矩阵（≤ 34 字）与骨架蓝图 | `tt-plan`（`tt_plan_stage`） | `s2-selection`、`s3-headline`、`s4-common` |
 | 2. 赛道起稿 | 按资讯/故事/微头条与 12 垂类语料动态路由起稿（默认单轨，可选双切角） | `tt-write`（`tt_draft_stage`） | `s4-common` + `s4-news` / `s4-story` / `s4-micro` + `corpus-[垂类]` |
-| 3. 条件式证据核验 | 仅当稿件含数字/引语/实体主张且已登记来源时，逐字核对来源防虚构 | `tt_evidence_check` | 本地抽词核验 + 模型增量核验 |
+| 3. 条件式证据核验 | 仅当稿件含数字/引语/实体主张且已登记来源时，逐字核对来源防虚构 | `tt_quality_gate(scope: "full")` | 本地抽词核验 + 模型增量核验 |
 | 4. 本地优先质检与定向精修 | 先跑纯 TypeScript 六维质检（≥ 84 分且零硬闸）；达标直出，未达标最多 1 轮定向红笔精修（仍有硬闸再补 1 轮修复） | `tt-polish`（`tt_quality_gate`） | `s5-editing`、`s6-qa` |
 | 5. 验收与交稿 | 作者确认验收后生成带固定末句的交稿单并同步发稿台账 | `tt-deliver`（`tt_propose_mutation`） | `s7-delivery`、`template-delivery` |
 

@@ -35,6 +35,7 @@ import {
   type StaleDownstreamCandidate,
 } from "./candidate-lineage.js";
 import { chapterDocToRow, readChapter } from "./chapter.js";
+import { saveChapterHistorySnapshot } from "./chapter-history.js";
 
 export type { StaleDownstreamCandidate };
 
@@ -198,7 +199,7 @@ export async function acceptCandidate(
       input.expectedRevision,
       prev?.meta.revision ?? "",
       "正文已在别处修改，请刷新后再采纳",
-      { allowEmptyExpected: true },
+      { allowEmptyExpected: true, requireExpected: true },
     );
     const reviewed = await readJson(
       await resolveResourcePathAsync(
@@ -223,12 +224,7 @@ export async function acceptCandidate(
     const review = isFormalReview ? reviewed : undefined;
 
     if (prev && prev.body.trim().length > 0) {
-      const historyFile = path.join(
-        workPath,
-        "history",
-        `${input.chapterId}-${prev.meta.revision}-${Date.now()}.md`,
-      );
-      await atomicWrite(historyFile, serializeChapterMarkdown(prev));
+      await saveChapterHistorySnapshot(workPath, input.chapterId, prev, systemClock);
     }
 
     const nextBody =

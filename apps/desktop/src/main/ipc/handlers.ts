@@ -6,7 +6,13 @@ import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify, serializeError } from "@zhizhang/core/errors";
 import { COMMAND_POLICY } from "@zhizhang/workbench/contract";
 import type { DesktopEvent } from "../../shared/events.js";
-import type { IpcArgs, IpcChannel, IpcResult, Reply } from "../../shared/ipc.js";
+import type {
+  IpcArgs,
+  IpcChannel,
+  IpcResult,
+  RendererDiagnosticReport,
+  Reply,
+} from "../../shared/ipc.js";
 import type {
   AppStateView,
   BackupResult,
@@ -43,6 +49,7 @@ export interface MainServices {
   commands: CommandCtx;
   backup: { start(output: string): Promise<BackupResult>; cancel(): void };
   diagnostics(file: string): Promise<void>;
+  reportDiagnostic?(entry: RendererDiagnosticReport): void;
   updates(action: UpdateAction): Promise<UpdateStatus> | UpdateStatus;
   learning(target: Target): Promise<LearningView>;
 }
@@ -168,7 +175,24 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
     "session.running": () => s.sessions.running(),
 
     "settings.get": () => s.config.publicSettings(),
-    "settings.save": (patch) => s.config.savePatch(patch),
+    async "settings.save"(patch) {
+      if (s.host.kind === "web" && patch.skills?.extraDirs?.length) {
+        for (const dir of patch.skills.extraDirs) {
+          const clean = dir.trim();
+          if (clean) s.workspace.assertInside(clean);
+        }
+      }
+      const next = await s.config.savePatch(patch);
+      if (patch.skills !== undefined) {
+        s.emit({
+          kind: "workspace.changed",
+          target: { mode: "fanqie", path: s.workspace.status().root || "" },
+          revision: `skills:${s.clock.now()}`,
+          scope: "skills",
+        });
+      }
+      return next;
+    },
     async "settings.reset"() {
       const next = await s.config.reset();
       s.emit({ kind: "notice", code: "settings.reset" });
@@ -249,6 +273,9 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
         };
       }
       return { file };
+    },
+    "diagnostics.report"(entry) {
+      s.reportDiagnostic?.(entry);
     },
     "storage.health": () => s.storage.inspect(),
     "storage.recover": (action) => s.storage.recover(action),

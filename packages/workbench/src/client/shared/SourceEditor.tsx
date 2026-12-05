@@ -71,8 +71,13 @@ export interface SourceEditorProps {
   draftKey: string;
   baseRevision: string;
   saveConfirm?: string;
+  emptyConfirm?: string;
   position: React.MutableRefObject<number>;
-  onSave: (text: string, baseRevision: string, opts?: { stayEditing?: boolean }) => Promise<void>;
+  onSave: (
+    text: string,
+    baseRevision: string,
+    opts?: { stayEditing?: boolean; allowEmpty?: boolean },
+  ) => Promise<void>;
   onCancel: () => void;
   onStateChange?: (state: EditorGuardSnapshot | null) => void;
 }
@@ -92,6 +97,7 @@ export function SourceEditor({
   draftKey,
   baseRevision,
   saveConfirm = "",
+  emptyConfirm = "",
   position,
   onSave,
   onCancel,
@@ -162,10 +168,15 @@ export function SourceEditor({
       return;
     }
     if (saveConfirm && !(await confirmAction(saveConfirm))) return;
+    const clearingBody = savedText.trim().length > 0 && text.trim().length === 0;
+    if (clearingBody && emptyConfirm && !(await confirmAction(emptyConfirm))) return;
     setSaving(true);
     setError("");
     try {
-      await onSave(text, stash.base || baseRevision, { stayEditing });
+      await onSave(text, stash.base || baseRevision, {
+        stayEditing,
+        ...(clearingBody ? { allowEmpty: true } : {}),
+      });
       setSavedText(text);
       setDiscard(false);
       if (stayEditing) stash.markSaved(text);

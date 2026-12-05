@@ -64,6 +64,96 @@ export function runNodeBackup(script: string, args: string[], signal: AbortSigna
   });
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1"]);
+
+export function normalizeHostname(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    if (end === -1) return "";
+    const rest = trimmed.slice(end + 1);
+    if (rest !== "" && !/^:\d+$/.test(rest)) return "";
+    return trimmed.slice(1, end);
+  }
+  const colonIdx = trimmed.lastIndexOf(":");
+  if (colonIdx > 0 && !trimmed.includes("::")) {
+    const maybePort = trimmed.slice(colonIdx + 1);
+    if (/^\d+$/.test(maybePort)) return trimmed.slice(0, colonIdx);
+  }
+  return trimmed;
+}
+
+export function isLoopbackHost(raw: string): boolean {
+  return LOOPBACK_HOSTNAMES.has(normalizeHostname(raw));
+}
+
+export function isAllowedHostHeader(req: IncomingMessage, bindHost: string): boolean {
+  const rawHost = req.headers.host;
+  if (typeof rawHost !== "string" || !rawHost.trim()) return false;
+  const reqHostname = normalizeHostname(rawHost);
+  if (!reqHostname) return false;
+  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
+    const allowEnv = (process.env.ZHIZHANG_ALLOWED_HOSTS ?? "").trim();
+    const forwarded = req.headers["x-forwarded-host"];
+    const rightmost =
+      typeof forwarded === "string"
+        ? forwarded
+            .split(",")
+            .map((p) => normalizeHostname(p))
+            .filter(Boolean)
+            .at(-1)
+        : undefined;
+    const effective = rightmost ?? reqHostname;
+    if (!allowEnv) {
+      return isLoopbackHost(bindHost) ? LOOPBACK_HOSTNAMES.has(effective) : true;
+    }
+    const allowSet = new Set(
+      allowEnv
+        .split(",")
+        .map((h) => normalizeHostname(h))
+        .filter(Boolean),
+    );
+    return allowSet.has(effective);
+  }
+  if (isLoopbackHost(bindHost)) {
+    return LOOPBACK_HOSTNAMES.has(reqHostname);
+  }
+  return true;
+}
+
+export function isSecureRequest(req: IncomingMessage): boolean {
+  const encrypted = Reflect.get(req.socket, "encrypted") === true;
+  if (encrypted) return true;
+  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
+    const proto = req.headers["x-forwarded-proto"];
+    const rightmost =
+      typeof proto === "string"
+        ? proto
+            .split(",")
+            .map((p) => p.trim().toLowerCase())
+            .filter(Boolean)
+            .at(-1)
+        : undefined;
+    return rightmost === "https";
+  }
+  return false;
+}
+
+export function resolveClientIp(req: IncomingMessage): string {
+  const forwarded =
+    process.env.ZHIZHANG_TRUST_PROXY === "1" ? req.headers["x-forwarded-for"] : undefined;
+  const forwardedIp =
+    typeof forwarded === "string"
+      ? forwarded
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .at(-1)
+      : undefined;
+  return forwardedIp || req.socket.remoteAddress || "unknown";
+}
+
 export function isSameOriginRequest(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) {
@@ -78,19 +168,21 @@ export function isSameOriginRequest(req: IncomingMessage): boolean {
   }
   const allowedHosts = new Set<string>();
   const rawHost = req.headers.host;
-  if (typeof rawHost === "string" && rawHost.trim()) {
-    allowedHosts.add(rawHost.trim().toLowerCase());
-  }
+  let proxyForwardedHost: string | undefined;
   if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
     const forwarded = req.headers["x-forwarded-host"];
     if (typeof forwarded === "string" && forwarded.trim()) {
-      const rightmost = forwarded
+      proxyForwardedHost = forwarded
         .split(",")
         .map((part) => part.trim().toLowerCase())
         .filter(Boolean)
         .at(-1);
-      if (rightmost) allowedHosts.add(rightmost);
     }
+  }
+  if (proxyForwardedHost) {
+    allowedHosts.add(proxyForwardedHost);
+  } else if (typeof rawHost === "string" && rawHost.trim()) {
+    allowedHosts.add(rawHost.trim().toLowerCase());
   }
   return allowedHosts.has(originHost);
 }

@@ -130,6 +130,7 @@ export async function createChapterFromOutline(
       title: item.title,
       body: "",
       status: "planned",
+      createOnly: true,
     },
     lock,
   );

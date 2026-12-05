@@ -35,7 +35,16 @@ async function scan(root) {
   async function visit(dir, rel) {
     const names = (await readdir(dir)).sort();
     for (const name of names) {
-      if (rel === ".zhizhang" && name === "lease.json") continue;
+      const relPosix = rel.split(path.sep).join("/");
+      if (
+        (relPosix === ".zhizhang" || relPosix.endsWith("/.zhizhang")) &&
+        (name === "lease.json" ||
+          name === "trash" ||
+          name === "drafts" ||
+          name.startsWith("index.sqlite"))
+      ) {
+        continue;
+      }
       const file = path.join(dir, name),
         item = rel ? path.join(rel, name) : name;
       const st = await lstat(file);

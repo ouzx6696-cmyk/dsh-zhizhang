@@ -66,6 +66,21 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       status: doc.meta.status,
     };
   },
+  async "fanqie.chapter.history"(input, ctx) {
+    const work = ctx.inside(input.work);
+    const chapter = safeId(input.chapter, "chapter");
+    const snapshots = await fanqie.listChapterHistory(work, chapter);
+    if (!input.snapshot) return { snapshots };
+    const snap = await fanqie.readChapterHistorySnapshot(work, chapter, input.snapshot);
+    return {
+      snapshots,
+      fileName: snap.fileName,
+      title: snap.title,
+      body: snap.body,
+      revision: snap.revision,
+      savedAt: snap.savedAt,
+    };
+  },
   async "fanqie.chapter.save"(input, ctx) {
     const work = ctx.inside(input.work);
     const chapter = safeId(input.chapter, "chapter");
@@ -77,6 +92,8 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
         body: input.body,
         ...(input.title ? { title: input.title } : {}),
         ...(input.base ? { expectedRevision: input.base } : {}),
+        ...(input.createOnly ? { createOnly: true } : {}),
+        ...(input.allowEmpty ? { allowEmpty: true } : {}),
       },
       ctx.locks,
     );
@@ -117,7 +134,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
         chapterId: safeId(input.chapter, "chapter"),
         verdict: input.verdict,
         ...(input.quotes ? { quotes: input.quotes } : {}),
-        ...(input.base ? { expectedRevision: input.base } : {}),
+        expectedRevision: input.base,
       },
       ctx.locks,
     );
@@ -132,7 +149,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       ctx.inside(input.work),
       {
         chapterId: input.chapter,
-        ...(input.base ? { expectedRevision: input.base } : {}),
+        expectedRevision: input.base,
       },
       ctx.locks,
     );
@@ -247,7 +264,13 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     };
   },
   async "fanqie.bible.decide"(input, ctx) {
-    await fanqie.decideBiblePending(ctx.inside(input.work), input.id, input.decision, ctx.locks);
+    await fanqie.decideBiblePending(
+      ctx.inside(input.work),
+      input.id,
+      input.decision,
+      ctx.locks,
+      input.overrideConflict ? { overrideConflict: true } : undefined,
+    );
     return { ok: true };
   },
   async "fanqie.bible.decideMany"(input, ctx) {
@@ -256,6 +279,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       input.ids,
       input.decision,
       ctx.locks,
+      input.overrideConflict ? { overrideConflict: true } : undefined,
     );
   },
   async "fanqie.bible.audit"(input, ctx) {

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
@@ -8,8 +9,8 @@ import {
   readJson,
   readTextIfExists,
   resolveResourcePathAsync,
+  sha256,
 } from "@zhizhang/core/fs";
-import { removeChapterIndexEntries, upsertChapterIndexEntry } from "@zhizhang/core/index-db";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -23,9 +24,15 @@ import {
 import { BookVolumeSchema, ChapterOutlineSchema } from "../domain/plan-schemas.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
-import { chapterDocToRow, listChapters, readChapter } from "./chapter.js";
+import { listChapters, readChapter } from "./chapter.js";
 import { buildRemappedReferencesJson } from "./library.js";
-import { backupMergeExtras, remapCandidateDirs } from "./merge-artifacts.js";
+import { backupMergeExtras } from "./merge-artifacts.js";
+import {
+  executeMergePostCommit,
+  writePendingMerge,
+  type MergePostCommitHooks,
+  type PendingMergeRecord,
+} from "./merge-recovery.js";
 import {
   foldMergedOutlines,
   formatRenamedChapterId,
@@ -57,6 +64,7 @@ export async function mergeChapters(
   input: MergeChaptersInput,
   lock: LockService = createLockService(systemClock),
   clock: Clock = systemClock,
+  hooks?: MergePostCommitHooks,
 ): Promise<MergeChaptersResult> {
   const uniqueIds = Array.from(new Set(input.chapterIds.map((id) => id.trim()).filter(Boolean)));
   if (uniqueIds.length < 2) {
@@ -110,7 +118,14 @@ export async function mergeChapters(
       .filter((r) => r.position > lastPos)
       .sort((a, b) => a.position - b.position);
 
-    const backupDir = path.join(workPath, "history", `merge-${clock.now()}`);
+    const backupName = `merge-${clock.now()}-${randomBytes(3).toString("hex")}`;
+    const backupDir = await resolveResourcePathAsync(workPath, "history", backupName);
+    const existingBackup = await fs.stat(backupDir).catch(() => undefined);
+    if (existingBackup) {
+      throw new AppError("storage.conflict", `合章备份目录已存在，拒绝覆盖：${backupName}`, {
+        backupDir,
+      });
+    }
     await fs.mkdir(path.join(backupDir, "chapters"), { recursive: true });
     await fs.mkdir(path.join(backupDir, "plan"), { recursive: true });
     await fs.mkdir(path.join(backupDir, "bible"), { recursive: true });
@@ -226,45 +241,46 @@ export async function mergeChapters(
     }
 
     const removedIds = removedRows.map((r) => r.id);
+    const obsoleteIds = [...removedIds, ...(renumber ? subRows.map((r) => r.id) : [])].filter(
+      (id) => !writtenIds.has(id),
+    );
+    const bibleStore = createBibleStore(lock, clock);
+    const bible = await bibleStore.read(workPath);
+    const nextBible = remapChapterRefMap(bible, mapPos, idMap, keptRow.id, firstPos, lastPos);
+    const intentId = `chapter-merge-${keptRow.id}-${clock.now()}`;
+    const keptAfterHash = sha256(writes[0].after);
+    const pendingRecord: PendingMergeRecord = {
+      workPath,
+      backupDir,
+      keptChapterId: keptRow.id,
+      intentId,
+      commitDone: false,
+      keptAfterHash,
+      removedIds,
+      obsoleteIds,
+      writtenIds: [...writtenIds],
+      backedUpIds: toBackup.map((r) => r.id),
+      renumbered: renumbered.map((item) => ({ from: item.from, to: item.to })),
+      completedSteps: [],
+      createdAt: clock.iso(),
+    };
+    await writePendingMerge(pendingRecord, nextBible);
+
     await commitIntent(
       path.join(workPath, ".journal"),
       {
         format: FORMAT_VERSION,
-        id: `chapter-merge-${keptRow.id}-${clock.now()}`,
+        id: intentId,
         writes,
         meta: { operation: "chapter.merge", keptChapterId: keptRow.id },
       },
       lock,
       { kind: "work", path: workPath },
     );
+    pendingRecord.commitDone = true;
+    await writePendingMerge(pendingRecord);
 
-    const obsoleteIds = [...removedIds, ...(renumber ? subRows.map((r) => r.id) : [])].filter(
-      (id) => !writtenIds.has(id),
-    );
-    await Promise.all(
-      obsoleteIds.map(async (id) => {
-        const filePath = await resolveResourcePathAsync(workPath, "chapters", `${id}.md`);
-        await fs.rm(filePath, { force: true });
-      }),
-    );
-    await Promise.all(
-      writtenDocs.map((entry) =>
-        upsertChapterIndexEntry(workPath, entry.filePath, {
-          ...chapterDocToRow(entry.doc, entry.id),
-          body: entry.doc.body,
-        }),
-      ),
-    );
-    await removeChapterIndexEntries(workPath, obsoleteIds);
-    await remapCandidateDirs(workPath, removedIds, renumbered);
-
-    const bibleStore = createBibleStore(lock, clock);
-    const bible = await bibleStore.read(workPath);
-    const nextBible = remapChapterRefMap(bible, mapPos, idMap, keptRow.id, firstPos, lastPos);
-    await bibleStore.replace(workPath, nextBible, {
-      operation: "chapter.merge",
-      keptChapterId: keptRow.id,
-    });
+    await executeMergePostCommit(workPath, pendingRecord, nextBible, lock, clock, hooks);
     syncedTexts.push(JSON.stringify(nextBible));
 
     const removedSet = new Set(removedIds);

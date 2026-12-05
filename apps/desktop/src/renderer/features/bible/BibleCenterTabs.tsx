@@ -88,7 +88,9 @@ export function BiblePendingTab({
   onDecide: (id: string, decision: "accept" | "reject") => void;
   onAcceptAllLocated: () => void;
 }) {
-  const locatedCount = pending.filter((item) => item.located !== false).length;
+  const locatedCount = pending.filter(
+    (item) => item.located !== false && !item.conflictsWith,
+  ).length;
 
   return (
     <div className="zz-bible-center__body">
@@ -130,6 +132,11 @@ export function BiblePendingTab({
               data-conflict={Boolean(item.conflictsWith)}
             >
               <span>{opSummary(item.op)}</span>
+              {item.conflictsWith ? (
+                <span className="zz-bible-conflict-badge" data-testid="bible-conflict-badge">
+                  {C.bible.conflictBadge(item.conflictsWith)}
+                </span>
+              ) : null}
               {item.evidence ? <q className="zz-muted">{item.evidence.quote}</q> : null}
               <span className="zz-row">
                 <Button

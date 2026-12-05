@@ -1,6 +1,6 @@
 import { systemClock } from "@zhizhang/core/clock";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
-import { createBibleStore } from "../bible/store.js";
+import { createBibleStore, type DecideManyResult, type DecideOptions } from "../bible/store.js";
 import {
   traceEntityTimeline,
   type EntityTimelineResult,
@@ -48,8 +48,9 @@ export async function decideBiblePending(
   id: string,
   decision: "accept" | "reject" | { edit: BibleOp },
   lock: LockService = createLockService(systemClock),
+  opts?: DecideOptions,
 ): Promise<void> {
-  return createBibleStore(lock).decide(workPath, id, decision);
+  return createBibleStore(lock).decide(workPath, id, decision, opts);
 }
 
 export async function decideManyBiblePending(
@@ -57,8 +58,9 @@ export async function decideManyBiblePending(
   ids: readonly string[],
   decision: "accept" | "reject",
   lock: LockService = createLockService(systemClock),
-): Promise<{ applied: number }> {
-  return createBibleStore(lock).decideMany(workPath, ids, decision);
+  opts?: DecideOptions,
+): Promise<DecideManyResult> {
+  return createBibleStore(lock).decideMany(workPath, ids, decision, opts);
 }
 
 export async function updateEntityLockedRules(

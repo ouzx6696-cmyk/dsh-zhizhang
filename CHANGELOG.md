@@ -1,5 +1,39 @@
 # 更新日志
 
+## 4.3.0
+
+### Skill 可插拔通用兼容层、以稿纸为中心的统合交互与内核轻量化补强
+- **可插拔 Skill 通用兼容层**（`packages/core/src/skills/`、`apps/desktop/src/{main,session,renderer/features/library}/`）：
+  - YAML Frontmatter 支持块标量（`|`/`>`）多行字段、嵌套元数据容忍与 `allowed-tools`/`argument-hint`/`disable-model-invocation` 社区别名，非内置技能支持无头正文自动推断；外部目录缓存签名覆盖直属子目录（`docs/`/`prompts/`/`references/` 等），修改参考切片即时生效；
+  - 新增 `compat.ts` 兼容适配层：打破 `references/` 子目录限制兼容技能根目录任意相对 `.md` 与正文 Markdown 链接，支持内置/外部挂载目录（`extraDirs`）/随书 `.zhizhang/skills/`/用户目录四层发现与单技能 `disabled` 热插拔启停，自动透出格式解析诊断并在 `skill_load` 时为外部通用技能注入织章沙箱原子工具映射桥；`SkillsPanel` 支持单文件/文件夹一键导入、目录挂载与热插拔启停开关。
+- **以稿纸为中心的统合交互、版本时光机与出稿自检**（`apps/desktop/src/renderer/`、`packages/fanqie/`、`packages/workbench/`）：
+  - `CenterBar` 统合当前作品工作面切换（`正文 · 按幕连读 · 大纲 · 设定 · 对照`）并精简左栏导航；
+  - 升级四合一 `CompanionDrawer`（**本章**章纲/幕承重墙/热态现场、**设定**全量检索与一键 `@` 挂载、**版本**基于第 51 条只读命令 `fanqie.chapter.history` 的历史快照 diff 时光机与无损恢复 + 脏稿切换保护、**出稿**机械体检/自定义违禁词扫描/番茄纯净正文一键复制）；
+  - 提案决定随 `ConversationFile.proposalDecisions` 持久化，多张非冲突提案支持一键批量确认（同步旧状态缓存并透出部分冲突提醒）；指挥舱顶栏默认收拢模型与缓存遥测（设置按需常驻），输入区感知编辑器未保存脏稿；全局 25 份样式与基础包样式纳入原生 CSS `@layer primitives, workbench, layout, features, overrides` 五层级联治理。
+- **轻量内核防呆补强**（`apps/desktop/src/session/{tools,turn-runner}.ts`）：新增 `advanceLoopGuard` 对连续 3 轮相同签名/报错的重复工具调用提前熔断并提示模型收束汇报；流中实时纠偏（`session.steer`）自动重置熔断计数。
+
+### 薄统合维护层、跨层不变量与运行期诊断闭环
+- **统合维护命令行入口**（`scripts/maintain.mjs`、`scripts/maintain/{scope,invariants,parsers,runner}.mjs`）：保留现有 `node:test` + Playwright + `guard.mjs` 底座不变，新增 `npm run maintain`（非短路全量体检 `doctor` 并导出 `.cache/maintain/report.json`）、`npm run maintain:changed`（按 Git 改动范围精准映射最小回归集）、`npm run maintain:watch`（500ms 防抖串行增量监听）与 `maintain logs`（异常事件聚合）。
+- **跨层不变量守卫与零构建告警**（`scripts/maintain/invariants.mjs`、`packages/workbench/src/editor/drafts-node.ts`、`apps/desktop/vite.web.config.ts`）：自动校验 `index.css` / `App.tsx` 与编译 CSS 产物的 5 层 `@layer` 单调顺序、阻断 Vite `configLoader` 扩展名告警与 Rolldown `node:*` 浏览器外部化告警（物理拆出 `@zhizhang/workbench/editor/node` 隔离 Node 草稿后端），并接入 `ci.yml` 与 `verify-release.mjs`。
+- **运行期错误闭环与 E2E DOM 守卫**（`apps/desktop/src/renderer/app/crash.tsx`、`test/desktop/invariants.mjs`、`test/unit/maintain.test.mjs`）：新增 `diagnostics.report` IPC 通道将 `RootErrorBoundary`、`unhandledrejection` 与 `window` `error` 去敏写入主进程诊断日志并随诊断包导出；Playwright E2E `afterEach` 新增 `assertNoDuplicateTestIds` 拦截页面重复可见 `data-testid`。
+
+### 全栈数据安全、裁决闭环、事务恢复、安全边界与 AST 守卫加固
+- **正文与提案数据防丢失**：
+  - `saveChapter` 新增 `createOnly` 与 `allowEmpty` 双闸、大小写不敏感同号冲突拦截（防 Windows 文件系统别名静默覆盖）、非空覆空二次确认（撤销操作自动放行）及写锁内 `history/` 覆盖前快照（单章最多保留 20 份）；`chapter.create` 提案与 `NewChapterDialog`、`createChapterFromOutline` 均接入 `createOnly: true`；`ProposalCard` 将 `fanqie.chapter` 纳入高危确认并校验更新基线；`dissect-source` 与 `takeover-book` 补齐防提示词注入的数据/指令隔离规则。
+- **作者裁决链与设定集冲突保护**：
+  - `reviewChapter`、`finalizeChapter`、`acceptCandidate` 强制校验版本基线 `base`（缺失或过期一律拦截）；`stageCandidateDraft` 校验 `candidateId` 路径沙箱边界；`publishedThrough: ""` 支持清空已发章标记；
+  - 修正 `detectOpConflict` 跨章正常演进与 `settlement` 合并误报；`BibleStore.decide` / `decideMany` 在采纳时重算冲突并默认跳过冲突项（需显式 `overrideConflict` 才可强制覆盖），`BibleCenter` 标明冲突徽标并把冲突项排除在批量采纳之外；`ProposalCard` 补齐 13 类提案展示字段、折叠完整 JSON 载荷预览与部分冲突跳转提示。
+- **功能正确性与合章崩溃恢复**：
+  - 修复 `takeover-book` 与 4 份技能参考切片的工具/范围漂移及 `/health` 命令映射，新增全仓 `SKILL.md` + `references/*.md` 契约防漂移单测；
+  - `ActContinuousReader` 移除 16 章硬截断改为 20 章分页增量连读；`lifecycle.ts` 存稿续航与 `computeSerialBuffer` 统一为已发章后连续定稿口径；头条 6 处标题计数统一为 `Intl.Segmenter("zh-CN", { granularity: "grapheme" })` 并收紧 CSV 引号、行列齐整与表头公式转义；
+  - `SessionManager` 消除温/冷启动 `resolveSlot` 并发竞态并串行化新建/删除；`history-parse.ts` 对损坏节点安全回退并上报会话级告警，压缩保留完整 `loadedSkills` 并集；`mergeChapters` 升级为带随机后缀不覆写备份、`next-bible.json` 预计算、`pending.json` 状态机与 `storage-health` 续尾/回滚两阶段事务；同步修复 `write-lock` `realpath` 规范锁键、Level-3 默认截断、候选稿单意图落盘与 `domain/plan.ts` 幕 ID 去重。
+- **Web 预览、配置存储与诊断脱敏安全加固**：
+  - Web 预览在回环绑定下默认校验 `Host` 白名单防 DNS 重绑定（支持 `ZHIZHANG_WEB_HOST` 与 `ZHIZHANG_ALLOWED_HOSTS`），修复多跳 `x-forwarded-proto` 取最右值与未知 `/api/*` 返回 JSON 404；鉴权支持 Bearer 与 Cookie 并存不互相遮蔽；SSE 缺口/服务端重启下发 `event: resync` 驱动前端全量补偿；Web 鉴权探活失败进入错误重试态，非回环 `http://` 填密钥给出安全警示；`settings.save` 与 `app-runtime` 在 Web 预览模式下强制校验 `skills.extraDirs` 工作区沙箱边界；
+  - `ConfigService.saveModels` 改为内存预加密、先落 `secrets.bin` 再写 `settings.json`（失败回滚 `secrets.bin` 且不污染内存），加密不可用时告警且 `reset()` 同步清理磁盘密文；诊断脱敏补齐 Gemini/GitHub/Slack/JWT/智谱密钥、URL 凭据与查询参数、正斜杠/UNC/`file:///` 路径与 `WeakSet` 防环；`zhizhang-mcp.mjs` 校验 `work.json` 与 bundle 时效；头条指标导入设长度与条数上限。
+- **单遍 AST 守卫升级、工程卫生与测试补强**：
+  - `scripts/guard.mjs` + `scripts/guard-ast.mjs` 升级为按 `.ts/.tsx` 精确选型的单遍 TypeScript AST 巡检（覆盖 `AnyKeyword`、`NonNullExpression`、明确赋值、非常量 `as`/尖括号断言、`throw new Error`、`.tsx` 全量中文硬编码、模块 `exports` 白名单与跨包相对路径逃逸），并新增 `test/unit/guard.test.mjs` 绕过自测与 CI PR 基线防放宽门禁；
+  - `build-web.mjs` 构建前清理陈旧 `packages/*/dist`；`backup.mjs` 排除 `.zhizhang/{trash,drafts,index.sqlite*}`；`verify-release.mjs` 纳入 `test:e2e:web` 与 `maintain invariants`；修复 `desktop-app.test.mjs` `HostPlatform` 桩并强制断言 51 条命令成功路径 100% 覆盖；`web.spec.mjs` 升级为真实数字单调 `id` 断线重放断言与设置弹窗无障碍扫描。
+
 ## 4.2.0
 
 ### 写作工作室演进、前端全量体验升级与全仓整理

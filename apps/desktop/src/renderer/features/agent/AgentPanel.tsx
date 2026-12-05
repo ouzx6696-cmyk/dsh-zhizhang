@@ -114,6 +114,7 @@ export function AgentPanel({
   }, [busy, readonly, conversationId]);
 
   const activeModel = settings ? bindingFor(settings.models.roles, "primary")?.model : "";
+  const showTelemetry = Boolean(settings?.writer?.showTelemetry);
   const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
 
   const where = [focus.workTitle, focus.title || focus.chapter || focus.article]
@@ -129,7 +130,7 @@ export function AgentPanel({
         <div className="zz-agent__title-bar">
           <div className="zz-agent__heading-group">
             <strong className="zz-agent__heading">{C.dock.assistantHead}</strong>
-            {activeModel ? (
+            {showTelemetry && activeModel ? (
               <span className="zz-meta-tag" title={activeModel}>
                 {activeModel}
               </span>
@@ -138,14 +139,19 @@ export function AgentPanel({
               <span
                 className="zz-cache-pill"
                 data-testid="agent-cache-pill"
-                title={C.agent.cacheTooltip(
-                  cache.cachedTokens,
-                  cache.inputTokens,
-                  cache.cacheWriteTokens,
-                )}
+                title={[
+                  activeModel ? `${C.agent.telemetryInfo}: ${activeModel}` : "",
+                  C.agent.cacheTooltip(
+                    cache.cachedTokens,
+                    cache.inputTokens,
+                    cache.cacheWriteTokens,
+                  ),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               >
                 <Cpu size={11} aria-hidden="true" />
-                {C.agent.cachePill(cache.hitRate)}
+                {showTelemetry ? C.agent.cachePill(cache.hitRate) : null}
               </span>
             ) : null}
           </div>

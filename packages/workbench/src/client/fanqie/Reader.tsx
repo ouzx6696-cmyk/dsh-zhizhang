@@ -18,7 +18,7 @@ export interface ReaderProps {
   onSaveChapter: (
     body: string,
     base: string,
-    opts?: { title?: string; stayEditing?: boolean },
+    opts?: { title?: string; stayEditing?: boolean; allowEmpty?: boolean },
   ) => Promise<void>;
   onEditState?: (snapshot: EditorGuardSnapshot | null) => void;
   /** 章节条右侧的写作台动作（按幕连读、双栏参考、定稿等）。 */
@@ -105,11 +105,13 @@ export function Reader({
           slot: "official",
         })}
         baseRevision={state.chapter.revision || current.revision}
+        emptyConfirm={W.editor.confirmClearChapter}
         position={reading.position}
         onSave={async (body, base, opts) => {
           const nextTitle = editTitle.trim();
           await onSaveChapter(body, base, {
             stayEditing: opts?.stayEditing,
+            ...(opts?.allowEmpty ? { allowEmpty: true } : {}),
             ...(nextTitle && nextTitle !== savedTitle.trim() ? { title: nextTitle } : {}),
           });
           if (nextTitle) setSavedTitle(nextTitle);

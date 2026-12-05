@@ -26,14 +26,16 @@ function parseCookie(header: string | undefined, name: string): string {
   return "";
 }
 
-function extractToken(req: IncomingMessage): string {
-  const cookieToken = parseCookie(req.headers.cookie, SESSION_COOKIE_NAME);
-  if (cookieToken) return cookieToken;
+function extractTokens(req: IncomingMessage): string[] {
+  const tokens: string[] = [];
   const header = req.headers.authorization;
   if (typeof header === "string" && header.startsWith("Bearer ")) {
-    return header.slice(7).trim();
+    const bearer = header.slice(7).trim();
+    if (bearer) tokens.push(bearer);
   }
-  return "";
+  const cookieToken = parseCookie(req.headers.cookie, SESSION_COOKIE_NAME);
+  if (cookieToken && !tokens.includes(cookieToken)) tokens.push(cookieToken);
+  return tokens;
 }
 
 export interface WebAuth {
@@ -76,20 +78,24 @@ export function createWebAuth(passcode?: string): WebAuth {
     },
     isAuthorized(req: IncomingMessage, _url?: URL): boolean {
       if (!required) return true;
-      const token = extractToken(req);
-      if (!token) return false;
-      const expiresAt = sessions.get(token);
-      if (expiresAt === undefined) return false;
+      const tokens = extractTokens(req);
+      if (tokens.length === 0) return false;
       const now = Date.now();
-      if (expiresAt <= now) {
-        sessions.delete(token);
-        return false;
+      for (const token of tokens) {
+        const expiresAt = sessions.get(token);
+        if (expiresAt === undefined) continue;
+        if (expiresAt <= now) {
+          sessions.delete(token);
+          continue;
+        }
+        return true;
       }
-      return true;
+      return false;
     },
     revoke(req: IncomingMessage): void {
-      const token = extractToken(req);
-      if (token) sessions.delete(token);
+      for (const token of extractTokens(req)) {
+        sessions.delete(token);
+      }
     },
   };
 }

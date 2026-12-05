@@ -757,3 +757,175 @@ test("Wave 5 安全回归：IPv4-mapped IPv6 SSRF、SSE 登出撤销、最右代
   assert.equal(limiter.isBlocked("198.51.100.99", 20_001), true);
   assert.equal(limiter.isBlocked("10.0.0.0", 20_001), false);
 });
+
+test("Web 预览安全回归：回环 Host 白名单拦截 DNS 重绑定、失效 Cookie 不遮蔽有效 Bearer、SSE 缺口与重启 resync", async () => {
+  await withTempDir("zz-web-host-", async (root) => {
+    const srv = await desk.startWebPreviewServer({
+      host: "127.0.0.1",
+      port: 0,
+      passcode: "secret-pass",
+      stateRoot: path.join(root, "state"),
+      workspaceRoot: path.join(root, "ws"),
+      staticDir: path.join(root, "static"),
+    });
+    try {
+      const boundPort = srv.server.address().port;
+      const baseUrl = `http://${srv.host}:${boundPort}`;
+      const addr = new URL(baseUrl);
+      // 1. 用 Node http.request 发送伪造外域 Host + 同源 Origin，必须返回 403
+      const httpMod = await import("node:http");
+      const rawReq = (reqPath, headers, body = "{}") =>
+        new Promise((resolve, reject) => {
+          const req = httpMod.request(
+            {
+              hostname: addr.hostname,
+              port: Number(addr.port),
+              path: reqPath,
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(body),
+                ...headers,
+              },
+            },
+            (res) => {
+              let out = "";
+              res.on("data", (c) => {
+                out += String(c);
+              });
+              res.on("end", () => resolve({ status: res.statusCode, body: out }));
+            },
+          );
+          req.on("error", reject);
+          req.end(body);
+        });
+
+      const rebound = await rawReq(
+        "/api/rpc/workspace.status",
+        { Host: `attacker.example:${addr.port}`, Origin: `http://attacker.example:${addr.port}` },
+        JSON.stringify({ args: [] }),
+      );
+      assert.equal(rebound.status, 403);
+
+      // 未知 /api/ 路由返回 404 JSON 而非 SPA HTML
+      const unknownApi = await rawReq(
+        "/api/does-not-exist",
+        { Host: addr.host, Origin: baseUrl },
+        "{}",
+      );
+      assert.equal(unknownApi.status, 404);
+
+      // 2. 登录换取有效 token 后，携失效 Cookie + 有效 Bearer 必须放行
+      const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: baseUrl,
+          "X-Requested-With": "zhizhang",
+        },
+        body: JSON.stringify({ passcode: "secret-pass" }),
+      });
+      assert.equal(loginRes.status, 200);
+      const setCookie = loginRes.headers.get("set-cookie") ?? "";
+      const tokenMatch = /zhizhang_session=([^;]+)/.exec(setCookie);
+      assert.ok(tokenMatch);
+      const validToken = tokenMatch[1];
+
+      const mixedAuth = await fetch(`${baseUrl}/api/auth/status`, {
+        headers: {
+          Cookie: "zhizhang_session=stale-expired-cookie",
+          Authorization: `Bearer ${validToken}`,
+        },
+      });
+      const authJson = await mixedAuth.json();
+      assert.equal(authJson.authenticated, true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  // 1. 回环 Host 畸形 IPv6 尾缀绕过与代理分身 Host 必须拦截
+  assert.equal(desk.normalizeHostname("[::1]evil.com"), "");
+  assert.equal(desk.normalizeHostname("[::1].evil.com:3000"), "");
+  assert.equal(desk.normalizeHostname("[::1]:3000"), "::1");
+  assert.equal(
+    desk.isAllowedHostHeader({ headers: { host: "[::1]evil.com" } }, "127.0.0.1"),
+    false,
+  );
+  const prevTrust = process.env.ZHIZHANG_TRUST_PROXY;
+  const prevAllow = process.env.ZHIZHANG_ALLOWED_HOSTS;
+  try {
+    process.env.ZHIZHANG_TRUST_PROXY = "1";
+    delete process.env.ZHIZHANG_ALLOWED_HOSTS;
+    assert.equal(
+      desk.isAllowedHostHeader({ headers: { host: "attacker.example" } }, "127.0.0.1"),
+      false,
+      "ZHIZHANG_TRUST_PROXY=1 未配置白名单时回环监听不得默认放行外域 Host",
+    );
+    process.env.ZHIZHANG_ALLOWED_HOSTS = "trusted.example";
+    assert.equal(
+      desk.isSameOriginRequest({
+        headers: {
+          host: "attacker.example",
+          origin: "http://attacker.example",
+          "x-forwarded-host": "trusted.example",
+        },
+      }),
+      false,
+      "信任代理下存在 x-forwarded-host 时 Origin 必须匹配代理主机而非直连 Host",
+    );
+  } finally {
+    if (prevTrust === undefined) delete process.env.ZHIZHANG_TRUST_PROXY;
+    else process.env.ZHIZHANG_TRUST_PROXY = prevTrust;
+    if (prevAllow === undefined) delete process.env.ZHIZHANG_ALLOWED_HOSTS;
+    else process.env.ZHIZHANG_ALLOWED_HOSTS = prevAllow;
+  }
+
+  // 3. SSE 重放环溢出（gap）与服务端重启（lastId > seq）均下发 event: resync
+  const hub = desk.createSseHub(4);
+  for (let i = 0; i < 135; i += 1) {
+    hub.broadcast({ kind: "running", rows: [] });
+  }
+  const makeMock = (lastEventId) => {
+    const chunks = [];
+    const req = {
+      headers: lastEventId ? { "last-event-id": String(lastEventId) } : {},
+      on: () => req,
+    };
+    const res = {
+      writableEnded: false,
+      destroyed: false,
+      writableLength: 0,
+      writeHead: () => {},
+      write: (chunk) => {
+        chunks.push(String(chunk));
+        return true;
+      },
+      end: () => {
+        res.writableEnded = true;
+      },
+      destroy: () => {
+        res.destroyed = true;
+      },
+      on: () => res,
+    };
+    return { req, res, chunks };
+  };
+
+  const gapClient = makeMock(1);
+  hub.add(gapClient.req, gapClient.res);
+  assert.ok(
+    gapClient.chunks.some((c) => c.includes("event: resync") && c.includes('"reason":"gap"')),
+    "Last-Event-ID 早于重放环起点时应下发 gap resync",
+  );
+
+  const restartClient = makeMock(9999);
+  hub.add(restartClient.req, restartClient.res);
+  assert.ok(
+    restartClient.chunks.some(
+      (c) => c.includes("event: resync") && c.includes('"reason":"restart"'),
+    ),
+    "Last-Event-ID 大于服务端 seq（重启后）应下发 restart resync",
+  );
+  hub.closeAll();
+});

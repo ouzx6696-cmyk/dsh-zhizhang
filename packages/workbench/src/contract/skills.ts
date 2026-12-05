@@ -1,15 +1,25 @@
-import { lit, obj, str } from "@zhizhang/core/schema";
+import { arr, lit, obj, opt, str } from "@zhizhang/core/schema";
 import { defineCommand } from "./spec.js";
-import type { SkillDetailView, SkillSummaryView, StylePackView } from "./views.js";
+import type {
+  SkillDetailView,
+  SkillDiagnosticView,
+  SkillSummaryView,
+  StylePackView,
+} from "./views.js";
 
 const mode = lit("fanqie", "toutiao");
 const skillId = str({ min: 1, max: 60 });
+const skillReference = obj({
+  path: str({ min: 1, max: 120 }),
+  content: str({ max: 200_000 }),
+});
 
 export const SKILL_COMMAND_SPECS = {
   "skills.list": defineCommand<{
     mode: string;
     skills: SkillSummaryView[];
     styles: StylePackView[];
+    diagnostics?: SkillDiagnosticView[];
   }>()({
     input: obj({ mode }),
     access: "read",
@@ -19,7 +29,12 @@ export const SKILL_COMMAND_SPECS = {
     access: "read",
   }),
   "skills.save": defineCommand<{ skill: SkillSummaryView }>()({
-    input: obj({ mode, skillId, content: str({ min: 1, max: 200_000 }) }),
+    input: obj({
+      mode,
+      skillId,
+      content: str({ min: 1, max: 200_000 }),
+      references: opt(arr(skillReference, { max: 40 })),
+    }),
     access: "write",
     refresh: "skills",
   }),

@@ -215,10 +215,134 @@ test("core/skills 支持 Level-1 索引、Level-2 正文加载、Level-3 参考�
   );
 });
 
+test("core/skills 通用兼容层支持块标量/嵌套字段/无头推断、任意相对参考、多根启停与诊断", async () => {
+  const { listSkillsWithDiagnostics, parseSkillDocument, renderCompatBridge, saveUserSkill } =
+    await importTs("packages/core/src/skills/index.ts");
+
+  // 1. YAML 多行块标量 + 嵌套 metadata + allowed-tools 别名
+  const parsedYaml = parseSkillDocument(
+    [
+      "---",
+      "name: 社区古言润色",
+      "description: |",
+      "  第一行描述",
+      "  第二行描述",
+      "allowed-tools: Read, Write",
+      "metadata:",
+      "  author: community",
+      "  version: 1.0.0",
+      "---",
+      "",
+      "先检查节奏与细节，再出稿。",
+    ].join("\n"),
+    "community-polish",
+    "fanqie",
+    "community-polish/SKILL.md",
+  );
+  assert.equal(parsedYaml.meta.name, "社区古言润色");
+  assert.equal(parsedYaml.meta.description, "第一行描述\n第二行描述");
+  assert.deepEqual(parsedYaml.meta.allowedTools, ["Read", "Write"]);
+
+  // 2. 缺 frontmatter 宽容推断
+  const inferred = parseSkillDocument(
+    "# 对话节奏诊断\n\n分析对白推拉感并给出修改意见。\n",
+    "dialogue-check",
+    "fanqie",
+    "dialogue-check/SKILL.md",
+    { tolerateMissingFrontmatter: true },
+  );
+  assert.equal(inferred.meta.name, "对话节奏诊断");
+  assert.equal(inferred.meta.compatMode, "inferred");
+  assert.match(inferred.meta.description, /分析对白推拉感/);
+
+  // 3. 多根扫描、任意相对路径参考、启停屏蔽与损坏诊断
+  await withTempDir("zz-skill-compat-", async (dir) => {
+    const builtinDir = path.join(dir, "builtin");
+    const extraDir = path.join(dir, "external");
+    const wsDir = path.join(dir, "ws-skills");
+    const userDir = path.join(dir, "user-skills");
+    await fs.mkdir(builtinDir, { recursive: true });
+    await fs.mkdir(path.join(extraDir, "ext-skill", "docs"), { recursive: true });
+    await fs.mkdir(path.join(extraDir, "broken-skill"), { recursive: true });
+    await fs.mkdir(wsDir, { recursive: true });
+
+    await fs.writeFile(
+      path.join(extraDir, "ext-skill", "SKILL.md"),
+      "# 外部节奏技法\n\n参考 [节奏表](docs/rhythm.md)。\n",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(extraDir, "ext-skill", "docs", "rhythm.md"),
+      "## 短切\n快切收尾。",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(extraDir, "broken-skill", "SKILL.md"),
+      "---\nbad line\n---\nbody",
+      "utf8",
+    );
+
+    await saveUserSkill(
+      userDir,
+      "fanqie",
+      "imported-pack",
+      "---\nname: 导入包\ndescription: 描述\n---\n请阅读 docs/guide.md",
+      [{ path: "docs/guide.md", content: "# 指南\n保持自然。" }],
+    );
+
+    const roots = {
+      builtinDir,
+      extraDirs: [extraDir],
+      workspaceDir: wsDir,
+      userDir,
+      disabledIds: new Set(["ext-skill"]),
+    };
+    const listed = await listSkillsWithDiagnostics("fanqie", roots, { includeDisabled: true });
+    assert.equal(listed.diagnostics.length, 1);
+    assert.ok(listed.diagnostics[0].dir.endsWith("broken-skill"));
+
+    const ext = listed.skills.find((s) => s.id === "ext-skill");
+    assert.equal(ext?.source, "external");
+    assert.equal(ext?.enabled, false);
+    assert.equal(ext?.compat, "adapted");
+    assert.ok(ext?.references.includes("docs/rhythm.md"));
+
+    // 默认 listSkills 屏蔽已停用技能
+    const activeOnly = await listSkills("fanqie", roots);
+    assert.equal(
+      activeOnly.some((s) => s.id === "ext-skill"),
+      false,
+    );
+
+    // 任意相对路径参考读取与越界拦截
+    const enabledRoots = { ...roots, disabledIds: new Set() };
+    const refRead = await readSkillReference("fanqie", "ext-skill", "docs/rhythm.md", enabledRoots);
+    assert.match(refRead.text, /快切收尾/);
+    await assert.rejects(
+      () => readSkillReference("fanqie", "imported-pack", "../outside.md", enabledRoots),
+      (err) => isAppError(err, "input.invalid"),
+    );
+
+    const bridge = renderCompatBridge("外部节奏技法", undefined, ["Read", "Write"]);
+    assert.match(bridge, /skill_load/);
+    assert.match(bridge, /Read, Write/);
+
+    // 非 references/ 子目录新增参考文档也能自动触发列表缓存失效（即使 SKILL.md 未改动）
+    const docsDir = path.join(extraDir, "ext-skill", "docs");
+    await fs.writeFile(path.join(docsDir, "extra.md"), "# 额外技巧\n快节奏转折。", "utf8");
+    const nextStamp = new Date(Date.now() + 2000);
+    await fs.utimes(docsDir, nextStamp, nextStamp);
+    const reloaded = await listSkillsWithDiagnostics("fanqie", enabledRoots);
+    const reloadedExt = reloaded.skills.find((s) => s.id === "ext-skill");
+    assert.ok(reloadedExt?.references.includes("docs/extra.md"));
+  });
+});
+
 test("workbench/contract single-source COMMAND_POLICY and parseCommandInput stay synchronized", () => {
   const commands = Object.keys(COMMAND_POLICY);
-  assert.equal(commands.length, 50);
+  assert.equal(commands.length, 51);
   assert.equal("skills.list" in COMMAND_POLICY, true);
+  assert.equal("fanqie.chapter.history" in COMMAND_POLICY, true);
   assert.equal("fanqie.plan.promote" in COMMAND_POLICY, true);
   assert.equal("fanqie.chapter.review" in COMMAND_POLICY, true);
   assert.equal("profiles.list" in COMMAND_POLICY, false);
@@ -324,8 +448,9 @@ test("StorageHealth 可扫描并清理位于工作区父目录的残留工作区
       }),
     });
 
+    const canonicalStaleLock = await fs.realpath(staleLeaseLock);
     const before = await health.inspect();
-    assert.ok(before.staleLocks.some((l) => l.lockDir === staleLeaseLock));
+    assert.ok(before.staleLocks.some((l) => l.lockDir === canonicalStaleLock));
 
     const after = await health.recover({ kind: "clear-lock", lockDir: staleLeaseLock });
     assert.equal(after.staleLocks.length, 0);

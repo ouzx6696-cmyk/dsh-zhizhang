@@ -54,7 +54,7 @@ export function AgentComposer({
     let alive = true;
     desktop
       .workbench("skills.list", { mode: target.mode })
-      .then((res) => alive && setSkills(res.skills))
+      .then((res) => alive && setSkills(res.skills.filter((s) => s.enabled !== false)))
       .catch(() => alive && setSkills([]));
     return () => {
       alive = false;
@@ -227,6 +227,7 @@ export function AgentComposer({
       ) : null}
 
       <ComposerAttachments
+        dirty={Boolean(focus.dirty)}
         selectedSkill={selectedSkill}
         selectedSkillLabel={selectedSkillLabel}
         selection={focus.selection}

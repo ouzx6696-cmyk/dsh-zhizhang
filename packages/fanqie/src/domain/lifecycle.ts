@@ -6,6 +6,8 @@
  */
 import type { BibleHotState } from "../bible/types.js";
 import { assessHotStateHealth, type HotStateHealth } from "../bible/view.js";
+import type { ChapterStatus } from "./status.js";
+import { computeSerialBuffer } from "../view/snapshot.js";
 
 export type WorkLifecycleStage = "cold_start" | "golden_three" | "takeover_pending" | "serializing";
 
@@ -55,18 +57,31 @@ export function parsePublishedPosition(
   return m ? Math.max(0, Number(m[1])) : 0;
 }
 
+function toChapterStatus(raw?: string): ChapterStatus {
+  if (raw === "planned" || raw === "drafted" || raw === "reviewed" || raw === "final") return raw;
+  return "drafted";
+}
+
 export function computeWorkLifecyclePulse(input: LifecyclePulseInput): WorkLifecyclePulse {
   const chapters = input.chapters;
   const totalChapters = chapters.length;
   const totalWords = chapters.reduce((sum, c) => sum + Math.max(0, c.wordCount), 0);
   const latestPosition = chapters.reduce((m, c) => Math.max(m, c.position), 0);
   const publishedPosition = parsePublishedPosition(input.publishedThrough, chapters);
-  const bufferList = chapters.filter((c) => c.position > publishedPosition && c.wordCount > 0);
-  const bufferChapters = bufferList.length;
-  const bufferWords = bufferList.reduce((sum, c) => sum + Math.max(0, c.wordCount), 0);
   const dailyTargetChars = input.dailyTargetChars ?? 4000;
-  const runwayDays =
-    dailyTargetChars > 0 ? Math.round((bufferWords / dailyTargetChars) * 10) / 10 : 0;
+  const normalizedRows = chapters.map((c) => ({
+    id: c.id,
+    position: c.position,
+    wordCount: Math.max(0, c.wordCount),
+    status: toChapterStatus(c.status),
+  }));
+  const buffer = computeSerialBuffer(normalizedRows, {
+    publishedThrough: input.publishedThrough,
+    dailyTargetChars,
+  });
+  const bufferChapters = buffer.continuousFinalCount;
+  const bufferWords = buffer.continuousFinalChars;
+  const runwayDays = buffer.publishableDays ?? 0;
   const hotStateHealth = assessHotStateHealth(input.hotState, latestPosition);
 
   let stage: WorkLifecycleStage = "serializing";
@@ -112,7 +127,7 @@ export function computeWorkLifecyclePulse(input: LifecyclePulseInput): WorkLifec
     reminders.push({
       kind: "milestone_chapters",
       label: `第 ${crossedChapter} 章长篇回检`,
-      detail: `已跨过第 ${crossedChapter} 章节点，建议先实读最近一幕，再按需运行 /book-health 对照早期基准幕拍文风 X 光片。`,
+      detail: `已跨过第 ${crossedChapter} 章节点，建议先实读最近一幕，再按需运行 /health 对照早期基准幕拍文风 X 光片。`,
       suggestedSkill: "book-health",
     });
   } else {

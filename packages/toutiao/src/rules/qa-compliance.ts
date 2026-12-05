@@ -12,6 +12,7 @@ import {
   TITLE_MAX,
 } from "./constants.js";
 import { clamp, extOverlap, splitExt } from "./qa-parse.js";
+import { countTitleLength } from "./text-length.js";
 
 export interface ExtensionMetrics {
   start: string;
@@ -164,7 +165,7 @@ export function evaluateCompliance(input: {
   }
   if (input.titleTooLong) {
     cp -= 11;
-    risk.push(`标题 ${input.title.length} 字，超过平台 ${TITLE_MAX} 字硬上限，严禁发出`);
+    risk.push(`标题 ${countTitleLength(input.title)} 字，超过平台 ${TITLE_MAX} 字硬上限，严禁发出`);
   }
 
   return { score: clamp(cp), risk, extension: extInfo, extGate, complianceGate };

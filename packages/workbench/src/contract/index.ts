@@ -8,6 +8,7 @@ export {
   type CommandResult,
   type ReferenceBindingView,
   type SkillDetailView,
+  type SkillDiagnosticView,
   type SkillSummaryView,
   type StylePackView,
   type TechniqueCardView,

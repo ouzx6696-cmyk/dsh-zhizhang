@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build as esbuild } from "esbuild";
@@ -7,12 +7,24 @@ import { build as esbuild } from "esbuild";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const desktopNodeModules = path.join(repoRoot, "apps/desktop/node_modules");
 
+function cleanStalePackageDists() {
+  const pkgsRoot = path.join(repoRoot, "packages");
+  if (!existsSync(pkgsRoot)) return;
+  for (const entry of readdirSync(pkgsRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgDir = path.join(pkgsRoot, entry.name);
+    rmSync(path.join(pkgDir, "dist"), { recursive: true, force: true });
+    rmSync(path.join(pkgDir, "tsconfig.tsbuildinfo"), { force: true });
+  }
+}
+
 async function loadVite() {
   const localVite = path.join(desktopNodeModules, "vite/dist/node/index.js");
   if (existsSync(localVite)) return import(pathToFileURL(localVite).href);
   return import("vite");
 }
 
+cleanStalePackageDists();
 execFileSync(process.execPath, [path.join(repoRoot, "node_modules/typescript/bin/tsc"), "-b"], {
   cwd: repoRoot,
   stdio: "inherit",

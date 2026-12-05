@@ -66,6 +66,7 @@ export function buildSessionViewFromSlot(state: TargetState, limit = 80): Sessio
     ...(conv.scopeRef ? { scopeRef: conv.scopeRef } : {}),
     ...(conv.archived ? { archived: true } : {}),
     ...(conv.loadedSkills?.length ? { loadedSkills: [...conv.loadedSkills] } : {}),
+    ...(conv.proposalDecisions ? { proposalDecisions: { ...conv.proposalDecisions } } : {}),
     ...(conv.handoffFrom ? { handoffFrom: conv.handoffFrom } : {}),
     ...(branchCompaction ? { compactionEpoch: branchCompaction.epoch } : {}),
     activeLeafId: conv.activeLeafId,
@@ -79,6 +80,7 @@ export function buildSessionViewFromSlot(state: TargetState, limit = 80): Sessio
     ...(state.task ? { task: { ...state.task } } : {}),
     cacheTelemetry: computeCacheTelemetry(conv.usage),
     activeSubagents: [...state.activeSubagents.values()],
+    ...(conv.parseWarnings?.length ? { parseWarnings: [...conv.parseWarnings] } : {}),
   };
 }
 
@@ -157,6 +159,20 @@ export async function executeManageAction(
     return host.listWithRuntime(target);
   }
   const state = await host.resolveSlot(target, action.conversationId);
+  if (action.action === "decide_proposal") {
+    const nextMap: Record<string, "applied" | "dismissed"> = {
+      ...(state.conversation.proposalDecisions ?? {}),
+    };
+    delete nextMap[action.proposalId];
+    if (action.decision !== "pending") nextMap[action.proposalId] = action.decision;
+    const keys = Object.keys(nextMap);
+    if (keys.length > 2000) {
+      for (const drop of keys.slice(0, keys.length - 2000)) delete nextMap[drop];
+    }
+    state.conversation.proposalDecisions = Object.keys(nextMap).length > 0 ? nextMap : undefined;
+    await host.deps.store.save(state.conversation);
+    return host.listWithRuntime(target);
+  }
   assertSlotIdle(state, action.action === "rename" ? "重命名" : "归档");
   if (action.action === "rename") {
     state.conversation.title = action.title.trim();
