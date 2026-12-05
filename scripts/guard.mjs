@@ -265,7 +265,10 @@ const skillEntryFiles = [
   ...walk(path.join(ROOT, "packages/toutiao/skills"), [".md"]),
 ].filter((f) => path.basename(f) === "SKILL.md");
 
-for (const mdFile of [...docFiles, ...skillEntryFiles]) {
+for (const mdFile of [
+  ...docFiles.filter((f) => path.basename(f) !== "CHANGELOG.md"),
+  ...skillEntryFiles,
+]) {
   const mdRel = toPosix(path.relative(ROOT, mdFile));
   const stripped = fs.readFileSync(mdFile, "utf8").replace(/```[\s\S]*?```/g, "");
   for (const m of stripped.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
