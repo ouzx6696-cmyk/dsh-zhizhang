@@ -1,15 +1,16 @@
-/* 柔和纸面 C2：240px 平面左栏 + 中栏静谧面包屑条 + 底部本地保存状态。只用 --zz-* 令牌。 */
+/* 纸感极简 4.0：左栏纸灰平铺 + 作品封面 + 章节列表 + 底部本地保存状态。只用 --zz-* 令牌。 */
 
-/* —— 左栏（直接平铺在 --zz-bg 上，不做外框卡片） —— */
+/* —— 左栏（纸灰底，右侧细线分隔，七段纵向统一节奏） —— */
 .zz-rail {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--zz-space-3);
   height: 100%;
   min-width: 0;
   min-height: 0;
-  padding: 16px 14px 14px;
-  background: var(--zz-bg);
+  padding: 18px 14px 14px;
+  border-right: 1px solid var(--zz-border);
+  background: var(--zz-desk);
 }
 
 .zz-rail__brand {
@@ -18,7 +19,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--zz-space-2);
-  padding: 2px 4px 6px;
+  padding: 2px 6px 8px;
 }
 
 .zz-rail__logo-btn {
@@ -35,8 +36,8 @@
 
 .zz-rail__wordmark {
   color: var(--zz-title);
-  font: 700 16px / 1 var(--zz-font-display);
-  letter-spacing: 0.06em;
+  font: var(--zz-weight-strong) var(--zz-text-strong) / 1 var(--zz-font-ui);
+  letter-spacing: 0.04em;
 }
 
 .zz-rail__brand-tools {
@@ -75,29 +76,29 @@
   box-shadow: 0 0 0 2.5px var(--zz-ok-soft);
 }
 
-/* —— 番茄长篇 / 今日头条 分段控件 —— */
+/* —— 番茄长篇 / 今日头条：文字标签 + 墨色下划线 —— */
 .zz-rail__mode {
-  display: grid;
+  display: flex;
   flex: none;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--zz-btn-radius);
-  background: var(--zz-surface-2);
+  gap: var(--zz-space-5);
+  padding: 0 var(--zz-space-2);
+  border-bottom: 1px solid var(--zz-border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .zz-rail__mode-btn {
-  height: 28px;
+  height: 34px;
   padding: 0;
   border: none;
-  border-radius: var(--zz-radius-sm);
+  border-radius: 0;
   background: transparent;
-  color: var(--zz-text-2);
-  font-size: var(--zz-text-meta);
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-body);
   font-weight: var(--zz-weight-medium);
+  white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color var(--zz-dur-1) var(--zz-ease),
     color var(--zz-dur-1) var(--zz-ease),
     box-shadow var(--zz-dur-1) var(--zz-ease);
 }
@@ -107,10 +108,10 @@
 }
 
 .zz-rail__mode-btn[aria-selected="true"] {
-  background: var(--zz-paper);
-  color: var(--zz-text-1);
+  background: transparent;
+  color: var(--zz-title);
   font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-shadow-1);
+  box-shadow: inset 0 -2px 0 var(--zz-accent);
 }
 
 /* —— 搜索触发框（Ctrl K） —— */
@@ -124,9 +125,9 @@
   padding: 0 7px 0 9px;
   border: 1px solid var(--zz-border);
   border-radius: var(--zz-btn-radius);
-  background: color-mix(in srgb, var(--zz-surface) 65%, transparent);
+  background: transparent;
   color: var(--zz-text-3);
-  font-size: 12px;
+  font-size: var(--zz-text-caption);
   cursor: pointer;
   transition:
     border-color var(--zz-dur-1) var(--zz-ease),
@@ -136,7 +137,7 @@
 
 .zz-rail__search:hover {
   border-color: var(--zz-border-strong);
-  background: var(--zz-paper);
+  background: var(--zz-surface);
   color: var(--zz-text-2);
 }
 
@@ -152,11 +153,11 @@
 .zz-rail__kbd {
   flex: none;
   padding: 2px 5px;
-  border: 1px solid var(--zz-border);
-  border-radius: 5px;
-  background: var(--zz-surface-2);
-  color: var(--zz-text-2);
-  font: 500 10px / 1 var(--zz-font-mono);
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-xs);
+  background: transparent;
+  color: var(--zz-text-3);
+  font: var(--zz-weight-medium) var(--zz-text-micro) / 1 var(--zz-font-mono);
 }
 
 /* —— 当前作品封面与进度 —— */
@@ -172,17 +173,20 @@
   gap: 12px;
   width: 100%;
   padding: 4px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: var(--zz-radius-md);
   background: transparent;
   color: var(--zz-text-1);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--zz-dur-1) var(--zz-ease);
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-1) var(--zz-ease);
 }
 
 .zz-rail__work-trigger:hover:not(:disabled) {
-  background: var(--zz-hover);
+  border-color: var(--zz-border);
+  background: var(--zz-surface);
 }
 
 .zz-rail__cover {
@@ -191,11 +195,11 @@
   width: 40px;
   height: 54px;
   place-items: center;
-  border-radius: 4px 7px 7px 4px;
+  border-radius: var(--zz-radius-2xs) var(--zz-radius-xs) var(--zz-radius-xs) var(--zz-radius-2xs);
   background: var(--zz-cover-bg);
   color: var(--zz-cover-ink);
   box-shadow: var(--zz-cover-shadow);
-  font: 600 10.5px / 1.25 var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-micro) / 1.25 var(--zz-font-paper);
   letter-spacing: 0.1em;
   text-align: center;
 }
@@ -211,7 +215,7 @@
 .zz-rail__work-title {
   overflow: hidden;
   color: var(--zz-title);
-  font: 600 14.5px / 1.3 var(--zz-font-display);
+  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.3 var(--zz-font-paper);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -219,7 +223,7 @@
 .zz-rail__work-sub {
   overflow: hidden;
   color: var(--zz-text-3);
-  font-size: 11.5px;
+  font-size: var(--zz-text-caption);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -238,7 +242,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--zz-text-3);
+  background: var(--zz-accent);
 }
 
 .zz-rail__chev {
@@ -293,9 +297,9 @@
 .zz-rail__section-head {
   padding: 8px 10px 4px;
   color: var(--zz-text-3);
-  font-size: 11px;
+  font-size: var(--zz-text-micro);
   font-weight: var(--zz-weight-strong);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.12em;
 }
 
 .zz-rail__recent-list {
@@ -313,7 +317,7 @@
   font-size: var(--zz-text-meta);
 }
 
-/* —— 资料与视图区 —— */
+/* —— 资料与视图区（无底色，选中加粗 + 点睛色图标） —— */
 .zz-rail__resources {
   display: flex;
   flex: none;
@@ -328,7 +332,7 @@
   width: 100%;
   padding: 7px 10px;
   border: none;
-  border-radius: 9px;
+  border-radius: var(--zz-radius-sm);
   background: transparent;
   color: var(--zz-text-2);
   font-size: var(--zz-text-body);
@@ -336,8 +340,7 @@
   cursor: pointer;
   transition:
     background-color var(--zz-dur-1) var(--zz-ease),
-    color var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease);
+    color var(--zz-dur-1) var(--zz-ease);
 }
 
 .zz-rail__nav-link:hover {
@@ -346,10 +349,10 @@
 }
 
 .zz-rail__nav-link[aria-current="page"] {
-  background: var(--zz-paper);
-  color: var(--zz-text-1);
+  background: transparent;
+  color: var(--zz-title);
   font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-card-shadow);
+  box-shadow: none;
 }
 
 .zz-rail__nav-link svg {
@@ -358,7 +361,7 @@
 }
 
 .zz-rail__nav-link[aria-current="page"] svg {
-  color: var(--zz-text-1);
+  color: var(--zz-highlight);
 }
 
 .zz-rail__nav-text {
@@ -372,19 +375,6 @@
 .zz-rail__nav-meta {
   flex: none;
   color: var(--zz-text-3);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.zz-rail__badge-warn {
-  display: inline-grid;
-  min-width: 18px;
-  height: 18px;
-  place-items: center;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--zz-warn-soft);
-  color: var(--zz-warn);
-  font: 700 10.5px / 1 var(--zz-font-ui);
+  font-size: var(--zz-text-micro);
   font-variant-numeric: tabular-nums;
 }

@@ -260,3 +260,73 @@
   gap: var(--zz-space-2);
   margin-top: var(--zz-space-2);
 }
+
+/* —— 助手行内局部改写建议浮条 —— */
+.zz-patch-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  margin: var(--zz-space-3) var(--zz-space-6) 0;
+  padding: var(--zz-space-3) var(--zz-space-4);
+  border: 1px solid color-mix(in srgb, var(--zz-decide) 28%, transparent);
+  border-left: 3px solid var(--zz-decide);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-shadow-1);
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-patch-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+}
+
+.zz-patch-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--zz-decide);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-patch-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zz-space-2);
+}
+
+.zz-patch-bar__meta {
+  margin: 0;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  line-height: 1.5;
+}
+
+.zz-patch-bar__meta em {
+  font-style: normal;
+  color: var(--zz-text-3);
+  font-weight: var(--zz-weight-medium);
+}
+
+.zz-patch-bar__diff {
+  max-height: 140px;
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-surface);
+  color: var(--zz-ink);
+  font: var(--zz-weight-regular) var(--zz-text-body) / 1.7 var(--zz-font-paper);
+  white-space: pre-wrap;
+  overflow-y: auto;
+}
+
+.zz-patch-bar__warn {
+  margin: 0;
+  color: var(--zz-warn);
+  font-size: var(--zz-text-caption);
+}

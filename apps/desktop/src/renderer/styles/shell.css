@@ -1,4 +1,4 @@
-/* 柔和纸面 C2 外壳：左栏 240px + 舞台区；无顶栏、无浮窗 Toast。只用 --zz-* 令牌。 */
+/* 纸感极简 4.0 外壳：左栏 + 舞台区 + 统合动效。只用 --zz-* 令牌。 */
 html,
 body,
 #root {
@@ -33,6 +33,7 @@ body,
   justify-content: center;
   gap: var(--zz-space-4);
   color: var(--zz-text-2);
+  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease-out) both;
 }
 
 .zz-startup__text {
@@ -49,20 +50,15 @@ body,
   align-items: center;
   justify-content: center;
   gap: var(--zz-space-3);
-  margin: var(--zz-space-5);
-  padding: var(--zz-space-8);
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-lg);
-  background: var(--zz-paper);
-  box-shadow: var(--zz-paper-shadow);
+  padding: var(--zz-space-10) var(--zz-space-6);
+  background: var(--zz-bg);
   text-align: center;
 }
 
 .zz-empty-page h1 {
-  margin-top: var(--zz-space-3);
+  margin-top: var(--zz-space-2);
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-display);
+  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title) var(--zz-font-ui);
 }
 
 .zz-empty-page p {
@@ -359,4 +355,31 @@ body,
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--zz-dur-page);
+  animation-timing-function: var(--zz-ease-out);
+}
+
+/* —— 外壳响应式断点（Compact 960–1199 / Narrow < 960） —— */
+@media (max-width: 1199px) {
+  .zz-desktop {
+    grid-template-columns: var(--zz-nav-width-compact) minmax(0, 1fr);
+  }
+
+  .zz-desktop[data-zen="on"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 959px) {
+  .zz-desktop {
+    grid-template-columns: 192px minmax(0, 1fr);
+  }
+
+  .zz-desktop[data-zen="on"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

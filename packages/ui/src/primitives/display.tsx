@@ -1,5 +1,13 @@
 import { COMMON_COPY } from "../copy/common.js";
-import { cx, progressStepState, type BrandProps, type StepsProps } from "./types.js";
+import {
+  cx,
+  progressStepState,
+  toneClass,
+  type BadgeProps,
+  type BrandProps,
+  type KbdProps,
+  type StepsProps,
+} from "./types.js";
 
 export function Brand({
   label = COMMON_COPY["app.name"],
@@ -28,5 +36,32 @@ export function Steps({ steps, current, label, className }: StepsProps) {
         );
       })}
     </ol>
+  );
+}
+
+export function Kbd({ className, children }: KbdProps) {
+  return <kbd className={cx("zz-kbd", className)}>{children}</kbd>;
+}
+
+export function Badge({
+  tone = "neutral",
+  variant = "soft",
+  size = "sm",
+  className,
+  children,
+}: BadgeProps) {
+  return (
+    <span
+      className={cx(
+        "zz-badge",
+        `zz-badge--${variant}`,
+        `zz-badge--${size}`,
+        toneClass(tone),
+        className,
+      )}
+    >
+      {variant === "dot" ? <span className="zz-badge__dot" aria-hidden="true" /> : null}
+      <span>{children}</span>
+    </span>
   );
 }

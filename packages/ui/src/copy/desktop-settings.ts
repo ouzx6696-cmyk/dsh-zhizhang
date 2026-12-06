@@ -100,6 +100,11 @@ export const DESKTOP_SETTINGS_COPY = {
     window: "窗口",
     layout: "大窗口布局",
     layouts: { fluid: "自适应铺开", zoom: "等比放大", off: "保持默认" },
+    layoutHints: {
+      fluid: "大屏（≥1680px）自动放宽内容容器与右栏空间",
+      zoom: "桌面端按窗口尺寸等比缩放整体界面",
+      off: "始终保持固定标准版心与栏宽",
+    },
     reducedTransparency: "减少透明效果",
     sample: "雨停了。林川合上笔记本，窗外的末班车正慢慢驶过。那些还没写完的故事，明天可以继续。",
     sample2: "他把伞立在门边，听见楼道里有人慢慢上楼，脚步声在第三层停住，像是在等什么。",

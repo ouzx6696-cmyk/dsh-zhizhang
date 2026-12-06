@@ -49,6 +49,14 @@ test("main-process window background matches palette tokens and highlight is dec
       const surfaceHex = raw(`${theme}-${surface}`);
       assert.ok(surfaceHex, `missing --zz-raw-${theme}-${surface}`);
       const surfaceRgb = parseHex(surfaceHex);
+      for (const level of ["text1", "text2", "text3"]) {
+        const textHex = raw(`${theme}-${level}`);
+        assert.ok(textHex, `missing --zz-raw-${theme}-${level}`);
+        assert.ok(
+          contrastRatio(textHex, surfaceRgb) >= 4.5,
+          `${theme} ${level} on ${surface} fails WCAG AA contrast`,
+        );
+      }
       for (const tone of ["decide", "run", "ok", "warn", "bad"]) {
         const fgHex = raw(`${tone}-${theme}`);
         assert.ok(fgHex, `missing --zz-raw-${tone}-${theme}`);
@@ -65,6 +73,12 @@ test("main-process window background matches palette tokens and highlight is dec
         );
       }
     }
+    const text2 = raw(`${theme}-text2`);
+    const text3 = raw(`${theme}-text3`);
+    assert.ok(
+      text2 && text3 && contrastRatio(text2, parseHex(text3)) >= 1.45,
+      `${theme} text2 vs text3 hierarchy collapsed`,
+    );
   }
 });
 

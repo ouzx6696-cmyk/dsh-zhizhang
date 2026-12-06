@@ -1,46 +1,61 @@
-/* 编辑态稿纸（柔和纸面 C2）：浮起圆角纸面内的源码框、高亮背衬、提示条与查找栏。 */
+/* 编辑态稿纸（纸感极简 4.0）：与阅读态无缝同版式，正文直接落在纸面上。 */
 
 .wb-editor-paper-head {
   flex: none;
-  width: min(calc(100% - 48px), var(--zz-sheet-width));
-  margin: var(--zz-space-4) auto 0;
-  padding: 20px 32px 14px;
-  border-bottom: 1px solid var(--zz-border);
+  width: min(100%, var(--zz-sheet-width));
+  margin: 0 auto;
+  padding: 44px 32px 18px;
 }
 
 .wb-editor-paper-kicker {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   color: var(--zz-text-3);
-  font: var(--zz-weight-medium) 11px / 1.4 var(--zz-font-ui);
+  font: var(--zz-weight-medium) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
   letter-spacing: 0.3em;
 }
 
-.wb-editor-paper-title {
+.wb-editor-paper-title,
+.wb-editor-paper-title-input {
+  width: 100%;
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--zz-title);
-  font: var(--zz-weight-strong) 28px / 1.3 var(--zz-font-paper);
+  font-family: var(--zz-font-paper);
+  font-size: var(--zz-text-paper-title);
+  font-weight: var(--zz-weight-strong);
+  line-height: 1.3;
   letter-spacing: 0.03em;
+  outline: none;
+}
+
+.wb-editor-paper-title-input::placeholder {
+  color: var(--zz-text-3);
+}
+
+.wb-editor-paper-title-input:focus-visible {
+  border-bottom: 1px solid var(--zz-border-strong);
 }
 
 .wb-source-field {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: var(--zz-space-6) var(--zz-space-6) 0;
+  padding: 0 var(--zz-space-6);
   background: var(--zz-bg);
 }
 
 .wb-source-text,
 .wb-source-backdrop {
   position: absolute;
-  inset: var(--zz-space-6) auto 0 50%;
-  width: min(calc(100% - 48px), var(--zz-sheet-width));
-  height: calc(100% - var(--zz-space-6));
+  inset: 0 auto 0 50%;
+  width: min(100%, var(--zz-sheet-width));
+  height: 100%;
   margin: 0;
-  padding: 48px 56px 32vh;
-  border: 1px solid var(--zz-sheet-edge);
-  border-bottom: none;
-  border-radius: var(--zz-radius-lg) var(--zz-radius-lg) 0 0;
+  padding: 20px 32px 32vh;
+  border: 0;
+  border-radius: 0;
   font-family: var(--zz-font-body);
   font-size: var(--zz-body-size);
   line-height: var(--zz-paper-leading);
@@ -58,7 +73,7 @@
   overflow-y: auto;
   background: transparent;
   color: var(--zz-ink);
-  caret-color: var(--zz-text-1);
+  caret-color: var(--zz-accent);
   resize: none;
 }
 
@@ -70,8 +85,8 @@
 .wb-source-backdrop {
   overflow-x: hidden;
   overflow-y: scroll;
-  background: var(--zz-paper);
-  box-shadow: var(--zz-paper-shadow);
+  background: transparent;
+  box-shadow: none;
   color: transparent;
   pointer-events: none;
   scrollbar-color: transparent transparent;

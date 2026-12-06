@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const EXPECTED_LAYERS = ["primitives", "workbench", "layout", "features", "overrides"];
+const EXPECTED_LAYERS = ["primitives", "workbench", "layout", "features"];
 
 export function checkCssLayerSource(rootDir) {
   const findings = [];
@@ -12,8 +12,7 @@ export function checkCssLayerSource(rootDir) {
   const indexAbs = path.join(rootDir, indexRel);
   if (fs.existsSync(indexAbs)) {
     const css = fs.readFileSync(indexAbs, "utf8");
-    const orderRe =
-      /@layer\s+primitives\s*,\s*workbench\s*,\s*layout\s*,\s*features\s*,\s*overrides\s*;/;
+    const orderRe = /@layer\s+primitives\s*,\s*workbench\s*,\s*layout\s*,\s*features\s*;/;
     if (!orderRe.test(css)) {
       findings.push({
         category: "invariant",
@@ -21,7 +20,17 @@ export function checkCssLayerSource(rootDir) {
         code: "CSS_LAYER_ORDER",
         file: indexRel,
         line: 1,
-        message: "入口样式须显式声明 @layer primitives, workbench, layout, features, overrides;",
+        message: "入口样式须显式声明 @layer primitives, workbench, layout, features;",
+      });
+    }
+    if (/\boverrides\b/.test(css)) {
+      findings.push({
+        category: "invariant",
+        severity: "error",
+        code: "CSS_FORBIDDEN_OVERRIDES",
+        file: indexRel,
+        line: 1,
+        message: "纸感极简 4.0 禁止回归 overrides 覆盖层；样式应回填进原语或对应层",
       });
     }
     if (!/@import\s+["']@zhizhang\/ui\/components\.css["']\s+layer\(primitives\)\s*;/.test(css)) {
@@ -64,15 +73,14 @@ export function checkCssLayerSource(rootDir) {
 export function checkCompiledCssBundle(cssText, relFile) {
   const findings = [];
   const head = cssText.slice(0, 400);
-  const declRe =
-    /@layer\s+primitives\s*,\s*workbench\s*,\s*layout\s*,\s*features\s*,\s*overrides\s*;/;
+  const declRe = /@layer\s+primitives\s*,\s*workbench\s*,\s*layout\s*,\s*features\s*;/;
   if (!declRe.test(head)) {
     findings.push({
       category: "invariant",
       severity: "error",
       code: "CSS_BUNDLE_LAYER_HEADER",
       file: relFile,
-      message: "编译后的 CSS 顶部缺少 @layer primitives,workbench,layout,features,overrides; 声明",
+      message: "编译后的 CSS 顶部缺少 @layer primitives,workbench,layout,features; 声明",
     });
     return findings;
   }

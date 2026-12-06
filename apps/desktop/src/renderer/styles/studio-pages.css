@@ -18,26 +18,6 @@
   white-space: nowrap;
 }
 
-.zz-textarea {
-  width: 100%;
-  padding: var(--zz-space-2) var(--zz-space-3);
-  border: 1px solid var(--zz-border-strong);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-surface);
-  color: var(--zz-text-1);
-  font: var(--zz-text-body) / var(--zz-leading-body) var(--zz-font-ui);
-  resize: vertical;
-  transition:
-    border-color var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-textarea:focus-visible {
-  outline: none;
-  border-color: var(--zz-accent);
-  box-shadow: var(--zz-ring);
-}
-
 .zz-center-page,
 .zz-hub {
   display: flex;
@@ -56,7 +36,7 @@
   flex-direction: column;
   gap: var(--zz-space-6);
   width: 100%;
-  max-width: 1120px;
+  max-width: var(--zz-content-max);
   margin: 0 auto;
 }
 
@@ -79,7 +59,8 @@
   margin: 0;
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
-    var(--zz-font-display);
+    var(--zz-font-paper);
+  letter-spacing: 0.02em;
 }
 
 .zz-hub__header p,
@@ -182,10 +163,80 @@
   outline: none;
 }
 
+/* —— 继续写作横幅（与下方作品网格区隔，不重复呈现卡片） —— */
+.zz-hub-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zz-space-4);
+  width: 100%;
+  padding: var(--zz-space-4) var(--zz-space-5);
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-card-radius);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-elev-1);
+  color: var(--zz-text-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--zz-dur-2) var(--zz-ease),
+    box-shadow var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-hub-resume:hover {
+  border-color: var(--zz-text-3);
+  box-shadow: var(--zz-elev-2);
+}
+
+.zz-hub-resume__body {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--zz-space-1);
+  min-width: 0;
+}
+
+.zz-hub-resume__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zz-space-2);
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-caption);
+}
+
+.zz-hub-resume__title {
+  color: var(--zz-title);
+  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title) var(--zz-font-paper);
+}
+
+.zz-hub-resume__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zz-space-2);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.zz-hub-resume__cta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--zz-space-1);
+  min-height: var(--zz-btn-height-sm);
+  padding: 0 var(--zz-space-4);
+  border-radius: var(--zz-btn-radius);
+  background: var(--zz-accent);
+  color: var(--zz-on-accent);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-medium);
+}
+
 .zz-hub__grid,
 .zz-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--zz-space-4);
 }
 
@@ -198,23 +249,23 @@
   border: 1px solid var(--zz-sheet-edge);
   border-radius: var(--zz-card-radius);
   background: var(--zz-paper);
-  box-shadow: var(--zz-shadow-1);
+  box-shadow: var(--zz-elev-1);
   color: var(--zz-text-1);
   text-align: left;
   transition:
-    border-color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-2) var(--zz-ease),
     transform var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease);
+    box-shadow var(--zz-dur-2) var(--zz-ease);
 }
 
 .zz-entity-card:hover {
   border-color: var(--zz-border-strong);
-  box-shadow: var(--zz-shadow-2);
+  box-shadow: var(--zz-elev-2);
 }
 
 .zz-entity-card__head strong {
   color: var(--zz-title);
-  font: var(--zz-weight-strong) 16px / 1.4 var(--zz-font-display);
+  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.4 var(--zz-font-ui);
 }
 
 button.zz-hub-card {
@@ -264,13 +315,19 @@ button.zz-hub-card[data-active="true"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--zz-space-3);
+  gap: var(--zz-space-2);
   margin-top: auto;
   padding-top: var(--zz-space-3);
   border-top: 1px solid var(--zz-border);
   color: var(--zz-text-3);
   font-size: var(--zz-text-meta);
   font-variant-numeric: tabular-nums;
+}
+
+.zz-hub-card__foot > span + span:not(.zz-hub-card__alert)::before {
+  margin-right: var(--zz-space-2);
+  color: var(--zz-border-strong);
+  content: "·";
 }
 
 .zz-hub-card__alert {

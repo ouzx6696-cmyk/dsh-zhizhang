@@ -55,6 +55,7 @@
 }
 
 .zz-composer {
+  container: composer / inline-size;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -70,14 +71,14 @@
 }
 
 .zz-composer:focus-within {
-  border-color: var(--zz-text-2);
-  box-shadow: var(--zz-ring);
+  border-color: var(--zz-accent);
+  box-shadow: var(--zz-focus-ring);
 }
 
 .zz-composer__where {
   overflow: hidden;
   color: var(--zz-text-3);
-  font-size: 11px;
+  font-size: var(--zz-text-micro);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -127,6 +128,12 @@
   color: var(--zz-text-3);
   font-size: var(--zz-text-caption);
   white-space: nowrap;
+}
+
+@container composer (max-width: 350px) {
+  .zz-composer__hint {
+    display: none;
+  }
 }
 
 .zz-context__cache {

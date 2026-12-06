@@ -94,10 +94,9 @@
 .zz-agent__welcome {
   display: flex;
   flex-direction: column;
-  justify-content: safe center;
-  gap: var(--zz-space-2);
-  min-height: 100%;
-  padding: var(--zz-space-3) 0;
+  justify-content: flex-start;
+  gap: var(--zz-space-3);
+  padding: var(--zz-space-5) 0 var(--zz-space-3);
 }
 
 .zz-agent__welcome-icon {
@@ -206,7 +205,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--zz-text-3);
-  font-size: 11px;
+  font-size: var(--zz-text-micro);
   line-height: 1.4;
 }
 
@@ -247,6 +246,21 @@
   color: var(--zz-warn);
 }
 
+.zz-agent__connect-card {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border: 1px solid color-mix(in srgb, var(--zz-warn) 32%, transparent);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-warn-soft);
+  color: var(--zz-warn);
+  font-size: var(--zz-text-caption);
+  font-weight: var(--zz-weight-medium);
+}
+
 .zz-agent__quick {
   display: flex;
   flex: none;
@@ -273,7 +287,7 @@
   align-self: flex-end;
   max-width: 86%;
   padding: var(--zz-space-2) var(--zz-space-3);
-  border-radius: var(--zz-radius-md) var(--zz-radius-md) 4px var(--zz-radius-md);
+  border-radius: var(--zz-radius-md) var(--zz-radius-md) var(--zz-radius-xs) var(--zz-radius-md);
   background: var(--zz-surface-2);
   color: var(--zz-text-1);
 }

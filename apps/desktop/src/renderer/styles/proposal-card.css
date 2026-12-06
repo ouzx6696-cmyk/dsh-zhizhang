@@ -46,10 +46,10 @@
 .zz-proposal-card__badge {
   flex: none;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--zz-radius-pill);
   background: var(--zz-surface-2);
   color: var(--zz-text-3);
-  font-size: 11px;
+  font-size: var(--zz-text-micro);
 }
 
 .zz-proposal-card[data-status="applied"] .zz-proposal-card__badge {
@@ -123,7 +123,7 @@
   background: var(--zz-bg);
   color: var(--zz-text-2);
   font-family: var(--zz-font-mono);
-  font-size: 11px;
+  font-size: var(--zz-text-micro);
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-all;

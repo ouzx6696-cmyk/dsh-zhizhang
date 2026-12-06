@@ -85,11 +85,11 @@ test("maintain invariants 检测 CSS @layer 源声明、编译层序倒置与构
   assert.deepEqual(checkCssLayerSource(ROOT), []);
 
   const okCss =
-    "@layer primitives,workbench,layout,features,overrides;@layer primitives{.a{}}@layer workbench{.b{}}@layer layout{.c{}}@layer features{.d{}}@layer overrides{.e{}}";
+    "@layer primitives,workbench,layout,features;@layer primitives{.a{}}@layer workbench{.b{}}@layer layout{.c{}}@layer features{.d{}}";
   assert.deepEqual(checkCompiledCssBundle(okCss, "index.css"), []);
 
   const invertedCss =
-    "@layer primitives,workbench,layout,features,overrides;@layer primitives{.a{}}@layer overrides{.e{}}@layer workbench{.b{}}@layer layout{.c{}}@layer features{.d{}}";
+    "@layer primitives,workbench,layout,features;@layer primitives{.a{}}@layer features{.d{}}@layer workbench{.b{}}@layer layout{.c{}}";
   const bad = checkCompiledCssBundle(invertedCss, "index.css");
   assert.ok(bad.some((f) => f.code === "CSS_BUNDLE_ORDER_INVERSION"));
 

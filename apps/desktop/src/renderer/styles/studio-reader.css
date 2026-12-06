@@ -65,6 +65,8 @@
   text-indent: var(--zz-paper-indent);
   text-align: justify;
   text-justify: inter-character;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.2em;
 }
 
 .zz-act-reader__mark {
@@ -121,5 +123,5 @@
 }
 
 .zz-spin {
-  animation: zz-spin 1s linear infinite;
+  animation: zz-spin var(--zz-loop-spin) linear infinite;
 }

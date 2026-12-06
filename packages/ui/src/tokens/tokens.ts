@@ -32,11 +32,11 @@ export const ZZ_TOKENS = {
 } as const;
 
 export const SEMANTIC_TONE_TOKENS: Record<SemanticTone, { fg: string; bg: string }> = {
-  decide: { fg: "var(--zz-decide)", bg: "var(--zz-decide-fill)" },
-  run: { fg: "var(--zz-run)", bg: "color-mix(in srgb, var(--zz-run) 14%, transparent)" },
-  ok: { fg: "var(--zz-ok)", bg: "color-mix(in srgb, var(--zz-ok) 14%, transparent)" },
-  warn: { fg: "var(--zz-warn)", bg: "color-mix(in srgb, var(--zz-warn) 14%, transparent)" },
-  bad: { fg: "var(--zz-bad)", bg: "color-mix(in srgb, var(--zz-bad) 14%, transparent)" },
+  decide: { fg: "var(--zz-decide)", bg: "var(--zz-decide-soft)" },
+  run: { fg: "var(--zz-run)", bg: "var(--zz-run-soft)" },
+  ok: { fg: "var(--zz-ok)", bg: "var(--zz-ok-soft)" },
+  warn: { fg: "var(--zz-warn)", bg: "var(--zz-warn-soft)" },
+  bad: { fg: "var(--zz-bad)", bg: "var(--zz-bad-soft)" },
   neutral: { fg: "var(--zz-text-2)", bg: "var(--zz-surface-2)" },
 };
 

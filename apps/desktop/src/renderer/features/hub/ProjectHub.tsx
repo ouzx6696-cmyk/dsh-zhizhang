@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { BookOpen, FileText, Library, Plus, Search, Settings2 } from "lucide-react";
+import { ArrowRight, BookOpen, FileText, Library, Plus, Search, Settings2 } from "lucide-react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Brand, Button, Empty } from "@zhizhang/ui/primitives";
+import { Badge, Brand, Button, Empty } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
 import type { TargetItem } from "../../../shared/views";
 import { openSettings, select, startCreate } from "../../state/controller";
@@ -176,20 +176,53 @@ export function ProjectHub() {
           </div>
         </section>
 
-        {recent.length > 0 ? (
-          <section className="zz-hub__section">
-            <h2 className="zz-hub__section-title">{C.hub.recentTitle}</h2>
-            <div className="zz-hub__grid">
-              {recent.slice(0, 3).map((item) => (
-                <ProjectCard
-                  key={`recent:${item.target.mode}:${item.target.path}`}
-                  item={targets.find((t) => sameTarget(t.target, item.target)) ?? item}
-                  active={sameTarget(item.target, selected?.target)}
-                />
-              ))}
-            </div>
-          </section>
-        ) : null}
+        {recent.length > 0
+          ? (() => {
+              const lead = targets.find((t) => sameTarget(t.target, recent[0].target)) ?? recent[0];
+              const isWork = lead.kind === "work";
+              return (
+                <section className="zz-hub__section">
+                  <h2 className="zz-hub__section-title">{C.hub.recentTitle}</h2>
+                  <button
+                    type="button"
+                    className="zz-hub-resume"
+                    data-testid="hub-resume"
+                    onClick={() => openTarget(lead)}
+                  >
+                    <span className="zz-rail__cover" aria-hidden="true">
+                      {lead.label.slice(0, 4)}
+                    </span>
+                    <span className="zz-hub-resume__body">
+                      <span className="zz-hub-resume__eyebrow">
+                        <Badge size="xs" tone="neutral">
+                          {isWork ? C.topbar.works : lead.genre || C.topbar.articles}
+                        </Badge>
+                        {lead.profile ? <span>{C.hub.profileTag(lead.profile)}</span> : null}
+                      </span>
+                      <strong className="zz-hub-resume__title">{lead.label}</strong>
+                      <span className="zz-hub-resume__meta">
+                        {isWork ? (
+                          <>
+                            <span>
+                              {C.hub.chaptersCount(lead.chapterCount ?? 0, lead.finalCount ?? 0)}
+                            </span>
+                            <span>·</span>
+                            <span>{C.hub.wordsLabel(lead.wordCount ?? 0)}</span>
+                          </>
+                        ) : lead.updated ? (
+                          <span>{lead.updated.slice(0, 10)}</span>
+                        ) : null}
+                      </span>
+                    </span>
+                    <span className="zz-hub-resume__cta">
+                      {C.hub.resumeCta}
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </span>
+                  </button>
+                </section>
+              );
+            })()
+          : null}
 
         <section className="zz-hub__section">
           <div className="zz-hub__toolbar">

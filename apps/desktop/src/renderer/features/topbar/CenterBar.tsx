@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Columns2, Download, Maximize2, Minimize2, PanelRight, RotateCcw } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, IconButton, Menu } from "@zhizhang/ui/primitives";
+import { Button, IconButton, Kbd, Menu } from "@zhizhang/ui/primitives";
 import type { ExportRequest, TargetItem } from "../../../shared/views";
 import {
   openActReadForPosition,
@@ -274,12 +274,14 @@ export function CenterBar({ item }: { item: TargetItem }) {
           <Button
             size="xs"
             variant="ghost"
+            title={C.topbar.viewCompanion}
+            aria-label={C.topbar.viewCompanion}
             data-testid="toggle-split-ref"
             aria-pressed={splitRefOpen}
             onClick={() => toggleCompanionDrawer()}
           >
             <Columns2 size={13} aria-hidden="true" />
-            <span>{C.topbar.viewCompanion}</span>
+            <span className="zz-centerbar__tool-label">{C.topbar.viewCompanion}</span>
           </Button>
         ) : null}
 
@@ -287,6 +289,8 @@ export function CenterBar({ item }: { item: TargetItem }) {
           <Button
             size="xs"
             variant="ghost"
+            title={zenMode ? C.rail.exitFocus : `${C.rail.focusMode} (${C.rail.focusShortcut})`}
+            aria-label={zenMode ? C.rail.exitFocus : C.rail.focusMode}
             data-testid="zen-toggle"
             aria-pressed={zenMode}
             onClick={() => set({ zenMode: !zenMode })}
@@ -296,8 +300,10 @@ export function CenterBar({ item }: { item: TargetItem }) {
             ) : (
               <Maximize2 size={13} aria-hidden="true" />
             )}
-            <span>{zenMode ? C.rail.exitFocus : C.rail.focusMode}</span>
-            {!zenMode ? <kbd className="zz-centerbar__kbd">{C.rail.focusShortcut}</kbd> : null}
+            <span className="zz-centerbar__tool-label">
+              {zenMode ? C.rail.exitFocus : C.rail.focusMode}
+            </span>
+            {!zenMode ? <Kbd className="zz-centerbar__kbd">{C.rail.focusShortcut}</Kbd> : null}
           </Button>
         ) : null}
 

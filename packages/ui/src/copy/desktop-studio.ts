@@ -9,6 +9,7 @@ export const DESKTOP_STUDIO_COPY = {
     filterWork: "番茄长篇",
     filterArticle: "头条图文",
     recentTitle: "继续写作",
+    resumeCta: "继续",
     emptyTitle: "当前筛选下暂无项目",
     emptyHint: "点击右上角新建长篇或头条文章，或清空搜索条件。",
     statWorks: "长篇作品",
@@ -33,7 +34,7 @@ export const DESKTOP_STUDIO_COPY = {
     groupSkills: "触发写作技能（/）",
     groupViews: "切换工作区视图",
     groupTargets: "切换作品与文章",
-    groupChapters: "跳转本章作品章节",
+    groupChapters: "跳转章节",
     groupActions: "快捷操作",
     shortcutHint: "↑↓ 选择 · Enter 执行 · Esc 关闭",
     moreHint: (showing: number, total: number) =>

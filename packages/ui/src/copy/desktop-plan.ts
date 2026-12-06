@@ -122,7 +122,7 @@ export const DESKTOP_PLAN_COPY = {
     globalBadge: "全局注入",
     locksTitle: "长期铁律（强锁）",
     locksEmpty: "暂无铁律",
-    lockPlaceholder: "添加一条不可违背的长期设定铁律…",
+    lockPlaceholder: "添加长期设定铁律，如世界观底线…",
     lockAdd: "加锁",
     lockRemove: "移除",
     lockSaved: "已更新实体长期铁律",

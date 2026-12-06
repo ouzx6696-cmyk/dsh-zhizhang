@@ -83,7 +83,7 @@
   border-top: 1px solid var(--zz-border);
   background: color-mix(in srgb, var(--zz-surface) 45%, var(--zz-bg));
   color: var(--zz-text-3);
-  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
+  font: var(--zz-text-micro) / 1 var(--zz-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -112,7 +112,7 @@
   color: var(--zz-bad);
 }
 
-/* —— 阅读稿纸：浮起纸面卡片（圆角 18px + 柔和纸影） —— */
+/* —— 阅读稿纸：正文直接落在纸面上 —— */
 .wb-reader-body {
   flex: 1;
   min-height: 0;
@@ -128,14 +128,14 @@
 }
 
 .wb-manuscript {
-  max-width: min(100%, 740px);
+  max-width: min(100%, var(--zz-sheet-width));
   min-height: 64vh;
   margin: 0 auto;
-  padding: 52px 64px 72px;
-  border: 1px solid var(--zz-sheet-edge);
-  border-radius: var(--zz-radius-lg);
-  background: var(--zz-paper);
-  box-shadow: var(--zz-paper-shadow);
+  padding: 44px 32px 72px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--zz-ink);
   font-family: var(--zz-font-body);
   font-size: var(--zz-body-size);
@@ -155,22 +155,22 @@
   display: none;
 }
 
-/* 章眉小字：「第 一 章」，11px，字距 .32em */
+/* 章眉小字：「第 一 章」，字距 .3em */
 .wb-manuscript .wb-manuscript-kicker {
   margin: 0 0 8px;
   color: var(--zz-text-3);
-  font: var(--zz-weight-medium) 11px / 1.4 var(--zz-font-ui);
-  letter-spacing: 0.32em;
+  font: var(--zz-weight-medium) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
+  letter-spacing: 0.3em;
   text-align: left;
   text-indent: 0;
 }
 
-/* 章标题：26px 衬线、字距 .1em、平衡折行 */
+/* 章标题：随正文字号联动、衬线、平衡折行 */
 .wb-manuscript-title {
-  margin: 0 0 22px;
+  margin: 0 0 14px;
   color: var(--zz-title);
-  font: var(--zz-weight-strong) 26px / 1.38 var(--zz-font-paper);
-  letter-spacing: 0.08em;
+  font: var(--zz-weight-strong) var(--zz-text-paper-title) / 1.3 var(--zz-font-paper);
+  letter-spacing: 0.03em;
   text-align: left;
   text-indent: 0;
   text-wrap: balance;
@@ -185,10 +185,10 @@
   display: flex;
   align-items: center;
   gap: var(--zz-space-2);
-  margin: 0 0 34px;
-  padding-bottom: 18px;
+  margin: 0 0 36px;
+  padding-bottom: 26px;
   color: var(--zz-text-3);
-  font: var(--zz-text-mono) / 1.4 var(--zz-font-mono);
+  font: var(--zz-text-meta) / 1.4 var(--zz-font-ui);
   letter-spacing: 0.02em;
   text-indent: 0;
   font-variant-numeric: tabular-nums;
@@ -196,11 +196,12 @@
 
 .wb-manuscript .wb-manuscript-meta::after {
   position: absolute;
+  right: 0;
   bottom: 0;
   left: 0;
-  width: 44px;
+  width: auto;
   height: 1px;
-  background: var(--zz-border-strong);
+  background: var(--zz-border);
   content: "";
 }
 

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef } from "react";
 import { ArrowRightLeft, Cpu, GitBranch, PenTool, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
+import { Button, IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
 import { bindingFor } from "../../../shared/roles";
 import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
@@ -312,12 +312,12 @@ export function AgentPanel({
       ) : null}
 
       {!ready ? (
-        <p className="zz-agent__status" role="status" data-tone="warn">
-          {C.agent.noModel}{" "}
-          <button type="button" className="zz-link" onClick={() => openSettings("models")}>
+        <div className="zz-agent__connect-card" role="status" data-testid="agent-no-model">
+          <span>{C.agent.noModel}</span>
+          <Button size="xs" variant="primary" onClick={() => openSettings("models")}>
             {C.agent.openModels}
-          </button>
-        </p>
+          </Button>
+        </div>
       ) : null}
 
       {chatting ? (

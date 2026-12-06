@@ -121,13 +121,21 @@ export interface SegmentedProps<T extends string = string> {
   options: SegmentedOption<T>[];
   value: T;
   size?: "sm" | "md";
+  variant?: "pill" | "underline";
   className?: string;
   onChange: (value: T) => void;
 }
 
-export function segmentedClasses(options: Pick<SegmentedProps, "size" | "className"> = {}): string {
-  const { size = "md", className } = options;
-  return cx("zz-segmented", `zz-segmented--${size}`, className);
+export function segmentedClasses(
+  options: Pick<SegmentedProps, "size" | "variant" | "className"> = {},
+): string {
+  const { size = "md", variant = "pill", className } = options;
+  return cx(
+    "zz-segmented",
+    `zz-segmented--${size}`,
+    variant === "underline" && "zz-segmented--underline",
+    className,
+  );
 }
 
 export interface ToggleProps {
@@ -232,11 +240,12 @@ export interface EmptyProps {
   description?: ReactNode;
   icon?: ReactNode;
   action?: ReactNode;
+  align?: "center" | "top";
   className?: string;
 }
 
-export function emptyClasses(options: Pick<EmptyProps, "className"> = {}): string {
-  return cx("zz-empty", options.className);
+export function emptyClasses(options: Pick<EmptyProps, "align" | "className"> = {}): string {
+  return cx("zz-empty", options.align === "top" && "zz-empty--top", options.className);
 }
 
 export type SkeletonVariant = "text" | "rect" | "circle";
@@ -318,4 +327,17 @@ export interface StepsProps {
   current: number;
   label?: string;
   className?: string;
+}
+
+export interface KbdProps {
+  className?: string;
+  children: ReactNode;
+}
+
+export interface BadgeProps {
+  tone?: SemanticTone;
+  variant?: "soft" | "outline" | "dot";
+  size?: "xs" | "sm";
+  className?: string;
+  children: ReactNode;
 }

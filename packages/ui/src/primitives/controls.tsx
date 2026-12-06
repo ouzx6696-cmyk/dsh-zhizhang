@@ -130,6 +130,7 @@ export function Segmented<T extends string = string>({
   options,
   value,
   size = "md",
+  variant = "pill",
   className,
   testId,
   onChange,
@@ -139,7 +140,7 @@ export function Segmented<T extends string = string>({
       role="radiogroup"
       aria-label={label}
       data-testid={testId}
-      className={segmentedClasses({ size, className })}
+      className={segmentedClasses({ size, variant, className })}
       onKeyDown={(event) => {
         const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
         const back = event.key === "ArrowLeft" || event.key === "ArrowUp";

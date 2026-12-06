@@ -8,6 +8,11 @@
   list-style: none;
 }
 
+.wb-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 36px;
+}
+
 .wb-list-item {
   position: relative;
   display: grid;
@@ -25,10 +30,10 @@
   text-align: left;
   cursor: pointer;
   transition:
-    background-color var(--zz-dur-2) var(--zz-ease),
-    border-color var(--zz-dur-2) var(--zz-ease),
-    color var(--zz-dur-2) var(--zz-ease),
-    box-shadow var(--zz-dur-2) var(--zz-ease);
+    background-color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease),
+    box-shadow var(--zz-dur-1) var(--zz-ease);
 }
 
 .wb-list-item:hover {
@@ -36,13 +41,19 @@
   color: var(--zz-text-1);
 }
 
-/* 当前章节：纸色浮起高亮（绝对不用橙色） */
+/* 当前章节：白卡细环高亮（序号点睛，绝不用橙色） */
 .wb-list-item-on,
 .wb-list-item-on:hover {
-  border-color: var(--zz-border);
-  background: var(--zz-paper);
+  border-color: transparent;
+  background: var(--zz-surface);
   color: var(--zz-text-1);
-  box-shadow: var(--zz-shadow-1);
+  box-shadow:
+    0 0 0 1px var(--zz-border),
+    var(--zz-shadow-1);
+}
+
+.wb-list-item-on .wb-list-index {
+  color: var(--zz-highlight);
 }
 
 .wb-list-item:focus-visible {
@@ -96,7 +107,7 @@
 
 .wb-dot[data-tone="run"] {
   background: var(--zz-run);
-  animation: zz-breathe 1.8s var(--zz-ease) infinite;
+  animation: zz-breathe var(--zz-loop-breathe) var(--zz-ease) infinite;
 }
 
 .wb-dot[data-tone="ok"] {

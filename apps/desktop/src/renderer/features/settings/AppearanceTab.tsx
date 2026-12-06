@@ -193,6 +193,7 @@ export function AppearanceTab({ settings }: { settings: PublicSettings }) {
               onChange={(layout) => update({ layout })}
             />
           </div>
+          <p className="zz-field__hint">{C.appearance.layoutHints[draft.layout]}</p>
           <Toggle
             label={C.appearance.reducedTransparency}
             checked={draft.reducedTransparency}

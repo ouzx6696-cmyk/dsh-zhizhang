@@ -181,9 +181,16 @@ export function Notice({
   );
 }
 
-export function Empty({ title, description, icon, action, className }: EmptyProps) {
+export function Empty({
+  title,
+  description,
+  icon,
+  action,
+  align = "center",
+  className,
+}: EmptyProps) {
   return (
-    <div className={emptyClasses({ className })}>
+    <div className={emptyClasses({ align, className })}>
       {icon ? (
         <div className="zz-empty__icon" aria-hidden="true">
           {icon}

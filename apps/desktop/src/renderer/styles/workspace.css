@@ -29,12 +29,21 @@
   overflow: hidden;
 }
 
+.zz-studio__body > * {
+  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease-out) both;
+}
+
 .zz-studio__dock {
   position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
+  border-left: 1px solid var(--zz-border);
   background: var(--zz-bg);
+}
+
+.zz-dock-backdrop {
+  display: none;
 }
 
 .zz-dock-handle {
@@ -94,6 +103,7 @@
   justify-content: space-between;
   gap: var(--zz-space-1);
   padding: var(--zz-space-1) var(--zz-space-1) var(--zz-space-2);
+  letter-spacing: 0.12em;
 }
 
 .zz-nav-head h2 {
@@ -122,7 +132,7 @@
   flex: none;
   padding: 4px 10px 6px;
   color: var(--zz-text-3);
-  font: 11px / 1.4 var(--zz-font-mono);
+  font: var(--zz-text-micro) / 1.4 var(--zz-font-mono);
 }
 
 .zz-workspace__center {
@@ -250,4 +260,85 @@
 
 .zz-draft__title-field .zz-field {
   max-width: 560px;
+}
+
+/* —— 写作台四档响应式断点（Standard 1200–1439 / Compact 960–1199 / Narrow < 960） —— */
+@media (max-width: 1439px) {
+  .zz-studio[data-dock="open"] {
+    grid-template-columns: minmax(0, 1fr) min(var(--zz-dock-width), 340px);
+  }
+
+  .zz-writing-split[data-split="on"] {
+    grid-template-columns: minmax(0, 1fr) 264px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .zz-studio[data-dock="open"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .zz-dock-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--zz-z-popover);
+    display: block;
+    background: var(--zz-mask);
+  }
+
+  .zz-studio__dock {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--zz-z-popover);
+    width: min(368px, 86vw);
+    box-shadow: var(--zz-elev-3);
+    animation: zz-rise-in var(--zz-dur-2) var(--zz-ease-out) both;
+  }
+
+  .zz-dock-handle {
+    display: none;
+  }
+
+  .wb-bar {
+    padding-right: var(--zz-space-4);
+    padding-left: var(--zz-space-4);
+  }
+}
+
+@media (max-width: 959px) {
+  .zz-writing-split[data-split="on"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 240px;
+  }
+
+  .zz-split-ref {
+    border-top: 1px solid var(--zz-border);
+    border-left: 0;
+  }
+
+  .wb-manuscript,
+  .wb-editor-paper-head,
+  .wb-source-text,
+  .wb-source-backdrop {
+    padding-right: var(--zz-space-5);
+    padding-left: var(--zz-space-5);
+  }
+
+  .zz-hub__stats,
+  .zz-board__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .zz-board__stat:nth-child(3n + 1),
+  .zz-board__stat:not(:nth-child(3n + 1)) {
+    padding-left: var(--zz-space-5);
+    border-left: 1px solid var(--zz-border);
+  }
+
+  .zz-board__stat:nth-child(2n + 1) {
+    padding-left: 0;
+    border-left: 0;
+  }
 }

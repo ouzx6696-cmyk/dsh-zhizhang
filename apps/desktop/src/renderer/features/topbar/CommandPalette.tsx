@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { BookOpen, Compass, FileText, Search, Sparkles, Zap } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
+import { Kbd } from "@zhizhang/ui/primitives";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
 import { isImeEvent } from "../../app/useShortcuts";
 import { chatStore } from "../../state/chatStore";
@@ -20,12 +21,38 @@ import { run } from "../../format";
 
 const C = DESKTOP_COPY;
 
+type PaletteKind = "skill" | "view" | "chapter" | "target" | "action";
+
 interface PaletteItem {
   id: string;
+  kind: PaletteKind;
   group: string;
   label: string;
   detail?: string;
+  shortcut?: string;
   action: () => void;
+}
+
+function PaletteIcon({ kind }: { kind: PaletteKind }) {
+  if (kind === "skill") return <Sparkles size={14} aria-hidden="true" />;
+  if (kind === "view") return <Compass size={14} aria-hidden="true" />;
+  if (kind === "chapter") return <FileText size={14} aria-hidden="true" />;
+  if (kind === "target") return <BookOpen size={14} aria-hidden="true" />;
+  return <Zap size={14} aria-hidden="true" />;
+}
+
+function highlightMatch(text: string, query: string): React.ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const idx = text.toLowerCase().indexOf(q.toLowerCase());
+  if (idx < 0) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="zz-palette__mark">{text.slice(idx, idx + q.length)}</mark>
+      {text.slice(idx + q.length)}
+    </>
+  );
 }
 
 /** 全局命令面板（Ctrl/Cmd+K）：快速触发 / Skill 技能、跳转作品、章节、视图与核心动作。 */
@@ -72,6 +99,7 @@ export function CommandPalette() {
       for (const skill of skills) {
         out.push({
           id: `skill-${skill.id}`,
+          kind: "skill",
           group: C.palette.groupSkills,
           label: `/${skill.command} · ${skill.name}`,
           detail: skill.description,
@@ -89,12 +117,14 @@ export function CommandPalette() {
     out.push(
       {
         id: "view-hub",
+        kind: "view",
         group: C.palette.groupViews,
         label: C.topbar.viewHub,
         action: () => run(() => switchView("hub")),
       },
       {
         id: "view-warehouse",
+        kind: "view",
         group: C.palette.groupViews,
         label: C.topbar.viewWarehouse,
         action: () => run(() => switchView("warehouse")),
@@ -104,12 +134,14 @@ export function CommandPalette() {
       out.push(
         {
           id: "view-writing",
+          kind: "view",
           group: C.palette.groupViews,
           label: C.topbar.viewWriting,
           action: () => run(() => switchView("writing")),
         },
         {
           id: "view-board",
+          kind: "view",
           group: C.palette.groupViews,
           label: selected.target.mode === "toutiao" ? C.topbar.viewLedger : C.topbar.viewBoard,
           action: () => run(() => switchView("board")),
@@ -118,6 +150,7 @@ export function CommandPalette() {
       if (selected.target.mode === "fanqie") {
         out.push({
           id: "view-bible",
+          kind: "view",
           group: C.palette.groupViews,
           label: C.topbar.viewBible,
           action: () => run(() => switchView("bible")),
@@ -127,6 +160,7 @@ export function CommandPalette() {
     for (const ch of chapters) {
       out.push({
         id: `ch-${ch.id}`,
+        kind: "chapter",
         group: C.palette.groupChapters,
         label: ch.title || ch.id,
         detail: ch.id,
@@ -136,6 +170,7 @@ export function CommandPalette() {
     for (const t of targets) {
       out.push({
         id: `target-${t.target.mode}-${t.target.path}`,
+        kind: "target",
         group: C.palette.groupTargets,
         label: t.label,
         detail: t.kind === "work" ? C.topbar.works : C.topbar.articles,
@@ -145,20 +180,24 @@ export function CommandPalette() {
     out.push(
       {
         id: "act-new-work",
+        kind: "action",
         group: C.palette.groupActions,
         label: C.palette.actionNewWork,
         action: () => startCreate("fanqie"),
       },
       {
         id: "act-new-article",
+        kind: "action",
         group: C.palette.groupActions,
         label: C.palette.actionNewArticle,
         action: () => startCreate("toutiao"),
       },
       {
         id: "act-zen",
+        kind: "action",
         group: C.palette.groupActions,
         label: C.palette.actionZen,
+        shortcut: C.rail.focusShortcut,
         action: () => {
           const cur = desktopStore.get();
           if (!cur.selected || cur.view === "hub" || cur.view === "warehouse") return;
@@ -167,12 +206,14 @@ export function CommandPalette() {
       },
       {
         id: "act-dock",
+        kind: "action",
         group: C.palette.groupActions,
         label: C.palette.actionDock,
         action: () => desktopStore.set((s) => ({ dockOpen: !s.dockOpen })),
       },
       {
         id: "act-settings",
+        kind: "action",
         group: C.palette.groupActions,
         label: C.palette.actionSettings,
         action: () => openSettings(),
@@ -250,24 +291,39 @@ export function CommandPalette() {
         </div>
         <ul className="zz-palette__list" role="listbox" aria-label={C.palette.label}>
           {visibleItems.length ? (
-            visibleItems.map((item, idx) => (
-              <li key={item.id} role="none">
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={idx === safeIndex}
-                  className="zz-palette__item"
-                  data-active={idx === safeIndex}
-                  data-testid={`palette-item-${item.id}`}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={() => execute(item)}
-                >
-                  <span className="zz-palette__group">{item.group}</span>
-                  <span className="zz-palette__label">{item.label}</span>
-                  {item.detail ? <span className="zz-palette__detail">{item.detail}</span> : null}
-                </button>
-              </li>
-            ))
+            visibleItems.map((item, idx) => {
+              const showHeading = idx === 0 || visibleItems[idx - 1].group !== item.group;
+              return (
+                <React.Fragment key={item.id}>
+                  {showHeading ? (
+                    <li className="zz-palette__heading" role="presentation">
+                      {item.group}
+                    </li>
+                  ) : null}
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={idx === safeIndex}
+                      className="zz-palette__item"
+                      data-active={idx === safeIndex}
+                      data-testid={`palette-item-${item.id}`}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => execute(item)}
+                    >
+                      <span className="zz-palette__icon">
+                        <PaletteIcon kind={item.kind} />
+                      </span>
+                      <span className="zz-palette__label">{highlightMatch(item.label, query)}</span>
+                      {item.detail ? (
+                        <span className="zz-palette__detail">{item.detail}</span>
+                      ) : null}
+                      {item.shortcut ? <Kbd>{item.shortcut}</Kbd> : null}
+                    </button>
+                  </li>
+                </React.Fragment>
+              );
+            })
           ) : (
             <li className="zz-palette__empty" role="presentation">
               {C.palette.empty}

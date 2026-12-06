@@ -1,7 +1,7 @@
 import React from "react";
 import { ArrowDown, ArrowUp, Edit3, FilePlus2, GripVertical } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Button, IconButton, StatusChip } from "@zhizhang/ui/primitives";
+import { Badge, Button, IconButton } from "@zhizhang/ui/primitives";
 import { statusChipTone, statusLabel } from "@zhizhang/ui/status";
 import type { ChapterOutlineItem } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
@@ -94,10 +94,9 @@ export function OutlineChapterCard({
           </span>
           <strong className="zz-outline-ch__title">{item.title}</strong>
           {existing ? (
-            <StatusChip
-              tone={statusChipTone("fanqie", existing.status)}
-              label={statusLabel("fanqie", existing.status)}
-            />
+            <Badge size="xs" variant="dot" tone={statusChipTone("fanqie", existing.status)}>
+              {statusLabel("fanqie", existing.status)}
+            </Badge>
           ) : null}
         </div>
         <p className="zz-outline-ch__synopsis">{item.synopsis}</p>

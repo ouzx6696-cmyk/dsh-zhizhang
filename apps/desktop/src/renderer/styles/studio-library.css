@@ -221,7 +221,7 @@ li[data-conflict="true"] {
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--zz-radius-pill);
   background: color-mix(in srgb, var(--zz-warn) 16%, var(--zz-surface));
   color: var(--zz-warn);
   font-size: var(--zz-text-caption);

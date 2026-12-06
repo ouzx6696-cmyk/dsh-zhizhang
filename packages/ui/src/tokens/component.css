@@ -1,16 +1,26 @@
-/* 组件令牌：只引用语义令牌；组件样式见 styles/。 */
+/*
+ * 组件令牌：只引用语义令牌；组件样式见 styles/。
+ * 全仓四档断点规范：Wide >= 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（Fluid 大屏 >= 1680）。
+ */
 :root {
+  /* 外壳布局尺寸 */
   --zz-nav-width: 248px;
-  --zz-dock-width: 348px;
+  --zz-nav-width-compact: 216px;
+  --zz-nav-width-icon: 56px;
+  --zz-dock-width: 380px;
+  --zz-dock-min: 320px;
+  --zz-dock-max: 560px;
   --zz-dock-handle: 6px;
+  --zz-centerbar-height: 48px;
+  --zz-content-max: 1120px;
 
-  /* 按钮：高度 36 / sm 30 / xs 28，圆角 10 */
+  /* 按钮：高度 36 / sm 30 / xs 28，圆角统一使用 --zz-radius-sm（9px） */
   --zz-btn-height-xs: 28px;
   --zz-btn-height-sm: 30px;
   --zz-btn-height-md: 36px;
   --zz-btn-height-lg: 40px;
   --zz-control-height: 36px;
-  --zz-btn-radius: 10px;
+  --zz-btn-radius: var(--zz-radius-sm);
   --zz-field-radius: var(--zz-radius-sm);
   --zz-chip-radius: var(--zz-radius-pill);
   --zz-tag-radius: var(--zz-radius-sm);
@@ -27,7 +37,7 @@
   --zz-dot-size: 7px;
   --zz-status-dot: 6px;
   --zz-skeleton-bg: var(--zz-surface-2);
-  --zz-ring: 0 0 0 3px color-mix(in srgb, var(--zz-focus) 12%, transparent);
+  --zz-ring: var(--zz-focus-ring);
 
   /* 设置 › 外观：主题卡片缩略色（固定展示浅色/深色两套纸面主题） */
   --zz-swatch-night-bg: var(--zz-raw-night-bg);
@@ -36,4 +46,13 @@
   --zz-swatch-day-bg: var(--zz-raw-day-bg);
   --zz-swatch-day-paper: var(--zz-raw-day-paper);
   --zz-swatch-day-ink: var(--zz-raw-day-text2);
+}
+
+/* 大窗口自适应铺开（设置 › 外观 › 大窗口布局 = 自适应铺开） */
+@media (min-width: 1680px) {
+  :root[data-layout="fluid"] {
+    --zz-content-max: 1280px;
+    --zz-sheet-margin: 68px;
+    --zz-dock-width: 420px;
+  }
 }

@@ -15,7 +15,7 @@
   border-radius: var(--zz-radius-pill);
   background: var(--zz-decide-soft);
   color: var(--zz-decide);
-  font-size: 10.5px;
+  font-size: var(--zz-text-micro);
   font-weight: var(--zz-weight-strong);
 }
 

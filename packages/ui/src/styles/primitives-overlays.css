@@ -17,7 +17,7 @@
   border: none;
   border-radius: var(--zz-radius-xs);
   background: transparent;
-  color: var(--zz-text-2);
+  color: var(--zz-text-3);
   font: var(--zz-text-body) / var(--zz-leading-body) var(--zz-font-ui);
   white-space: nowrap;
   cursor: pointer;
@@ -37,14 +37,14 @@
   left: var(--zz-space-2);
   height: 2px;
   border-radius: var(--zz-radius-pill);
-  background: var(--zz-text-1);
+  background: var(--zz-accent);
   content: "";
   transform: scaleX(0);
   transition: transform var(--zz-dur-2) var(--zz-ease);
 }
 
 .zz-tab[aria-selected="true"] {
-  color: var(--zz-text-1);
+  color: var(--zz-title);
   font-weight: var(--zz-weight-strong);
 }
 
@@ -85,10 +85,11 @@
 }
 
 .zz-tabs--vertical .zz-tab[aria-selected="true"] {
-  background: var(--zz-select-bg);
+  background: var(--zz-hover);
 }
 
 .zz-tabs--vertical .zz-tab[aria-selected="true"]::after {
+  background: var(--zz-highlight);
   transform: scaleY(1);
 }
 
@@ -184,11 +185,11 @@
   margin: auto;
   padding: 0;
   overflow: auto;
-  border: 1px solid var(--zz-border-strong);
+  border: 1px solid var(--zz-border);
   border-radius: var(--zz-dialog-radius);
   background: var(--zz-paper);
   color: var(--zz-text-1);
-  box-shadow: var(--zz-shadow-3);
+  box-shadow: var(--zz-elev-3);
   font: var(--zz-text-body) / var(--zz-leading-body) var(--zz-font-ui);
 }
 
@@ -197,7 +198,7 @@
 }
 
 .zz-dialog[open] {
-  animation: zz-pop-in var(--zz-dur-3) var(--zz-ease);
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease-out) both;
 }
 
 .zz-dialog:not([open]) {
@@ -206,7 +207,11 @@
 
 .zz-dialog::backdrop {
   background: var(--zz-mask);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+}
+
+:root[data-transparency="reduced"] .zz-dialog::backdrop {
+  backdrop-filter: none;
 }
 
 .zz-dialog--sm {

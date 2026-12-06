@@ -46,6 +46,10 @@
     0 1px 2px var(--zz-raw-night-paper-shadow-a),
     0 16px 40px -10px var(--zz-raw-night-paper-shadow-b);
   --zz-card-shadow: 0 8px 24px -12px var(--zz-raw-night-shadow-2);
+  --zz-elev-0: none;
+  --zz-elev-1: var(--zz-card-shadow);
+  --zz-elev-2: var(--zz-shadow-2);
+  --zz-elev-3: var(--zz-shadow-3);
   --zz-decide-inset: var(--zz-raw-decide-inset-night);
 }
 
@@ -93,6 +97,10 @@
     0 1px 2px var(--zz-raw-day-paper-shadow-a), 0 20px 48px -20px var(--zz-raw-day-paper-shadow-b);
   --zz-card-shadow:
     0 1px 2px var(--zz-raw-day-shadow-1), 0 8px 24px -12px var(--zz-raw-day-shadow-2);
+  --zz-elev-0: none;
+  --zz-elev-1: var(--zz-card-shadow);
+  --zz-elev-2: var(--zz-shadow-2);
+  --zz-elev-3: var(--zz-shadow-3);
   --zz-decide-inset: var(--zz-raw-decide-inset-day);
 }
 
@@ -104,6 +112,9 @@
   --zz-warn-soft: color-mix(in srgb, var(--zz-warn) 14%, transparent);
   --zz-bad-soft: color-mix(in srgb, var(--zz-bad) 10%, transparent);
   --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 12%, transparent);
+  --zz-selection: color-mix(in srgb, var(--zz-highlight) 18%, transparent);
+  --zz-focus-ring:
+    0 0 0 2px var(--zz-bg), 0 0 0 4px color-mix(in srgb, var(--zz-focus) 45%, transparent);
   --zz-decide-glow:
     0 1px 0 var(--zz-decide-inset) inset,
     0 6px 14px -4px color-mix(in srgb, var(--zz-decide) 45%, transparent);
@@ -124,14 +135,15 @@
   /* 界面标题与统计数字：与界面同族的无衬线，稿纸正文仍用衬线 */
   --zz-font-display: var(--zz-font-ui);
 
-  /* 字阶（界面 13.5px / 行高 1.55；数字 11.5px） */
-  --zz-text-mono: 11.5px;
+  /* 整数字阶（v4：消除 Windows 100% 缩放下半像素渲染发虚） */
+  --zz-text-micro: 11px;
+  --zz-text-mono: 12px;
   --zz-text-caption: 12px;
-  --zz-text-meta: 12.5px;
+  --zz-text-meta: 13px;
   --zz-text-body: 14px;
   --zz-text-strong: 15px;
-  --zz-text-title: 19px;
-  --zz-text-display: 30px;
+  --zz-text-title: 18px;
+  --zz-text-display: 28px;
   --zz-leading-caption: 1.45;
   --zz-leading-meta: 1.5;
   --zz-leading-body: 1.55;
@@ -142,8 +154,9 @@
   --zz-weight-medium: 500;
   --zz-weight-strong: 600;
 
-  /* 稿纸：17px 衬线、2.0 行高、首行缩进 2em、两端对齐 */
+  /* 稿纸：17px 衬线、2.0 行高、首行缩进 2em、两端对齐；章题随正文字号联动 */
   --zz-body-size: 17px;
+  --zz-text-paper-title: calc(var(--zz-body-size) * 2);
   --zz-paper-measure: 36;
   --zz-paper-leading: 2;
   --zz-paper-track: 0.02em;
@@ -168,7 +181,8 @@
   --zz-space-12: 48px;
   --zz-space-16: 64px;
 
-  /* 圆角：8 / 12 / 18，按钮 10 */
+  /* 圆角：3 / 6 / 9 / 14 / 20 / pill，按钮统一用 sm（9px） */
+  --zz-radius-2xs: 3px;
   --zz-radius-xs: 6px;
   --zz-radius-sm: 9px;
   --zz-radius-md: 14px;
@@ -181,11 +195,17 @@
   --zz-z-modal: 80;
   --zz-z-toast: 100;
 
-  /* 动效：克制丝滑减速曲线 */
+  /* 动效：克制丝滑减速曲线（进入 ease-out / 退出 ease-in） */
+  --zz-dur-instant: 80ms;
   --zz-dur-1: 140ms;
   --zz-dur-2: 200ms;
   --zz-dur-3: 240ms;
+  --zz-dur-page: 260ms;
   --zz-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --zz-ease-out: var(--zz-ease);
+  --zz-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --zz-loop-breathe: 1.8s;
+  --zz-loop-spin: 0.9s;
 }
 
 [data-theme="night"] {
@@ -236,9 +256,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --zz-dur-instant: 0ms;
     --zz-dur-1: 0ms;
     --zz-dur-2: 0ms;
     --zz-dur-3: 0ms;
+    --zz-dur-page: 0ms;
   }
   *,
   *::before,

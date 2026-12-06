@@ -11,7 +11,7 @@ import {
   Sun,
 } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Brand, IconButton, Menu } from "@zhizhang/ui/primitives";
+import { Brand, IconButton, Kbd, Menu } from "@zhizhang/ui/primitives";
 import {
   modelReady,
   openSettings,
@@ -172,7 +172,7 @@ export function LeftRail() {
       >
         <Search size={13} aria-hidden="true" />
         <span className="zz-rail__search-label">{C.rail.searchPlaceholder}</span>
-        <kbd className="zz-rail__kbd">{C.rail.searchShortcut}</kbd>
+        <Kbd className="zz-rail__kbd">{C.rail.searchShortcut}</Kbd>
       </button>
 
       {/* 4. 当前作品封面 + 进度 / 作品切换菜单 */}

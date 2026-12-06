@@ -359,7 +359,8 @@ if (trackedAssets) {
   }
 }
 
-// 8. G-css: forbid --ui-/--wb- and hex colors in non-token CSS files
+// 8. G-css: forbid --ui-/--wb-, !important, hex/type/radius/motion literals & non-standard breakpoints
+const ALLOWED_MEDIA_PX = new Set([959, 960, 1199, 1200, 1439, 1440, 1680]);
 const allCss = [
   ...walk(path.join(ROOT, "packages"), [".css"]),
   ...walk(path.join(ROOT, "apps/desktop/src"), [".css"]),
@@ -378,6 +379,33 @@ for (const file of allCss) {
   const withoutUrls = txt.replace(/url\([^)]*\)/gi, "");
   if (!isTokenFile && /#[0-9a-fA-F]{3,8}\b/.test(withoutUrls)) {
     errors.push(`[G-css] Raw hex color outside token file in ${rel}`);
+  }
+  if (!isTokenFile) {
+    if (/(?:font-size:\s*[0-9.]+px\b|font:\s*[^;]*\b[0-9.]+px\s*\/)/.test(txt)) {
+      errors.push(`[G-css-type] Raw px font-size outside token file in ${rel}`);
+    }
+    for (const m of txt.matchAll(/border-radius:\s*([^;]+);/g)) {
+      const val = m[1].trim();
+      if (
+        !/^(?:0|50%|inherit|var\(--zz-[\w-]+\))(?:\s+(?:0|50%|inherit|var\(--zz-[\w-]+\)))*$/.test(
+          val,
+        )
+      ) {
+        errors.push(`[G-css-radius] Raw border-radius '${val}' outside token file in ${rel}`);
+      }
+    }
+    if (/:\s*[^;{}]*\b\d+(?:\.\d+)?m?s\b/.test(txt)) {
+      errors.push(`[G-css-motion] Raw duration literal outside token file in ${rel}`);
+    }
+    for (const m of txt.matchAll(/@media[^{]*\((?:min|max)-width:\s*(\d+)px\)/g)) {
+      const px = Number(m[1]);
+      if (!ALLOWED_MEDIA_PX.has(px)) {
+        errors.push(`[G-css-bp] Non-standard @media width ${px}px in ${rel}`);
+      }
+    }
+  }
+  if (rel === "apps/desktop/src/renderer/styles/index.css" && /\boverrides\b/.test(txt)) {
+    errors.push(`[G-css-layer] Forbidden overrides layer in ${rel}`);
   }
   const lines = raw.split(/\r?\n/).length;
   if (lines > 400) {
