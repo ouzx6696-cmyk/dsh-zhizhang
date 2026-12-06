@@ -221,15 +221,7 @@ export async function executeHandoff(
   host.createSlot(target, created);
   host.activeByTarget.set(host.keyOf(target), created.id);
   return {
-    conversation: {
-      id: created.id,
-      title: created.title,
-      updated: created.updated,
-      messages: 0,
-      current: true,
-      ...(created.kind ? { kind: created.kind } : {}),
-      ...(created.scopeRef ? { scopeRef: created.scopeRef } : {}),
-    },
+    conversation: buildConversationItem(created),
     summary,
   };
 }

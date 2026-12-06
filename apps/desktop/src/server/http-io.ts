@@ -197,14 +197,25 @@ export function sendJson(
   res.end(body);
 }
 
-async function sendFileStream(filePath: string, res: ServerResponse): Promise<void> {
+function sendText(res: ServerResponse, status: number, text: string): void {
+  res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
+  res.end(text);
+}
+
+async function sendFileStream(
+  filePath: string,
+  res: ServerResponse,
+  useGzip = false,
+): Promise<void> {
   const src = createReadStream(filePath);
+  const gzip = useGzip ? createGzip() : undefined;
   const cleanup = () => {
     if (!src.destroyed) src.destroy();
+    if (gzip && !gzip.destroyed) gzip.destroy();
   };
   res.once("close", cleanup);
   try {
-    await pipeline(src, res);
+    await (gzip ? pipeline(src, gzip, res) : pipeline(src, res));
   } catch {
     // 客户端中途断开或响应已销毁
   } finally {
@@ -222,8 +233,7 @@ export async function serveStatic(
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    res.writeHead(400, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Bad Request");
+    sendText(res, 400, "Bad Request");
     return;
   }
   const rel = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
@@ -241,8 +251,7 @@ export async function serveStatic(
     filePath = fallbackIndex;
   }
   if (!stat?.isFile()) {
-    res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Not Found");
+    sendText(res, 404, "Not Found");
     return;
   }
   const ext = path.extname(filePath).toLowerCase();
@@ -272,24 +281,7 @@ export async function serveStatic(
       ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" }
       : { "Content-Length": String(stat.size) }),
   });
-  if (!useGzip) {
-    await sendFileStream(filePath, res);
-    return;
-  }
-  const src = createReadStream(filePath);
-  const gzip = createGzip();
-  const cleanup = () => {
-    if (!src.destroyed) src.destroy();
-    if (!gzip.destroyed) gzip.destroy();
-  };
-  res.once("close", cleanup);
-  try {
-    await pipeline(src, gzip, res);
-  } catch {
-    // 客户端断开或流关闭
-  } finally {
-    res.off("close", cleanup);
-  }
+  await sendFileStream(filePath, res, useGzip);
 }
 
 export async function serveExport(
@@ -301,27 +293,23 @@ export async function serveExport(
   try {
     name = decodeURIComponent(rawName);
   } catch {
-    res.writeHead(400, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Bad Request");
+    sendText(res, 400, "Bad Request");
     return;
   }
   if (!name || name.includes("/") || name.includes("\\")) {
-    res.writeHead(400, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Bad Request");
+    sendText(res, 400, "Bad Request");
     return;
   }
   let target: string;
   try {
     target = await resolveInsideAsync(exportDir, name);
   } catch {
-    res.writeHead(403, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Forbidden");
+    sendText(res, 403, "Forbidden");
     return;
   }
   const stat = await fs.stat(target).catch(() => undefined);
   if (!stat?.isFile()) {
-    res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Not Found");
+    sendText(res, 404, "Not Found");
     return;
   }
   const ext = path.extname(target).toLowerCase();

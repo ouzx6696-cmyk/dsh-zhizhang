@@ -2,8 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "../errors/app-error.js";
-
-const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+import { hasControlChars, isValidResourceSegment, isWindowsReservedName } from "../text/safety.js";
 
 /** 规范化路径比较键：Windows 大小写不敏感路径统一转小写。 */
 export function normalizePathKey(p: string): string {
@@ -11,30 +10,39 @@ export function normalizePathKey(p: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function isReservedSegment(seg: string): boolean {
-  const trimmed = seg.replace(/[\s.]+$/g, "");
-  return !trimmed || WIN_RESERVED.test(trimmed);
+/** 纯路径包含判断：默认允许 child === parent；strict=true 时要求严格位于 parent 子树内。 */
+export function isPathInside(parent: string, child: string, opts?: { strict?: boolean }): boolean {
+  const rel = path.relative(normalizePathKey(parent), normalizePathKey(child));
+  if (!rel) return !opts?.strict;
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
-function hasControlChars(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
+/** 异步多根边界校验（含逐级符号链接检查）。 */
+export async function isPathInsideAnyRootAsync(
+  filePath: string,
+  roots: readonly string[],
+  opts?: { canonicalize?: (p: string) => Promise<string> },
+): Promise<boolean> {
+  const resolved = opts?.canonicalize ? await opts.canonicalize(filePath) : path.resolve(filePath);
+  for (const root of roots) {
+    const base = opts?.canonicalize ? await opts.canonicalize(root) : path.resolve(root);
+    const rel = path.relative(base, resolved);
+    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      continue;
+    }
+    try {
+      await resolveInsideAsync(base, rel);
+      return true;
+    } catch {
+      // continue checking remaining roots
+    }
   }
   return false;
 }
 
 function validateResourceSegments(segments: readonly string[]): string {
   for (const segment of segments) {
-    if (
-      !segment ||
-      segment === "." ||
-      segment === ".." ||
-      /[\\/:*?"<>|]/.test(segment) ||
-      /[.\s]$/.test(segment) ||
-      hasControlChars(segment) ||
-      isReservedSegment(segment)
-    ) {
+    if (!isValidResourceSegment(segment)) {
       throw new AppError("input.invalid", `Invalid resource name: ${segment}`);
     }
   }
@@ -60,7 +68,7 @@ function validateInsidePaths(
   }
   for (const seg of rel.split(/[\\/]+/)) {
     if (!seg) continue;
-    if (/[:*?"<>|]/.test(seg) || hasControlChars(seg) || isReservedSegment(seg)) {
+    if (/[:*?"<>|]/.test(seg) || hasControlChars(seg) || isWindowsReservedName(seg)) {
       throw new AppError("input.invalid", `Reserved filename segment: ${seg}`, { seg });
     }
   }

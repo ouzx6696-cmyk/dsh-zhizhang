@@ -100,8 +100,8 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
     async run(args: Infer<typeof TtPlanStageArgs>, ctx: ToolCtx) {
       assertWorkspaceWritable(ctx.readonly);
       const lock = ctx.lock ?? defaultLockService;
-      const bridge = createRulesBridge({ signal: ctx.signal, lock });
-      const check = await bridge.checkCardData(args.card);
+      const bridge = createRulesBridge({ lock });
+      const check = bridge.checkCardData(args.card);
       let titleMatrixCheck:
         | { ok: true; validCount: number; dropped: string[] }
         | { ok: false; error: string }
@@ -182,7 +182,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
           `${fullText}\n`,
         );
 
-        const bridge = createRulesBridge({ signal: ctx.signal, lock });
+        const bridge = createRulesBridge({ lock });
         const cardExists =
           (await readTextIfExists(path.join(articleDir, "card.json"))) !== undefined;
         const resolvedMode = meta ? (GENRE_MODE[meta.genre] ?? "long") : "long";

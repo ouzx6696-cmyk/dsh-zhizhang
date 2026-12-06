@@ -9,8 +9,9 @@ import { withTempDir } from "../support/fixtures.mjs";
 import { importTs } from "../support/ts-loader.mjs";
 
 const execFileAsync = promisify(execFile);
-const { clearDraftFile, createNodeDraftBackend, readDraftFile, writeDraftFile } = await importTs(
-  "packages/workbench/src/editor/drafts-node.ts",
+const { isPathInside } = await importTs("packages/core/src/fs/index.ts");
+const { decodeTextBytes, isValidResourceSegment } = await importTs(
+  "packages/core/src/text/index.ts",
 );
 const desk = await importBundle("test/support/desktop-entry.ts");
 
@@ -61,29 +62,23 @@ test("assertPublicEndpoint blocks Teredo, ORCHID, IPv4-compatible IPv6, and TEST
   }
 });
 
-test("workbench Node 后端以原子写入保存草稿且 writeDraftFile 支持可注入时钟", async () => {
-  await withTempDir("zhizhang-draft-", async (dir) => {
-    const backend = createNodeDraftBackend();
-    const fixedClock = () => 1700000000000;
+test("core 统一路径包含守卫、文本编码自动识别与资源段名校验", () => {
+  const root = path.resolve("zhizhang-sandbox-root");
+  assert.equal(isPathInside(root, root), true);
+  assert.equal(isPathInside(root, root, { strict: true }), false);
+  assert.equal(isPathInside(root, path.join(root, "sub", "a.md"), { strict: true }), true);
+  assert.equal(isPathInside(root, path.resolve(root, "..", "escape.md")), false);
 
-    const savedAt = await writeDraftFile(dir, "ch-001", "第一章初稿", "rev-0", backend, fixedClock);
-    assert.equal(savedAt, 1700000000000);
+  assert.equal(isValidResourceSegment("ch-001"), true);
+  assert.equal(isValidResourceSegment("CON.txt"), false);
+  assert.equal(isValidResourceSegment("bad."), false);
 
-    const loaded = await readDraftFile(dir, "ch-001", backend);
-    assert.ok(loaded !== null);
-    assert.equal(loaded.text, "第一章初稿");
-    assert.equal(loaded.baseRevision, "rev-0");
-    assert.equal(loaded.savedAt, 1700000000000);
-
-    const files = await fs.readdir(path.join(dir, ".zhizhang", "drafts"));
-    assert.equal(
-      files.some((name) => name.endsWith(".tmp")),
-      false,
-    );
-
-    await clearDraftFile(dir, "ch-001", backend);
-    assert.equal(await readDraftFile(dir, "ch-001", backend), null);
-  });
+  const utf8 = decodeTextBytes(Buffer.from("织章正文", "utf8"));
+  assert.equal(utf8.encoding, "utf-8");
+  assert.equal(utf8.text, "织章正文");
+  const gbk = decodeTextBytes(Buffer.from([0xc4, 0xe3, 0xba, 0xc3]));
+  assert.equal(gbk.encoding, "gb18030");
+  assert.equal(gbk.text, "你好");
 });
 
 test("scripts/backup.mjs creates verified backups, checks containment, and does not create symlinks on disk", async () => {

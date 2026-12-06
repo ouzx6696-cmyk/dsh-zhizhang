@@ -133,23 +133,6 @@ export function retrieveEarlyChapters(
   return retrieveEarlyChaptersWithIdf(query, docs, topK).hits;
 }
 
-export function computeQueryTermIdf(query: string, docs: EarlyChapterDoc[]): Map<string, number> {
-  const idfMap = new Map<string, number>();
-  if (docs.length === 0) return idfMap;
-  const uniqueQueryTerms = Array.from(new Set(tokenize2Grams(query)));
-  if (uniqueQueryTerms.length === 0) return idfMap;
-  const tokenizedDocs = docs.map((doc) => getTokenizedDoc(doc));
-  const N = tokenizedDocs.length;
-  for (const term of uniqueQueryTerms) {
-    let docFreq = 0;
-    for (const d of tokenizedDocs) {
-      if ((d.tf.get(term) ?? 0) > 0) docFreq += 1;
-    }
-    idfMap.set(term, Math.log((N - docFreq + 0.5) / (docFreq + 0.5) + 1));
-  }
-  return idfMap;
-}
-
 export function extractMatchExcerpt(
   text: string,
   query: string,

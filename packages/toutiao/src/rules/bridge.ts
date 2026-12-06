@@ -83,7 +83,6 @@ export interface LedgerMutateResult {
 }
 
 export interface RulesBridgeOptions {
-  signal?: AbortSignal;
   lock?: LockService;
 }
 
@@ -121,7 +120,7 @@ function buildLimits(): RulesLimits {
   };
 }
 
-export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
+export function createRulesBridge(defaultOpts?: RulesBridgeOptions) {
   return {
     async limits(): Promise<RulesLimits> {
       return buildLimits();
@@ -256,15 +255,15 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
       articleId?: string;
       status?: string;
       date?: string;
-    }) => runLedgerMutate(() => runLedgerAdd({ ...args, lock: _defaultOpts?.lock })),
+    }) => runLedgerMutate(() => runLedgerAdd({ ...args, lock: defaultOpts?.lock })),
     ledgerStatus: (args: { title: string; to: string; ledger: string; articleId?: string }) =>
-      runLedgerMutate(() => runLedgerStatus({ ...args, lock: _defaultOpts?.lock })),
+      runLedgerMutate(() => runLedgerStatus({ ...args, lock: defaultOpts?.lock })),
     metricsImport: (args: {
       articleId: string;
       metricsJson: string;
       ledger: string;
       url?: string;
-    }) => runLedgerMutate(() => runMetricsImport({ ...args, lock: _defaultOpts?.lock })),
+    }) => runLedgerMutate(() => runMetricsImport({ ...args, lock: defaultOpts?.lock })),
   };
 }
 

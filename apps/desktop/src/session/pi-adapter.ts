@@ -54,7 +54,7 @@ function getCatalog(): MutableModels {
 }
 
 /** 配置变更或密钥轮换后主动失效缓存的 PI 模型定义，确保新参数立即生效。 */
-export function invalidatePiRuntime(_authPath?: string): void {
+export function invalidatePiRuntime(): void {
   resolvedModelCache.clear();
 }
 
@@ -222,13 +222,10 @@ const TEST_CONNECTION_TIMEOUT_MS = 15_000;
 export async function testPiConnection(
   conn: ResolvedConnection,
   modelId: string,
-  authPath: string,
   clock: { now(): number },
   validateEndpoint?: (baseUrl: string) => Promise<unknown>,
 ): Promise<ModelTestResult> {
   const ports = createPiPorts({
-    authPath,
-    clock,
     resolve: () => conn,
     validateEndpoint,
   });
@@ -256,11 +253,7 @@ export async function testPiConnection(
   return { latencyMs: clock.now() - started, model: modelId };
 }
 
-export async function piModelCatalog(
-  conn: ResolvedConnection,
-  _modelId: string,
-  _authPath: string,
-): Promise<ModelCatalogView> {
+export function piModelCatalog(conn: ResolvedConnection): ModelCatalogView {
   const provider = resolvePiProviderId(conn.provider);
   return {
     source: "pi",

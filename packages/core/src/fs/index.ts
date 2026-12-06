@@ -2,6 +2,8 @@ export { atomicWrite, retryFsOp, type AtomicWriteOptions, type RetryFsOptions } 
 export { sha256, shortHash } from "./hash.js";
 export { isEnoent, readJson, readTextIfExists } from "./read.js";
 export {
+  isPathInside,
+  isPathInsideAnyRootAsync,
   normalizePathKey,
   resolveInside,
   resolveInsideAsync,

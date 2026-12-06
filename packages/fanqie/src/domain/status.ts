@@ -6,14 +6,6 @@ export type ChapterStatus = (typeof CHAPTER_STATUSES)[number];
 export const WORK_SCALES = ["short", "medium", "long"] as const;
 export type WorkScale = (typeof WORK_SCALES)[number];
 
-export const CHAPTER_STATUS_LABELS: Record<ChapterStatus, string> = {
-  planned: "待规划",
-  drafting: "草稿",
-  drafted: "草稿",
-  reviewed: "已审",
-  final: "定稿",
-};
-
 export const MAX_EDITOR_REJECTIONS = 2;
 
 export function assertCanFinalize(opts: {

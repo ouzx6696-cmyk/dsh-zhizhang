@@ -2,10 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const POOL_SYMBOL = Symbol.for("zhizhang.indexDbPool");
-
 export function closeAllPooledDbs() {
-  const pool = globalThis[POOL_SYMBOL];
+  const pool = globalThis.__zhizhangIndexDbPool;
   if (!(pool instanceof Map)) return;
   for (const [key, entry] of [...pool.entries()]) {
     if (entry?.timer) clearTimeout(entry.timer);

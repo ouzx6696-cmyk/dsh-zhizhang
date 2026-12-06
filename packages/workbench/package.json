@@ -6,8 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contract": "./src/contract/index.ts",
-    "./editor": "./src/editor/index.ts",
-    "./editor/node": "./src/editor/drafts-node.ts"
+    "./editor": "./src/editor/index.ts"
   },
   "dependencies": {
     "@zhizhang/core": "*",

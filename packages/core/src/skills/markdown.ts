@@ -2,30 +2,6 @@
  * Markdown 标题切片与段落安全裁剪纯函数：
  * 供 SKILL.md 渐进披露加载器与资产校验器共用。
  */
-export function collectMarkdownHeadings(markdown: string): Set<string> {
-  const headings = new Set<string>();
-  let fenceChar: "`" | "~" | undefined;
-  let fenceLen = 0;
-  for (const line of markdown.split(/\r?\n/)) {
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!fenceChar) {
-        fenceChar = marker.startsWith("~") ? "~" : "`";
-        fenceLen = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
-        fenceChar = undefined;
-        fenceLen = 0;
-      }
-      continue;
-    }
-    if (fenceChar) continue;
-    const match = /^##\s+(.+?)\s*$/.exec(line);
-    if (match) headings.add(match[1].trim());
-  }
-  return headings;
-}
-
 export function extractMarkdownSections(
   markdown: string,
   wanted?: readonly string[],

@@ -21,9 +21,9 @@ export interface Intent {
   meta: Record<string, string>;
 }
 
-async function removeIntentWithRetry(file: string): Promise<void> {
+export async function removeIntentWithRetry(file: string): Promise<void> {
   try {
-    await retryFsOp(() => fs.rm(file, { force: true }), { delaysMs: [25, 50, 75, 100] });
+    await retryFsOp(() => fs.rm(file, { force: true }), { delaysMs: [25, 50, 100, 200] });
   } catch (err) {
     throw classify(err);
   }

@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { normalizePathKey } from "@zhizhang/core/fs";
+import { isPathInside, normalizePathKey } from "@zhizhang/core/fs";
 import { replayIntents } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
 import { commands as fanqie } from "@zhizhang/fanqie";
@@ -35,7 +35,7 @@ async function pendingIntents(status: WorkspaceStatus): Promise<PendingIntentVie
   const nested = await Promise.all(
     resources.map(async (resource) => {
       const dir = path.join(resource, ".journal");
-      const names = await fs.readdir(dir).catch(() => [] as string[]);
+      const names: string[] = await fs.readdir(dir).catch(() => []);
       return names
         .filter((name) => name.endsWith(".json"))
         .map((name) => ({ dir, id: name.slice(0, -5) }));
@@ -140,7 +140,7 @@ export function createStorageHealth(deps: {
         const resourceKind =
           resourceKey === normalizePathKey(status.roots.library)
             ? "library"
-            : resourceKey.startsWith(normalizePathKey(status.roots.toutiao) + path.sep)
+            : isPathInside(status.roots.toutiao, resourceRoot, { strict: true })
               ? "article"
               : "work";
         const result = await replayIntents(action.dir, {

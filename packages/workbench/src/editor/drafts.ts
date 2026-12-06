@@ -1,9 +1,6 @@
 /**
- * 未保存源码草稿的持久化读写：
- * - 文件后端：读写工作目录下的 `.zhizhang/drafts/<key>.json`
- * - 浏览器后端：兼容 `localStorage` 暂存，防止意外关闭丢失
+ * 未保存源码草稿的浏览器本地暂存（localStorage），防止意外关闭丢失。
  */
-export const DRAFTS_DIR = ".zhizhang/drafts";
 const PREFIX = "zhizhang:draft:";
 const WORK_PARTS = 3;
 
@@ -11,13 +8,6 @@ export interface DraftEntry {
   text: string;
   savedAt: number;
   baseRevision: string;
-}
-
-export interface DraftFileBackend {
-  readFile(filePath: string): Promise<string | null>;
-  writeFile(filePath: string, content: string): Promise<void>;
-  removeFile(filePath: string): Promise<void>;
-  listFiles?(dirPath: string): Promise<string[]>;
 }
 
 function draftKey(parts: readonly (string | undefined)[]): string {
@@ -44,30 +34,7 @@ export function articleDraftKey({ root, id }: { root: string; id: string }): str
   return draftKey(["toutiao", root, id]);
 }
 
-function fnv1aHex(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-export function draftFileName(key: string): string {
-  const safe = key
-    .replace(PREFIX, "")
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
-  return `${safe || "draft"}-${fnv1aHex(key)}.json`;
-}
-
-export function draftFilePath(workDir: string, key: string): string {
-  const base = workDir.replace(/[\\/]+$/, "");
-  return `${base}/${DRAFTS_DIR}/${draftFileName(key)}`;
-}
-
-export function parseStored(raw: string): DraftEntry | null {
+function parseStored(raw: string): DraftEntry | null {
   let value: unknown;
   try {
     value = JSON.parse(raw);

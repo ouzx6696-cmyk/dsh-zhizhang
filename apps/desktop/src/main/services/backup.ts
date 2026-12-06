@@ -4,13 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { normalizePathKey } from "@zhizhang/core/fs";
+import { isPathInside } from "@zhizhang/core/fs";
 import type { HostPlatform } from "../platform.js";
-
-function isContained(parentDir: string, childPath: string): boolean {
-  const rel = path.relative(normalizePathKey(parentDir), normalizePathKey(childPath));
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-}
 
 export function createBackupController(opts: {
   getRoot(): string;
@@ -27,7 +22,7 @@ export function createBackupController(opts: {
       const root = opts.getRoot();
       const realRoot = await fs.realpath(root).catch(() => path.resolve(root));
       const realOut = await fs.realpath(output).catch(() => path.resolve(output));
-      if (isContained(realRoot, realOut) || isContained(realOut, realRoot)) {
+      if (isPathInside(realRoot, realOut) || isPathInside(realOut, realRoot)) {
         throw new AppError("input.invalid", "备份位置不能与写作文件夹互相包含", {
           field: "output",
         });

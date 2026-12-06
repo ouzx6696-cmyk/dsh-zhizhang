@@ -7,7 +7,7 @@ import type { Clock } from "../clock.js";
 import { AppError } from "../errors/app-error.js";
 import { classify } from "../errors/classify.js";
 import { atomicWrite, retryFsOp } from "../fs/atomic.js";
-import { normalizePathKey, resolveInsideAsync } from "../fs/sandbox.js";
+import { isPathInsideAnyRootAsync, normalizePathKey } from "../fs/sandbox.js";
 import { int, obj, opt, str } from "../schema/parse.js";
 import { createSerialRunner } from "./serial.js";
 
@@ -264,21 +264,9 @@ export async function clearStaleLock(
   }
   const canonicalResolved = await canonicalPath(resolved);
   if (allowedRoots && allowedRoots.length > 0) {
-    let insideAny = false;
-    for (const root of allowedRoots) {
-      const base = await canonicalPath(root);
-      const rel = path.relative(base, canonicalResolved);
-      if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-        continue;
-      }
-      try {
-        await resolveInsideAsync(base, rel);
-        insideAny = true;
-        break;
-      } catch {
-        // continue checking other roots
-      }
-    }
+    const insideAny = await isPathInsideAnyRootAsync(canonicalResolved, allowedRoots, {
+      canonicalize: canonicalPath,
+    });
     if (!insideAny) {
       throw new AppError("input.invalid", `写锁目录超出允许边界：${lock.lockDir}`);
     }

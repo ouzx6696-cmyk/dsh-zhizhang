@@ -1,4 +1,6 @@
-export type LegacyEncoding = "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "gb18030";
+import { decodeTextBytes, type TextEncoding } from "@zhizhang/core/text";
+
+export type LegacyEncoding = TextEncoding;
 
 export interface LegacyChapterChunk {
   number: number | null;
@@ -47,31 +49,7 @@ export function decodeTextBufferWithEncoding(buf: Uint8Array): {
   text: string;
   encoding: LegacyEncoding;
 } {
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-    return {
-      text: new TextDecoder("utf-16le").decode(buf).replace(/^\uFEFF/, ""),
-      encoding: "utf-16le",
-    };
-  }
-  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
-    return {
-      text: new TextDecoder("utf-16be").decode(buf).replace(/^\uFEFF/, ""),
-      encoding: "utf-16be",
-    };
-  }
-  const hasUtf8Bom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
-  try {
-    const utf8 = new TextDecoder("utf-8", { fatal: true }).decode(buf);
-    return {
-      text: utf8.replace(/^\uFEFF/, ""),
-      encoding: hasUtf8Bom ? "utf-8-bom" : "utf-8",
-    };
-  } catch {
-    return {
-      text: new TextDecoder("gb18030").decode(buf).replace(/^\uFEFF/, ""),
-      encoding: "gb18030",
-    };
-  }
+  return decodeTextBytes(buf);
 }
 
 export function decodeTextBuffer(buf: Uint8Array): string {

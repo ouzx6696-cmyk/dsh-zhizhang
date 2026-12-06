@@ -170,6 +170,9 @@ if (defAssignCount > 0) {
 if (doubleCastCount > 0) {
   errors.push(`[G-type] double-cast ('as unknown as') count ${doubleCastCount} must be 0`);
 }
+if (typeof baseline?.as === "number" && asCount > baseline.as) {
+  errors.push(`[G-type] non-const 'as' count ${asCount} exceeds baseline ${baseline.as}`);
+}
 if (typeof baseline?.mainRawError === "number" && mainRawErrorCount > baseline.mainRawError) {
   errors.push(
     `[G-error] main/server/session raw throw new Error() count ${mainRawErrorCount} exceeds baseline ${baseline.mainRawError}`,

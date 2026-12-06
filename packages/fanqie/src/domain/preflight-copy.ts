@@ -1,3 +1,5 @@
+import { escapeRegExp } from "@zhizhang/core/text";
+
 export interface ForbiddenWordHit {
   word: string;
   count: number;
@@ -22,10 +24,6 @@ export const DEFAULT_FORBIDDEN_HINTS: readonly string[] = [
   "待补充",
   "占位符",
 ];
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 function sampleAround(body: string, idx: number, len: number): string {
   const start = Math.max(0, idx - 10);

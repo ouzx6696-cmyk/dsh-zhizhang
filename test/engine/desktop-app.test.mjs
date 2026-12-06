@@ -42,7 +42,6 @@ async function setupCommands(base) {
       builtin: (mode) => path.join(ROOT, "packages", mode, "skills"),
       userDir: path.join(base, "state", "skills"),
     },
-    exportDir: path.join(base, "out"),
   };
   return { base, root, roots, ctx };
 }

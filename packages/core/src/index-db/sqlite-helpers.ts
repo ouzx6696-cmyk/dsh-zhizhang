@@ -16,22 +16,17 @@ interface PooledHandle {
   timer?: ReturnType<typeof setTimeout>;
 }
 
+declare global {
+  var __zhizhangIndexDbPool: Map<string, PooledHandle> | undefined;
+}
+
 /**
  * 温连接空闲回收池：
  * - 连续操作复用同一 WAL 句柄（省去反复 open / PRAGMA / schema check 开销）；
  * - 空闲超过 IDLE_EVICT_MS 自动关闭释放句柄（.unref() 不阻塞进程退出）；
  * - 工作区切换、应用退出或临时目录清理前调用 closeIndexDb / closeAllIndexDbs 立即释放 Windows 文件锁。
  */
-const POOL_SYMBOL = Symbol.for("zhizhang.indexDbPool");
-const globalRecord = globalThis as Record<symbol, unknown>;
-const handlePool: Map<string, PooledHandle> =
-  globalRecord[POOL_SYMBOL] instanceof Map
-    ? (globalRecord[POOL_SYMBOL] as Map<string, PooledHandle>)
-    : (() => {
-        const created = new Map<string, PooledHandle>();
-        globalRecord[POOL_SYMBOL] = created;
-        return created;
-      })();
+const handlePool: Map<string, PooledHandle> = (globalThis.__zhizhangIndexDbPool ??= new Map());
 
 function closeEntry(key: string, entry: PooledHandle): void {
   if (entry.timer) {

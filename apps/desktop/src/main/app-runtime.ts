@@ -103,7 +103,6 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   const models = createModelServices({
     config,
     clock,
-    authPath: path.join(opts.stateRoot, "pi", "auth.json"),
     allowPrivateEndpoints: opts.host.allowPrivateModelEndpoints ?? opts.host.kind !== "web",
   });
   const unbindModels = config.onChange(() => {
@@ -135,7 +134,6 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     locks,
     inside: (target) => workspace.assertInside(target),
     readonly: () => workspace.status().readonly,
-    ...(opts.host.exportDir ? { exportDir: opts.host.exportDir } : {}),
     roots: () => workspace.status().roots,
     skills: skillDirs,
     log: (event, data) => diagnostics.write(event, toDiagnosticFields(data)),

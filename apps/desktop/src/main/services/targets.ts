@@ -2,7 +2,7 @@
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { loadRecentTargets, normalizePathKey, recordRecentTarget } from "@zhizhang/core/fs";
+import { isPathInside, loadRecentTargets, recordRecentTarget } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import { commands as toutiao } from "@zhizhang/toutiao";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
@@ -99,11 +99,6 @@ export async function describeTarget(
   return articleRowToTargetItem(target, row);
 }
 
-function isInsideWorkspace(workspaceRoot: string, entryPath: string): boolean {
-  const rel = path.relative(normalizePathKey(workspaceRoot), normalizePathKey(entryPath));
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
 export async function recentTargets(
   roots: WorkspaceRoots,
   options?: { stateRoot?: string; readonly?: boolean },
@@ -111,7 +106,7 @@ export async function recentTargets(
   if (!roots.fanqie) return [];
   const workspaceRoot = path.dirname(roots.fanqie);
   const entries = (await loadRecentTargets(undefined, options?.stateRoot).catch(() => [])).filter(
-    (entry) => isInsideWorkspace(workspaceRoot, entry.path),
+    (entry) => isPathInside(workspaceRoot, entry.path, { strict: true }),
   );
   const hasToutiao = entries.some((entry) => entry.mode === "toutiao");
   const toutiaoById = hasToutiao

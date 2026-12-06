@@ -10,6 +10,7 @@ import {
   resolveInsideAsync,
   resolveResourcePathAsync,
 } from "@zhizhang/core/fs";
+import { escapeRegExp } from "@zhizhang/core/text";
 import {
   countChineseWords,
   parseChapterMarkdown,
@@ -55,10 +56,6 @@ export async function findExistingChapterId(
     if (stem.toLowerCase() === targetLower) return { existingId: stem, exact: false };
   }
   return undefined;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 async function pruneChapterHistory(

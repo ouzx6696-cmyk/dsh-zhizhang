@@ -72,15 +72,12 @@ export interface ModelServices {
 export function createModelServices(deps: {
   config: ConfigService;
   clock: Clock;
-  authPath: string;
   allowPrivateEndpoints?: boolean;
 }): ModelServices {
   const { config } = deps;
   const allowPrivate = deps.allowPrivateEndpoints ?? true;
   const validateEndpoint = allowPrivate ? undefined : assertPublicEndpoint;
   const ports = createPiPorts({
-    authPath: deps.authPath,
-    clock: deps.clock,
     validateEndpoint,
     resolve(id) {
       if (!config.settings().models.connections.some((c) => c.id === id)) {
@@ -111,7 +108,7 @@ export function createModelServices(deps: {
     limiter: () => limiter,
     port: () => ports,
     rebuild() {
-      invalidatePiRuntime(deps.authPath);
+      invalidatePiRuntime();
       limiter = build();
     },
     bindingForTier(tier: ModelTier) {
@@ -135,13 +132,12 @@ export function createModelServices(deps: {
       if (!conn.keyless && !conn.apiKey) {
         throw new AppError("model.auth", "请先填写 API Key", { connection: conn.id });
       }
-      return testPiConnection(conn, input.model, deps.authPath, deps.clock, validateEndpoint);
+      return testPiConnection(conn, input.model, deps.clock, validateEndpoint);
     },
     async catalog(request) {
       const conn = resolveConnection(config, request.connectionId, request.draft);
       if (request.source === "pi") {
-        const model = bindingFor(config.settings().models.roles, "primary")?.model ?? "default";
-        return piModelCatalog(conn, model, deps.authPath);
+        return piModelCatalog(conn);
       }
       const pinnedAddress = validateEndpoint ? await validateEndpoint(conn.baseUrl) : undefined;
       return endpointCatalog(conn, pinnedAddress);

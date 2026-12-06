@@ -295,31 +295,3 @@ export function parseSkillDocument(
     body,
   };
 }
-
-function yamlScalar(raw: string): string {
-  const clean = raw.replace(/\r?\n/g, " ").trim();
-  if (/[:#"'[\]{},&*?|>!%@`]|^\s|\s$/.test(clean)) {
-    return `"${clean.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  }
-  return clean;
-}
-
-export function formatSkillFrontmatter(
-  meta: Partial<SkillFrontmatter> & { name: string; description: string },
-): string {
-  const lines = ["---"];
-  if (meta.id) lines.push(`id: ${yamlScalar(meta.id)}`);
-  lines.push(`name: ${yamlScalar(meta.name)}`);
-  if (meta.command) lines.push(`command: ${yamlScalar(meta.command.replace(/^\/+/, ""))}`);
-  lines.push(`description: ${yamlScalar(meta.description)}`);
-  if (meta.mode) lines.push(`mode: ${yamlScalar(meta.mode)}`);
-  if (meta.when) lines.push(`when: ${yamlScalar(meta.when)}`);
-  if (meta.defaultSubagent) lines.push(`defaultSubagent: ${meta.defaultSubagent}`);
-  if (meta.styleOverlay) lines.push("styleOverlay: true");
-  if (meta.references && meta.references.length > 0) {
-    lines.push("references:");
-    for (const ref of meta.references) lines.push(`  - ${yamlScalar(ref)}`);
-  }
-  lines.push("---");
-  return lines.join("\n");
-}

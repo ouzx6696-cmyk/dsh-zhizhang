@@ -17,8 +17,6 @@ export interface ResolvedConnection {
 }
 
 export interface PiPortOptions {
-  authPath: string;
-  clock?: { now(): number };
   resolve(connectionId: string): ResolvedConnection;
   /** 发起网络请求前的端点校验钩子（Web 预览模式下用于阻断本机/内网/云元数据地址，并返回已解析公网 IP 供固定解析）。 */
   validateEndpoint?(baseUrl: string): Promise<LookupAddress | unknown>;
@@ -33,7 +31,6 @@ export interface RunParams {
   maxOutput?: number;
   thinking?: ThinkingLevel;
   temperature?: number;
-  json?: boolean;
   sessionId?: string;
   cacheRetention?: "none" | "short" | "long";
 }

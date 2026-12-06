@@ -6,7 +6,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, isAppError } from "@zhizhang/core/errors";
-import { atomicWrite, normalizePathKey, readTextIfExists, resolveInside } from "@zhizhang/core/fs";
+import {
+  atomicWrite,
+  isPathInside,
+  normalizePathKey,
+  readTextIfExists,
+  resolveInside,
+} from "@zhizhang/core/fs";
 import type { Lease, LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import { FORMAT_VERSION, isReadableFormat, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
@@ -156,10 +162,7 @@ export function createWorkspaceService(deps: {
       if (!state.root)
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });
       const resolved = path.resolve(target);
-      const base = normalizePathKey(state.root);
-      const check = normalizePathKey(resolved);
-      const rel = path.relative(base, check);
-      if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      if (!isPathInside(state.root, resolved)) {
         throw new AppError("input.invalid", "目标不在写作文件夹内", { path: resolved });
       }
       const rawRel = path.relative(state.root, resolved);

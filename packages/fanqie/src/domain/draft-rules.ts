@@ -28,33 +28,6 @@ const FORBIDDEN_HIT_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> 
   { label: "未命名章号", pattern: /^第[X?]+章/m },
 ];
 
-export interface ChapterRouteDirective {
-  index: number;
-  label: string;
-  directive: string;
-}
-
-export const CHAPTER_ROUTES: ReadonlyArray<ChapterRouteDirective> = [
-  {
-    index: 0,
-    label: "快爽强压",
-    directive:
-      "路线 A（快爽强压）：尽快拉高当下阻力与筹码，让主角用核心手段干脆破局，重点写利害相关者的现场反应与实利落袋。",
-  },
-  {
-    index: 1,
-    label: "悬念暗线",
-    directive:
-      "路线 B（悬念暗线）：放慢关键试探回合，多用潜台词、信息差与微表情拉扯，把底牌或伏笔藏进细节，章末留强悬念接口。",
-  },
-  {
-    index: 2,
-    label: "奇招破局",
-    directive:
-      "路线 C（奇招破局）：避开常规正面硬刚，从规则缝隙、旧物或配角盲区切入，走出意料之外又合乎设定的反转破局。",
-  },
-];
-
 export function resolvePreviousTextMode(
   setting: "auto" | "full" | "tail",
   grade: "economy" | "standard" | "premium",

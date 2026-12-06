@@ -13,7 +13,6 @@ export {
   record,
   str,
   toJsonSchema,
-  unknownValue,
   type Infer,
   type JsonSchema,
   type Parser,

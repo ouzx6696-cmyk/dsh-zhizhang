@@ -8,7 +8,6 @@ export {
   type SkillSource,
 } from "./compat.js";
 export {
-  formatSkillFrontmatter,
   parseSkillDocument,
   type ParseSkillOptions,
   type ParsedSkillDocument,
@@ -26,11 +25,7 @@ export {
   type SkillSummary,
 } from "./loader.js";
 export { listStylePacks, loadStylePack, type StylePackSummary } from "./style-packs.js";
-export {
-  collectMarkdownHeadings,
-  extractMarkdownSections,
-  truncateAtBoundary,
-} from "./markdown.js";
+export { extractMarkdownSections, truncateAtBoundary } from "./markdown.js";
 export {
   deleteUserSkill,
   forkBuiltinSkill,

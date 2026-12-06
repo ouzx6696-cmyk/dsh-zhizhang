@@ -56,7 +56,6 @@ export interface MainServices {
 }
 
 export interface RpcDispatcher {
-  readonly channels: readonly IpcChannel[];
   has(channel: string): channel is IpcChannel;
   invoke<K extends IpcChannel>(channel: K, rawArgs: unknown[]): Promise<Reply<IpcResult<K>>>;
 }
@@ -292,10 +291,7 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
     "learning.status": (target) => s.learning(target),
   };
 
-  const channels = Object.keys(handlers) as IpcChannel[];
-
   return {
-    channels,
     has(channel: string): channel is IpcChannel {
       return Object.hasOwn(handlers, channel);
     },

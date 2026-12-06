@@ -238,5 +238,3 @@ export function record<T>(valParser: Parser<T>): Parser<Record<string, T>> {
     { schema: { type: "object", additionalProperties: toJsonSchema(valParser) } },
   );
 }
-
-export const unknownValue: Parser<unknown> = attach((v) => v, { schema: {} });

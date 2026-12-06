@@ -99,7 +99,6 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     packaged: false,
     platform: process.platform,
     cipher: noopCipher,
-    exportDir,
     allowPrivateModelEndpoints,
     async pickDirectory() {
       return workspaceRoot;
@@ -160,15 +159,15 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
   }, 25_000);
   heartbeat.unref();
 
+  const sendError = (res: http.ServerResponse, status: number, code: string, message: string) =>
+    sendJson(res, status, { ok: false, error: { code, message } });
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
 
       if (url.pathname.startsWith("/api/") && !isAllowedHostHeader(req, host)) {
-        sendJson(res, 403, {
-          ok: false,
-          error: { code: "gate.denied", message: "拒绝非法 Host 请求头" },
-        });
+        sendError(res, 403, "gate.denied", "拒绝非法 Host 请求头");
         return;
       }
 
@@ -186,17 +185,14 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
       if (req.method === "GET" && url.pathname === "/api/auth/status") {
         sendJson(res, 200, {
           required: auth.required,
-          authenticated: auth.isAuthorized(req, url),
+          authenticated: auth.isAuthorized(req),
         });
         return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/auth/logout") {
         if (!isSameOriginRequest(req)) {
-          sendJson(res, 403, {
-            ok: false,
-            error: { code: "gate.denied", message: "拒绝跨源登出请求" },
-          });
+          sendError(res, 403, "gate.denied", "拒绝跨源登出请求");
           return;
         }
         auth.revoke(req);
@@ -209,19 +205,13 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
       if (req.method === "POST" && url.pathname === "/api/auth/login") {
         try {
           if (!isSameOriginRequest(req)) {
-            sendJson(res, 403, {
-              ok: false,
-              error: { code: "gate.denied", message: "拒绝跨源登录请求" },
-            });
+            sendError(res, 403, "gate.denied", "拒绝跨源登录请求");
             return;
           }
           const ip = resolveClientIp(req);
           const now = Date.now();
           if (loginLimiter.isBlocked(ip, now)) {
-            sendJson(res, 429, {
-              ok: false,
-              error: { code: "gate.denied", message: "尝试次数过多，请稍后再试" },
-            });
+            sendError(res, 429, "gate.denied", "尝试次数过多，请稍后再试");
             return;
           }
           const parsed = await readJsonBody(req, 4096);
@@ -234,10 +224,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           const token = auth.verifyPasscode(raw);
           if (token === null) {
             loginLimiter.recordFailure(ip, now);
-            sendJson(res, 401, {
-              ok: false,
-              error: { code: "gate.denied", message: "口令不正确" },
-            });
+            sendError(res, 401, "gate.denied", "口令不正确");
             return;
           }
           loginLimiter.clear(ip);
@@ -248,20 +235,14 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           sendJson(res, 200, { ok: true }, cookie ? { "Set-Cookie": cookie } : undefined);
         } catch (err) {
           const serialized = serializeError(classify(err));
-          sendJson(res, 400, {
-            ok: false,
-            error: { code: serialized.code, message: serialized.message },
-          });
+          sendError(res, 400, serialized.code, serialized.message);
         }
         return;
       }
 
       if (req.method === "GET" && url.pathname.startsWith("/api/exports/")) {
-        if (!auth.isAuthorized(req, url)) {
-          sendJson(res, 401, {
-            ok: false,
-            error: { code: "gate.denied", message: "需要输入访问口令" },
-          });
+        if (!auth.isAuthorized(req)) {
+          sendError(res, 401, "gate.denied", "需要输入访问口令");
           return;
         }
         await serveExport(exportDir, url.pathname.slice("/api/exports/".length), res);
@@ -269,18 +250,12 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
       }
 
       if (req.method === "GET" && url.pathname === "/api/events") {
-        if (!auth.isAuthorized(req, url)) {
-          sendJson(res, 401, {
-            ok: false,
-            error: { code: "gate.denied", message: "需要输入访问口令" },
-          });
+        if (!auth.isAuthorized(req)) {
+          sendError(res, 401, "gate.denied", "需要输入访问口令");
           return;
         }
         if (sse.isFull()) {
-          sendJson(res, 503, {
-            ok: false,
-            error: { code: "gate.denied", message: "事件订阅连接数已达上限" },
-          });
+          sendError(res, 503, "gate.denied", "事件订阅连接数已达上限");
           return;
         }
         sse.add(req, res, runtime.startupNotice, auth.createRequestGuard(req));
@@ -290,17 +265,11 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
       if (req.method === "POST" && url.pathname.startsWith("/api/rpc/")) {
         try {
           if (!isSameOriginRequest(req)) {
-            sendJson(res, 403, {
-              ok: false,
-              error: { code: "gate.denied", message: "拒绝跨源 RPC 请求" },
-            });
+            sendError(res, 403, "gate.denied", "拒绝跨源 RPC 请求");
             return;
           }
-          if (!auth.isAuthorized(req, url)) {
-            sendJson(res, 401, {
-              ok: false,
-              error: { code: "gate.denied", message: "需要输入访问口令" },
-            });
+          if (!auth.isAuthorized(req)) {
+            sendError(res, 401, "gate.denied", "需要输入访问口令");
             return;
           }
           let channel: string;
@@ -325,10 +294,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
       }
 
       if (url.pathname.startsWith("/api/")) {
-        sendJson(res, 404, {
-          ok: false,
-          error: { code: "input.not_found", message: `未找到 API 路由：${url.pathname}` },
-        });
+        sendError(res, 404, "input.not_found", `未找到 API 路由：${url.pathname}`);
         return;
       }
 
@@ -342,10 +308,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     } catch (err) {
       if (!res.headersSent) {
         const serialized = serializeError(classify(err));
-        sendJson(res, 500, {
-          ok: false,
-          error: { code: serialized.code, message: serialized.message },
-        });
+        sendError(res, 500, serialized.code, serialized.message);
       } else if (!res.writableEnded) {
         res.end();
       }

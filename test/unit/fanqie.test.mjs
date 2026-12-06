@@ -21,7 +21,7 @@ const {
   extractMatchExcerpt,
   retrieveEarlyChapters,
 } = await importTs("packages/fanqie/src/context/index.ts");
-const { computeQueryTermIdf } = await importTs("packages/fanqie/src/context/retrieval.ts");
+const { retrieveEarlyChaptersWithIdf } = await importTs("packages/fanqie/src/context/retrieval.ts");
 const { normalizeVolumes, resolveChapterPlan } = await importTs(
   "packages/fanqie/src/domain/plan.ts",
 );
@@ -233,7 +233,7 @@ test("buildChapterContext natively assembles L5 retrieval and L6 reference block
   assert.ok(rendered.user.includes("旧城"));
   assert.ok(rendered.system.includes("参考机制，不复制"));
 
-  const idf = computeQueryTermIdf("寻找玄铁令牌", [
+  const { idfMap: idf } = retrieveEarlyChaptersWithIdf("寻找玄铁令牌", [
     { chapter: "c1", position: 1, summary: "寻找", body: "只是寻常物件" },
     { chapter: "c2", position: 2, summary: "玄铁令牌", body: "一枚玄铁令牌" },
   ]);

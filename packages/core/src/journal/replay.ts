@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { atomicWrite, retryFsOp } from "../fs/atomic.js";
+import { atomicWrite } from "../fs/atomic.js";
 import { sha256 } from "../fs/hash.js";
 import { isEnoent } from "../fs/read.js";
-import { resolveInsideAsync } from "../fs/sandbox.js";
+import { isPathInsideAnyRootAsync } from "../fs/sandbox.js";
 import type { LockService, ResourceKey } from "../lock/index.js";
 import { formatTag } from "../paths.js";
 import { arr, nullable, obj, record, str, type Parser } from "../schema/parse.js";
-import type { Intent } from "./intent.js";
+import { removeIntentWithRetry, type Intent } from "./intent.js";
 
 const IntentSchema: Parser<Intent> = obj(
   {
@@ -31,24 +31,6 @@ interface ReplayIntentsOptions {
   resource?: ResourceKey;
 }
 
-async function isPathInsideRoots(filePath: string, roots: readonly string[]): Promise<boolean> {
-  const resolved = path.resolve(filePath);
-  for (const root of roots) {
-    const base = path.resolve(root);
-    const rel = path.relative(base, resolved);
-    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-      continue;
-    }
-    try {
-      await resolveInsideAsync(base, rel);
-      return true;
-    } catch {
-      // continue checking remaining roots
-    }
-  }
-  return false;
-}
-
 async function quarantineConflict(
   journalDir: string,
   entryName: string,
@@ -57,10 +39,6 @@ async function quarantineConflict(
   const conflictDir = path.join(journalDir, "conflicts");
   await fs.mkdir(conflictDir, { recursive: true }).catch(() => undefined);
   await fs.rename(intentFile, path.join(conflictDir, entryName)).catch(() => undefined);
-}
-
-async function removeIntentWithRetry(filePath: string): Promise<void> {
-  await retryFsOp(() => fs.rm(filePath, { force: true }), { delaysMs: [25, 50, 100, 200] });
 }
 
 async function replayIntentsUnlocked(
@@ -99,7 +77,7 @@ async function replayIntentsUnlocked(
     let conflict = false;
     const pendingWrites: Array<{ path: string; after: string }> = [];
     for (const w of intent.writes) {
-      if (!(await isPathInsideRoots(w.path, allowedRoots))) {
+      if (!(await isPathInsideAnyRootAsync(w.path, allowedRoots))) {
         conflict = true;
         break;
       }

@@ -194,7 +194,7 @@ export function toutiaoReadTools(articleDir: string): ToolDefinition[] {
     readonly: true,
     async run(args: Infer<typeof TtSearchLedgerArgs>, ctx: ToolCtx) {
       const ledgerPath = path.join(toutiaoRoot, "ledger.csv");
-      const bridge = createRulesBridge({ signal: ctx.signal, lock: ctx.lock });
+      const bridge = createRulesBridge({ lock: ctx.lock });
       const [shown, styles] = await Promise.all([
         ledgerShowCommand({ ledgerPath, last: args.last ?? 15 }),
         bridge.styles(),
@@ -226,7 +226,7 @@ export function toutiaoReadTools(articleDir: string): ToolDefinition[] {
     roles: ALL_ROLES,
     readonly: true,
     async run(args: Infer<typeof TtQualityGateArgs>, ctx: ToolCtx) {
-      const bridge = createRulesBridge({ signal: ctx.signal, lock: ctx.lock });
+      const bridge = createRulesBridge({ lock: ctx.lock });
       if (args.scope === "card") {
         let cardData: Record<string, unknown> | undefined = args.card;
         if (!cardData) {

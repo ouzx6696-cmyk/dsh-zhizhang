@@ -42,7 +42,7 @@ function extractTokens(req: IncomingMessage): string[] {
 export interface WebAuth {
   readonly required: boolean;
   verifyPasscode(candidate: string): string | null;
-  isAuthorized(req: IncomingMessage, _url?: URL): boolean;
+  isAuthorized(req: IncomingMessage): boolean;
   /** 为长连接（如 SSE）预提取一次凭据并返回 O(1) 授权检查闭包，避免每帧重复解析 Cookie 头。 */
   createRequestGuard(req: IncomingMessage): () => boolean;
   revoke(req: IncomingMessage): void;
@@ -95,7 +95,7 @@ export function createWebAuth(passcode?: string): WebAuth {
       sessions.set(token, now + SESSION_TTL_MS);
       return token;
     },
-    isAuthorized(req: IncomingMessage, _url?: URL): boolean {
+    isAuthorized(req: IncomingMessage): boolean {
       if (!required) return true;
       return hasValidToken(extractTokens(req));
     },
