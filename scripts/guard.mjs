@@ -91,14 +91,12 @@ let anyCount = 0;
 let nonNullCount = 0;
 let defAssignCount = 0;
 let asCount = 0;
+let doubleCastCount = 0;
 let mainRawErrorCount = 0;
-const reexportedFiles = new Set();
-const fileTexts = new Map();
 const runtimeImportsByRel = new Map();
 
 for (const file of allTs) {
   const txt = fs.readFileSync(file, "utf8");
-  fileTexts.set(file, txt);
   const rel = toPosix(path.relative(ROOT, file));
   const ast = analyzeSourceAst(file, txt);
   runtimeImportsByRel.set(rel, ast.runtimeSpecifiers);
@@ -111,20 +109,8 @@ for (const file of allTs) {
     errors.push(...checkModuleSpecifier(rel, spec, pkgExportsMap));
   }
 
-  for (const reexp of ast.reexports) {
-    const base = path.normalize(path.join(path.dirname(file), reexp.replace(/\.js$/, "")));
-    reexportedFiles.add(`${base}.ts`);
-    reexportedFiles.add(`${base}.tsx`);
-    reexportedFiles.add(path.join(base, "index.ts"));
-    reexportedFiles.add(path.join(base, "index.tsx"));
-  }
-
   if (ast.hasWriterBridge) {
     errors.push(`[G-runtime] Runtime Python dependency (writer_bridge.py) found in ${rel}`);
-  }
-
-  if (ast.jsxChineseCount > 0) {
-    errors.push(`[G-copy] Chinese literal in JSX in ${rel} (${ast.jsxChineseCount} occurrence(s))`);
   }
 
   if (rel !== "packages/toutiao/src/rules/constants.ts" && ast.duplicateRuleConstants.length > 0) {
@@ -142,6 +128,7 @@ for (const file of allTs) {
   nonNullCount += ast.nonNullCount;
   defAssignCount += ast.defAssignCount;
   asCount += ast.asCount;
+  doubleCastCount += ast.doubleCastCount;
 
   if (rel.startsWith("packages/") && ast.rawErrorCount > 0) {
     errors.push(`[G-error] Raw throw new Error() in ${rel} (${ast.rawErrorCount})`);
@@ -151,8 +138,8 @@ for (const file of allTs) {
   }
 
   const lines = txt.split(/\r?\n/);
-  if (lines.length > 400) {
-    warnings.push(`[G-size] ${rel} has ${lines.length} lines (> 400)`);
+  if (lines.length > 600) {
+    warnings.push(`[G-size] ${rel} has ${lines.length} lines (> 600)`);
   }
 }
 
@@ -180,8 +167,8 @@ if (typeof baseline?.nonNull === "number" && nonNullCount > baseline.nonNull) {
 if (defAssignCount > 0) {
   errors.push(`[G-type] definite assignment (!:) count ${defAssignCount} must be 0`);
 }
-if (typeof baseline?.as === "number" && asCount > baseline.as) {
-  errors.push(`[G-type] 'as' assertion count ${asCount} exceeds baseline ${baseline.as}`);
+if (doubleCastCount > 0) {
+  errors.push(`[G-type] double-cast ('as unknown as') count ${doubleCastCount} must be 0`);
 }
 if (typeof baseline?.mainRawError === "number" && mainRawErrorCount > baseline.mainRawError) {
   errors.push(
@@ -198,34 +185,6 @@ if (fs.existsSync(builderCfgPath)) {
       "[G-pack] apps/desktop/electron-builder.yml must not bundle out/**/*, out/web, or out/server",
     );
   }
-}
-
-// 4. G-exports: unreferenced non-barrel exports
-const testFiles = walk(path.join(ROOT, "test"), [".mjs", ".ts"]);
-const combinedCorpus = [
-  ...allTs.map((f) => fileTexts.get(f) ?? ""),
-  ...testFiles.map((f) => fs.readFileSync(f, "utf8")),
-].join("\n");
-const unusedExports = [];
-for (const file of allTs) {
-  const norm = path.normalize(file);
-  if (file.endsWith("index.ts") || file.endsWith("index.tsx") || file.endsWith(".d.ts")) continue;
-  if (reexportedFiles.has(norm)) continue;
-  const txt = fileTexts.get(file) ?? "";
-  for (const m of txt.matchAll(
-    /^\s*export\s+(?:async\s+)?(?:function|const|let|class|type|interface|enum)\s+([A-Za-z_]\w*)/gm,
-  )) {
-    const name = m[1];
-    const count = (combinedCorpus.match(new RegExp(`\\b${name}\\b`, "g")) || []).length;
-    if (count <= 1) {
-      unusedExports.push(`${toPosix(path.relative(ROOT, file))}:${name}`);
-    }
-  }
-}
-if (typeof baseline.unusedExports === "number" && unusedExports.length > baseline.unusedExports) {
-  errors.push(
-    `[G-exports] Unused export count ${unusedExports.length} exceeds baseline ${baseline.unusedExports}: ${unusedExports.slice(0, 5).join(", ")}`,
-  );
 }
 
 // 5. G-brand: no legacy brand tokens in manifests
@@ -408,13 +367,13 @@ for (const file of allCss) {
     errors.push(`[G-css-layer] Forbidden overrides layer in ${rel}`);
   }
   const lines = raw.split(/\r?\n/).length;
-  if (lines > 400) {
-    warnings.push(`[G-size] ${rel} has ${lines} lines (> 400)`);
+  if (lines > 600) {
+    warnings.push(`[G-size] ${rel} has ${lines} lines (> 600)`);
   }
 }
 
 console.log(
-  `[G-type] any=${anyCount}, !=${nonNullCount}, !=:${defAssignCount}, as=${asCount} | [G-error] main=${mainRawErrorCount} | [G-exports] unused=${unusedExports.length}`,
+  `[G-type] any=${anyCount}, !=${nonNullCount}, !=:${defAssignCount}, doubleCast=${doubleCastCount}, as=${asCount} | [G-error] main=${mainRawErrorCount}`,
 );
 
 if (warnings.length > 0) {

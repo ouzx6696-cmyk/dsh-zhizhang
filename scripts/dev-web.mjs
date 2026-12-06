@@ -1,36 +1,17 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { build as esbuild } from "esbuild";
+import { pathToFileURL } from "node:url";
+import {
+  buildDocxWorker,
+  buildServerBundle,
+  loadVite,
+  repoRoot,
+  runTscBuild,
+} from "./build-shared.mjs";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const desktopNodeModules = path.join(repoRoot, "apps/desktop/node_modules");
-
-async function loadVite() {
-  const localVite = path.join(desktopNodeModules, "vite/dist/node/index.js");
-  if (existsSync(localVite)) return import(pathToFileURL(localVite).href);
-  return import("vite");
-}
-
-if (!existsSync(path.join(repoRoot, "packages/core/dist/index.js"))) {
-  execFileSync(process.execPath, [path.join(repoRoot, "node_modules/typescript/bin/tsc"), "-b"], {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
-}
+runTscBuild();
 
 const serverBundle = path.join(repoRoot, "apps/desktop/out/server/web-server.mjs");
-await esbuild({
-  entryPoints: [path.join(repoRoot, "apps/desktop/src/server/web-server.ts")],
-  outfile: serverBundle,
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  target: "node22",
-  nodePaths: [desktopNodeModules],
-  external: ["electron", "electron-updater", "@earendil-works/*", "docx", "undici", "vite"],
-});
+await Promise.all([buildServerBundle(serverBundle), buildDocxWorker()]);
 
 const { createServer: createViteServer } = await loadVite();
 const vite = await createViteServer({

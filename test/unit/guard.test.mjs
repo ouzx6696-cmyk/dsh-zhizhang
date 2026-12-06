@@ -19,9 +19,10 @@ test("AST 守卫：拦截所有 any / 非空断言 / 明确赋值 / 非常量断
     ["const v = a.b!.c();", { nonNullCount: 1 }],
     ["class C { prop!: string; }", { defAssignCount: 1 }],
     ["let x!: number;", { defAssignCount: 1 }],
-    ["const a = x as string;", { asCount: 1 }],
-    ["const b = <string>x;", { asCount: 1 }],
-    ["const c = { k: 1 } as const;", { asCount: 0 }],
+    ["const a = x as string;", { asCount: 1, doubleCastCount: 0 }],
+    ["const b = <string>x;", { asCount: 1, doubleCastCount: 0 }],
+    ["const d = x as unknown as string;", { asCount: 2, doubleCastCount: 1 }],
+    ["const c = { k: 1 } as const;", { asCount: 0, doubleCastCount: 0 }],
     [
       "// type X = any; foo![0]; x as string; throw new Error('ok')",
       { anyCount: 0, nonNullCount: 0, asCount: 0, rawErrorCount: 0 },
@@ -36,7 +37,7 @@ test("AST 守卫：拦截所有 any / 非空断言 / 明确赋值 / 非常量断
   }
 });
 
-test("AST 守卫：拦截多行/空白/括号包裹的 throw new Error 与 JSX 全场景硬编码中文", () => {
+test("AST 守卫：拦截多行/空白/括号包裹的 throw new Error 与业务规则常量重复定义", () => {
   const errRes = analyzeSourceAst(
     "packages/core/src/sample.ts",
     `
@@ -55,36 +56,16 @@ test("AST 守卫：拦截多行/空白/括号包裹的 throw new Error 与 JSX �
   );
   assert.equal(errRes.rawErrorCount, 3);
 
-  const jsxRes = analyzeSourceAst(
-    "apps/desktop/src/renderer/Sample.tsx",
+  const dupRes = analyzeSourceAst(
+    "apps/desktop/src/renderer/Dup.tsx",
     `
-    // 注释中的中文不报错
-    export function Sample() {
-      const hidden = "藏在变量里的中文";
-      return (
-        <div title="属性中文" aria-label={"表达式属性中文"}>
-          直接中文
-          <span>{"花括号中文"}</span>
-          <span>{\`模板中文\`}</span>
-          {hidden}
-        </div>
-      );
-    }
+    const PASS_SCORE = 84;
+    const ARTICLE_STATUSES = ["draft"];
+    export const label = "中文文案允许就近写在 JSX";
     `,
   );
-  assert.equal(jsxRes.jsxChineseCount, 6);
-
-  const cleanTsx = analyzeSourceAst(
-    "apps/desktop/src/renderer/Clean.tsx",
-    `
-    // 中文注释完全合法
-    import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-    export function Clean() {
-      return <div title={C.fanqie.chapters}>{C.fanqie.newChapter}</div>;
-    }
-    `,
-  );
-  assert.equal(cleanTsx.jsxChineseCount, 0);
+  assert.deepEqual(dupRes.duplicateRuleConstants, ["PASS_SCORE"]);
+  assert.deepEqual(dupRes.duplicateStatusConstants, ["ARTICLE_STATUSES"]);
 });
 
 test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、import() 与 import type 绕过", () => {

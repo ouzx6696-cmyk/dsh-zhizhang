@@ -59,7 +59,7 @@ export function createPinnedPublicFetch(
             rawBody instanceof URLSearchParams
           ? rawBody
           : new Uint8Array(await new Response(rawBody).arrayBuffer());
-    return undiciFetch(rawUrl, {
+    const res = await undiciFetch(rawUrl, {
       method: init?.method,
       headers,
       redirect: "error",
@@ -67,9 +67,38 @@ export function createPinnedPublicFetch(
       ...(init?.signal ? { signal: init.signal } : {}),
       ...(body !== undefined ? { body } : {}),
     });
+    const noBody = res.status === 204 || res.status === 205 || res.status === 304;
+    const sourceBody = !noBody ? res.body : null;
+    const reader = sourceBody ? sourceBody.getReader() : null;
+    const stream = reader
+      ? new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const { done, value } = await reader.read();
+              if (done) {
+                reader.releaseLock();
+                controller.close();
+              } else {
+                controller.enqueue(value);
+              }
+            } catch (err) {
+              reader.releaseLock();
+              controller.error(err);
+            }
+          },
+          cancel(reason) {
+            return reader.cancel(reason).finally(() => reader.releaseLock());
+          },
+        })
+      : null;
+    return new Response(stream, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: [...res.headers.entries()],
+    });
   };
   return {
-    fetch: pinnedFetch as unknown as typeof globalThis.fetch,
+    fetch: pinnedFetch,
     close: () => {
       void agent.close();
     },

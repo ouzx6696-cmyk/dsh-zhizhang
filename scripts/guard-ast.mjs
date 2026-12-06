@@ -1,7 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
 
-const CJK_RE = /[\u4e00-\u9fff]/;
 const RULE_CONST_RE = /^(?:PASS_SCORE|passScore|TITLE_MAX|titleMax)$/;
 const STATUS_CONST_RE = /^(?:ARTICLE_STATUSES|FIXED_DELIVERY_ENDING)$/;
 
@@ -49,8 +48,8 @@ export function analyzeSourceAst(filePath, src) {
   let nonNullCount = 0;
   let defAssignCount = 0;
   let asCount = 0;
+  let doubleCastCount = 0;
   let rawErrorCount = 0;
-  let jsxChineseCount = 0;
   let hasWriterBridge = false;
 
   function isTypeOnlyImportClause(clause) {
@@ -127,7 +126,13 @@ export function analyzeSourceAst(filePath, src) {
         ts.isTypeReferenceNode(node.type) &&
         ts.isIdentifier(node.type.typeName) &&
         node.type.typeName.text === "const";
-      if (!isConst) asCount += 1;
+      if (!isConst) {
+        asCount += 1;
+        const inner = unwrapParens(node.expression);
+        if (ts.isAsExpression(inner) && inner.type.kind === ts.SyntaxKind.UnknownKeyword) {
+          doubleCastCount += 1;
+        }
+      }
     } else if (ts.isTypeAssertionExpression(node)) {
       asCount += 1;
     }
@@ -164,17 +169,6 @@ export function analyzeSourceAst(filePath, src) {
       }
     }
 
-    // 6. [G-copy] TSX 内全面禁止硬编码中文（含 JsxText、JsxAttribute、JsxExpression 与组件内字符串字面量）
-    if (isTsx) {
-      if (ts.isJsxText(node)) {
-        if (CJK_RE.test(node.text)) jsxChineseCount += 1;
-        return;
-      }
-      if (isStringishLiteral(node) && CJK_RE.test(node.text)) {
-        jsxChineseCount += 1;
-      }
-    }
-
     ts.forEachChild(node, visit);
   }
 
@@ -190,8 +184,8 @@ export function analyzeSourceAst(filePath, src) {
     nonNullCount,
     defAssignCount,
     asCount,
+    doubleCastCount,
     rawErrorCount,
-    jsxChineseCount,
     hasWriterBridge,
   };
 }

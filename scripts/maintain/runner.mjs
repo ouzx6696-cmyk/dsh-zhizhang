@@ -1,7 +1,7 @@
 /**
  * 维护层执行引擎：统一调度 doctor / changed / invariants / watch / logs。
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,23 +24,29 @@ const npmCmd = () => (IS_WIN ? "npm.cmd" : "npm");
 const npxCmd = () => (IS_WIN ? "npx.cmd" : "npx");
 
 function runCmd(cmd, args, cwd, extraEnv) {
-  const t0 = Date.now();
-  const useShell = IS_WIN && cmd !== process.execPath;
-  const res = spawnSync(cmd, args, {
-    cwd,
-    encoding: "utf8",
-    shell: useShell,
-    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
-    maxBuffer: 16 * 1024 * 1024,
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const useShell = IS_WIN && cmd !== process.execPath;
+    const child = spawn(cmd, args, {
+      cwd,
+      shell: useShell,
+      env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    const append = (chunk) => {
+      if (out.length < 16 * 1024 * 1024) out += chunk.toString("utf8");
+    };
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    child.on("error", (err) => {
+      resolve({ ok: false, status: 1, durationMs: Date.now() - t0, output: String(err) });
+    });
+    child.on("close", (code) => {
+      const status = code ?? 1;
+      resolve({ ok: status === 0, status, durationMs: Date.now() - t0, output: out });
+    });
   });
-  const durationMs = Date.now() - t0;
-  const output = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
-  return {
-    ok: res.status === 0,
-    status: res.status ?? 1,
-    durationMs,
-    output,
-  };
 }
 
 function finalizeStage(name, res, parse, fallbackCode) {
@@ -76,11 +82,24 @@ function finalizeReport(rootDir, mode, stages, rawFindings) {
   return ok ? 0 : 1;
 }
 
-export function runDoctor(rootDir, opts = {}) {
+export async function runDoctor(rootDir, opts = {}) {
   const stages = [];
   const findings = [];
-  const steps = [
-    ["tsc", npxCmd(), ["tsc", "-b"], (t) => parseTscOutput(t, rootDir), "TSC_FAIL"],
+  const runStep = async ([name, cmd, args, parser, fallback]) =>
+    finalizeStage(name, await runCmd(cmd, args, rootDir), parser, fallback);
+
+  // tsc 先行，随后无依赖的静态检查并行执行
+  const tscRes = await runStep([
+    "tsc",
+    npxCmd(),
+    ["tsc", "-b"],
+    (t) => parseTscOutput(t, rootDir),
+    "TSC_FAIL",
+  ]);
+  stages.push(tscRes.stage);
+  findings.push(...tscRes.findings);
+
+  const parallelSteps = [
     [
       "eslint",
       npxCmd(),
@@ -97,21 +116,28 @@ export function runDoctor(rootDir, opts = {}) {
     ],
     ["guard", process.execPath, ["scripts/guard.mjs"], parseGuardOutput, "GUARD_FAIL"],
     ["assets", process.execPath, ["scripts/assets.mjs", "check"], () => [], "ASSETS_FAIL"],
-    ["test", process.execPath, ["scripts/run-tests.mjs"], parseNodeTestOutput, "TEST_FAIL"],
   ];
-
-  for (const [name, cmd, args, parser, fallback] of steps) {
-    const r = finalizeStage(name, runCmd(cmd, args, rootDir), parser, fallback);
+  for (const r of await Promise.all(parallelSteps.map(runStep))) {
     stages.push(r.stage);
     findings.push(...r.findings);
   }
+
+  const testRes = await runStep([
+    "test",
+    process.execPath,
+    ["scripts/run-tests.mjs"],
+    parseNodeTestOutput,
+    "TEST_FAIL",
+  ]);
+  stages.push(testRes.stage);
+  findings.push(...testRes.findings);
 
   if (opts.build) {
     for (const [label, script] of [
       ["build-web", "build"],
       ["build-desktop", "desktop:build"],
     ]) {
-      const res = runCmd(npmCmd(), ["run", script], rootDir);
+      const res = await runCmd(npmCmd(), ["run", script], rootDir);
       const warnFindings = checkBuildWarnings(res.output, label);
       stages.push({
         name: label,
@@ -142,7 +168,7 @@ export function runDoctor(rootDir, opts = {}) {
     ]) {
       const r = finalizeStage(
         name,
-        runCmd(npmCmd(), ["run", script], rootDir),
+        await runCmd(npmCmd(), ["run", script], rootDir),
         parsePlaywrightOutput,
         "E2E_FAIL",
       );
@@ -154,12 +180,12 @@ export function runDoctor(rootDir, opts = {}) {
   return finalizeReport(rootDir, "doctor", stages, findings);
 }
 
-function runTargetedTests(rootDir, testFiles) {
+async function runTargetedTests(rootDir, testFiles) {
   const cacheParent = path.join(rootDir, ".cache", "zhizhang-test");
   fs.mkdirSync(cacheParent, { recursive: true });
   const cacheDir = fs.mkdtempSync(path.join(cacheParent, "chg-"));
   try {
-    return runCmd(process.execPath, ["--test", ...testFiles], rootDir, {
+    return await runCmd(process.execPath, ["--test", ...testFiles], rootDir, {
       ZHIZHANG_TEST_CACHE: cacheDir,
     });
   } finally {
@@ -167,7 +193,7 @@ function runTargetedTests(rootDir, testFiles) {
   }
 }
 
-export function runChanged(rootDir, opts = {}) {
+export async function runChanged(rootDir, opts = {}) {
   const changed = opts.files ?? readChangedFiles(rootDir, opts.baseRef);
   if (changed.length === 0) {
     console.log("[maintain:changed] 无待检文件改动。");
@@ -183,59 +209,49 @@ export function runChanged(rootDir, opts = {}) {
   const findings = [];
   const tsc = finalizeStage(
     "tsc",
-    runCmd(npxCmd(), ["tsc", "-b"], rootDir),
+    await runCmd(npxCmd(), ["tsc", "-b"], rootDir),
     (t) => parseTscOutput(t, rootDir),
     "TSC_FAIL",
   );
   stages.push(tsc.stage);
   findings.push(...tsc.findings);
 
+  const parallelJobs = [];
   if (scope.lintFiles.length > 0) {
-    const lint = finalizeStage(
-      "eslint",
-      runCmd(npxCmd(), ["eslint", "--max-warnings=0", ...scope.lintFiles], rootDir),
-      (t) => parseEslintOutput(t, rootDir),
-      "ESLINT_FAIL",
+    parallelJobs.push(
+      runCmd(npxCmd(), ["eslint", "--max-warnings=0", ...scope.lintFiles], rootDir).then((res) =>
+        finalizeStage("eslint", res, (t) => parseEslintOutput(t, rootDir), "ESLINT_FAIL"),
+      ),
     );
-    stages.push(lint.stage);
-    findings.push(...lint.findings);
   }
-
   if (scope.prettierFiles.length > 0) {
-    const fmt = finalizeStage(
-      "prettier",
-      runCmd(npxCmd(), ["prettier", "--check", ...scope.prettierFiles], rootDir),
-      (t) => parsePrettierOutput(t, rootDir),
-      "PRETTIER_FAIL",
+    parallelJobs.push(
+      runCmd(npxCmd(), ["prettier", "--check", ...scope.prettierFiles], rootDir).then((res) =>
+        finalizeStage("prettier", res, (t) => parsePrettierOutput(t, rootDir), "PRETTIER_FAIL"),
+      ),
     );
-    stages.push(fmt.stage);
-    findings.push(...fmt.findings);
   }
-
-  const guard = finalizeStage(
-    "guard",
-    runCmd(process.execPath, ["scripts/guard.mjs"], rootDir),
-    parseGuardOutput,
-    "GUARD_FAIL",
+  parallelJobs.push(
+    runCmd(process.execPath, ["scripts/guard.mjs"], rootDir).then((res) =>
+      finalizeStage("guard", res, parseGuardOutput, "GUARD_FAIL"),
+    ),
   );
-  stages.push(guard.stage);
-  findings.push(...guard.findings);
-
   if (scope.needAssets) {
-    const assets = finalizeStage(
-      "assets",
-      runCmd(process.execPath, ["scripts/assets.mjs", "check"], rootDir),
-      () => [],
-      "ASSETS_FAIL",
+    parallelJobs.push(
+      runCmd(process.execPath, ["scripts/assets.mjs", "check"], rootDir).then((res) =>
+        finalizeStage("assets", res, () => [], "ASSETS_FAIL"),
+      ),
     );
-    stages.push(assets.stage);
-    findings.push(...assets.findings);
+  }
+  for (const r of await Promise.all(parallelJobs)) {
+    stages.push(r.stage);
+    findings.push(...r.findings);
   }
 
   if (scope.tests.length > 0) {
     const t = finalizeStage(
       "test",
-      runTargetedTests(rootDir, scope.tests),
+      await runTargetedTests(rootDir, scope.tests),
       parseNodeTestOutput,
       "TEST_FAIL",
     );
@@ -323,7 +339,7 @@ export function runWatch(rootDir) {
   let running = false;
   let queued = false;
 
-  const flush = () => {
+  const flush = async () => {
     timer = null;
     if (running) {
       queued = true;
@@ -334,12 +350,12 @@ export function runWatch(rootDir) {
     if (files.length === 0) return;
     running = true;
     try {
-      runChanged(rootDir, { files });
+      await runChanged(rootDir, { files });
     } finally {
       running = false;
       if (queued || pending.size > 0) {
         queued = false;
-        timer = setTimeout(flush, 300);
+        timer = setTimeout(() => void flush(), 300);
       }
     }
   };
@@ -351,7 +367,7 @@ export function runWatch(rootDir) {
       if (/\/(?:node_modules|dist|out|\.cache)\/|\.tsbuildinfo$/.test(norm)) return;
       pending.add(norm);
       if (timer) clearTimeout(timer);
-      timer = setTimeout(flush, 500);
+      timer = setTimeout(() => void flush(), 500);
     }),
   );
 

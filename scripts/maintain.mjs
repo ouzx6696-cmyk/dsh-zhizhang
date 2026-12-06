@@ -25,9 +25,9 @@ const rootDir = process.cwd();
 let code = 0;
 
 if (sub === "doctor") {
-  code = runDoctor(rootDir, { build: hasFlag("--build"), e2e: hasFlag("--e2e") });
+  code = await runDoctor(rootDir, { build: hasFlag("--build"), e2e: hasFlag("--e2e") });
 } else if (sub === "changed") {
-  code = runChanged(rootDir, { baseRef: flagValue("--base") });
+  code = await runChanged(rootDir, { baseRef: flagValue("--base") });
 } else if (sub === "invariants") {
   code = runInvariantsCmd(rootDir);
 } else if (sub === "logs") {

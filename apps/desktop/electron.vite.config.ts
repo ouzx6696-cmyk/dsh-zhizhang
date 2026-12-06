@@ -1,6 +1,7 @@
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import { APP_VERSION as VERSION } from "../../packages/core/src/version";
 import { CONTENT_SECURITY_POLICY } from "./src/main/csp";
+import { desktopWoff2Plugin } from "./vite-plugins";
 import path from "node:path";
 export default defineConfig({
   main: {
@@ -36,15 +37,7 @@ export default defineConfig({
   },
   renderer: {
     plugins: [
-      {
-        name: "desktop-woff2",
-        enforce: "pre",
-        transform(code: string, id: string) {
-          // Electron supports WOFF2; legacy WOFF copies only inflate the installer.
-          if (id.includes("/@fontsource/") && id.endsWith(".css"))
-            return code.replace(/,\s*url\([^)]*\.woff\)\s*format\(['"]woff['"]\)/g, "");
-        },
-      },
+      desktopWoff2Plugin(),
       {
         // 生产窗口走 file://，响应头不生效，策略只能写进页面；开发服务器不注入（见 csp.ts）。
         name: "desktop-csp",

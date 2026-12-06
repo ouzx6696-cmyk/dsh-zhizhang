@@ -6,9 +6,8 @@
 import { existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import { pathToFileURL } from "node:url";
+import { buildMcpBundle, repoRoot as REPO_ROOT } from "./build-shared.mjs";
 const argv = process.argv.slice(2);
 
 function readFlag(name) {
@@ -63,18 +62,9 @@ let entryHref;
 if (existsSync(bundledDist) && statSync(bundledDist).mtimeMs >= srcLatestMtime) {
   entryHref = pathToFileURL(bundledDist).href;
 } else {
-  const { build } = await import("esbuild");
   const cacheFile = path.join(os.tmpdir(), "zhizhang-mcp-cache", "fanqie-mcp.mjs");
   const tmpFile = `${cacheFile}.${process.pid}.tmp.mjs`;
-  await build({
-    entryPoints: [path.join(REPO_ROOT, "packages/fanqie/src/mcp/index.ts")],
-    outfile: tmpFile,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "node22",
-    logLevel: "silent",
-  });
+  await buildMcpBundle(tmpFile, { logLevel: "silent" });
   try {
     renameSync(tmpFile, cacheFile);
     entryHref = pathToFileURL(cacheFile).href;
