@@ -211,6 +211,30 @@ for (const file of brandFiles) {
   }
 }
 
+// 5b. G-version: root package.json, workspace packages, and core APP_VERSION must stay identical
+const rootVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+const versionManifests = [
+  "apps/desktop/package.json",
+  "packages/core/package.json",
+  "packages/fanqie/package.json",
+  "packages/toutiao/package.json",
+  "packages/ui/package.json",
+  "packages/workbench/package.json",
+];
+for (const rel of versionManifests) {
+  const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")).version;
+  if (pkgVer !== rootVersion) {
+    errors.push(`[G-version] ${rel} version (${pkgVer}) !== root package.json (${rootVersion})`);
+  }
+}
+const coreVerText = fs.readFileSync(path.join(ROOT, "packages/core/src/version.ts"), "utf8");
+const coreVerMatch = /APP_VERSION\s*=\s*"([^"]+)"/.exec(coreVerText);
+if (!coreVerMatch || coreVerMatch[1] !== rootVersion) {
+  errors.push(
+    `[G-version] packages/core/src/version.ts APP_VERSION (${coreVerMatch?.[1] ?? "missing"}) !== root package.json (${rootVersion})`,
+  );
+}
+
 // 6. G-docs: root markdown docs + docs/ directory limited to 6 core docs
 const rootDocs = fs
   .readdirSync(ROOT, { withFileTypes: true })

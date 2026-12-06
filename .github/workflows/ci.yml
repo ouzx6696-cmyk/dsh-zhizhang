@@ -142,6 +142,7 @@ jobs:
         shell: bash
         run: node node_modules/electron/install.js
       - run: npm run desktop:build
+      - run: npm run maintain -- invariants
       - run: npx electron-builder --win nsis zip --x64 --publish never
         working-directory: apps/desktop
         env:

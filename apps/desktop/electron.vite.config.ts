@@ -1,5 +1,4 @@
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
-import { APP_VERSION as VERSION } from "../../packages/core/src/version";
 import { CONTENT_SECURITY_POLICY } from "./src/main/csp";
 import { desktopWoff2Plugin } from "./vite-plugins";
 import path from "node:path";
@@ -52,7 +51,6 @@ export default defineConfig({
       },
     ],
     root: ".",
-    define: { __WB_VERSION__: JSON.stringify(VERSION) },
     build: {
       // electron-vite 默认不压缩渲染层；渲染包随安装包分发且每次启动都要解析，压缩后体积减半。
       minify: "esbuild",

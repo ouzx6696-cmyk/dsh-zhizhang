@@ -12,11 +12,10 @@ if (process.platform !== "win32")
   throw new Error("发行验证请在 Windows 执行，不能以 Linux 构建代替原生交付。");
 npm(["run", "check"]);
 npm(["run", "assets", "--", "check"]);
-npm(["run", "build"]);
-npm(["run", "maintain", "--", "invariants"]);
 npm(["test"]);
 npm(["run", "test:e2e:web"]);
 npm(["run", "test:e2e"]);
+npm(["run", "maintain", "--", "invariants"]);
 execFileSync(
   "npx",
   ["--no-install", "electron-builder", "--win", "nsis", "zip", "--x64", "--publish", "never"],

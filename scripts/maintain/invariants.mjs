@@ -30,7 +30,7 @@ export function checkCssLayerSource(rootDir) {
         code: "CSS_FORBIDDEN_OVERRIDES",
         file: indexRel,
         line: 1,
-        message: "纸感极简 4.0 禁止回归 overrides 覆盖层；样式应回填进原语或对应层",
+        message: "浮岛工坊 5.0 禁止回归 overrides 覆盖层；样式应回填进原语或对应层",
       });
     }
     if (!/@import\s+["']@zhizhang\/ui\/components\.css["']\s+layer\(primitives\)\s*;/.test(css)) {

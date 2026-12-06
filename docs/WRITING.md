@@ -33,7 +33,7 @@
   - `/write` (`write-chapter`)：单轨起稿、半章锁定续写、黄金三章多路线扇出（支持风格包叠加；附 **6 份流派冷启动样稿** `references/samples-{urban,system,fast,steady,slow,firstperson}.md`，硬约束仅当 `voiceSamplesCount < 2` 时按需校准语感，本书满 2 段原生样段后严禁读取外部范例）
   - `/review` (`review-chapter`)：按四档节奏融合机械软线索、三源出戏诊所与按幕验收四问执行红笔审读
   - `/revise` (`revise-chapter`)：骨相精修、去 AI 腔、**Ⅰ–Ⅳ 级手术面**精准控创面，以及 **Retcon 中途改设四步清查**（`trace` → 锁 `publishedThrough` 红线 → 顺向修补 → `audit_refs` 清零）
-  - `/plan-book` (`plan-book`)：概念立项、35 题材读者契约对齐、按体量（`short`/`medium`/`long`）规划卷幕承重墙与前序章纲
+  - `/plan-book` (`plan-book`)：概念立项、作品简介（`plan/premise.md`，同步呈现于左栏书架与项目总览）、35 题材读者契约对齐、按体量（`short`/`medium`/`long`）规划卷幕承重墙与前序章纲
   - `/plan-outline` (`plan-outline`)：选定卷/幕滚动生成带 `rhythmIntent` 呼吸意图的轻量细纲与冲突钩子
   - `/ledger` (`extract-ledger`)：抽提实体、四层知情边界、伏笔、单一动态热态账与幕/卷阶段记忆（`rollups`），并执行热态 60 行**三向沉降**
   - `/health` (`book-health`)：跨章机械质检、接缝直连、面板数值单调性、溢出引用审计、2 万/8 万/10 万/15 万字平台验证前全检（`2026-11-29` 基线：分级签约、推荐评估取消保底 3 次/1 次上限）与 30/80/150 章实读优先回检
@@ -73,7 +73,7 @@
 
 ## 5. 质量底线真源指针
 
-规则常量与状态流转由 TypeScript 真源与 [guard.mjs](../scripts/guard.mjs)（`[G-rules]`）及契约测试强制，修改后运行 `npm run check && npm test` 校验：
+规则常量与状态流转由 TypeScript 真源与 [guard.mjs](../scripts/guard.mjs)（`[G-rules]`）及契约测试强制，修改后依次运行 `npm run maintain:changed`（或全量 `npm run check` 与 `npm test`）校验：
 
 | 规则域 | 真源位置 |
 | --- | --- |

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已创建的发行草稿标签，例如 v4.3.0
+        description: 已创建的发行草稿标签，例如 v5.1.0
         required: true
         type: string
 # No workflow-level grant: verify runs npm install scripts and must never hold a write token.

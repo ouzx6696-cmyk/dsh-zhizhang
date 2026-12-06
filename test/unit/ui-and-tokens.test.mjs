@@ -5,6 +5,7 @@ import { importTs } from "../support/ts-loader.mjs";
 
 const { WINDOW_BACKGROUND } = await importTs("packages/ui/src/tokens/tokens.ts");
 const { DESKTOP_COPY, ERROR_COPY } = await importTs("packages/ui/src/copy/index.ts");
+const { compactPremise } = await importTs("apps/desktop/src/main/services/targets.ts");
 
 function parseHex(value) {
   const n = Number.parseInt(value.slice(1), 16);
@@ -45,7 +46,7 @@ test("main-process window background matches palette tokens and highlight is dec
   assert.equal(semantic.includes("--zz-highlight: var(--zz-raw-highlight-night)"), true);
 
   for (const theme of ["day", "night"]) {
-    for (const surface of ["bg", "paper", "s1", "s2"]) {
+    for (const surface of ["bg", "paper", "surface", "desk", "rail-dock", "s1", "s2"]) {
       const surfaceHex = raw(`${theme}-${surface}`);
       assert.ok(surfaceHex, `missing --zz-raw-${theme}-${surface}`);
       const surfaceRgb = parseHex(surfaceHex);
@@ -95,4 +96,27 @@ test("UI copy removes deprecated Token Budget entries while keeping contextToken
   assert.equal("inputBudget" in DESKTOP_COPY.engine, false);
   assert.equal("runBudget" in DESKTOP_COPY.engine, false);
   assert.equal("moneyCap" in DESKTOP_COPY.engine, false);
+});
+
+test("Brand primitive renders geometric SVG BrandMark with proper img/decorative ARIA semantics", () => {
+  const display = fs.readFileSync("packages/ui/src/primitives/display.tsx", "utf8");
+  assert.equal(display.includes('className="zz-brand__svg"'), true);
+  assert.equal(display.includes('role={label ? "img" : undefined}'), true);
+  assert.equal(display.includes("aria-hidden={label ? undefined : true}"), true);
+});
+
+test("compactPremise strips frontmatter, markdown syntax, heading labels, and truncates safely by code points", () => {
+  assert.equal(compactPremise(undefined), undefined);
+  assert.equal(compactPremise("   \n---\n"), undefined);
+  assert.equal(
+    compactPremise(
+      "---\ntitle: 测试\n---\n# 作品简介\n\n> **青崖镇**药铺掌柜[沈砚](http://example.com)守着一口古井。\n- 悬疑志怪",
+    ),
+    "青崖镇药铺掌柜沈砚守着一口古井。 悬疑志怪",
+  );
+  const longEmoji = "🏮".repeat(130);
+  const truncated = compactPremise(longEmoji);
+  assert.ok(truncated);
+  assert.equal(Array.from(truncated).length, 120);
+  assert.equal(truncated.endsWith("…"), true);
 });
