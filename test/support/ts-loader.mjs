@@ -47,20 +47,6 @@ function compile(source) {
   if (source.endsWith(".json")) return source;
   if (compiled.has(source)) return compiled.get(source);
   const raw = fs.readFileSync(source, "utf8");
-  const digest = createHash("sha256").update(`${source}\0${raw}`).digest("hex").slice(0, 12);
-  const relSlug = path
-    .relative(ROOT, source)
-    .replace(/[^\w.-]+/g, "_")
-    .replace(/\.ts$/, "");
-  const output = path.join(CACHE, "ts", `${relSlug}-${digest}.mjs`);
-  compiled.set(source, output);
-  if (fs.existsSync(output)) {
-    const deps = [...raw.matchAll(/from\s+["']([^"']+)["']/g)];
-    for (const m of deps) {
-      if (!m[1].startsWith("node:")) compile(resolveSource(m[1], source));
-    }
-    return output;
-  }
   const { code } = transformSync(raw, {
     loader: "ts",
     format: "esm",
@@ -73,6 +59,13 @@ function compile(source) {
       return `${prefix}${pathToFileURL(compile(resolveSource(specifier, source))).href}${suffix}`;
     },
   );
+  const digest = createHash("sha256").update(`${source}\0${rewritten}`).digest("hex").slice(0, 12);
+  const relSlug = path
+    .relative(ROOT, source)
+    .replace(/[^\w.-]+/g, "_")
+    .replace(/\.ts$/, "");
+  const output = path.join(CACHE, "ts", `${relSlug}-${digest}.mjs`);
+  compiled.set(source, output);
   writeAtomic(output, rewritten);
   return output;
 }

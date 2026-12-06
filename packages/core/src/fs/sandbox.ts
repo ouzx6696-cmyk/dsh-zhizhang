@@ -18,7 +18,8 @@ function isReservedSegment(seg: string): boolean {
 
 function hasControlChars(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) < 0x20) return true;
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
   }
   return false;
 }
@@ -30,6 +31,7 @@ function validateResourceSegments(segments: readonly string[]): string {
       segment === "." ||
       segment === ".." ||
       /[\\/:*?"<>|]/.test(segment) ||
+      /[.\s]$/.test(segment) ||
       hasControlChars(segment) ||
       isReservedSegment(segment)
     ) {

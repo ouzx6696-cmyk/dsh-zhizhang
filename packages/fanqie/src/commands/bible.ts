@@ -1,5 +1,10 @@
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
-import { createBibleStore, type DecideManyResult, type DecideOptions } from "../bible/store.js";
+import {
+  createBibleStore,
+  type DecideManyResult,
+  type DecideOptions,
+  type ReadBibleOptions,
+} from "../bible/store.js";
 import {
   traceEntityTimeline,
   type EntityTimelineResult,
@@ -19,17 +24,19 @@ import type {
 export async function readBible(
   workPath: string,
   lock: LockService = defaultLockService,
+  options?: ReadBibleOptions,
 ): Promise<Bible> {
-  return createBibleStore(lock).read(workPath);
+  return createBibleStore(lock).read(workPath, options);
 }
 
 export async function viewBibleAt(
   workPath: string,
   position: number,
   lock: LockService = defaultLockService,
+  options?: ReadBibleOptions,
 ): Promise<BibleView> {
   const store = createBibleStore(lock);
-  const bible = await store.read(workPath);
+  const bible = await store.read(workPath, options);
   return store.asOf(bible, position);
 }
 
@@ -83,9 +90,10 @@ export async function auditBible(
   workPath: string,
   upTo: number,
   lock: LockService = defaultLockService,
+  options?: ReadBibleOptions,
 ): Promise<AuditFinding[]> {
   const store = createBibleStore(lock);
-  const bible = await store.read(workPath);
+  const bible = await store.read(workPath, options);
   return store.audit(bible, upTo);
 }
 

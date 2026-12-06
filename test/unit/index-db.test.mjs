@@ -140,5 +140,18 @@ test("state.sqlite 正确索引 V4.0 PI 树状 ConversationStore 并保持分支
       desk.activeMessages(reloaded).map((m) => m.id),
       ["u1", "a2"],
     );
+
+    // v5.1：state.sqlite 损坏时改名隔离保留取证副本而非静默删库
+    const stateDbPath = path.join(dir, "state.sqlite");
+    const { closeAllIndexDbs } = await importTs("packages/core/src/index-db/sqlite-helpers.ts");
+    closeAllIndexDbs();
+    await fs.writeFile(stateDbPath, "NOT A VALID SQLITE DATABASE", "utf8");
+    const afterCorrupt = await convStore.list(target);
+    assert.deepEqual(afterCorrupt, []);
+    const dirFiles = await fs.readdir(dir);
+    assert.ok(
+      dirFiles.some((f) => f.startsWith("state.sqlite.corrupt.")),
+      "corrupt state.sqlite must be quarantined instead of deleted",
+    );
   });
 });

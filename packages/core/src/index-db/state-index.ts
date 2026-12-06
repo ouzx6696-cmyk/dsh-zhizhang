@@ -43,6 +43,13 @@ const STATE_INDEX_SQL = `
   );
 `;
 
+const STATE_DB_OPTS = { onCorrupt: "quarantine", synchronous: "FULL" } as const;
+
+const INSERT_LEGACY_CONVERSATION_SQL = `INSERT INTO conversations
+  (target_key, id, title, updated, user_messages, kind, scope_ref, archived, payload)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(target_key, id) DO NOTHING`;
+
 const UPSERT_CONVERSATION_SQL = `INSERT INTO conversations
   (target_key, id, title, updated, user_messages, kind, scope_ref, archived, payload)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -76,76 +83,118 @@ export function readConversationPayload(
   targetKey: string,
   id: string,
 ): string | undefined {
-  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    const row = db
-      .prepare("SELECT payload FROM conversations WHERE target_key = ? AND id = ?")
-      .get(targetKey, id);
-    return row ? strCol(row, "payload") : undefined;
-  });
+  return withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      const row = db
+        .prepare("SELECT payload FROM conversations WHERE target_key = ? AND id = ?")
+        .get(targetKey, id);
+      return row ? strCol(row, "payload") : undefined;
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function saveConversationRecord(dbPath: string, record: StoredConversationRecord): void {
-  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    db.prepare(UPSERT_CONVERSATION_SQL).run(
-      record.targetKey,
-      record.id,
-      record.title,
-      record.updated,
-      record.userMessages,
-      record.kind ?? "",
-      record.scopeRef ?? "",
-      record.archived ? 1 : 0,
-      record.payload,
-    );
-  });
+  withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      db.prepare(UPSERT_CONVERSATION_SQL).run(
+        record.targetKey,
+        record.id,
+        record.title,
+        record.updated,
+        record.userMessages,
+        record.kind ?? "",
+        record.scopeRef ?? "",
+        record.archived ? 1 : 0,
+        record.payload,
+      );
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function deleteConversationRecord(dbPath: string, targetKey: string, id: string): void {
-  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    db.prepare("DELETE FROM conversations WHERE target_key = ? AND id = ?").run(targetKey, id);
-  });
+  withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      db.prepare("DELETE FROM conversations WHERE target_key = ? AND id = ?").run(targetKey, id);
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function listConversationMetas(dbPath: string, targetKey: string): StoredConversationMeta[] {
-  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    const rows = db
-      .prepare(
-        `SELECT id, target_key, title, updated, user_messages, kind, scope_ref, archived
-         FROM conversations WHERE target_key = ? ORDER BY updated DESC`,
-      )
-      .all(targetKey);
-    return rows.map(rowToMeta);
-  });
+  return withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      const rows = db
+        .prepare(
+          `SELECT id, target_key, title, updated, user_messages, kind, scope_ref, archived
+           FROM conversations WHERE target_key = ? ORDER BY updated DESC`,
+        )
+        .all(targetKey);
+      return rows.map(rowToMeta);
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function getCurrentConversationId(dbPath: string, targetKey: string): string | undefined {
-  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    const row = db
-      .prepare("SELECT current_id FROM conversation_pointers WHERE target_key = ?")
-      .get(targetKey);
-    const id = row ? strCol(row, "current_id") : "";
-    return id || undefined;
-  });
+  return withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      const row = db
+        .prepare("SELECT current_id FROM conversation_pointers WHERE target_key = ?")
+        .get(targetKey);
+      const id = row ? strCol(row, "current_id") : "";
+      return id || undefined;
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function setCurrentConversationId(dbPath: string, targetKey: string, id: string): void {
-  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    if (!id) {
-      db.prepare("DELETE FROM conversation_pointers WHERE target_key = ?").run(targetKey);
-      return;
-    }
-    db.prepare(
-      `INSERT INTO conversation_pointers (target_key, current_id) VALUES (?, ?)
-       ON CONFLICT(target_key) DO UPDATE SET current_id = excluded.current_id`,
-    ).run(targetKey, id);
-  });
+  withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      if (!id) {
+        db.prepare("DELETE FROM conversation_pointers WHERE target_key = ?").run(targetKey);
+        return;
+      }
+      db.prepare(
+        `INSERT INTO conversation_pointers (target_key, current_id) VALUES (?, ?)
+         ON CONFLICT(target_key) DO UPDATE SET current_id = excluded.current_id`,
+      ).run(targetKey, id);
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function hasStateMigration(dbPath: string, key: string): boolean {
-  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    const row = db.prepare("SELECT 1 AS ok FROM migrations WHERE key = ?").get(key);
-    return row !== undefined;
-  });
+  return withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      const row = db.prepare("SELECT 1 AS ok FROM migrations WHERE key = ?").get(key);
+      return row !== undefined;
+    },
+    STATE_DB_OPTS,
+  );
 }
 
 export function importLegacyConversationsBatch(
@@ -155,36 +204,48 @@ export function importLegacyConversationsBatch(
   records: readonly StoredConversationRecord[],
   pointer?: { targetKey: string; currentId: string },
 ): void {
-  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const ins = db.prepare(UPSERT_CONVERSATION_SQL);
-      for (const record of records) {
-        ins.run(
-          record.targetKey,
-          record.id,
-          record.title,
-          record.updated,
-          record.userMessages,
-          record.kind ?? "",
-          record.scopeRef ?? "",
-          record.archived ? 1 : 0,
-          record.payload,
+  withIndexDb(
+    dbPath,
+    STATE_INDEX_SQL,
+    SCHEMA_VERSION,
+    (db) => {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        // 事务锁内复查迁移标记，配合 DO NOTHING 杜绝并发迁移用旧 JSON 覆写 v5 新会话
+        const done = db.prepare("SELECT 1 AS ok FROM migrations WHERE key = ?").get(migrationKey);
+        if (done !== undefined) {
+          db.exec("COMMIT");
+          return;
+        }
+        const ins = db.prepare(INSERT_LEGACY_CONVERSATION_SQL);
+        for (const record of records) {
+          ins.run(
+            record.targetKey,
+            record.id,
+            record.title,
+            record.updated,
+            record.userMessages,
+            record.kind ?? "",
+            record.scopeRef ?? "",
+            record.archived ? 1 : 0,
+            record.payload,
+          );
+        }
+        if (pointer?.currentId) {
+          db.prepare(
+            `INSERT OR IGNORE INTO conversation_pointers (target_key, current_id) VALUES (?, ?)`,
+          ).run(pointer.targetKey, pointer.currentId);
+        }
+        db.prepare("INSERT OR IGNORE INTO migrations (key, applied_at) VALUES (?, ?)").run(
+          migrationKey,
+          appliedAt,
         );
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
       }
-      if (pointer?.currentId) {
-        db.prepare(
-          `INSERT OR IGNORE INTO conversation_pointers (target_key, current_id) VALUES (?, ?)`,
-        ).run(pointer.targetKey, pointer.currentId);
-      }
-      db.prepare("INSERT OR REPLACE INTO migrations (key, applied_at) VALUES (?, ?)").run(
-        migrationKey,
-        appliedAt,
-      );
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
-  });
+    },
+    STATE_DB_OPTS,
+  );
 }

@@ -337,10 +337,19 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     return fanqie.updateWorkSettings(ctx.inside(work), patch, ctx.locks);
   },
   async "fanqie.bible.get"(input, ctx) {
-    return fanqie.readBible(ctx.inside(input.work), ctx.locks);
+    return fanqie.readBible(
+      ctx.inside(input.work),
+      ctx.locks,
+      ctx.readonly?.() ? { readonly: true } : undefined,
+    );
   },
   async "fanqie.bible.view"(input, ctx) {
-    return fanqie.viewBibleAt(ctx.inside(input.work), input.position, ctx.locks);
+    return fanqie.viewBibleAt(
+      ctx.inside(input.work),
+      input.position,
+      ctx.locks,
+      ctx.readonly?.() ? { readonly: true } : undefined,
+    );
   },
   async "fanqie.bible.propose"(input, ctx) {
     return {
@@ -367,7 +376,14 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     );
   },
   async "fanqie.bible.audit"(input, ctx) {
-    return { findings: await fanqie.auditBible(ctx.inside(input.work), input.upTo, ctx.locks) };
+    return {
+      findings: await fanqie.auditBible(
+        ctx.inside(input.work),
+        input.upTo,
+        ctx.locks,
+        ctx.readonly?.() ? { readonly: true } : undefined,
+      ),
+    };
   },
   async "fanqie.bible.trace"(input, ctx) {
     return fanqie.traceBibleEntity(

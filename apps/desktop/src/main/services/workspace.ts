@@ -110,7 +110,7 @@ export function createWorkspaceService(deps: {
     status: () => state,
     async open(input) {
       const root = path.resolve(input);
-      if (lease && lease.root === root) return state;
+      if (lease && normalizePathKey(lease.root) === normalizePathKey(root)) return state;
       const previous = lease;
       const exists = await fs
         .stat(root)

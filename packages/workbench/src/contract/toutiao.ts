@@ -74,7 +74,12 @@ export const TOUTIAO_COMMAND_SPECS = {
     refresh: "article",
   }),
   "toutiao.ledger.status": defineCommand<LedgerMutateResult>()({
-    input: obj({ title: idField, to: idField, ledgerPath: pathField, articleId: opt(idField) }),
+    input: obj({
+      title: str({ min: 1, max: 200 }),
+      to: idField,
+      ledgerPath: pathField,
+      articleId: opt(idField),
+    }),
     access: "write",
     refresh: "article",
   }),

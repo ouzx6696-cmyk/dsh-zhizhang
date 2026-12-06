@@ -84,9 +84,27 @@ function isCorruptSqliteError(err: unknown): boolean {
   );
 }
 
-function removeDbFiles(dbPath: string): void {
+export interface IndexDbOptions {
+  /** 损坏恢复策略：可重建侧车用 "rebuild"（删库重建）；持久真源库用 "quarantine"（改名隔离保留取证副本）。 */
+  onCorrupt?: "rebuild" | "quarantine";
+  /** SQLite 刷盘级别：可重建侧车默认 "NORMAL"，持久状态库建议 "FULL"。 */
+  synchronous?: "NORMAL" | "FULL";
+}
+
+function handleCorruptDbFiles(dbPath: string, mode: "rebuild" | "quarantine"): void {
+  const stamp = Date.now();
   for (const suffix of ["", "-wal", "-shm"]) {
-    fs.rmSync(`${dbPath}${suffix}`, { force: true });
+    const file = `${dbPath}${suffix}`;
+    if (!fs.existsSync(file)) continue;
+    try {
+      if (mode === "quarantine") {
+        fs.renameSync(file, `${dbPath}.corrupt.${stamp}${suffix}`);
+      } else {
+        fs.rmSync(file, { force: true });
+      }
+    } catch {
+      // Windows 瞬时句柄占用或竞态时忽略，后续打开将返回明确存储错误
+    }
   }
 }
 
@@ -105,20 +123,39 @@ export function numCol(row: SqlRow, key: string): number {
   return typeof value === "number" ? value : Number(value ?? 0);
 }
 
-function openAndPrepare(dbPath: string, initSql: string, schemaVersion: string): DatabaseSync {
+function openAndPrepare(
+  dbPath: string,
+  initSql: string,
+  schemaVersion: string,
+  synchronous: "NORMAL" | "FULL",
+): DatabaseSync {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   try {
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
-    db.exec("CREATE TABLE IF NOT EXISTS meta_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
-    const row = db.prepare("SELECT value FROM meta_info WHERE key = ?").get("schema_version");
-    const existing = row ? optStrCol(row, "value") : undefined;
-    if (existing !== schemaVersion) {
-      db.exec(initSql);
-      db.prepare("INSERT OR REPLACE INTO meta_info (key, value) VALUES (?, ?)").run(
-        "schema_version",
-        schemaVersion,
-      );
+    // 必须先设 busy_timeout 再切 WAL，避免并发冷启动在 WAL 协商期以 0ms 超时触发 SQLITE_BUSY
+    db.exec(
+      `PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = ${synchronous};`,
+    );
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec("CREATE TABLE IF NOT EXISTS meta_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
+      const row = db.prepare("SELECT value FROM meta_info WHERE key = ?").get("schema_version");
+      const existing = row ? optStrCol(row, "value") : undefined;
+      if (existing !== schemaVersion) {
+        db.exec(initSql);
+        db.prepare("INSERT OR REPLACE INTO meta_info (key, value) VALUES (?, ?)").run(
+          "schema_version",
+          schemaVersion,
+        );
+      }
+      db.exec("COMMIT");
+    } catch (txErr) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // ignore rollback error
+      }
+      throw txErr;
     }
     return db;
   } catch (err) {
@@ -132,14 +169,17 @@ function openAndPrepare(dbPath: string, initSql: string, schemaVersion: string):
 }
 
 /**
- * 在温连接池上执行 SQLite 回调：同路径直接复用句柄，库损坏时自动删库重建一次。
+ * 在温连接池上执行 SQLite 回调：同路径直接复用句柄，库损坏时按策略删库重建或隔离保留。
  */
 export function withIndexDb<T>(
   dbPath: string,
   initSql: string,
   schemaVersion: string,
   fn: (db: DatabaseSync) => T,
+  options?: IndexDbOptions,
 ): T {
+  const onCorrupt = options?.onCorrupt ?? "rebuild";
+  const synchronous = options?.synchronous ?? "NORMAL";
   const key = normalizePathKey(dbPath);
   const existing = handlePool.get(key);
   if (existing && existing.schemaVersion === schemaVersion) {
@@ -154,7 +194,7 @@ export function withIndexDb<T>(
       } catch (err) {
         if (isCorruptSqliteError(err)) {
           closeEntry(key, existing);
-          removeDbFiles(dbPath);
+          handleCorruptDbFiles(dbPath, onCorrupt);
           // 落入下方重建路径
         } else {
           throw err;
@@ -176,7 +216,7 @@ export function withIndexDb<T>(
   for (let attempt = 0; attempt < 2; attempt++) {
     let entry: PooledHandle | undefined;
     try {
-      const db = openAndPrepare(dbPath, initSql, schemaVersion);
+      const db = openAndPrepare(dbPath, initSql, schemaVersion, synchronous);
       entry = { db, dbPath, depth: 1, schemaVersion };
       handlePool.set(key, entry);
       const result = fn(db);
@@ -186,7 +226,7 @@ export function withIndexDb<T>(
     } catch (err) {
       if (entry) closeEntry(key, entry);
       if (attempt === 0 && isCorruptSqliteError(err)) {
-        removeDbFiles(dbPath);
+        handleCorruptDbFiles(dbPath, onCorrupt);
         continue;
       }
       throw err;

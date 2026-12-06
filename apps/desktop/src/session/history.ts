@@ -9,7 +9,7 @@ import path from "node:path";
 import { emptyAgentUsage } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
+import { isEnoent, normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
 import {
   deleteConversationRecord,
   getCurrentConversationId,
@@ -87,6 +87,7 @@ export function createConversationStore(
     : path.join(root, "state.sqlite"),
 ): ConversationStore {
   const migratedTargets = new Set<string>();
+  const migrationInFlight = new Map<string, Promise<void>>();
 
   const targetKeyOf = (target: Target) =>
     `${target.mode}-${shortHash(normalizePathKey(target.path))}`;
@@ -120,8 +121,8 @@ export function createConversationStore(
   const countUsers = (conv: ConversationFile) =>
     activeMessages(conv).filter((m) => m.role === "user").length;
 
-  function toRecord(conv: ConversationFile): StoredConversationRecord {
-    const targetKey = targetKeyOf(conv.target);
+  function toRecord(conv: ConversationFile, targetKeyOverride?: string): StoredConversationRecord {
+    const targetKey = targetKeyOverride ?? targetKeyOf(conv.target);
     const { parseWarnings: _ignored, ...rest } = conv;
     const persistable = {
       ...rest,
@@ -141,51 +142,72 @@ export function createConversationStore(
     };
   }
 
-  /** 若存在旧版 sessions/<targetKey>/*.json，首次访问时一次性事务迁入 state.sqlite。 */
+  /** 若存在旧版 sessions/<targetKey>/*.json，首次访问时按 targetKey 单飞且一次性事务迁入 state.sqlite。 */
   async function ensureMigrated(target: Target): Promise<void> {
     const targetKey = targetKeyOf(target);
     if (migratedTargets.has(targetKey)) return;
-    const migrationKey = `sessions:${targetKey}`;
-    if (hasStateMigration(stateDbPath, migrationKey)) {
-      migratedTargets.add(targetKey);
-      return;
-    }
-    const dir = legacyDirOf(target);
-    const names = await fs.readdir(dir).catch(() => [] as string[]);
-    const jsonNames = names.filter((n) => n.endsWith(".json") && n !== "current.json");
-    const ptrRaw = await readTextIfExists(path.join(dir, "current.json"));
-    let currentId = "";
-    if (ptrRaw) {
-      try {
-        currentId = text(JSON.parse(ptrRaw).id);
-      } catch {
-        currentId = "";
+    const inflight = migrationInFlight.get(targetKey);
+    if (inflight) return inflight;
+
+    const task = (async () => {
+      const migrationKey = `sessions:${targetKey}`;
+      if (hasStateMigration(stateDbPath, migrationKey)) {
+        migratedTargets.add(targetKey);
+        return;
       }
-    }
-    if (jsonNames.length === 0 && !currentId) {
-      migratedTargets.add(targetKey);
-      return;
-    }
-    const records: StoredConversationRecord[] = [];
-    for (const name of jsonNames) {
-      const file = path.join(dir, name);
-      const raw = await readTextIfExists(file);
-      if (raw === undefined) continue;
+      const dir = legacyDirOf(target);
+      let names: string[];
       try {
-        const conv = parseConversation(raw, file);
-        records.push(toRecord(conv));
-      } catch {
-        // 跳过损坏的旧文件，不阻塞其余会话迁移
+        names = await fs.readdir(dir);
+      } catch (err) {
+        if (isEnoent(err)) {
+          migratedTargets.add(targetKey);
+          return;
+        }
+        throw err;
       }
-    }
-    importLegacyConversationsBatch(
-      stateDbPath,
-      migrationKey,
-      clock.iso(),
-      records,
-      currentId ? { targetKey, currentId } : undefined,
-    );
-    migratedTargets.add(targetKey);
+      const jsonNames = names.filter((n) => n.endsWith(".json") && n !== "current.json");
+      const ptrRaw = await readTextIfExists(path.join(dir, "current.json"));
+      let currentId = "";
+      if (ptrRaw) {
+        try {
+          const parsedId = text(JSON.parse(ptrRaw).id);
+          if (parsedId) currentId = assertId(parsedId);
+        } catch {
+          currentId = "";
+        }
+      }
+      if (jsonNames.length === 0 && !currentId) {
+        migratedTargets.add(targetKey);
+        return;
+      }
+      const records: StoredConversationRecord[] = [];
+      for (const name of jsonNames) {
+        const file = path.join(dir, name);
+        const raw = await readTextIfExists(file);
+        if (raw === undefined) continue;
+        try {
+          const conv = parseConversation(raw, file);
+          assertId(conv.id);
+          records.push(toRecord(conv, targetKey));
+        } catch {
+          // 跳过损坏或非法 ID 的旧文件，不阻塞其余会话迁移
+        }
+      }
+      importLegacyConversationsBatch(
+        stateDbPath,
+        migrationKey,
+        clock.iso(),
+        records,
+        currentId ? { targetKey, currentId } : undefined,
+      );
+      migratedTargets.add(targetKey);
+    })().finally(() => {
+      migrationInFlight.delete(targetKey);
+    });
+
+    migrationInFlight.set(targetKey, task);
+    return task;
   }
 
   const writePointer = async (target: Target, id: string): Promise<void> => {

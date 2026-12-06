@@ -1828,4 +1828,89 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
       "\u3000\u3000小节\n\n\u3000\u3000加粗第一段。\n\n\u3000\u3000“第二段”。",
     );
   });
+
+  it("v5.1：v4→v5 设定集在只读模式下仅内存合并零落盘，且并发迁移不丢数据", async () => {
+    await withTempDir("zz-bible-v5-race-", async (dir) => {
+      const workPath = path.join(dir, "w-legacy");
+      const bibleDir = path.join(workPath, "bible");
+      await fs.mkdir(bibleDir, { recursive: true });
+      await fs.writeFile(
+        path.join(bibleDir, "entities.json"),
+        JSON.stringify([
+          {
+            id: "char-lin",
+            kind: "character",
+            name: "林川",
+            aliases: ["阿川"],
+            summary: "主角",
+            locked: ["出身码头"],
+            provenance: { source: "author", at: "2026-01-01T00:00:00Z" },
+          },
+        ]),
+        "utf8",
+      );
+      await fs.writeFile(
+        path.join(bibleDir, "threads.json"),
+        JSON.stringify([
+          {
+            id: "th-jade",
+            title: "旧玉佩之谜",
+            kind: "mystery",
+            opened: 1,
+            beats: [],
+            status: "open",
+          },
+        ]),
+        "utf8",
+      );
+
+      const store = createBibleStore();
+      // 1. readonly 模式：内存完整合并，不写 bible.json，不移动旧文件
+      const ro = await store.read(workPath, { readonly: true });
+      assert.equal(ro.entities.length, 1);
+      assert.equal(ro.threads.length, 1);
+      assert.equal(
+        await fs.access(path.join(bibleDir, "bible.json")).then(
+          () => true,
+          () => false,
+        ),
+        false,
+      );
+      assert.equal(
+        await fs.access(path.join(bibleDir, "entities.json")).then(
+          () => true,
+          () => false,
+        ),
+        true,
+      );
+
+      // 2. 并发读触发单飞 + 锁内复查迁移，所有调用方都拿到完整设定集
+      const results = await Promise.all([
+        store.read(workPath),
+        store.read(workPath),
+        store.read(workPath),
+        store.read(workPath),
+      ]);
+      for (const b of results) {
+        assert.equal(b.entities.length, 1);
+        assert.equal(b.entities[0].name, "林川");
+        assert.equal(b.threads.length, 1);
+        assert.equal(b.threads[0].title, "旧玉佩之谜");
+      }
+      assert.equal(
+        await fs.access(path.join(bibleDir, "bible.json")).then(
+          () => true,
+          () => false,
+        ),
+        true,
+      );
+      assert.equal(
+        await fs.access(path.join(bibleDir, ".legacy-v4", "entities.json")).then(
+          () => true,
+          () => false,
+        ),
+        true,
+      );
+    });
+  });
 });

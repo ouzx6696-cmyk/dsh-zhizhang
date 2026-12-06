@@ -113,7 +113,11 @@ export function createSseHub(maxClients: number) {
         ring.splice(0, ring.length - MAX_REPLAY_EVENTS);
       }
       if (clients.size === 0) return;
-      for (const client of clients.keys()) {
+      for (const [client, isAuthorized] of clients) {
+        if (isAuthorized && !isAuthorized()) {
+          endClient(client);
+          continue;
+        }
         safeWrite(client, frame);
       }
     },

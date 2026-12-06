@@ -320,8 +320,13 @@ export async function rollbackPendingMerge(
       }
     }
     const bibleDir = await resolveInsideAsync(workPath, "bible");
-    for (const name of await fs.readdir(path.join(safeBackup, "bible")).catch(() => [])) {
-      if (!name.endsWith(".json")) continue;
+    const backupBibleFiles = (
+      await fs.readdir(path.join(safeBackup, "bible")).catch(() => [])
+    ).filter((name) => name.endsWith(".json"));
+    if (!backupBibleFiles.includes("bible.json")) {
+      await fs.rm(path.join(bibleDir, "bible.json"), { force: true }).catch(() => undefined);
+    }
+    for (const name of backupBibleFiles) {
       const raw = await readTextIfExists(path.join(safeBackup, "bible", name));
       if (raw !== undefined) {
         const dst = await resolveResourcePathAsync(workPath, "bible", name);

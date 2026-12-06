@@ -27,7 +27,7 @@ async function enrichWork(
 ): Promise<TargetItem> {
   const [chapters, bible] = await Promise.all([
     fanqie.listChapters(work.workPath, options).catch(() => []),
-    fanqie.readBible(work.workPath).catch(() => undefined),
+    fanqie.readBible(work.workPath, undefined, options).catch(() => undefined),
   ]);
   const wordCount = chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
   const finalCount = chapters.filter((ch) => ch.status === "final").length;
@@ -96,15 +96,7 @@ export async function describeTarget(
   const row = await toutiao.readArticleRowCommand(target.path);
   if (!row)
     throw new AppError("input.not_found", `未找到文章：${target.path}`, { path: target.path });
-  return {
-    target,
-    label: row.title,
-    kind: "article",
-    status: row.status,
-    updated: row.updatedAt,
-    genre: row.genre,
-    ...(typeof row.qaScore === "number" ? { qaScore: row.qaScore } : {}),
-  };
+  return articleRowToTargetItem(target, row);
 }
 
 function isInsideWorkspace(workspaceRoot: string, entryPath: string): boolean {

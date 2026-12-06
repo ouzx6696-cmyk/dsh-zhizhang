@@ -11,7 +11,15 @@ const WORKER_TIMEOUT_MS = 60_000;
 
 function packInWorker(workerPath: string, title: string, text: string): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
-    const worker = new Worker(workerPath, { workerData: { title, text } });
+    let worker: Worker;
+    try {
+      worker = new Worker(workerPath, { workerData: { title, text } });
+    } catch (err) {
+      reject(
+        new AppError("storage.io", err instanceof Error ? err.message : "无法启动 DOCX 打包线程"),
+      );
+      return;
+    }
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (cb: () => void) => {
@@ -28,7 +36,7 @@ function packInWorker(workerPath: string, title: string, text: string): Promise<
     worker.once("message", (msg: unknown) => {
       if (isRecord(msg) && msg.ok === true && msg.bytes instanceof Uint8Array) {
         const bytes = msg.bytes;
-        finish(() => resolve(Buffer.from(bytes)));
+        finish(() => resolve(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)));
       } else {
         const message =
           isRecord(msg) && typeof msg.message === "string" ? msg.message : "DOCX 打包失败";

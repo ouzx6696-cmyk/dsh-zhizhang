@@ -13,7 +13,7 @@ import { APP_VERSION } from "@zhizhang/core/version";
 import type { DesktopEvent } from "../shared/events.js";
 import type { Mode } from "../shared/views.js";
 import { createAppRuntime } from "../main/app-runtime.js";
-import { createRpcHandlers } from "../main/ipc/handlers.js";
+import { createRpcHandlers, toErrorReply } from "../main/ipc/handlers.js";
 import type { HostPlatform } from "../main/platform.js";
 import type { SecretCipher } from "../main/services/config.js";
 import {
@@ -241,6 +241,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
             return;
           }
           loginLimiter.clear(ip);
+          sse.pruneUnauthorized();
           const cookie = token
             ? `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${isSecureRequest(req) ? "; Secure" : ""}`
             : undefined;
@@ -282,7 +283,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           });
           return;
         }
-        sse.add(req, res, runtime.startupNotice, () => auth.isAuthorized(req, url));
+        sse.add(req, res, runtime.startupNotice, auth.createRequestGuard(req));
         return;
       }
 
@@ -318,15 +319,7 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
           const reply = await rpc.invoke(channel, args);
           sendJson(res, 200, reply);
         } catch (err) {
-          const serialized = serializeError(classify(err));
-          sendJson(res, 200, {
-            ok: false,
-            error: {
-              code: serialized.code,
-              message: serialized.message,
-              ...(serialized.data !== undefined ? { data: serialized.data } : {}),
-            },
-          });
+          sendJson(res, 200, toErrorReply(err));
         }
         return;
       }

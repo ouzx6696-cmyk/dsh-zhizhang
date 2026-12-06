@@ -18,6 +18,7 @@ extraResources:
     to: zhizhang
 asar: true
 asarUnpack:
+  - package.json
   - out/main/docx-worker.js
   - out/main/chunks/**
 electronFuses:

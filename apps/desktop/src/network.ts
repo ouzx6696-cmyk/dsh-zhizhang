@@ -11,7 +11,7 @@ const MAX_TEXT_CHARS = 80_000;
 
 export interface PinnedPublicFetch {
   fetch: typeof globalThis.fetch;
-  close(): void;
+  close(destroy?: boolean): void;
 }
 
 /** 构造固定到已校验公网 IP 的 Undici fetch（禁用重定向防 DNS 重绑定）。 */
@@ -46,7 +46,8 @@ export function createPinnedPublicFetch(
           (typeof input === "object" && "headers" in input ? input.headers : undefined),
       ).entries(),
     ];
-    const rawBody = init?.body;
+    const reqInput = input instanceof Request ? input : undefined;
+    const rawBody = init?.body ?? reqInput?.body;
     const body =
       rawBody === undefined || rawBody === null
         ? undefined
@@ -56,12 +57,13 @@ export function createPinnedPublicFetch(
             rawBody instanceof URLSearchParams
           ? rawBody
           : new Uint8Array(await new Response(rawBody).arrayBuffer());
+    const signal = init?.signal ?? reqInput?.signal;
     const res = await undiciFetch(rawUrl, {
-      method: init?.method,
+      method: init?.method ?? reqInput?.method,
       headers,
       redirect,
       dispatcher: agent,
-      ...(init?.signal ? { signal: init.signal } : {}),
+      ...(signal ? { signal } : {}),
       ...(body !== undefined ? { body } : {}),
     });
     const noBody = res.status === 204 || res.status === 205 || res.status === 304;
@@ -96,8 +98,8 @@ export function createPinnedPublicFetch(
   };
   return {
     fetch: pinnedFetch,
-    close: () => {
-      void agent.close();
+    close: (destroy = false) => {
+      void (destroy ? agent.destroy() : agent.close()).catch(() => undefined);
     },
   };
 }
@@ -172,27 +174,53 @@ function publicAddress(address: string): boolean {
   return true;
 }
 
+export interface PublicEndpointOptions {
+  field?: string;
+  invalidUrlMessage?: string;
+  schemeMessage?: string;
+  privateMessage?: string;
+  dnsErrorCode?: "input.invalid" | "network.proxy";
+  dnsMessage?: string;
+}
+
 /** 校验接口地址仅解析到公网 IP，阻止云端或共享部署访问本机、内网或云元数据地址。 */
-export async function assertPublicEndpoint(baseUrl: string): Promise<LookupAddress> {
+export async function assertPublicEndpoint(
+  baseUrl: string,
+  options: PublicEndpointOptions = {},
+): Promise<LookupAddress> {
+  const field = options.field ?? "baseUrl";
   let url: URL;
   try {
     url = new URL(baseUrl);
   } catch {
-    throw new AppError("input.invalid", "模型接口地址格式无效", { field: "baseUrl" });
+    throw new AppError("input.invalid", options.invalidUrlMessage ?? "模型接口地址格式无效", {
+      field,
+    });
   }
   if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
-    throw new AppError("input.invalid", "模型接口须为不含登录信息的 HTTP(S) 地址", {
-      field: "baseUrl",
-    });
+    throw new AppError(
+      "input.invalid",
+      options.schemeMessage ?? "模型接口须为不含登录信息的 HTTP(S) 地址",
+      { field },
+    );
   }
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const addresses: LookupAddress[] = isIP(hostname)
     ? [{ address: hostname, family: isIP(hostname) }]
     : await lookup(hostname, { all: true }).catch(() => []);
-  if (addresses.length === 0 || addresses.some((item) => !publicAddress(item.address))) {
-    throw new AppError("input.invalid", "当前预览环境禁止连接本机、内网或保留地址的模型端点", {
-      field: "baseUrl",
-    });
+  if (addresses.length === 0) {
+    throw new AppError(
+      options.dnsErrorCode ?? "input.invalid",
+      options.dnsMessage ?? "当前预览环境禁止连接本机、内网或保留地址的模型端点",
+      { field },
+    );
+  }
+  if (addresses.some((item) => !publicAddress(item.address))) {
+    throw new AppError(
+      "input.invalid",
+      options.privateMessage ?? "当前预览环境禁止连接本机、内网或保留地址的模型端点",
+      { field },
+    );
   }
   return addresses[0];
 }
@@ -280,8 +308,16 @@ export async function readSource(
     throw new AppError("input.invalid", "资料链接格式无效", { field: "url" });
   }
   for (let redirects = 0; redirects < 6; redirects++) {
-    const chosen = await assertPublicEndpoint(url.href);
+    const chosen = await assertPublicEndpoint(url.href, {
+      field: "url",
+      invalidUrlMessage: "资料链接格式无效",
+      schemeMessage: "资料链接须为不含登录信息的 HTTP(S) 地址",
+      privateMessage: "禁止读取本机、内网或保留地址的资料链接",
+      dnsErrorCode: "network.proxy",
+      dnsMessage: "无法解析资料网站域名，请检查网络或链接地址",
+    });
     const pinned = createPinnedPublicFetch(chosen, url.origin, "manual");
+    let destroyAgent = false;
     try {
       const timeout = AbortSignal.timeout(20_000);
       const mergedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -294,6 +330,7 @@ export async function readSource(
       });
       const status = response.status;
       if (status >= 300 && status < 400) {
+        await response.body?.cancel().catch(() => undefined);
         const location = response.headers.get("location");
         if (!location) {
           throw new AppError("input.invalid", "资料网站重定向地址无效", { field: "url" });
@@ -306,10 +343,12 @@ export async function readSource(
         continue;
       }
       if (status < 200 || status >= 300) {
+        await response.body?.cancel().catch(() => undefined);
         throw new AppError("input.not_found", `资料网站返回 HTTP ${status}`, { status });
       }
       const contentType = response.headers.get("content-type") || "";
       if (!/text\/|application\/xhtml\+xml/.test(contentType)) {
+        await response.body?.cancel().catch(() => undefined);
         throw new AppError("input.invalid", "该链接不是可读取的文本页面", { field: "url" });
       }
       const chunks: Uint8Array[] = [];
@@ -322,6 +361,8 @@ export async function readSource(
             if (done) break;
             total += value.byteLength;
             if (total > MAX_RESPONSE_BYTES) {
+              destroyAgent = true;
+              await reader.cancel().catch(() => undefined);
               throw new AppError("input.invalid", "资料超过 2 MB，请提供较短页面或作者摘录", {
                 field: "url",
               });
@@ -341,13 +382,14 @@ export async function readSource(
           text.slice(0, MAX_TEXT_CHARS) + (text.length > MAX_TEXT_CHARS ? "\n（文本已截断）" : ""),
       };
     } catch (err) {
+      destroyAgent = true;
       if (err instanceof AppError) throw err;
       if (err instanceof DOMException && err.name === "TimeoutError") {
         throw new AppError("network.proxy", "资料网站连接超时，请稍后重试");
       }
       throw err;
     } finally {
-      pinned.close();
+      pinned.close(destroyAgent);
     }
   }
   throw new AppError("input.invalid", "资料网站重定向次数过多", { field: "url" });

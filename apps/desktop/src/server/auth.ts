@@ -43,6 +43,8 @@ export interface WebAuth {
   readonly required: boolean;
   verifyPasscode(candidate: string): string | null;
   isAuthorized(req: IncomingMessage, _url?: URL): boolean;
+  /** 为长连接（如 SSE）预提取一次凭据并返回 O(1) 授权检查闭包，避免每帧重复解析 Cookie 头。 */
+  createRequestGuard(req: IncomingMessage): () => boolean;
   revoke(req: IncomingMessage): void;
 }
 
@@ -63,6 +65,22 @@ export function createWebAuth(passcode?: string): WebAuth {
     }
   }
 
+  function hasValidToken(tokens: readonly string[]): boolean {
+    if (!required) return true;
+    if (tokens.length === 0) return false;
+    const now = Date.now();
+    for (const token of tokens) {
+      const expiresAt = sessions.get(token);
+      if (expiresAt === undefined) continue;
+      if (expiresAt <= now) {
+        sessions.delete(token);
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
   return {
     required,
     verifyPasscode(candidate: string): string | null {
@@ -79,19 +97,12 @@ export function createWebAuth(passcode?: string): WebAuth {
     },
     isAuthorized(req: IncomingMessage, _url?: URL): boolean {
       if (!required) return true;
+      return hasValidToken(extractTokens(req));
+    },
+    createRequestGuard(req: IncomingMessage): () => boolean {
+      if (!required) return () => true;
       const tokens = extractTokens(req);
-      if (tokens.length === 0) return false;
-      const now = Date.now();
-      for (const token of tokens) {
-        const expiresAt = sessions.get(token);
-        if (expiresAt === undefined) continue;
-        if (expiresAt <= now) {
-          sessions.delete(token);
-          continue;
-        }
-        return true;
-      }
-      return false;
+      return () => hasValidToken(tokens);
     },
     revoke(req: IncomingMessage): void {
       for (const token of extractTokens(req)) {

@@ -215,6 +215,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   async function openWorkspace(root: string): Promise<WorkspaceStatus> {
     return workspaceSerial("workspace-open", async () => {
       await sessions.dispose();
+      closeAllIndexDbs();
       const status = await workspace.open(root);
       if (config.issue()?.path !== "$settings" && config.settings().workspaceRoot !== status.root) {
         await config.setWorkspaceRoot(status.root);
