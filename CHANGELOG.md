@@ -1,5 +1,31 @@
 # 更新日志
 
+## 5.0.0
+
+### v5 全面架构重构：更少代码、更高性能、SQLite-first `zhizhang/5.0` 存储与纸感极简 4.0
+- **存储内核演进至 `zhizhang/5.0`（100% 无损自动迁移 `zhizhang/4.0`）**（`packages/core/src/index-db/`、`packages/fanqie/src/bible/`、`apps/desktop/src/session/history.ts`）：
+  - 引入 5s 空闲回收（`.unref()`）的跨实例 SQLite 温连接池，前置 `busy_timeout = 5000` 并以 `BEGIN IMMEDIATE` 事务初始化 Schema；区分可重建索引（`rebuild`）与持久状态库（`quarantine`），`state.sqlite` 损坏时改名隔离为 `.corrupt.<ts>` 绝不删库，`openWorkspace` 切换工作区前主动释放旧句柄；
+  - 会话全面升级 SQLite-first 存储（`state.sqlite` Schema v5），紧凑 JSON 入库并裁剪冗余 SDK `raw` 字段，历史 `sessions/*.json` 按 `targetKey` 单飞无损迁移（`DO NOTHING` 防覆写）；
+  - 番茄设定集由 9 份分散 JSON 收敛为单文件原子写入 `bible/bible.json`（单次 `stat` 缓存签名），旧版 9 文件首次读取按目录单飞 + 写锁 + 锁内复查无损迁移并归档至 `bible/.legacy-v4/`，只读模式与 `EACCES`/`EROFS` 仅内存合并零落盘；
+  - 全局收敛为 `ConcurrencyLimiter`（含 `NaN` 守卫）与单例 `defaultLockService`，删除 4 个死代码模块，测试耗时由 ~45s+ 提速至 **~4.8s（提速 ~8–9×）**。
+- **Agent 内核与领域引擎全面加固**（`apps/desktop/src/session/`、`packages/fanqie/`、`packages/toutiao/`）：
+  - 压缩摘要 `mergeStrings` 改为保留最新项、摘要合成显式关闭思考（`thinking: "off"`）、新增压缩冷却防止无效循环，同步完善 `drainSteering` token 记账与循环守卫重置；
+  - 6 步滑动窗口工具熔断同时覆盖周期-1 与周期-2 振荡，收尾轮空文本自动回退结构化中文进度摘要，子代理同步接入死循环守卫、12 KB 输出上限与外部技能适配桥；
+  - Shared-Prefix Fan-Out 预热升级至真首字到达（TTFT `onFirstActivity`，跳过 HTTP `start` 响应头等待真实 Prefill 完成），取消 8s 错峰睡眠定时器并在中止时提前退出；子代理返回前对 `summary` 做 8,000 字结构化限长杜绝 16 KB 截断破坏 JSON，持久化 `title`/`status` 并补齐 `tt_draft_stage` 产物卡投影；
+  - 70 张内置技法卡外部化为 `builtin-techniques.json` 并预构建 bigram 倒排检索索引（返回 `cloneCard` 防缓存污染）；L5 长书早期章节检索升级为 FTS5 `bm25` 相关性排序 + SQL `position < cutoff` 过滤并合并入全量摘要池，统一 `diagnostics.utilization` 为 `0..1` 比例与 `budget` 口径；头条 `readArticleRowCommand` 并行读取加速列表渲染。
+- **统一单通道 RPC、网络与导出安全边界收口**（`apps/desktop/src/{preload,network,exports}.ts`、`apps/desktop/src/main/ipc/`、`apps/desktop/src/server/`、`packages/workbench/src/contract/`）：
+  - 38 条 Electron IPC 通道收敛为单一复用 `zhizhang:rpc` 通道（Preload 精简至 `1.7 kB`）；
+  - `idField` 统一拦截路径穿越、控制字符、Windows 保留设备名与尾部点/空格；`readSource` 统一经 `createPinnedPublicFetch` 并在所有非 2xx / 重定向 / 超限分支显式取消响应流与销毁连接池，精准区分 DNS 解析失败（`network.proxy`）与内网拦截；
+  - Web 预览 SSE 升级 `createRequestGuard` O(1) 鉴权并在登录驱逐旧会话时联动 `pruneUnauthorized()`；`docx-worker` 彻底拆离主进程首包并通过 `asarUnpack` 纳入 `package.json` 保障 ESM 打包态零回退。
+- **前端深度整合、流式渲染优化与 CSS 3 层原生级联**（`apps/desktop/src/renderer/`、`packages/workbench/`、`packages/ui/`）：
+  - 彻底溶解 `packages/workbench/src/{client,adapters}` 并入桌面端 `features/writing/`，`@zhizhang/workbench` 成为 100% 无头纯契约与编辑内核；彻底消除 `RAIL_LIST_SLOT_ID` `createPortal` 与目标切换 `newChapterOpen` 竞态；
+  - 引入 55ms 流式节流 + 分块 memo `StreamingRich`（修复多行围栏与流式段落间距）+ rAF 滚动合并 + `SourceEditor` `useDeferredValue` 查找 + CSS `field-sizing: content`；新增 `resourceCache` 并在 `desktop.workbench()` 写命令返回时按 `COMMAND_POLICY` 自动精准失效，统一集中 `dispatchSkill()`；
+  - 修复 `ActContinuousReader` 增量连读双触发与翻页跳顶、`LeftRail` 走 `switchView` 遵守 `canLeave()` 守卫、`ChapterReader` 只读态拦截、双端 `SourceEditor` 切换重挂载与 `ChapterList` 键盘焦点同步；
+  - 全仓 CSS 由 38 份精简至 **22 份**（每份 `< 600` 行），建立 3 层原生级联 `@layer primitives, layout, features;`（修复响应式分栏断点跨层覆盖与重复选择器），清理冗余 UI 令牌并统一 `useSystemDark()`。
+- **构建与维护工具链升级**（`scripts/`）：
+  - 抽取共享构建基座 `build-shared.mjs` 与 `vite-plugins.ts` 恢复 `tsc -b` 增量构建，`maintain` 并行执行 9 阶段体检；AST 守卫升级禁止 `doubleCast === 0` 并修复测试 TS 加载器传递缓存陈旧问题；
+  - 全仓净减 26 份源码文件与 16 份样式文件，全量通过 `maintain doctor --build` 9/9（0 错 0 警）、`131/131` 单元与引擎集成测试（V8 行覆盖 60.83%）、`5/5` Web E2E 与 `6/6` Electron E2E（含 `axe-core` 无障碍校验）。
+
 ## 4.3.0
 
 ### Skill 可插拔通用兼容层、以稿纸为中心的统合交互与内核轻量化补强
