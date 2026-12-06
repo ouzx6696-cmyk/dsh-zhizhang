@@ -86,8 +86,8 @@
   flex: 1;
   container: agent-list / size;
   min-height: 100px;
-  margin: 0 calc(var(--zz-space-4) * -1);
-  padding: 0 var(--zz-space-4);
+  margin: 0 -18px;
+  padding: 0 18px;
   overflow-y: auto;
 }
 
@@ -95,20 +95,20 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: var(--zz-space-3);
-  padding: var(--zz-space-5) 0 var(--zz-space-3);
+  gap: 10px;
+  padding: 18px 0 12px;
 }
 
 .zz-agent__welcome-icon {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-paper);
-  box-shadow: var(--zz-shadow-1);
-  color: var(--zz-text-2);
+  border: 1px solid color-mix(in srgb, var(--zz-decide) 24%, transparent);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-decide-soft);
+  box-shadow: var(--zz-btn-shadow);
+  color: var(--zz-decide);
 }
 
 .zz-agent__welcome h3 {
@@ -135,62 +135,74 @@
   }
 }
 
+/* 指令行式快捷技能列表（Raycast 质感，告别沉重方盒网格） */
 .zz-suggest {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 0;
   padding: 0;
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-btn-shadow);
   list-style: none;
+  overflow: hidden;
 }
 
-.zz-suggest > li:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
+.zz-suggest > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--zz-border) 72%, transparent);
 }
 
 .zz-suggest__item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-paper);
-  color: var(--zz-text-3);
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--zz-text-2);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition:
     background-color var(--zz-dur-1) var(--zz-ease),
-    border-color var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease),
-    transform var(--zz-dur-1) var(--zz-ease);
+    color var(--zz-dur-1) var(--zz-ease);
 }
 
 .zz-suggest__item:hover:not(:disabled) {
-  border-color: var(--zz-border-strong);
-  box-shadow: var(--zz-shadow-1);
+  background: var(--zz-hover);
   color: var(--zz-text-1);
-  transform: translateY(-1px);
+}
+
+.zz-suggest__item:hover:not(:disabled) .zz-suggest__icon,
+.zz-suggest__item:hover:not(:disabled) .zz-suggest__cmd {
+  color: var(--zz-decide);
 }
 
 .zz-suggest__item:disabled {
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 0.56;
 }
 
-.zz-suggest__text {
+.zz-suggest__lead {
   display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
-.zz-suggest__text strong {
+.zz-suggest__icon {
+  flex: none;
+  color: var(--zz-text-3);
+  transition: color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-suggest__lead strong {
   color: var(--zz-text-1);
   font-size: var(--zz-text-meta);
   font-weight: var(--zz-weight-medium);
@@ -199,24 +211,20 @@
   text-overflow: ellipsis;
 }
 
-.zz-suggest__text span {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.zz-suggest__cmd {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-surface-2);
   color: var(--zz-text-3);
-  font-size: var(--zz-text-micro);
-  line-height: 1.4;
+  font: var(--zz-text-micro) / 1.2 var(--zz-font-mono);
+  transition: color var(--zz-dur-1) var(--zz-ease);
 }
 
 @container agent-list (max-height: 220px) {
   .zz-agent__welcome {
     justify-content: flex-start;
     padding: var(--zz-space-1) 0;
-  }
-
-  .zz-suggest__text span {
-    display: none;
   }
 
   .zz-suggest__item {
@@ -252,9 +260,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--zz-space-2);
-  padding: var(--zz-space-2) var(--zz-space-3);
-  border: 1px solid color-mix(in srgb, var(--zz-warn) 32%, transparent);
-  border-radius: var(--zz-radius-sm);
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--zz-warn) 28%, transparent);
+  border-radius: var(--zz-radius-md);
   background: var(--zz-warn-soft);
   color: var(--zz-warn);
   font-size: var(--zz-text-caption);
@@ -372,11 +380,11 @@
   flex: none;
   flex-direction: column;
   gap: 6px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   border: 1px solid var(--zz-border-strong);
-  border-radius: var(--zz-radius-md);
+  border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
-  box-shadow: var(--zz-shadow-1);
+  box-shadow: var(--zz-btn-shadow);
   transition:
     border-color var(--zz-dur-1) var(--zz-ease),
     box-shadow var(--zz-dur-1) var(--zz-ease);

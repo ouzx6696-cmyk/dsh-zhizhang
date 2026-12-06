@@ -8,6 +8,14 @@
   overflow: hidden;
 }
 
+.zz-settings .zz-dialog__surface {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+}
+
 .zz-settings .zz-dialog__header {
   flex: none;
   margin: 0;
@@ -303,12 +311,12 @@
 
 .zz-preview-paper[data-paragraph="indent"] {
   --zz-paper-indent: 2em;
-  --zz-paper-gap: 0;
+  --zz-paper-gap: 0.35em;
 }
 
 .zz-preview-paper[data-paragraph="spaced"] {
   --zz-paper-indent: 0;
-  --zz-paper-gap: 0.8em;
+  --zz-paper-gap: 0.9em;
 }
 
 .zz-preview-paper[data-font="sans"] {
@@ -342,8 +350,23 @@
   padding: 0;
   border: none;
   border-radius: 0;
-  background: var(--zz-bg);
+  background-color: var(--zz-bg);
+  background-image: var(--zz-paper-grain);
   box-shadow: none;
+}
+
+.zz-onboarding .zz-dialog__surface {
+  padding: 0;
+}
+
+.zz-onboarding .zz-dialog__header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
 }
 
 .zz-onboarding.zz-dialog[open] {

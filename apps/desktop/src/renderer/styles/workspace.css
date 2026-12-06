@@ -1,10 +1,12 @@
-/* 柔和纸面 C2 写作台：中栏浮动稿纸 + 决策卡 + 并排差异对照 + 右栏停靠。只用 --zz-* 令牌。 */
+/* 浮岛工坊 5.0 写作台：温润桌案托起圆角稿纸浮岛 + 独立玻璃搭档岛。只用 --zz-* 令牌。 */
 .zz-studio {
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr) var(--zz-dock-width);
+  gap: var(--zz-island-gap);
   min-height: 0;
-  background: var(--zz-bg);
+  padding: var(--zz-island-gap);
+  background: transparent;
 }
 
 .zz-studio[data-dock="closed"] {
@@ -17,7 +19,11 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--zz-bg);
+  border: 1px solid var(--zz-sheet-edge);
+  border-radius: var(--zz-island-radius);
+  background-color: var(--zz-paper);
+  background-image: var(--zz-paper-ambient);
+  box-shadow: var(--zz-paper-shadow);
 }
 
 .zz-studio__body {
@@ -38,8 +44,11 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--zz-border);
-  background: var(--zz-bg);
+  overflow: hidden;
+  border: 1px solid var(--zz-sheet-edge);
+  border-radius: var(--zz-island-radius);
+  background: color-mix(in srgb, var(--zz-paper) 88%, var(--zz-desk));
+  box-shadow: var(--zz-paper-shadow);
 }
 
 .zz-dock-backdrop {
@@ -84,7 +93,7 @@
   flex: 1;
   height: 100%;
   padding: var(--zz-space-10);
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 /* —— 写作工作区（章节列表已 Portal 至 LeftRail，中栏独享空间） —— */
@@ -142,7 +151,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 .zz-center-scroll {
@@ -201,8 +210,8 @@
   padding: var(--zz-space-3) var(--zz-space-4);
   border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-lg);
-  background: var(--zz-paper);
-  box-shadow: var(--zz-paper-shadow);
+  background: var(--zz-surface);
+  box-shadow: var(--zz-shadow-1);
 }
 
 .zz-table {
@@ -320,6 +329,11 @@
     bottom: 0;
     z-index: var(--zz-z-popover);
     width: min(368px, 86vw);
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: var(--zz-island-radius) 0 0 var(--zz-island-radius);
+    background: var(--zz-paper);
     box-shadow: var(--zz-elev-3);
     animation: zz-rise-in var(--zz-dur-2) var(--zz-ease) both;
   }
@@ -335,6 +349,10 @@
 }
 
 @media (max-width: 959px) {
+  .zz-studio {
+    padding: 6px;
+  }
+
   .zz-writing-split[data-split="on"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) 240px;
@@ -353,7 +371,6 @@
     padding-left: var(--zz-space-5);
   }
 
-  .zz-hub__stats,
   .zz-board__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -370,7 +387,7 @@
   }
 }
 
-/* 纸感极简 4.0 右栏容器：与中栏同一张纸面，细线分隔，无多余卡片盒。只用 --zz-* 令牌。 */
+/* 浮岛工坊 5.0 右栏容器：透出玻璃岛底层质感，无多余卡片盒。只用 --zz-* 令牌。 */
 .zz-dock {
   display: flex;
   flex: 1;
@@ -379,7 +396,7 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 .zz-dock__card {
@@ -405,7 +422,7 @@
 .zz-dock__card-body {
   flex: 1;
   min-height: 0;
-  padding: var(--zz-space-5) var(--zz-space-6);
+  padding: 16px 18px;
   overflow-y: auto;
 }
 

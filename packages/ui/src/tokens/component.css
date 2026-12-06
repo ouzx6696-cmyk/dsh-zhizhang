@@ -3,12 +3,15 @@
  * 全仓四档断点规范：Wide >= 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（Fluid 大屏 >= 1680）。
  */
 :root {
-  /* 外壳布局尺寸 */
-  --zz-nav-width: 248px;
-  --zz-nav-width-compact: 216px;
-  --zz-dock-width: 380px;
-  --zz-dock-handle: 6px;
+  /* 外壳布局尺寸（56px 全局图标轨 + 236px 纯净章节夹 + 浮岛间隙） */
+  --zz-dock-rail-width: 56px;
+  --zz-nav-width: 292px;
+  --zz-nav-width-compact: 256px;
+  --zz-dock-width: 364px;
+  --zz-dock-handle: 8px;
   --zz-centerbar-height: 48px;
+  --zz-island-radius: 16px;
+  --zz-island-gap: 10px;
   --zz-content-max: 1120px;
 
   /* 按钮：高度 36 / sm 30 / xs 28，圆角统一使用 --zz-radius-sm（9px） */

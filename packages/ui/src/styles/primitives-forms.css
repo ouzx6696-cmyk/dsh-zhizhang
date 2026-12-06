@@ -201,15 +201,16 @@ input[type="range"]::-moz-range-thumb {
   cursor: not-allowed;
 }
 
-/* —— 分段控件（纸灰底 + 白卡选中块；支持 underline 变体） —— */
+/* —— 分段控件（硬件深凹槽 + 微高光浮起滑块） —— */
 .zz-segmented {
   display: inline-flex;
   flex: none;
   gap: var(--zz-space-half);
   padding: 3px;
-  border: 0;
+  border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-sm);
   background: var(--zz-surface-2);
+  box-shadow: var(--zz-well-shadow);
 }
 
 .zz-segmented__item {
@@ -257,9 +258,11 @@ input[type="range"]::-moz-range-thumb {
 .zz-segmented--underline {
   gap: var(--zz-space-5);
   padding: 0 var(--zz-space-2);
+  border: none;
   border-bottom: 1px solid var(--zz-border);
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 .zz-segmented--underline .zz-segmented__item {

@@ -2,7 +2,12 @@
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { isPathInside, loadRecentTargets, recordRecentTarget } from "@zhizhang/core/fs";
+import {
+  isPathInside,
+  loadRecentTargets,
+  readTextIfExists,
+  recordRecentTarget,
+} from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import { commands as toutiao } from "@zhizhang/toutiao";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
@@ -21,19 +26,52 @@ function articleRowToTargetItem(target: Target, row: ArticleRowView): TargetItem
   };
 }
 
+const PREMISE_HEADING_LABEL = /^(?:作品简介|故事简介|简介|核心卖点|premise|synopsis)[:：]?$/i;
+
+export function compactPremise(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const withoutFrontmatter = raw.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  const cleaned = withoutFrontmatter
+    .slice(0, 4096)
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const stripped = line
+        .replace(/^#+\s*/, "")
+        .replace(/^>\s*/, "")
+        .replace(/^[-*+]\s+/, "")
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/[*_`~]/g, "")
+        .trim();
+      return !stripped || /^[-=]{3,}$/.test(stripped) || PREMISE_HEADING_LABEL.test(stripped)
+        ? ""
+        : stripped;
+    })
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  const chars = Array.from(cleaned);
+  return chars.length > 120 ? `${chars.slice(0, 119).join("")}…` : cleaned;
+}
+
 async function enrichWork(
   work: Awaited<ReturnType<typeof fanqie.listWorks>>[number],
   options?: { readonly?: boolean },
 ): Promise<TargetItem> {
-  const [chapters, bible] = await Promise.all([
+  const [chapters, bible, rawPremise] = await Promise.all([
     fanqie.listChapters(work.workPath, options).catch(() => []),
     fanqie.readBible(work.workPath, undefined, options).catch(() => undefined),
+    readTextIfExists(path.join(work.workPath, "plan", "premise.md")).catch(() => undefined),
   ]);
+  const premise = compactPremise(rawPremise);
   const wordCount = chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
   const finalCount = chapters.filter((ch) => ch.status === "final").length;
   return {
     target: { mode: "fanqie", path: work.workPath },
     label: work.title,
+    ...(premise ? { premise } : {}),
     kind: "work",
     updated: work.created,
     wordCount,

@@ -2,7 +2,7 @@
 import React from "react";
 import { Search } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { IconButton, Skeleton } from "@zhizhang/ui/primitives";
+import { Button, Skeleton } from "@zhizhang/ui/primitives";
 import { Manuscript } from "./Manuscript";
 import type { ReadingPositionHandle } from "./reading-position";
 import { useReaderFind } from "./useReaderFind";
@@ -66,18 +66,27 @@ export function ManuscriptPane({
       <header className="zz-bar" data-testid={barTestId}>
         <div className="zz-bar-lead">{lead}</div>
         <div className="zz-bar-actions">
-          <IconButton
-            size="sm"
-            label={W.reader.find}
-            title={W.reader.findHint}
-            aria-keyshortcuts="Control+F"
-            data-testid={findTestId}
-            disabled={!ready}
-            icon={<Search size={16} />}
-            onClick={() => find.find.open("find")}
-          />
-          {editTrigger}
-          {actions}
+          <div className="zz-split-group">
+            <Button
+              size="xs"
+              variant="ghost"
+              title={W.reader.findHint}
+              aria-keyshortcuts="Control+F"
+              data-testid={findTestId}
+              disabled={!ready}
+              onClick={() => find.find.open("find")}
+            >
+              <Search size={13} aria-hidden="true" />
+              {W.reader.find}
+            </Button>
+            {editTrigger}
+          </div>
+          {actions ? (
+            <>
+              <span className="zz-bar-divider" aria-hidden="true" />
+              {actions}
+            </>
+          ) : null}
         </div>
       </header>
       {find.bar}

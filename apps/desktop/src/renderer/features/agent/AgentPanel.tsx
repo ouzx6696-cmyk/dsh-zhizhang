@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { ArrowRightLeft, Cpu, GitBranch, PenTool, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Cpu,
+  GitBranch,
+  PenTool,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
@@ -289,9 +298,11 @@ export function AgentPanel({
                     title={q.text}
                     onClick={() => void send(q.text, q.skill)}
                   >
-                    <span className="zz-suggest__text">
+                    <span className="zz-suggest__lead">
+                      <Sparkles size={13} className="zz-suggest__icon" aria-hidden="true" />
                       <strong>{q.label}</strong>
                     </span>
+                    <code className="zz-suggest__cmd">/{q.skill}</code>
                   </button>
                 </li>
               ))}

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Columns2, Ellipsis, Pen, Send } from "lucide-react";
+import { Ellipsis, Pen, Send } from "lucide-react";
 import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import {
   Button,
@@ -17,7 +17,7 @@ import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import { articleDraftKey } from "@zhizhang/workbench/editor";
 import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
+import { useDesktop } from "../../state/store";
 import { countNonWhitespaceChars, ManuscriptPane } from "../writing/ManuscriptPane";
 import { useReadingPosition } from "../writing/reading-position";
 import { SourceEditor } from "../writing/SourceEditor";
@@ -28,8 +28,6 @@ import { TextField } from "./TextField";
 const ToutiaoSplitReference = lazy(() =>
   import("./SplitReferencePane").then((m) => ({ default: m.ToutiaoSplitReference })),
 );
-
-const set = desktopStore.set;
 
 interface DraftState {
   status: "loading" | "ready" | "error";
@@ -158,7 +156,8 @@ export function ToutiaoDraftPanel({
     disabled: readonly || busy,
     onSelect: () => onTransition(to),
   }));
-  const actions = (
+  const hasActions = moreItems.length > 0 || Boolean(primaryTransition) || canDeliver;
+  const actions = hasActions ? (
     <>
       {moreItems.length > 0 ? (
         <div className="zz-bar-more zz-menu-root">
@@ -206,7 +205,7 @@ export function ToutiaoDraftPanel({
         </Button>
       ) : null}
     </>
-  );
+  ) : null;
   const lead = (
     <>
       <span className="zz-bar-ordinal">{C.toutiao.draft}</span>
@@ -245,16 +244,6 @@ export function ToutiaoDraftPanel({
                 }
                 initial={draft.body}
                 extraDirty={title.trim() !== savedTitle.trim()}
-                editActions={
-                  <IconButton
-                    size="sm"
-                    variant="ghost"
-                    label={splitRefOpen ? C.split.close : C.split.toggle}
-                    pressed={splitRefOpen}
-                    icon={<Columns2 size={15} />}
-                    onClick={() => set({ splitRefOpen: !splitRefOpen })}
-                  />
-                }
                 title={C.toutiao.draft}
                 lead={lead}
                 draftKey={articleDraftKey({ root: articleDir, id: row.id })}
@@ -275,21 +264,17 @@ export function ToutiaoDraftPanel({
               bodyTestId="draft-body"
               lead={lead}
               editTrigger={
-                <>
-                  <Button
-                    size="sm"
-                    data-testid="draft-edit"
-                    disabled={readonly || status === TOUTIAO_DELIVERED}
-                    title={
-                      status === TOUTIAO_DELIVERED ? C.toutiao.deliveredReadonlyHint : undefined
-                    }
-                    onClick={enterEdit}
-                  >
-                    <Pen size={14} aria-hidden="true" />
-                    {draft.file ? C.toutiao.editDraft : C.toutiao.writeDraft}
-                  </Button>
-                  <span className="zz-bar-divider" aria-hidden="true" />
-                </>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  data-testid="draft-edit"
+                  disabled={readonly || status === TOUTIAO_DELIVERED}
+                  title={status === TOUTIAO_DELIVERED ? C.toutiao.deliveredReadonlyHint : undefined}
+                  onClick={enterEdit}
+                >
+                  <Pen size={13} aria-hidden="true" />
+                  {draft.file ? C.toutiao.editDraft : C.toutiao.writeDraft}
+                </Button>
               }
               actions={actions}
               banner={

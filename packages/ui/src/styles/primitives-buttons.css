@@ -78,8 +78,8 @@
 .zz-btn--soft,
 .zz-btn--secondary {
   border-color: var(--zz-border-strong);
-  background: transparent;
-  box-shadow: none;
+  background: var(--zz-surface);
+  box-shadow: var(--zz-btn-shadow);
   color: var(--zz-text-1);
 }
 
@@ -91,13 +91,14 @@
 .zz-btn--soft:hover:not(:disabled),
 .zz-btn--secondary:hover:not(:disabled) {
   border-color: var(--zz-text-3);
-  background: var(--zz-hover);
+  background: var(--zz-paper);
+  transform: translateY(-0.5px);
 }
 
 .zz-btn:active:not(:disabled),
 .zz-icon-btn:active:not(:disabled) {
   background: var(--zz-active);
-  transform: scale(0.98);
+  transform: scale(0.975);
 }
 
 .zz-btn:focus-visible,
@@ -106,47 +107,97 @@
   box-shadow: var(--zz-focus-ring);
 }
 
-/* 赭橙：只给作者拍板（采纳候选稿、定稿、交稿） */
+/* 朱砂/古金：核心动作与作者拍板（带微高光倒角与按压回弹） */
 .zz-btn--decide {
-  border-color: transparent;
+  border-color: color-mix(in srgb, var(--zz-decide) 75%, var(--zz-title));
   background: var(--zz-decide);
   color: var(--zz-on-decide);
   font-weight: var(--zz-weight-medium);
-  box-shadow: none;
+  box-shadow:
+    0 2px 8px -2px color-mix(in srgb, var(--zz-decide) 42%, transparent),
+    inset 0 1px 0 var(--zz-decide-inset);
 }
 
 .zz-btn--decide:hover:not(:disabled) {
   background: var(--zz-decide-hover);
   box-shadow: var(--zz-decide-glow);
+  transform: translateY(-0.5px);
 }
 
 .zz-btn--decide:active:not(:disabled) {
   background: var(--zz-decide);
   box-shadow: none;
-  transform: scale(0.98);
+  transform: scale(0.975);
 }
 
-/* 墨色主按钮（新建、保存、发起等非拍板动作，绝不用橙色） */
+/* 主按钮（立体微高光工艺） */
 .zz-btn--primary,
 .zz-btn--strong {
-  border-color: transparent;
+  border-color: color-mix(in srgb, var(--zz-accent) 82%, transparent);
   background: var(--zz-accent);
   color: var(--zz-on-accent);
   font-weight: var(--zz-weight-medium);
-  box-shadow: none;
+  box-shadow:
+    var(--zz-shadow-1),
+    inset 0 1px 0 var(--zz-decide-inset);
 }
 
 .zz-btn--primary:hover:not(:disabled),
 .zz-btn--strong:hover:not(:disabled) {
   background: var(--zz-accent-hover);
-  box-shadow: 0 6px 16px -10px var(--zz-accent);
+  box-shadow:
+    0 6px 16px -8px var(--zz-accent),
+    inset 0 1px 0 var(--zz-decide-inset);
+  transform: translateY(-0.5px);
 }
 
 .zz-btn--primary:active:not(:disabled),
 .zz-btn--strong:active:not(:disabled) {
   background: var(--zz-accent);
   box-shadow: none;
-  transform: scale(0.98);
+  transform: scale(0.975);
+}
+
+/* 立体拼接按钮组（如 [查找 | 编辑正文]） */
+.zz-split-group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-btn-radius);
+  background: var(--zz-surface);
+  box-shadow: var(--zz-btn-shadow);
+}
+
+.zz-split-group > .zz-btn,
+.zz-split-group > .zz-icon-btn {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--zz-text-1);
+}
+
+.zz-split-group > .zz-btn:hover:not(:disabled),
+.zz-split-group > .zz-icon-btn:hover:not(:disabled) {
+  background: var(--zz-paper);
+  transform: none;
+}
+
+.zz-split-group > .zz-btn:active:not(:disabled),
+.zz-split-group > .zz-icon-btn:active:not(:disabled) {
+  background: var(--zz-active);
+  transform: none;
+}
+
+.zz-split-group > .zz-btn:focus-visible,
+.zz-split-group > .zz-icon-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--zz-focus);
+}
+
+.zz-split-group > * + * {
+  border-left: 1px solid var(--zz-border);
 }
 
 .zz-btn--ghost,

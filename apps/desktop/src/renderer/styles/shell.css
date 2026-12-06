@@ -10,7 +10,8 @@ body,
   grid-template-columns: var(--zz-nav-width) minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
-  background: var(--zz-bg);
+  background-color: var(--zz-bg);
+  background-image: var(--zz-paper-grain);
 }
 
 .zz-desktop[data-zen="on"] {
@@ -23,7 +24,7 @@ body,
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 .zz-startup {
@@ -51,7 +52,8 @@ body,
   justify-content: center;
   gap: var(--zz-space-3);
   padding: var(--zz-space-10) var(--zz-space-6);
-  background: var(--zz-bg);
+  background-color: var(--zz-bg);
+  background-image: var(--zz-paper-grain);
   text-align: center;
 }
 
@@ -245,7 +247,8 @@ body,
   justify-content: center;
   height: 100dvh;
   padding: var(--zz-space-6);
-  background: var(--zz-bg);
+  background-color: var(--zz-bg);
+  background-image: var(--zz-paper-grain);
 }
 
 .zz-auth-card {
@@ -254,7 +257,6 @@ body,
   gap: var(--zz-space-4);
   width: min(400px, 100%);
   padding: var(--zz-space-6);
-  border: 1px solid var(--zz-border);
   border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
@@ -376,7 +378,7 @@ body,
 
 @media (max-width: 959px) {
   .zz-desktop {
-    grid-template-columns: 192px minmax(0, 1fr);
+    grid-template-columns: 228px minmax(0, 1fr);
   }
 
   .zz-desktop[data-zen="on"] {
@@ -384,7 +386,7 @@ body,
   }
 }
 
-/* 纸感极简 4.0 中栏统合顶条：容器查询防折行 + 自动降级工具文字。只用 --zz-* 令牌。 */
+/* 浮岛工坊 5.0 中栏统合顶条：容器查询防折行 + 自动降级工具文字。只用 --zz-* 令牌。 */
 
 .zz-centerbar {
   container: centerbar / inline-size;
@@ -394,9 +396,9 @@ body,
   justify-content: space-between;
   gap: var(--zz-space-3);
   height: var(--zz-centerbar-height);
-  padding: 0 var(--zz-space-6);
+  padding: 0 var(--zz-space-5);
   border-bottom: 1px solid var(--zz-border);
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 .zz-centerbar__crumb {
@@ -453,8 +455,10 @@ body,
   flex: none;
   gap: 2px;
   padding: 3px;
-  border-radius: var(--zz-btn-radius);
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-pill);
   background: var(--zz-surface-2);
+  box-shadow: var(--zz-well-shadow);
 }
 
 .zz-centerbar__seg-btn {
@@ -462,10 +466,10 @@ body,
   flex: none;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 10px;
+  height: 25px;
+  padding: 0 12px;
   border: none;
-  border-radius: var(--zz-radius-xs);
+  border-radius: var(--zz-radius-pill);
   background: transparent;
   color: var(--zz-text-2);
   font-size: var(--zz-text-meta);
@@ -486,9 +490,7 @@ body,
   background: var(--zz-surface);
   color: var(--zz-title);
   font-weight: var(--zz-weight-strong);
-  box-shadow:
-    0 0 0 1px var(--zz-border),
-    var(--zz-shadow-1);
+  box-shadow: var(--zz-btn-shadow);
 }
 
 .zz-centerbar__badge {

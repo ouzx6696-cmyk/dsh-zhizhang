@@ -17,7 +17,7 @@ const ToutiaoWorkspace = lazy(() =>
 
 const DOCK_MIN = 320;
 const DOCK_MAX = 560;
-const DOCK_DEFAULT = 380;
+const DOCK_DEFAULT = 364;
 const DOCK_STEP = 16;
 
 function clampDock(value: number): number {

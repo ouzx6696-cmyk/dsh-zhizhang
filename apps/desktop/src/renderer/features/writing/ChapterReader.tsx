@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { BookOpen, Pen } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { Empty, IconButton, Notice } from "@zhizhang/ui/primitives";
+import { Button, Empty, Notice } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
 import { chapterDraftKey } from "@zhizhang/workbench/editor";
 import type { FanqieAction, FanqieDerived, FanqieState } from "./fanqie-state";
@@ -127,14 +127,16 @@ export function ChapterReader({
       bodyTestId="chapter-body"
       lead={lead}
       editTrigger={
-        <IconButton
-          size="sm"
-          label={W.reader.editLabel}
+        <Button
+          size="xs"
+          variant="ghost"
           data-testid="chapter-edit"
           disabled={readonly || state.chapter.status !== "ready"}
-          icon={<Pen size={16} />}
           onClick={enterEdit}
-        />
+        >
+          <Pen size={13} aria-hidden="true" />
+          {W.reader.editLabel}
+        </Button>
       }
       actions={actions}
       banner={

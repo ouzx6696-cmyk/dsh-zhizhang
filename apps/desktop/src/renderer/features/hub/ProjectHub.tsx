@@ -53,6 +53,7 @@ function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
         ) : null}
       </div>
       <strong className="zz-hub-card__title">{item.label}</strong>
+      {item.premise ? <span className="zz-hub-card__premise">{item.premise}</span> : null}
       <div className="zz-hub-card__foot">
         {isWork ? (
           <>
@@ -100,6 +101,7 @@ export function ProjectHub() {
       if (!q) return true;
       return (
         item.label.toLowerCase().includes(q) ||
+        (item.premise ?? "").toLowerCase().includes(q) ||
         (item.genre ?? "").toLowerCase().includes(q) ||
         (item.status ?? "").toLowerCase().includes(q)
       );
@@ -189,9 +191,6 @@ export function ProjectHub() {
                     data-testid="hub-resume"
                     onClick={() => openTarget(lead)}
                   >
-                    <span className="zz-rail__cover" aria-hidden="true">
-                      {lead.label.slice(0, 4)}
-                    </span>
                     <span className="zz-hub-resume__body">
                       <span className="zz-hub-resume__eyebrow">
                         <Badge size="xs" tone="neutral">
@@ -200,6 +199,9 @@ export function ProjectHub() {
                         {lead.profile ? <span>{C.hub.profileTag(lead.profile)}</span> : null}
                       </span>
                       <strong className="zz-hub-resume__title">{lead.label}</strong>
+                      {lead.premise ? (
+                        <span className="zz-hub-resume__premise">{lead.premise}</span>
+                      ) : null}
                       <span className="zz-hub-resume__meta">
                         {isWork ? (
                           <>

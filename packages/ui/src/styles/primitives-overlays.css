@@ -310,18 +310,23 @@
   color: var(--zz-paper);
 }
 
-/* —— 品牌标识（反白墨方，绝不用橙色） —— */
+/* —— 品牌标识（朱砂/古金精雕印章 + 经纬织页 SVG） —— */
 .zz-brand {
   display: inline-grid;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  border-radius: var(--zz-radius-xs);
-  background: var(--zz-accent);
-  color: var(--zz-on-accent);
-  font: 700 var(--zz-text-meta) / 1 var(--zz-font-paper);
-  letter-spacing: 0;
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-brand-bg);
+  color: var(--zz-brand-fg);
+  box-shadow: var(--zz-brand-shadow);
+}
+
+.zz-brand__svg {
+  display: block;
+  width: 64%;
+  height: 64%;
 }
 
 /* —— 反馈 —— */
@@ -470,15 +475,6 @@
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes zz-flow {
-  from {
-    background-position: 0 0;
-  }
-  to {
-    background-position: 200% 0;
   }
 }
 

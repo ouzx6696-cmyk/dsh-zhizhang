@@ -1,10 +1,10 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef } from "react";
-import { Check, Columns2 } from "lucide-react";
+import { Check } from "lucide-react";
 import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { Button, Empty, IconButton } from "@zhizhang/ui/primitives";
+import { Button, Empty } from "@zhizhang/ui/primitives";
 import type { Target } from "../../../shared/views";
 import { askConfirm } from "../../state/confirm";
-import { canLeave, toggleCompanionDrawer, trackEditor } from "../../state/controller";
+import { canLeave, trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
@@ -287,16 +287,6 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 readonly={readonly}
                 onSaveChapter={(body, base, opts) => fanqie.saveChapter(body, base, opts)}
                 onEditState={trackEditor}
-                editActions={
-                  <IconButton
-                    size="sm"
-                    variant="ghost"
-                    label={splitRefOpen ? C.split.close : C.split.toggle}
-                    pressed={splitRefOpen}
-                    icon={<Columns2 size={15} />}
-                    onClick={() => toggleCompanionDrawer()}
-                  />
-                }
                 actions={
                   current && current.status === "reviewed" ? (
                     <Button

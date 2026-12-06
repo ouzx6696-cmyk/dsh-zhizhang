@@ -1,6 +1,6 @@
 /*
- * 语义令牌：「织章 · 纸感极简」浅色 / 深色 + 字阶、间距、圆角、阴影、动效。
- * 一种颜色一种意思：accent 墨（主操作、选中）；decide 橙（作者裁决，兼作极少量点睛）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
+ * 语义令牌：「织章 · 浮岛工坊 5.0」日间宣纸书案 / 夜间松烟暗房 + 字阶、间距、圆角、阴影、动效。
+ * 一种颜色一种意思：accent 墨（主操作、选中）；decide 朱砂/古金（品牌印章、作者裁决与点睛）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
  */
 :root,
 [data-theme="night"] {
@@ -12,7 +12,19 @@
   --zz-surface-3: var(--zz-raw-night-s3);
   --zz-paper: var(--zz-raw-night-paper);
   --zz-desk: var(--zz-raw-night-desk);
+  --zz-rail-dock: var(--zz-raw-night-rail-dock);
   --zz-sheet-edge: var(--zz-raw-night-sheet-edge);
+  --zz-well-shadow: inset 0 2px 4px var(--zz-raw-night-well);
+  --zz-btn-shadow: 0 1px 3px var(--zz-raw-night-shadow-1), inset 0 1px 0 var(--zz-raw-night-bevel);
+  --zz-paper-ambient: radial-gradient(
+    ellipse 72% 28% at 50% 0%,
+    var(--zz-raw-night-ambient),
+    transparent 70%
+  );
+  --zz-brand-bg: linear-gradient(145deg, var(--zz-raw-brand-night-a), var(--zz-raw-brand-night-b));
+  --zz-brand-fg: var(--zz-raw-decide-night-ink);
+  --zz-brand-shadow:
+    0 3px 10px -2px var(--zz-raw-night-shadow-2), inset 0 1px 0 var(--zz-raw-decide-inset-night);
   --zz-border: var(--zz-raw-night-border);
   --zz-border-strong: var(--zz-raw-night-border-strong);
   --zz-hover: var(--zz-raw-night-hover);
@@ -42,8 +54,8 @@
   --zz-shadow-2: 0 12px 28px -8px var(--zz-raw-night-shadow-2);
   --zz-shadow-3: 0 32px 72px -16px var(--zz-raw-night-shadow-3);
   --zz-paper-shadow:
-    0 1px 2px var(--zz-raw-night-paper-shadow-a),
-    0 16px 40px -10px var(--zz-raw-night-paper-shadow-b);
+    0 0 0 1px var(--zz-raw-night-sheet-edge), 0 20px 52px -18px var(--zz-raw-night-paper-shadow-b),
+    inset 0 1px 0 var(--zz-raw-night-bevel);
   --zz-card-shadow: 0 8px 24px -12px var(--zz-raw-night-shadow-2);
   --zz-elev-1: var(--zz-card-shadow);
   --zz-elev-2: var(--zz-shadow-2);
@@ -60,7 +72,19 @@
   --zz-surface-3: var(--zz-raw-day-s3);
   --zz-paper: var(--zz-raw-day-paper);
   --zz-desk: var(--zz-raw-day-desk);
+  --zz-rail-dock: var(--zz-raw-day-rail-dock);
   --zz-sheet-edge: var(--zz-raw-day-sheet-edge);
+  --zz-well-shadow: inset 0 1px 2px var(--zz-raw-day-well);
+  --zz-btn-shadow: 0 1px 2px var(--zz-raw-day-shadow-1), inset 0 1px 0 var(--zz-raw-day-bevel);
+  --zz-paper-ambient: radial-gradient(
+    ellipse 78% 30% at 50% 0%,
+    var(--zz-raw-day-ambient),
+    transparent 70%
+  );
+  --zz-brand-bg: linear-gradient(145deg, var(--zz-raw-brand-day-a), var(--zz-raw-brand-day-b));
+  --zz-brand-fg: var(--zz-raw-decide-day-ink);
+  --zz-brand-shadow:
+    0 3px 10px -2px var(--zz-raw-day-shadow-2), inset 0 1px 0 var(--zz-raw-decide-inset-day);
   --zz-border: var(--zz-raw-day-border);
   --zz-border-strong: var(--zz-raw-day-border-strong);
   --zz-hover: var(--zz-raw-day-hover);
@@ -91,7 +115,8 @@
   --zz-shadow-3:
     0 4px 10px var(--zz-raw-day-shadow-1), 0 32px 72px -16px var(--zz-raw-day-shadow-3);
   --zz-paper-shadow:
-    0 1px 2px var(--zz-raw-day-paper-shadow-a), 0 20px 48px -20px var(--zz-raw-day-paper-shadow-b);
+    0 1px 3px var(--zz-raw-day-paper-shadow-a), 0 16px 40px -18px var(--zz-raw-day-paper-shadow-b),
+    inset 0 1px 0 var(--zz-raw-day-bevel);
   --zz-card-shadow:
     0 1px 2px var(--zz-raw-day-shadow-1), 0 8px 24px -12px var(--zz-raw-day-shadow-2);
   --zz-elev-1: var(--zz-card-shadow);
@@ -101,25 +126,20 @@
 }
 
 :root {
-  /* 状态软底色：color-mix 10%–15% 派生，严格对齐 C2 参考规范 */
-  --zz-decide-soft: color-mix(in srgb, var(--zz-decide) 13%, transparent);
-  --zz-run-soft: color-mix(in srgb, var(--zz-run) 14%, transparent);
-  --zz-ok-soft: color-mix(in srgb, var(--zz-ok) 15%, transparent);
-  --zz-warn-soft: color-mix(in srgb, var(--zz-warn) 14%, transparent);
+  /* 状态软底色：color-mix 10%–12% 派生，确保双主题全表面 WCAG AA >= 4.5 */
+  --zz-decide-soft: color-mix(in srgb, var(--zz-decide) 10%, transparent);
+  --zz-run-soft: color-mix(in srgb, var(--zz-run) 11%, transparent);
+  --zz-ok-soft: color-mix(in srgb, var(--zz-ok) 12%, transparent);
+  --zz-warn-soft: color-mix(in srgb, var(--zz-warn) 11%, transparent);
   --zz-bad-soft: color-mix(in srgb, var(--zz-bad) 10%, transparent);
-  --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 12%, transparent);
+  --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 10%, transparent);
   --zz-selection: color-mix(in srgb, var(--zz-highlight) 18%, transparent);
   --zz-focus-ring:
-    0 0 0 2px var(--zz-bg), 0 0 0 4px color-mix(in srgb, var(--zz-focus) 45%, transparent);
+    0 0 0 2px var(--zz-bg), 0 0 0 4px color-mix(in srgb, var(--zz-decide) 45%, transparent);
   --zz-decide-glow:
     0 1px 0 var(--zz-decide-inset) inset,
-    0 6px 14px -4px color-mix(in srgb, var(--zz-decide) 45%, transparent);
-
-  /* 作品精装小封面 */
-  --zz-cover-bg: linear-gradient(160deg, var(--zz-raw-cover-a), var(--zz-raw-cover-b));
-  --zz-cover-ink: var(--zz-raw-cover-ink);
-  --zz-cover-shadow:
-    inset 3px 0 0 var(--zz-raw-cover-spine), 0 4px 10px -2px var(--zz-raw-cover-drop);
+    0 6px 16px -4px color-mix(in srgb, var(--zz-decide) 46%, transparent);
+  --zz-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.028'/%3E%3C/svg%3E");
 
   /* 字体：界面 CJK 柔和无衬线；正文 Noto Serif SC；数字/耗时 JetBrains Mono */
   --zz-font-ui:
@@ -228,6 +248,9 @@
     --zz-surface-3: Canvas;
     --zz-paper: Canvas;
     --zz-desk: Canvas;
+    --zz-rail-dock: Canvas;
+    --zz-paper-ambient: none;
+    --zz-paper-grain: none;
     --zz-text-1: CanvasText;
     --zz-text-2: CanvasText;
     --zz-text-3: GrayText;

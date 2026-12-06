@@ -1,7 +1,7 @@
 /**
  * Web 预览服务器（Node HTTP + SSE）：
  * 复用 apps/desktop 的共享组合根（createAppRuntime）与传输无关 RPC 分发器（createRpcHandlers），
- * 在 0.0.0.0:3000 提供 /api/health、/api/rpc/:channel、/api/events、/api/exports/:file 与静态/开发前端资源。
+ * 在 127.0.0.1:3000（可经 HOST/PORT 覆盖）提供 /api/health、/api/rpc/:channel、/api/events、/api/exports/:file 与静态/开发前端资源。
  */
 import crypto from "node:crypto";
 import fs from "node:fs/promises";

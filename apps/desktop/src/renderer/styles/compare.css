@@ -1,4 +1,4 @@
-/* 柔和纸面 C2 决策卡 + 并排双稿纸逐处差异对照。仅使用 --zz-* 令牌。 */
+/* 浮岛工坊 5.0 决策卡 + 并排双稿纸逐处差异对照。仅使用 --zz-* 令牌。 */
 
 .zz-compare {
   display: flex;
@@ -8,7 +8,7 @@
   min-height: 0;
   padding: var(--zz-space-3) var(--zz-space-6) var(--zz-space-6);
   overflow: hidden;
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 /* —— 浮起决策卡：左侧 3px 赭橙竖条，仅待裁决时出现 —— */
@@ -23,7 +23,7 @@
   padding: 14px 18px 14px 22px;
   border: 1px solid var(--zz-border);
   border-radius: var(--zz-radius-lg);
-  background: var(--zz-paper);
+  background: var(--zz-surface);
   box-shadow: var(--zz-card-shadow);
   overflow: hidden;
   animation: zz-pop-in var(--zz-dur-2) var(--zz-ease);

@@ -59,6 +59,7 @@ export interface WorkspaceStatus {
 export interface TargetItem {
   target: Target;
   label: string;
+  premise?: string;
   kind: "work" | "article" | "library";
   status?: string;
   updated?: string;

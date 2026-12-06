@@ -1,5 +1,5 @@
 /*
- * 写作区统一样式（纸感极简 4.0）：阅读/编辑同版式稿纸、查找替换条、头条五步进度条。
+ * 写作区统一样式（浮岛工坊 5.0）：透出浮岛宣纸面与微光晕，精简顶底条与典雅稿纸排版。
  */
 
 /* —— 稿纸容器与顶/底条 —— */
@@ -9,7 +9,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 .zz-bar {
@@ -18,10 +18,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--zz-space-3);
-  min-height: 40px;
-  padding: 4px var(--zz-space-6);
-  border-bottom: 1px solid var(--zz-border);
-  background: var(--zz-bg);
+  min-height: 42px;
+  padding: 8px 24px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
+  background: transparent;
 }
 
 .zz-bar-lead {
@@ -77,10 +77,10 @@
   flex: none;
   align-items: center;
   gap: var(--zz-space-4);
-  min-height: 30px;
-  padding: 0 var(--zz-space-6);
-  border-top: 1px solid var(--zz-border);
-  background: color-mix(in srgb, var(--zz-surface) 45%, var(--zz-bg));
+  min-height: 32px;
+  padding: 0 24px;
+  border-top: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
+  background: transparent;
   color: var(--zz-text-3);
   font: var(--zz-text-micro) / 1 var(--zz-font-mono);
   font-variant-numeric: tabular-nums;
@@ -115,8 +115,8 @@
 .zz-reader-body {
   flex: 1;
   min-height: 0;
-  padding: var(--zz-space-5) var(--zz-space-6) 24vh;
-  background: var(--zz-bg);
+  padding: var(--zz-space-3) var(--zz-space-6) 24vh;
+  background: transparent;
   overflow-y: auto;
   scrollbar-gutter: stable;
   scroll-padding-top: var(--zz-space-5);
@@ -130,7 +130,7 @@
   max-width: min(100%, var(--zz-sheet-width));
   min-height: 64vh;
   margin: 0 auto;
-  padding: 44px 32px 72px;
+  padding: 28px 32px 72px;
   color: var(--zz-ink);
   font-family: var(--zz-font-body);
   font-size: var(--zz-body-size);
@@ -152,9 +152,9 @@
 
 .zz-manuscript .zz-manuscript-kicker {
   margin: 0 0 8px;
-  color: var(--zz-text-3);
-  font: var(--zz-weight-medium) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
-  letter-spacing: 0.3em;
+  color: var(--zz-decide);
+  font: var(--zz-weight-strong) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
+  letter-spacing: 0.24em;
   text-align: left;
   text-indent: 0;
 }
@@ -193,7 +193,12 @@
   bottom: 0;
   left: 0;
   height: 1px;
-  background: var(--zz-border);
+  background: linear-gradient(
+    90deg,
+    var(--zz-border-strong) 0%,
+    var(--zz-border) 48%,
+    transparent 100%
+  );
   content: "";
 }
 
@@ -253,9 +258,9 @@
 
 .zz-editor-paper-kicker {
   margin: 0 0 8px;
-  color: var(--zz-text-3);
-  font: var(--zz-weight-medium) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
-  letter-spacing: 0.3em;
+  color: var(--zz-decide);
+  font: var(--zz-weight-strong) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
+  letter-spacing: 0.24em;
 }
 
 .zz-editor-paper-title,
@@ -287,7 +292,7 @@
   flex: 1;
   min-height: 0;
   padding: 0 var(--zz-space-6);
-  background: var(--zz-bg);
+  background: transparent;
 }
 
 .zz-source-text,
@@ -408,7 +413,7 @@
   gap: var(--zz-space-2);
   padding: var(--zz-space-2) var(--zz-space-5);
   border-bottom: 1px solid var(--zz-border);
-  background: var(--zz-surface);
+  background: color-mix(in srgb, var(--zz-surface) 70%, var(--zz-paper));
 }
 
 .zz-find-row {
@@ -480,9 +485,9 @@
   align-items: center;
   gap: var(--zz-space-2) var(--zz-space-4);
   min-height: 34px;
-  padding: 5px var(--zz-space-6);
-  border-bottom: 1px solid var(--zz-border);
-  background: color-mix(in srgb, var(--zz-surface) 55%, var(--zz-bg));
+  padding: 5px 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
+  background: transparent;
 }
 
 .zz-article-progress .zz-steps {
