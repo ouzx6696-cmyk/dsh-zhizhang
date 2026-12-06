@@ -4,23 +4,15 @@
 
 @import "./shell.css" layer(layout);
 @import "./shell-rail.css" layer(layout);
-@import "./shell-centerbar.css" layer(layout);
 @import "./writing.css" layer(layout);
 @import "./workspace.css" layer(layout);
-@import "./dock.css" layer(layout);
+
 @import "./compare.css" layer(features);
-@import "./dock-agent.css" layer(features);
-@import "./proposal-card.css" layer(features);
-@import "./dock-agent-compose.css" layer(features);
-@import "./dock-command-deck.css" layer(features);
-@import "./studio-reader.css" layer(features);
-@import "./companion-drawer.css" layer(features);
+@import "./agent.css" layer(features);
+@import "./agent-cards.css" layer(features);
+@import "./studio-panels.css" layer(features);
 @import "./settings.css" layer(features);
-@import "./settings-onboarding.css" layer(features);
 @import "./studio-pages.css" layer(features);
-@import "./command-palette.css" layer(features);
-@import "./studio-library.css" layer(features);
-@import "./technique-card.css" layer(features);
+@import "./library.css" layer(features);
 @import "./studio-collab.css" layer(features);
-@import "./technique-editor.css" layer(features);
 @import "./outline-context.css" layer(features);

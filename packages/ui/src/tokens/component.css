@@ -6,10 +6,7 @@
   /* 外壳布局尺寸 */
   --zz-nav-width: 248px;
   --zz-nav-width-compact: 216px;
-  --zz-nav-width-icon: 56px;
   --zz-dock-width: 380px;
-  --zz-dock-min: 320px;
-  --zz-dock-max: 560px;
   --zz-dock-handle: 6px;
   --zz-centerbar-height: 48px;
   --zz-content-max: 1120px;
@@ -32,7 +29,6 @@
   --zz-field-border: var(--zz-border-strong);
   --zz-disabled-bg: var(--zz-hover);
   --zz-disabled-fg: var(--zz-text-3);
-  --zz-select-bg: var(--zz-surface-2);
 
   --zz-dot-size: 7px;
   --zz-status-dot: 6px;

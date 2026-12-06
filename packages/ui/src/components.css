@@ -2,5 +2,6 @@
 @import "./tokens/semantic.css";
 @import "./tokens/component.css";
 @import "./styles/base.css";
-@import "./styles/primitives.css";
-@import "./styles/markdown.css";
+@import "./styles/primitives-buttons.css";
+@import "./styles/primitives-forms.css";
+@import "./styles/primitives-overlays.css";

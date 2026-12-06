@@ -203,7 +203,6 @@
   --zz-dur-page: 260ms;
   --zz-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --zz-ease-out: var(--zz-ease);
-  --zz-ease-in: cubic-bezier(0.4, 0, 1, 1);
   --zz-loop-breathe: 1.8s;
   --zz-loop-spin: 0.9s;
 }

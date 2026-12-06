@@ -1,5 +1,20 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { AppearanceSettings } from "../../shared/settings";
+
+function subscribeSystemDark(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function getSystemDark(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+export function useSystemDark(): boolean {
+  return useSyncExternalStore(subscribeSystemDark, getSystemDark, () => false);
+}
 
 /** 稿纸字号与行长的可用范围（设置里滑块同一口径）。 */
 export const PAPER_SIZE = { min: 16, max: 24 } as const;

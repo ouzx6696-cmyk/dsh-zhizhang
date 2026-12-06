@@ -1,5 +1,0 @@
-/* @zhizhang/ui 基础组件聚合入口，按控件、表单、浮层、反馈拆分。 */
-@import "./primitives-buttons.css";
-@import "./primitives-forms.css";
-@import "./primitives-overlays.css";
-@import "./primitives-feedback.css";

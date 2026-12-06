@@ -30,6 +30,7 @@ import {
   useDesktop,
   type MainView,
 } from "../../state/store";
+import { useSystemDark } from "../../app/useAppearance";
 import { run } from "../../format";
 import { ArticleList, ChapterList } from "../writing/RailLists";
 import { QuietFooter, targetMenu } from "./LeftRailParts";
@@ -86,18 +87,7 @@ export function LeftRail() {
       await select({ mode: "toutiao", path: joinPath(toutiaoRoot, id) }, {}, false);
     });
   const theme = settings?.appearance.theme ?? "light";
-  const [sysDark, setSysDark] = useState(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-      : false,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setSysDark(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  const sysDark = useSystemDark();
   const isDark = theme === "dark" || (theme === "system" && sysDark);
 
   useEffect(() => {

@@ -257,3 +257,249 @@
   gap: var(--zz-space-2);
   margin-top: var(--zz-space-6);
 }
+
+/* @zhizhang/ui 步骤、品牌章印与反馈。只用 --zz-* 令牌。 */
+
+/* —— 步骤 —— */
+.zz-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zz-space-1) var(--zz-space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-meta);
+  line-height: var(--zz-leading-meta);
+  list-style: none;
+}
+
+.zz-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zz-space-2);
+}
+
+.zz-steps li + li::before {
+  width: var(--zz-space-4);
+  height: 1px;
+  margin-right: var(--zz-space-1);
+  background: var(--zz-border-strong);
+  content: "";
+}
+
+.zz-steps li > span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-pill);
+  font-size: var(--zz-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.zz-steps [data-state="done"] {
+  color: var(--zz-text-2);
+}
+
+.zz-steps [data-state="done"] > span {
+  border-color: transparent;
+  background: var(--zz-ok-soft);
+  color: var(--zz-ok);
+}
+
+.zz-steps [data-state="current"] {
+  color: var(--zz-text-1);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-steps [data-state="current"] > span {
+  border-color: transparent;
+  background: var(--zz-ink);
+  color: var(--zz-paper);
+}
+
+/* —— 品牌标识（反白墨方，绝不用橙色） —— */
+.zz-brand {
+  display: inline-grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-accent);
+  color: var(--zz-on-accent);
+  font: 700 var(--zz-text-meta) / 1 var(--zz-font-paper);
+  letter-spacing: 0;
+}
+
+/* —— 反馈 —— */
+.zz-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--zz-space-3);
+  padding: var(--zz-space-3) var(--zz-space-4);
+  border: 1px solid color-mix(in srgb, var(--zz-tone-fg, var(--zz-border)) 32%, transparent);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-tone-bg, var(--zz-surface-2));
+  color: var(--zz-text-1);
+}
+
+.zz-notice__message,
+.zz-notice__detail {
+  margin: 0;
+}
+
+.zz-notice__message {
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-notice__detail {
+  margin-top: var(--zz-space-1);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-meta);
+  overflow-wrap: anywhere;
+}
+
+.zz-notice__actions {
+  display: flex;
+  gap: var(--zz-space-1);
+}
+
+.zz-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--zz-space-2);
+  padding: var(--zz-space-10) var(--zz-space-6);
+  color: var(--zz-text-2);
+  text-align: center;
+}
+
+.zz-empty--top {
+  justify-items: start;
+  align-content: start;
+  padding: var(--zz-space-5) var(--zz-space-5);
+  text-align: left;
+}
+
+.zz-empty__icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--zz-space-1);
+  place-items: center;
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-shadow-1);
+  color: var(--zz-text-2);
+}
+
+.zz-empty__title {
+  color: var(--zz-title);
+  font: var(--zz-weight-strong) var(--zz-text-strong) / var(--zz-leading-strong)
+    var(--zz-font-display);
+  text-wrap: balance;
+}
+
+.zz-empty__desc {
+  max-width: 32em;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-meta);
+  line-height: 1.6;
+  text-wrap: balance;
+}
+
+.zz-empty__action {
+  margin-top: var(--zz-space-2);
+}
+
+.zz-skeleton {
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-skeleton-bg);
+}
+
+.zz-skeleton-group {
+  display: grid;
+  gap: var(--zz-space-3);
+}
+
+.zz-skeleton--text {
+  display: block;
+  height: 12px;
+}
+
+.zz-skeleton--circle {
+  display: inline-block;
+  border-radius: var(--zz-radius-pill);
+}
+
+.zz-spinner {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--zz-border-strong);
+  border-top-color: currentColor;
+  border-radius: var(--zz-radius-pill);
+  animation: zz-spin var(--zz-loop-spin) linear infinite;
+}
+
+.zz-spinner--sm {
+  width: 12px;
+  height: 12px;
+}
+
+.zz-spinner--lg {
+  width: 24px;
+  height: 24px;
+}
+
+@keyframes zz-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes zz-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+}
+
+@keyframes zz-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes zz-flow {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes zz-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: scale(0.84);
+  }
+}
