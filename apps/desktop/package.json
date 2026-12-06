@@ -12,27 +12,27 @@
     "pack:portable": "electron-builder --win zip --x64 --publish never"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.0",
+    "@earendil-works/pi-ai": "1.7.0",
     "@zhizhang/core": "*",
     "@zhizhang/fanqie": "*",
     "@zhizhang/toutiao": "*",
-    "docx": "^9.15.3",
+    "docx": "^9.16.2",
     "electron-updater": "^6.8.11",
-    "undici": "8.12.3"
+    "undici": "8.14.0"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
+    "@axe-core/playwright": "^4.14.1",
     "@fontsource/noto-serif-sc": "^5.3.1",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.2",
     "@zhizhang/ui": "*",
     "@zhizhang/workbench": "*",
     "electron": "45.2.3",
     "electron-builder": "^26.0.0",
     "electron-vite": "^6.0.0",
-    "lucide-react": "^1.72.0",
+    "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vite": "^8.3.8"
+    "vite": "^8.4.1"
   },
   "description": "织章：独立写作客户端（今日头条与番茄长篇）",
   "author": "zhizhang contributors",
