@@ -27,7 +27,6 @@
 
   --zz-decide: var(--zz-raw-decide-night);
   --zz-decide-hover: var(--zz-raw-decide-night-hover);
-  --zz-decide-fill: var(--zz-raw-decide-night);
   --zz-on-decide: var(--zz-raw-decide-night-ink);
   --zz-run: var(--zz-raw-run-night);
   --zz-ok: var(--zz-raw-ok-night);
@@ -46,7 +45,6 @@
     0 1px 2px var(--zz-raw-night-paper-shadow-a),
     0 16px 40px -10px var(--zz-raw-night-paper-shadow-b);
   --zz-card-shadow: 0 8px 24px -12px var(--zz-raw-night-shadow-2);
-  --zz-elev-0: none;
   --zz-elev-1: var(--zz-card-shadow);
   --zz-elev-2: var(--zz-shadow-2);
   --zz-elev-3: var(--zz-shadow-3);
@@ -77,7 +75,6 @@
 
   --zz-decide: var(--zz-raw-decide-day);
   --zz-decide-hover: var(--zz-raw-decide-day-hover);
-  --zz-decide-fill: var(--zz-raw-decide-day);
   --zz-on-decide: var(--zz-raw-decide-day-ink);
   --zz-run: var(--zz-raw-run-day);
   --zz-ok: var(--zz-raw-ok-day);
@@ -97,7 +94,6 @@
     0 1px 2px var(--zz-raw-day-paper-shadow-a), 0 20px 48px -20px var(--zz-raw-day-paper-shadow-b);
   --zz-card-shadow:
     0 1px 2px var(--zz-raw-day-shadow-1), 0 8px 24px -12px var(--zz-raw-day-shadow-2);
-  --zz-elev-0: none;
   --zz-elev-1: var(--zz-card-shadow);
   --zz-elev-2: var(--zz-shadow-2);
   --zz-elev-3: var(--zz-shadow-3);
@@ -201,7 +197,6 @@
   --zz-dur-3: 240ms;
   --zz-dur-page: 260ms;
   --zz-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --zz-ease-out: var(--zz-ease);
   --zz-loop-breathe: 1.8s;
   --zz-loop-spin: 0.9s;
 }
@@ -241,7 +236,6 @@
     --zz-border: ButtonBorder;
     --zz-border-strong: ButtonBorder;
     --zz-decide: Highlight;
-    --zz-decide-fill: Highlight;
     --zz-on-decide: HighlightText;
     --zz-run: LinkText;
     --zz-highlight: LinkText;

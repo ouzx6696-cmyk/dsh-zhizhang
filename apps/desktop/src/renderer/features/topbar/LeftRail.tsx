@@ -27,7 +27,7 @@ import {
   desktopStore,
   joinPath,
   sameTarget,
-  useDesktop,
+  useDesktopShallow,
   type MainView,
 } from "../../state/store";
 import { useSystemDark } from "../../app/useAppearance";
@@ -43,22 +43,41 @@ const set = desktopStore.set;
  * 章节/文章列表（直接消费 desktopStore，无 Portal）→ 全局入口 → 本地保存状态。
  */
 export function LeftRail() {
-  const selected = useDesktop((s) => s.selected);
-  const targets = useDesktop((s) => s.targets);
-  const view = useDesktop((s) => s.view);
-  const stagedChapters = useDesktop((s) => s.stagedChapters);
-  const chapters = useDesktop((s) => s.chapters);
-  const articles = useDesktop((s) => s.articles);
-  const articlesLoading = useDesktop((s) => s.articlesLoading);
-  const articlesError = useDesktop((s) => s.articlesError);
-  const focusChapter = useDesktop((s) => s.focus.chapter ?? "");
-  const compare = useDesktop((s) => s.compare);
-  const workspace = useDesktop((s) => s.workspace);
-  const settings = useDesktop((s) => s.settings);
+  const {
+    selected,
+    targets,
+    view,
+    stagedChapters,
+    chapters,
+    articles,
+    articlesLoading,
+    articlesError,
+    focusChapter,
+    compare,
+    configured,
+    readonly,
+    toutiaoRoot,
+    theme,
+    ready,
+  } = useDesktopShallow((s) => ({
+    selected: s.selected,
+    targets: s.targets,
+    view: s.view,
+    stagedChapters: s.stagedChapters,
+    chapters: s.chapters,
+    articles: s.articles,
+    articlesLoading: s.articlesLoading,
+    articlesError: s.articlesError,
+    focusChapter: s.focus.chapter ?? "",
+    compare: s.compare,
+    configured: Boolean(s.workspace?.configured),
+    readonly: Boolean(s.workspace?.readonly),
+    toutiaoRoot: s.workspace?.roots.toutiao ?? "",
+    theme: s.settings?.appearance.theme ?? "light",
+    ready: modelReady(s.settings),
+  }));
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const readonly = Boolean(workspace?.readonly);
-  const ready = modelReady(settings);
   const awaiting = Object.keys(stagedChapters).length > 0;
   const mode = selected?.target.mode ?? "fanqie";
   const inStudio = Boolean(selected && view !== "hub" && view !== "warehouse");
@@ -71,7 +90,6 @@ export function LeftRail() {
   }, [stagedChapters, compare, selected]);
   const totalWords = useMemo(() => chapters.reduce((sum, c) => sum + c.wordCount, 0), [chapters]);
   const activeArticleId = selected?.target.mode === "toutiao" ? baseName(selected.target.path) : "";
-  const toutiaoRoot = workspace?.roots.toutiao ?? "";
 
   const selectChapterFromRail = useCallback((id: string) => {
     void run(() => switchView("writing", { jumpChapterId: id }));
@@ -86,7 +104,6 @@ export function LeftRail() {
       if (!toutiaoRoot || !(await canLeave())) return;
       await select({ mode: "toutiao", path: joinPath(toutiaoRoot, id) }, {}, false);
     });
-  const theme = settings?.appearance.theme ?? "light";
   const sysDark = useSystemDark();
   const isDark = theme === "dark" || (theme === "system" && sysDark);
 
@@ -105,11 +122,12 @@ export function LeftRail() {
   };
 
   const toggleTheme = () => {
-    if (!settings) return;
+    const curSettings = desktopStore.get().settings;
+    if (!curSettings) return;
     const nextTheme = isDark ? "light" : "dark";
     run(() =>
       saveSettings({
-        appearance: { ...settings.appearance, theme: nextTheme },
+        appearance: { ...curSettings.appearance, theme: nextTheme },
       }),
     );
   };
@@ -211,7 +229,7 @@ export function LeftRail() {
           data-testid="target-switch"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          disabled={!workspace?.configured}
+          disabled={!configured}
           onClick={() => setMenuOpen((v) => !v)}
         >
           <span className="zz-rail__cover" aria-hidden="true">
@@ -367,7 +385,7 @@ export function LeftRail() {
             <span className="zz-rail__nav-text">{C.topbar.viewWriting}</span>
           </button>
         ) : null}
-        {workspace?.configured ? (
+        {configured ? (
           <button
             type="button"
             className="zz-rail__nav-link"

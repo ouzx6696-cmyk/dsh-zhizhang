@@ -69,29 +69,39 @@ export function useBibleCenter(target: Target) {
 
   const maxChapter = Math.max(chapters.length, bible?.chapters.length ?? 0);
   const bibleGuard = useRequestGuard(work);
+  const learningGuard = useRequestGuard(work);
 
   const load = useCallback(
     async (force = false) => {
       const isCurrent = bibleGuard();
       try {
-        const [nextBible, nextLearning] = await Promise.all([
-          getCachedBible(work, force),
-          desktop.learning(target).catch(() => null),
-        ]);
+        const nextBible = await getCachedBible(work, force);
         if (!isCurrent()) return;
         setBible(nextBible);
-        setLearning(nextLearning);
         setError("");
       } catch (err) {
         if (isCurrent()) setError(errorText(err));
       }
     },
-    [work, target, bibleGuard],
+    [work, bibleGuard],
   );
 
   useEffect(() => {
     void load();
   }, [load, revision]);
+
+  useEffect(() => {
+    if (tab !== "learning") return;
+    const isCurrent = learningGuard();
+    desktop
+      .learning(target)
+      .then((next) => {
+        if (isCurrent()) setLearning(next);
+      })
+      .catch(() => {
+        if (isCurrent()) setLearning(null);
+      });
+  }, [tab, target, revision, learningGuard]);
 
   const withBusy = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -125,7 +135,7 @@ export function useBibleCenter(target: Target) {
           ...(overrideConflict ? { overrideConflict: true } : {}),
         });
       } finally {
-        await load(true);
+        await load(false);
       }
     });
   };
@@ -140,7 +150,7 @@ export function useBibleCenter(target: Target) {
         ids: targets.map((item) => item.id),
         decision: "accept",
       });
-      await load(true);
+      await load(false);
       if (res.skipped.length > 0) {
         notify({
           tone: "warning",
@@ -189,14 +199,14 @@ export function useBibleCenter(target: Target) {
     withBusy(`lock-${entityId}`, async () => {
       await desktop.workbench("fanqie.bible.updateEntityLocks", { work, entityId, locked });
       notify({ tone: "success", text: C.memoryCenter.lockSaved });
-      await load(true);
+      await load(false);
     });
 
   const upsertRollup = (rollup: Omit<MemoryRollup, "provenance">) =>
     withBusy("rollup", async () => {
       await desktop.workbench("fanqie.bible.upsertRollup", { work, rollup });
       notify({ tone: "success", text: C.memoryCenter.rollupSaved });
-      await load(true);
+      await load(false);
     });
 
   const commitAuthorOp = (busyKey: string, op: BibleOp, successText: string) =>
@@ -215,7 +225,7 @@ export function useBibleCenter(target: Target) {
         });
       }
       notify({ tone: "success", text: successText });
-      await load(true);
+      await load(false);
     });
 
   const saveEntity = async (entity: Entity) => {

@@ -2,15 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, Empty } from "@zhizhang/ui/primitives";
+import { Button, Empty, Segmented } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { BookVolume, ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
-import type { ChapterRowView } from "@zhizhang/fanqie/view";
+import type { ChapterRowView, SerialBufferMetrics } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
 import { dispatchSkill } from "../../state/controller";
 import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
-import { getCachedPlan, invalidateResourceCache } from "../../state/resourceCache";
+import { getCachedPlan } from "../../state/resourceCache";
 import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import type { ActReadRequest } from "./ActContinuousReader";
@@ -24,6 +24,7 @@ type BoardMode = "tree" | "table";
 export function OutlineBoard({
   target,
   chapters,
+  buffer,
   readonly,
   onOpen,
   onReadAct,
@@ -31,10 +32,11 @@ export function OutlineBoard({
 }: {
   target: Target;
   chapters: readonly ChapterRowView[];
+  buffer?: SerialBufferMetrics;
   readonly: boolean;
   onOpen: (id: string) => void;
   onReadAct?: (req: ActReadRequest) => void;
-  onRefreshChapters: () => void;
+  onRefreshChapters: () => void | Promise<unknown>;
 }) {
   const rowsRev = useDesktop((s) => s.revisions.rows);
   const [mode, setMode] = useState<BoardMode>("tree");
@@ -108,7 +110,6 @@ export function OutlineBoard({
         ...(cleanVolumes ? { volumes: cleanVolumes } : {}),
         ...(patch.outlines ? { outlines: patch.outlines } : {}),
       });
-      invalidateResourceCache("rows");
       setPlan(updated);
       setEditing(null);
       notify({ tone: "success", text: C.outlineBoard.planSaved });
@@ -199,6 +200,7 @@ export function OutlineBoard({
       <BoardPulseBar
         workPath={target.path}
         chapters={chapters}
+        buffer={buffer}
         volumesCount={plan.volumes.length}
         readonly={readonly}
         onTriggerSkill={(skill, prompt) =>
@@ -207,28 +209,17 @@ export function OutlineBoard({
       />
 
       <div className="zz-board__toolbar">
-        <div className="zz-seg" role="tablist" aria-label={C.topbar.viewBoard}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "tree"}
-            data-testid="board-mode-tree"
-            className="zz-seg__btn"
-            onClick={() => setMode("tree")}
-          >
-            {C.outlineBoard.modeTree}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "table"}
-            data-testid="board-mode-table"
-            className="zz-seg__btn"
-            onClick={() => setMode("table")}
-          >
-            {C.outlineBoard.modeTable}
-          </button>
-        </div>
+        <Segmented<BoardMode>
+          size="sm"
+          label={C.topbar.viewBoard}
+          testId="board-mode"
+          value={mode}
+          options={[
+            { value: "tree", label: C.outlineBoard.modeTree },
+            { value: "table", label: C.outlineBoard.modeTable },
+          ]}
+          onChange={setMode}
+        />
         {mode === "tree" ? (
           <div className="zz-row">
             <Button

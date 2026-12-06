@@ -237,12 +237,13 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
               <OutlineBoard
                 target={target}
                 chapters={view.chapters}
+                buffer={state.buffer}
                 readonly={readonly}
                 onOpen={selectChapter}
                 onReadAct={(req) => {
                   set({ view: "writing", actRead: req });
                 }}
-                onRefreshChapters={() => void refresh()}
+                onRefreshChapters={refresh}
               />
             </Suspense>
           </div>

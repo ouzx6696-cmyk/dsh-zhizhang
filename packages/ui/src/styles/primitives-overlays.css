@@ -162,16 +162,6 @@
   background: var(--zz-border);
 }
 
-.zz-menu__icon-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--zz-space-2);
-}
-
-.zz-menu__icon-label svg {
-  color: var(--zz-text-3);
-}
-
 .zz-menu__shortcut {
   color: var(--zz-text-3);
   font: var(--zz-text-caption) / var(--zz-leading-caption) var(--zz-font-mono);
@@ -198,7 +188,7 @@
 }
 
 .zz-dialog[open] {
-  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease-out) both;
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease) both;
 }
 
 .zz-dialog:not([open]) {

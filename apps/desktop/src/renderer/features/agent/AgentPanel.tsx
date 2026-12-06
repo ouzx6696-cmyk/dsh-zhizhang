@@ -6,7 +6,7 @@ import { Button, IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
 import { bindingFor } from "../../../shared/roles";
 import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
-import { useChat } from "../../state/chatStore";
+import { useChatShallow } from "../../state/chatStore";
 import { askConfirm } from "../../state/confirm";
 import {
   handoffConversation,
@@ -18,7 +18,7 @@ import {
   sendMessage,
   switchBranch,
 } from "../../state/controller";
-import { useDesktop } from "../../state/store";
+import { useDesktopShallow } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { AgentComposer } from "./AgentComposer";
 import { AgentContextBar } from "./AgentContextBar";
@@ -32,23 +32,37 @@ export function AgentPanel({
   target: Target;
   closeButton?: React.ReactNode;
 }) {
-  const messages = useChat((c) => c.messages);
-  const streaming = useChat((c) =>
-    Boolean(c.stream || c.thinkingStream || c.activeSubagents.length > 0),
-  );
-  const busy = useChat((c) => c.busy);
-  const tool = useChat((c) => c.tool);
-  const ended = useChat((c) => c.ended);
-  const conversations = useChat((c) => c.conversations);
-  const conversationId = useChat((c) => c.conversationId);
-  const branches = useChat((c) => c.branches);
-  const activeBranchId = useChat((c) => c.activeBranchId);
-  const cache = useChat((c) => c.cacheTelemetry);
-  const actionPending = useChat((c) => c.actionPending);
-  const settings = useDesktop((s) => s.settings);
-  const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
-  const focus = useDesktop((s) => s.focus);
-  const chapters = useDesktop((s) => s.chapters);
+  const {
+    messages,
+    streaming,
+    busy,
+    tool,
+    ended,
+    conversations,
+    conversationId,
+    branches,
+    activeBranchId,
+    cache,
+    actionPending,
+  } = useChatShallow((c) => ({
+    messages: c.messages,
+    streaming: Boolean(c.stream || c.thinkingStream || c.activeSubagents.length > 0),
+    busy: c.busy,
+    tool: c.tool,
+    ended: c.ended,
+    conversations: c.conversations,
+    conversationId: c.conversationId,
+    branches: c.branches,
+    activeBranchId: c.activeBranchId,
+    cache: c.cacheTelemetry,
+    actionPending: c.actionPending,
+  }));
+  const { settings, readonly, focus, chapters } = useDesktopShallow((s) => ({
+    settings: s.settings,
+    readonly: Boolean(s.workspace?.readonly),
+    focus: s.focus,
+    chapters: s.chapters,
+  }));
   const listRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const lastSentRef = useRef<{ text: string; skillCommand?: string } | null>(null);
@@ -127,7 +141,10 @@ export function AgentPanel({
 
   const activeModel = settings ? bindingFor(settings.models.roles, "primary")?.model : "";
   const showTelemetry = Boolean(settings?.writer?.showTelemetry);
-  const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
+  const lastUserMessage =
+    ended && ended.reason !== "done" && ended.reason !== "cancelled"
+      ? messages.findLast((m) => m.role === "user")
+      : undefined;
 
   const where = [focus.workTitle, focus.title || focus.chapter || focus.article]
     .filter(Boolean)

@@ -18,7 +18,6 @@ export const DESKTOP_COMPANION_COPY = {
     addSourcePlaceholder: "粘贴事实来源文本或笔记…",
     addSourceBtn: "登记来源",
     sourceAdded: "来源已登记",
-    emptySources: "暂无已登记来源",
   },
   companion: {
     title: "伴写工作台",

@@ -325,7 +325,7 @@
   border-radius: var(--zz-radius-lg);
   background: var(--zz-paper);
   box-shadow: var(--zz-elev-3);
-  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease-out) both;
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease) both;
 }
 
 .zz-palette__input-row {

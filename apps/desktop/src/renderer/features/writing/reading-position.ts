@@ -61,3 +61,7 @@ export function useReadingPosition<T extends HTMLElement = HTMLElement>(content:
 
   return { body, position, enter, leave };
 }
+
+export type ReadingPositionHandle<T extends HTMLElement = HTMLElement> = ReturnType<
+  typeof useReadingPosition<T>
+>;

@@ -68,19 +68,23 @@ export function TechniqueEditorPanel({
     setSelectedCardId(initialCardId);
   }, [initialCardId]);
 
+  const sourceGuard = useRequestGuard(libraryRoot);
+
   const loadSources = useCallback(async () => {
     if (!libraryRoot) return;
+    const isCurrent = sourceGuard();
     try {
       const res = await desktop.workbench("library.list", { libraryRoot });
+      if (!isCurrent()) return;
       setSources(res.sources);
       setSourceId((prev) => {
         if (prev === NEW_SOURCE_ID || (prev && res.sources.some((s) => s.id === prev))) return prev;
         return (res.sources.find((s) => !s.builtin) ?? res.sources[0])?.id ?? "";
       });
     } catch (err) {
-      notifyError(err);
+      if (isCurrent()) notifyError(err);
     }
-  }, [libraryRoot]);
+  }, [libraryRoot, sourceGuard]);
 
   useEffect(() => {
     void loadSources();
@@ -115,7 +119,7 @@ export function TechniqueEditorPanel({
         setDirty(false);
       }
     } catch (err) {
-      notifyError(err);
+      if (isCurrent()) notifyError(err);
     }
   }, [libraryRoot, sourceId, cardGuard]);
 

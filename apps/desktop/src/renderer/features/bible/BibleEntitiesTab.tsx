@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Edit3, Lock, Plus, Search, X } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Button, Empty } from "@zhizhang/ui/primitives";
+import { Button, Empty, Segmented } from "@zhizhang/ui/primitives";
 import type { Entity, StateEntry } from "@zhizhang/fanqie/bible";
 
 const C = DESKTOP_COPY;
@@ -71,35 +71,18 @@ export function BibleEntitiesTab({
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <div className="zz-seg" role="group" aria-label={C.bibleCenter.tabEntities}>
-          <button
-            type="button"
-            className="zz-seg__btn"
-            aria-pressed={filter === "all"}
-            data-testid="entity-filter-all"
-            onClick={() => setFilter("all")}
-          >
-            {C.memoryCenter.filterAll}
-          </button>
-          <button
-            type="button"
-            className="zz-seg__btn"
-            aria-pressed={filter === "locked"}
-            data-testid="entity-filter-locked"
-            onClick={() => setFilter("locked")}
-          >
-            {C.memoryCenter.filterLocked}
-          </button>
-          <button
-            type="button"
-            className="zz-seg__btn"
-            aria-pressed={filter === "global"}
-            data-testid="entity-filter-global"
-            onClick={() => setFilter("global")}
-          >
-            {C.memoryCenter.filterGlobal}
-          </button>
-        </div>
+        <Segmented<EntityFilter>
+          size="sm"
+          label={C.bibleCenter.tabEntities}
+          testId="entity-filter"
+          value={filter}
+          options={[
+            { value: "all", label: C.memoryCenter.filterAll },
+            { value: "locked", label: C.memoryCenter.filterLocked },
+            { value: "global", label: C.memoryCenter.filterGlobal },
+          ]}
+          onChange={setFilter}
+        />
         {!readonly ? (
           <Button size="sm" variant="soft" data-testid="bible-add-entity" onClick={onCreateEntity}>
             <Plus size={13} aria-hidden="true" />

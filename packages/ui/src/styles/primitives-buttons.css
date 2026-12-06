@@ -109,7 +109,7 @@
 /* 赭橙：只给作者拍板（采纳候选稿、定稿、交稿） */
 .zz-btn--decide {
   border-color: transparent;
-  background: var(--zz-decide-fill);
+  background: var(--zz-decide);
   color: var(--zz-on-decide);
   font-weight: var(--zz-weight-medium);
   box-shadow: none;
@@ -332,32 +332,4 @@
   color: var(--zz-text-3);
   font: var(--zz-weight-medium) var(--zz-text-micro) / 1 var(--zz-font-mono);
   white-space: nowrap;
-}
-
-/* —— 统一卡片海拔基座（Card：flat / raised / interactive） —— */
-.zz-card {
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-card-radius);
-  background: var(--zz-surface);
-  box-shadow: var(--zz-elev-0);
-}
-
-.zz-card--flat {
-  background: var(--zz-surface-1);
-}
-
-.zz-card--raised {
-  background: var(--zz-paper);
-  box-shadow: var(--zz-elev-1);
-}
-
-.zz-card--interactive {
-  transition:
-    border-color var(--zz-dur-2) var(--zz-ease),
-    box-shadow var(--zz-dur-2) var(--zz-ease);
-}
-
-.zz-card--interactive:hover {
-  border-color: var(--zz-border-strong);
-  box-shadow: var(--zz-elev-2);
 }

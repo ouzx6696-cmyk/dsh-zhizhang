@@ -1,15 +1,14 @@
-import React, { useEffect, useState } from "react";
-import { BookOpen, Pen, Search } from "lucide-react";
+import React, { useState } from "react";
+import { BookOpen, Pen } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { Empty, IconButton, Notice, Skeleton } from "@zhizhang/ui/primitives";
+import { Empty, IconButton, Notice } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
 import { chapterDraftKey } from "@zhizhang/workbench/editor";
 import type { FanqieAction, FanqieDerived, FanqieState } from "./fanqie-state";
 import type { EditorGuardSnapshot } from "./guard";
-import { Manuscript } from "./Manuscript";
+import { ManuscriptPane } from "./ManuscriptPane";
 import { useReadingPosition } from "./reading-position";
 import { SourceEditor } from "./SourceEditor";
-import { useReaderFind } from "./useReaderFind";
 
 export interface ChapterReaderProps {
   state: FanqieState;
@@ -46,14 +45,8 @@ export function ChapterReader({
 }: ChapterReaderProps) {
   const readyText = state.chapter.status === "ready" && !state.edit ? state.chapter.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
-  const find = useReaderFind(reading.body, !state.edit && state.chapter.status === "ready");
-  const { setText: setFindText } = find;
   const [editTitle, setEditTitle] = useState("");
   const [savedTitle, setSavedTitle] = useState("");
-
-  useEffect(() => {
-    setFindText(state.chapter.body);
-  }, [state.chapter.body, setFindText]);
 
   const current = view.current;
   if (!current) {
@@ -127,67 +120,44 @@ export function ChapterReader({
   }
 
   return (
-    <div className="zz-reader" data-testid="chapter-reader">
-      <header className="zz-bar" data-testid="chapter-bar">
-        <div className="zz-bar-lead">{lead}</div>
-        <div className="zz-bar-actions">
-          <IconButton
-            size="sm"
-            label={W.reader.find}
-            title={W.reader.findHint}
-            aria-keyshortcuts="Control+F"
-            data-testid="chapter-find"
-            disabled={state.chapter.status !== "ready"}
-            icon={<Search size={16} />}
-            onClick={() => find.find.open("find")}
-          />
-          <IconButton
-            size="sm"
-            label={W.reader.editLabel}
-            data-testid="chapter-edit"
-            disabled={readonly || state.chapter.status !== "ready"}
-            icon={<Pen size={16} />}
-            onClick={enterEdit}
-          />
-          {actions}
-        </div>
-      </header>
-      {find.bar}
-      {state.chapter.status === "error" ? (
-        <Notice tone="bad" message={state.chapter.error || W.reader.loadFailed} />
-      ) : null}
-      <div
-        className="zz-reader-body"
-        ref={reading.body}
-        tabIndex={0}
-        data-testid="chapter-body"
-        onDoubleClick={(event) => {
-          if (event.target instanceof Element && event.target.closest("button, a, input")) return;
-          enterEdit();
-        }}
-      >
-        {state.chapter.status === "loading" ? (
-          <div className="zz-manuscript">
-            <Skeleton lines={10} />
-          </div>
-        ) : (
-          <Manuscript
-            text={state.chapter.body}
-            kicker={W.reader.chapterKicker(ordinal || 1)}
-            title={title}
-            meta={[statusLabel("fanqie", current.status), W.editor.words(current.wordCount)]}
-            emptyText={W.reader.emptyClickHint}
-            query={find.find.mode ? find.find.query : ""}
-            matchCase={find.find.matchCase}
-            activeMatch={find.active}
-          />
-        )}
-      </div>
-      <footer className="zz-statusbar">
-        <span className="zz-statusbar-item">{W.editor.words(current.wordCount)}</span>
-        <span className="zz-statusbar-spacer" />
-        <span className="zz-statusbar-item">{W.reader.doubleClickHint}</span>
-      </footer>
-    </div>
+    <ManuscriptPane
+      testId="chapter-reader"
+      barTestId="chapter-bar"
+      findTestId="chapter-find"
+      bodyTestId="chapter-body"
+      lead={lead}
+      editTrigger={
+        <IconButton
+          size="sm"
+          label={W.reader.editLabel}
+          data-testid="chapter-edit"
+          disabled={readonly || state.chapter.status !== "ready"}
+          icon={<Pen size={16} />}
+          onClick={enterEdit}
+        />
+      }
+      actions={actions}
+      banner={
+        state.chapter.status === "error" ? (
+          <Notice tone="bad" message={state.chapter.error || W.reader.loadFailed} />
+        ) : null
+      }
+      reading={reading}
+      ready={!state.edit && state.chapter.status === "ready"}
+      loading={state.chapter.status === "loading"}
+      text={state.chapter.body}
+      kicker={W.reader.chapterKicker(ordinal || 1)}
+      title={title}
+      meta={[statusLabel("fanqie", current.status), W.editor.words(current.wordCount)]}
+      emptyText={W.reader.emptyClickHint}
+      onDoubleClick={enterEdit}
+      footer={
+        <>
+          <span className="zz-statusbar-item">{W.editor.words(current.wordCount)}</span>
+          <span className="zz-statusbar-spacer" />
+          <span className="zz-statusbar-item">{W.reader.doubleClickHint}</span>
+        </>
+      }
+    />
   );
 }

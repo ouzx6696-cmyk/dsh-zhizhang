@@ -8,6 +8,7 @@ import { desktopStore, useDesktop, type CompareRequest } from "../../state/store
 import { errorCode, errorText, notifyError } from "../../format";
 import { buildParagraphDiff, computeDiffStats, mergeParagraphChoices } from "./compare-diff";
 import { CompareSheets } from "./CompareSheets";
+import { countNonWhitespaceChars as countChars } from "../writing/ManuscriptPane";
 
 export interface CompareSides {
   official: { title: string; body: string; revision: string; wordCount: number };
@@ -21,9 +22,6 @@ interface RouteOption {
   routeSummary: string;
   isPrimary: boolean;
 }
-
-const SOLID = /\s+/g;
-const countChars = (text: string) => text.replace(SOLID, "").length;
 
 async function loadCompare(
   work: string,

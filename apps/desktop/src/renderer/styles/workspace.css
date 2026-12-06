@@ -30,7 +30,7 @@
 }
 
 .zz-studio__body > * {
-  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease-out) both;
+  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease) both;
 }
 
 .zz-studio__dock {
@@ -321,7 +321,7 @@
     z-index: var(--zz-z-popover);
     width: min(368px, 86vw);
     box-shadow: var(--zz-elev-3);
-    animation: zz-rise-in var(--zz-dur-2) var(--zz-ease-out) both;
+    animation: zz-rise-in var(--zz-dur-2) var(--zz-ease) both;
   }
 
   .zz-dock-handle {

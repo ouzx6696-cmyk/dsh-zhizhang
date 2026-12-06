@@ -433,7 +433,7 @@
 
 .zz-nav-item:focus-visible {
   outline: none;
-  box-shadow: var(--zz-ring);
+  box-shadow: var(--zz-focus-ring);
 }
 
 .zz-nav-index {

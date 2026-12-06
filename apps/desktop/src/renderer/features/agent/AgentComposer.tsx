@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, AtSign, CornerDownRight, Slash, Square } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
@@ -17,6 +17,19 @@ import {
 } from "./ComposerPopovers";
 
 /** 创作搭档输入区：/ 技能与 @ 引用键盘导航、选区附着与执行中实时纠偏（Steer）。 */
+type PopoverState = {
+  forced: "none" | "slash" | "mention";
+  dismissed: boolean;
+  idx: number;
+};
+
+const POPOVER_IDLE: PopoverState = { forced: "none", dismissed: false, idx: 0 };
+
+const SUPPORTS_FIELD_SIZING =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("field-sizing", "content");
+
 export function AgentComposer({
   target,
   focus,
@@ -28,25 +41,27 @@ export function AgentComposer({
 }: AgentComposerProps) {
   const targetScope = scopeKey(target);
   const [draft, setDraft] = useComposerDraft(targetScope);
-  const [mentionForced, setMentionForced] = useState(false);
-  const [mentionDismissed, setMentionDismissed] = useState(false);
-  const [slashForced, setSlashForced] = useState(false);
-  const [slashDismissed, setSlashDismissed] = useState(false);
-  const [activeSlashIdx, setActiveSlashIdx] = useState(0);
-  const [activeMentionIdx, setActiveMentionIdx] = useState(0);
+  const [popover, setPopover] = useState<PopoverState>(POPOVER_IDLE);
   const [skills, setSkills] = useState<SkillSummaryView[]>([]);
   const [entities, setEntities] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedSkill, setSelectedSkill] = useState<string>("");
 
   useEffect(() => {
     setSelectedSkill("");
-    setSlashForced(false);
-    setMentionForced(false);
+    setPopover(POPOVER_IDLE);
   }, [targetScope]);
   const skillsRev = useDesktop((s) => s.revisions.skills);
   const bibleRev = useDesktop((s) => s.revisions.bible);
   const input = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  useLayoutEffect(() => {
+    if (SUPPORTS_FIELD_SIZING) return;
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(200, Math.max(36, el.scrollHeight))}px`;
+  }, [draft]);
 
   useEffect(() => {
     let alive = true;
@@ -60,12 +75,13 @@ export function AgentComposer({
 
   const slashMatch = /^\/([\w-]*)$/.exec(draft.trimStart());
   const mentionMatch = /(?:^|\s)@([^\s@]*)$/.exec(draft);
-  const slashOpen = !busy && (slashForced || (Boolean(slashMatch) && !slashDismissed));
+  const slashOpen =
+    !busy && (popover.forced === "slash" || (Boolean(slashMatch) && !popover.dismissed));
   const mentionOpen =
     !busy &&
     !slashOpen &&
     target.mode === "fanqie" &&
-    (mentionForced || (Boolean(mentionMatch) && !mentionDismissed));
+    (popover.forced === "mention" || (Boolean(mentionMatch) && !popover.dismissed));
   const slashQuery = (slashMatch?.[1] ?? "").toLowerCase();
   const mentionQuery = (mentionMatch?.[1] ?? "").toLowerCase();
 
@@ -82,12 +98,7 @@ export function AgentComposer({
     };
   }, [mentionOpen, target.mode, target.path, bibleRev]);
 
-  const closePopovers = () => {
-    setSlashForced(false);
-    setSlashDismissed(true);
-    setMentionForced(false);
-    setMentionDismissed(true);
-  };
+  const closePopovers = () => setPopover({ forced: "none", dismissed: true, idx: 0 });
 
   useEffect(() => {
     if (!slashOpen && !mentionOpen) return;
@@ -133,16 +144,15 @@ export function AgentComposer({
     return filtered.slice(0, 20);
   }, [chapters, entities, mentionQuery]);
 
-  const safeSlashIdx = Math.min(activeSlashIdx, Math.max(0, filteredSkills.length - 1));
-  const safeMentionIdx = Math.min(activeMentionIdx, Math.max(0, mentionCandidates.length - 1));
+  const safeSlashIdx = Math.min(popover.idx, Math.max(0, filteredSkills.length - 1));
+  const safeMentionIdx = Math.min(popover.idx, Math.max(0, mentionCandidates.length - 1));
   const selectedSkillLabel =
     skills.find((s) => s.id === selectedSkill || s.command === selectedSkill)?.name ??
     selectedSkill;
 
   const pickSkill = (skill: SkillSummaryView) => {
     setSelectedSkill(skill.id);
-    setSlashForced(false);
-    setSlashDismissed(false);
+    setPopover(POPOVER_IDLE);
     if (slashMatch) setDraft("");
     input.current?.focus();
   };
@@ -152,8 +162,7 @@ export function AgentComposer({
     if (mentionMatch) {
       setDraft(draft.replace(/(?:^|\s)@([^\s@]*)$/, "").trimEnd());
     }
-    setMentionForced(false);
-    setMentionDismissed(true);
+    closePopovers();
     input.current?.focus();
   };
 
@@ -188,8 +197,7 @@ export function AgentComposer({
     const promptText = trimmed || (skillObj ? C.agent.defaultSkillPrompt(skillObj.command) : "");
     if (!promptText) return;
     setSelectedSkill("");
-    setSlashForced(false);
-    setSlashDismissed(false);
+    setPopover(POPOVER_IDLE);
     const ok = await onSend(promptText, skillObj?.id ?? skillCmd);
     if (ok && trimmed) setDraft("");
   };
@@ -223,7 +231,7 @@ export function AgentComposer({
         <ComposerSlashPopover
           skills={filteredSkills}
           activeIdx={safeSlashIdx}
-          onHover={setActiveSlashIdx}
+          onHover={(idx) => setPopover((p) => ({ ...p, idx }))}
           onPick={pickSkill}
         />
       ) : null}
@@ -231,7 +239,7 @@ export function AgentComposer({
         <ComposerMentionPopover
           candidates={mentionCandidates}
           activeIdx={safeMentionIdx}
-          onHover={setActiveMentionIdx}
+          onHover={(idx) => setPopover((p) => ({ ...p, idx }))}
           onAdd={addMention}
         />
       ) : null}
@@ -245,10 +253,7 @@ export function AgentComposer({
         value={draft}
         rows={2}
         onChange={(event) => {
-          setSlashDismissed(false);
-          setMentionDismissed(false);
-          setActiveSlashIdx(0);
-          setActiveMentionIdx(0);
+          setPopover((p) => ({ ...p, dismissed: false, idx: 0 }));
           setDraft(event.target.value);
         }}
         onKeyDown={(event) => {
@@ -261,7 +266,6 @@ export function AgentComposer({
             slashOpen && filteredSkills.length > 0
               ? {
                   len: filteredSkills.length,
-                  setIdx: setActiveSlashIdx,
                   pick: () => {
                     const chosen = filteredSkills[safeSlashIdx];
                     if (chosen) pickSkill(chosen);
@@ -270,7 +274,6 @@ export function AgentComposer({
               : mentionOpen && mentionCandidates.length > 0
                 ? {
                     len: mentionCandidates.length,
-                    setIdx: setActiveMentionIdx,
                     pick: () => {
                       const chosen = mentionCandidates[safeMentionIdx];
                       if (chosen) addMention(chosen);
@@ -281,7 +284,7 @@ export function AgentComposer({
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const delta = event.key === "ArrowDown" ? 1 : navList.len - 1;
-              navList.setIdx((idx) => (idx + delta) % navList.len);
+              setPopover((p) => ({ ...p, idx: (p.idx + delta) % navList.len }));
               return;
             }
             if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
@@ -306,10 +309,11 @@ export function AgentComposer({
             data-testid="agent-slash-btn"
             disabled={busy}
             onClick={() => {
-              setMentionForced(false);
-              setSlashDismissed(false);
-              setActiveSlashIdx(0);
-              setSlashForced((v) => !v);
+              setPopover((p) => ({
+                forced: p.forced === "slash" ? "none" : "slash",
+                dismissed: false,
+                idx: 0,
+              }));
               input.current?.focus();
             }}
           >
@@ -322,10 +326,11 @@ export function AgentComposer({
                 variant="ghost"
                 data-testid="agent-mention-btn"
                 onClick={() => {
-                  setSlashForced(false);
-                  setMentionDismissed(false);
-                  setActiveMentionIdx(0);
-                  setMentionForced((v) => !v);
+                  setPopover((p) => ({
+                    forced: p.forced === "mention" ? "none" : "mention",
+                    dismissed: false,
+                    idx: 0,
+                  }));
                   input.current?.focus();
                 }}
               >

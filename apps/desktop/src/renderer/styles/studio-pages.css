@@ -148,7 +148,7 @@
 
 .zz-hub__search:focus-within {
   border-color: var(--zz-text-2);
-  box-shadow: var(--zz-ring);
+  box-shadow: var(--zz-focus-ring);
 }
 
 .zz-hub__search input {

@@ -132,7 +132,7 @@ input[type="range"]:focus-visible {
 }
 
 input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: var(--zz-ring);
+  box-shadow: var(--zz-focus-ring);
 }
 
 input[type="range"]::-moz-range-track {
@@ -202,8 +202,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* —— 分段控件（纸灰底 + 白卡选中块；支持 underline 变体） —— */
-.zz-segmented,
-.zz-seg {
+.zz-segmented {
   display: inline-flex;
   flex: none;
   gap: var(--zz-space-half);
@@ -213,8 +212,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--zz-surface-2);
 }
 
-.zz-segmented__item,
-.zz-seg__btn {
+.zz-segmented__item {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -235,16 +233,13 @@ input[type="range"]::-moz-range-thumb {
     box-shadow var(--zz-dur-1) var(--zz-ease);
 }
 
-.zz-segmented__item:hover:not(:disabled),
-.zz-seg__btn:hover:not(:disabled) {
+.zz-segmented__item:hover:not(:disabled) {
   color: var(--zz-text-1);
 }
 
 .zz-segmented__item[aria-checked="true"],
 .zz-segmented__item[aria-pressed="true"],
-.zz-segmented__item[aria-selected="true"],
-.zz-seg__btn[aria-selected="true"],
-.zz-seg__btn[aria-pressed="true"] {
+.zz-segmented__item[aria-selected="true"] {
   background: var(--zz-surface);
   color: var(--zz-title);
   font-weight: var(--zz-weight-medium);

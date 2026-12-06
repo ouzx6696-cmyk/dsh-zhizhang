@@ -7,7 +7,7 @@ import { statusChipTone, statusLabel } from "@zhizhang/ui/status";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { Bible } from "@zhizhang/fanqie/bible";
 import { computeWorkLifecyclePulse } from "@zhizhang/fanqie/studio";
-import type { ChapterRowView } from "@zhizhang/fanqie/view";
+import type { ChapterRowView, SerialBufferMetrics } from "@zhizhang/fanqie/view";
 import { notifyError } from "../../format";
 import { desktop } from "../../state/desktop";
 import { getCachedBible } from "../../state/resourceCache";
@@ -25,20 +25,26 @@ const SKILL_SLASH_COMMAND: Record<string, string> = {
 export function BoardPulseBar({
   workPath,
   chapters,
+  buffer,
   volumesCount,
   readonly,
   onTriggerSkill,
 }: {
   workPath: string;
   chapters: readonly ChapterRowView[];
+  buffer?: SerialBufferMetrics;
   volumesCount: number;
   readonly: boolean;
   onTriggerSkill: (skill: string, prompt: string) => void;
 }) {
   const bibleRev = useDesktop((s) => s.revisions.bible);
   const [bible, setBible] = useState<Bible | undefined>(undefined);
-  const [publishedThrough, setPublishedThrough] = useState<string | undefined>(undefined);
-  const [dailyTargetChars, setDailyTargetChars] = useState<number>(4000);
+  const [publishedThrough, setPublishedThrough] = useState<string | undefined>(
+    buffer?.publishedThrough ?? undefined,
+  );
+  const [dailyTargetChars, setDailyTargetChars] = useState<number>(
+    buffer?.dailyTargetChars ?? 4000,
+  );
   const [editing, setEditing] = useState(false);
   const [pubInput, setPubInput] = useState("");
   const [dailyInput, setDailyInput] = useState("4000");
@@ -46,19 +52,18 @@ export function BoardPulseBar({
   const guard = useRequestGuard(workPath);
 
   useEffect(() => {
+    setPublishedThrough(buffer?.publishedThrough ?? undefined);
+    if (buffer?.dailyTargetChars) setDailyTargetChars(buffer.dailyTargetChars);
+  }, [buffer?.publishedThrough, buffer?.dailyTargetChars]);
+
+  useEffect(() => {
     const isCurrent = guard();
-    Promise.all([
-      getCachedBible(workPath).catch(() => undefined),
-      desktop.workbench("fanqie.snapshot", { work: workPath }).catch(() => undefined),
-    ])
-      .then(([b, snap]) => {
-        if (!isCurrent()) return;
-        setBible(b);
-        setPublishedThrough(snap?.buffer?.publishedThrough ?? undefined);
-        if (snap?.buffer?.dailyTargetChars) setDailyTargetChars(snap.buffer.dailyTargetChars);
+    getCachedBible(workPath)
+      .then((b) => {
+        if (isCurrent()) setBible(b);
       })
       .catch(() => undefined);
-  }, [workPath, chapters.length, bibleRev, guard]);
+  }, [workPath, bibleRev, guard]);
 
   const pulse = useMemo(
     () =>

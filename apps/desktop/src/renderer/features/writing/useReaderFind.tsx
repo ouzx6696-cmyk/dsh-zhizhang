@@ -19,10 +19,13 @@ function activeHighlightRect(): DOMRect | null {
   return first.value instanceof Range ? first.value.getBoundingClientRect() : null;
 }
 
-export function useReaderFind(body: React.RefObject<HTMLElement | null>, enabled: boolean) {
+export function useReaderFind(
+  body: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+  text: string,
+) {
   const find = useFind();
   const { open: openFind, close: closeFind } = find;
-  const [text, setText] = useState("");
   const [current, setCurrent] = useState(0);
   const reveal = useRef(false);
 
@@ -86,7 +89,6 @@ export function useReaderFind(body: React.RefObject<HTMLElement | null>, enabled
     find,
     active,
     matches,
-    setText,
     bar,
   };
 }

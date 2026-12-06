@@ -14,18 +14,12 @@ import { TextareaSurface } from "@zhizhang/workbench/editor";
 import { askConfirm } from "../../state/confirm";
 import { FindBar, isShortcut, typingElsewhere } from "./FindBar";
 import { type EditorGuardSnapshot } from "./guard";
+import { countNonWhitespaceChars } from "./ManuscriptPane";
 import { applyScrollRatio, readScrollRatio } from "./reading-position";
 import { useDraftStash } from "./useDraftStash";
 import { selectionSeed, useSourceFind } from "./useSourceFind";
 
 const c = WORKBENCH_COPY.editor;
-const WHITESPACE = /\s+/g;
-const SURROGATE_PAIR = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
-
-function countNonWhitespaceChars(text: string): number {
-  const solid = text.replace(WHITESPACE, "");
-  return solid.length - (solid.match(SURROGATE_PAIR)?.length ?? 0);
-}
 
 function statusOf({
   dirty,

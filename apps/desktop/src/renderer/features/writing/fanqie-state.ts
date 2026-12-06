@@ -1,4 +1,8 @@
-import type { ChapterRowView, FanqieSnapshotDelta } from "@zhizhang/fanqie/view";
+import type {
+  ChapterRowView,
+  FanqieSnapshotDelta,
+  SerialBufferMetrics,
+} from "@zhizhang/fanqie/view";
 import { PREF, readPref } from "./prefs";
 import { applySnapshotDelta, createRowSnapshotState, type RowSnapshotState } from "./snapshot";
 
@@ -17,6 +21,7 @@ export interface FanqieState {
   selection: number;
   work: string;
   rowSnapshot: RowSnapshotState<ChapterRowView>;
+  buffer?: SerialBufferMetrics;
   loading: boolean;
   error: string | null;
   lastRefresh: string | null;
@@ -94,6 +99,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         lastRefresh: new Date().toISOString(),
         work: action.work || state.work,
         rowSnapshot,
+        ...(action.delta.buffer !== undefined ? { buffer: action.delta.buffer } : {}),
         chapterId,
         bodyEpoch: state.chapter.status === "error" ? state.bodyEpoch + 1 : state.bodyEpoch,
       };
@@ -117,6 +123,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         work: action.work,
         selection: state.selection + 1,
         rowSnapshot: createRowSnapshotState<ChapterRowView>(),
+        buffer: undefined,
         chapterId: "",
         chapter: idleBody,
         edit: false,

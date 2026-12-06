@@ -2,7 +2,7 @@
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import type { PublicSettings } from "../../shared/settings";
 import type { AppStateView, Focus, Target, TargetItem, WorkspaceStatus } from "../../shared/views";
-import { createStore, useStoreSelector } from "./createStore";
+import { createStore, useStoreSelector, useStoreShallow } from "./createStore";
 
 export type MainView = "hub" | "writing" | "board" | "bible" | "warehouse";
 export type SettingsTab = "models" | "engine" | "appearance" | "workspace" | "about";
@@ -140,6 +140,12 @@ export const desktopStore = createStore<DesktopState>({
 
 export function useDesktop<R>(selector: (state: DesktopState) => R): R {
   return useStoreSelector(desktopStore, selector);
+}
+
+export function useDesktopShallow<R extends Record<string, unknown>>(
+  selector: (state: DesktopState) => R,
+): R {
+  return useStoreShallow(desktopStore, selector);
 }
 
 /** 作用域键：同一目标（模式 + 路径 + 子项）同一个键。 */

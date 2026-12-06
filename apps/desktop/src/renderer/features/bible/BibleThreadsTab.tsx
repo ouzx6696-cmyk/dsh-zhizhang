@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ArrowUpRight, CheckCircle2, Edit3, Plus, RotateCcw } from "lucide-react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Button, Dialog, Empty } from "@zhizhang/ui/primitives";
+import { Button, Dialog, Empty, Segmented } from "@zhizhang/ui/primitives";
 import type { Thread } from "@zhizhang/fanqie/bible";
 
 const C = DESKTOP_COPY;
@@ -188,32 +188,17 @@ export function BibleThreadsTab({
   return (
     <div className="zz-bible-center__body">
       <div className="zz-bible-toolbar">
-        <div className="zz-seg" role="group" aria-label={C.bibleCenter.tabThreads}>
-          <button
-            type="button"
-            className="zz-seg__btn"
-            aria-pressed={filter === "all"}
-            onClick={() => setFilter("all")}
-          >
-            {C.bibleCenter.threadFilterAll}
-          </button>
-          <button
-            type="button"
-            className="zz-seg__btn"
-            aria-pressed={filter === "open"}
-            onClick={() => setFilter("open")}
-          >
-            {C.bibleCenter.threadOpen}
-          </button>
-          <button
-            type="button"
-            className="zz-seg__btn"
-            aria-pressed={filter === "closed"}
-            onClick={() => setFilter("closed")}
-          >
-            {C.bibleCenter.threadClosed}
-          </button>
-        </div>
+        <Segmented<ThreadFilter>
+          size="sm"
+          label={C.bibleCenter.tabThreads}
+          value={filter}
+          options={[
+            { value: "all", label: C.bibleCenter.threadFilterAll },
+            { value: "open", label: C.bibleCenter.threadOpen },
+            { value: "closed", label: C.bibleCenter.threadClosed },
+          ]}
+          onChange={setFilter}
+        />
         {!readonly ? (
           <Button
             size="sm"

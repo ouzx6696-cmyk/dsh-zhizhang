@@ -11,7 +11,7 @@ import {
   toggleCompanionDrawer,
 } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, sameTarget, useDesktop } from "../../state/store";
+import { desktopStore, sameTarget, useDesktopShallow } from "../../state/store";
 import { triggerWebDownload } from "../../state/web-bridge";
 import { notifyError, run } from "../../format";
 
@@ -51,20 +51,36 @@ async function exportAs(request: ExportRequest) {
  * 中栏统合顶条：面包屑 + 作品工作面切换（正文 / 按幕连读 / 大纲 / 设定 / 对照）+ 伴写侧屉 + 采纳撤销条 + 专注模式 + 导出 + 指挥舱开关。
  */
 export function CenterBar({ item }: { item: TargetItem }) {
-  const focus = useDesktop((s) => s.focus);
-  const view = useDesktop((s) => s.view);
-  const stagedChapters = useDesktop((s) => s.stagedChapters);
-  const compare = useDesktop((s) => s.compare);
-  const actRead = useDesktop((s) => s.actRead);
-  const chapters = useDesktop((s) => s.chapters);
-  const splitRefOpen = useDesktop((s) => s.splitRefOpen);
-  const zenMode = useDesktop((s) => s.zenMode);
-  const dockOpen = useDesktop((s) => s.dockOpen);
-  const adoptedUndo = useDesktop((s) => s.adoptedUndo);
+  const {
+    activeChapter,
+    focusTitle,
+    focusArticle,
+    view,
+    stagedChapters,
+    compare,
+    actRead,
+    chapters,
+    splitRefOpen,
+    zenMode,
+    dockOpen,
+    adoptedUndo,
+  } = useDesktopShallow((s) => ({
+    activeChapter: s.focus.chapter ?? "",
+    focusTitle: s.focus.title ?? "",
+    focusArticle: s.focus.article ?? "",
+    view: s.view,
+    stagedChapters: s.stagedChapters,
+    compare: s.compare,
+    actRead: s.actRead,
+    chapters: s.chapters,
+    splitRefOpen: s.splitRefOpen,
+    zenMode: s.zenMode,
+    dockOpen: s.dockOpen,
+    adoptedUndo: s.adoptedUndo,
+  }));
   const [exportOpen, setExportOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
 
-  const activeChapter = focus.chapter ?? "";
   const stagedCandidateId = activeChapter ? stagedChapters[activeChapter] : undefined;
   const comparing = Boolean(compare && sameTarget(compare.target, item.target));
   const hasCompare = Boolean((stagedCandidateId || comparing) && item.target.mode === "fanqie");
@@ -111,7 +127,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
   const canUndo = Boolean(
     adoptedUndo &&
     sameTarget(adoptedUndo.target, item.target) &&
-    (!focus.chapter || adoptedUndo.chapter === focus.chapter),
+    (!activeChapter || adoptedUndo.chapter === activeChapter),
   );
 
   const performUndo = async () => {
@@ -158,7 +174,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
         ? item.target.mode === "toutiao"
           ? C.topbar.viewLedger
           : C.topbar.viewBoard
-        : focus.title || focus.chapter || focus.article || "";
+        : focusTitle || activeChapter || focusArticle || "";
 
   const isSameAsLabel = Boolean(rawSubCrumb && rawSubCrumb === item.label);
   const parentCrumb = isSameAsLabel

@@ -1,0 +1,116 @@
+/** 番茄章节与头条草稿共用的只读稿纸外壳（查找栏、阅读位置、双击进编与底栏状态条）。 */
+import React from "react";
+import { Search } from "lucide-react";
+import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
+import { IconButton, Skeleton } from "@zhizhang/ui/primitives";
+import { Manuscript } from "./Manuscript";
+import type { ReadingPositionHandle } from "./reading-position";
+import { useReaderFind } from "./useReaderFind";
+
+const WHITESPACE = /\s+/g;
+const SURROGATE_PAIR = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
+
+/** 统计非空白字数（正确处理 UTF-16 代理对，供番茄与头条共享）。 */
+export function countNonWhitespaceChars(text: string): number {
+  const solid = text.replace(WHITESPACE, "");
+  return solid.length - (solid.match(SURROGATE_PAIR)?.length ?? 0);
+}
+
+export interface ManuscriptPaneProps {
+  className?: string;
+  testId?: string;
+  barTestId?: string;
+  findTestId: string;
+  bodyTestId: string;
+  lead: React.ReactNode;
+  editTrigger: React.ReactNode;
+  actions?: React.ReactNode;
+  banner?: React.ReactNode;
+  footer: React.ReactNode;
+  reading: ReadingPositionHandle<HTMLDivElement>;
+  ready: boolean;
+  loading?: boolean;
+  text: string;
+  kicker?: string;
+  title?: string;
+  meta?: string[];
+  emptyText: string;
+  onDoubleClick?: () => void;
+}
+
+export function ManuscriptPane({
+  className,
+  testId,
+  barTestId,
+  findTestId,
+  bodyTestId,
+  lead,
+  editTrigger,
+  actions,
+  banner,
+  footer,
+  reading,
+  ready,
+  loading = false,
+  text,
+  kicker,
+  title,
+  meta,
+  emptyText,
+  onDoubleClick,
+}: ManuscriptPaneProps) {
+  const find = useReaderFind(reading.body, ready, text);
+
+  return (
+    <div className={className ? `zz-reader ${className}` : "zz-reader"} data-testid={testId}>
+      <header className="zz-bar" data-testid={barTestId}>
+        <div className="zz-bar-lead">{lead}</div>
+        <div className="zz-bar-actions">
+          <IconButton
+            size="sm"
+            label={W.reader.find}
+            title={W.reader.findHint}
+            aria-keyshortcuts="Control+F"
+            data-testid={findTestId}
+            disabled={!ready}
+            icon={<Search size={16} />}
+            onClick={() => find.find.open("find")}
+          />
+          {editTrigger}
+          {actions}
+        </div>
+      </header>
+      {find.bar}
+      {banner}
+      <div
+        className="zz-reader-body"
+        ref={reading.body}
+        tabIndex={0}
+        data-testid={bodyTestId}
+        onDoubleClick={(event) => {
+          if (!onDoubleClick) return;
+          if (event.target instanceof Element && event.target.closest("button, a, input")) return;
+          onDoubleClick();
+        }}
+      >
+        {loading ? (
+          <div className="zz-manuscript">
+            <Skeleton lines={10} />
+          </div>
+        ) : (
+          <Manuscript
+            text={text}
+            kicker={kicker}
+            title={title}
+            meta={meta}
+            emptyText={emptyText}
+            query={find.find.mode ? find.find.query : ""}
+            matchCase={find.find.matchCase}
+            activeMatch={find.active}
+          />
+        )}
+      </div>
+      <footer className="zz-statusbar">{footer}</footer>
+    </div>
+  );
+}

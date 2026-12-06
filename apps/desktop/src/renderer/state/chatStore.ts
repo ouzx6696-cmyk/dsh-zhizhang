@@ -14,7 +14,7 @@ import type {
   ConversationKind,
   ConversationScopeRef,
 } from "../../shared/views";
-import { createStore, useStoreSelector } from "./createStore";
+import { createStore, useStoreSelector, useStoreShallow } from "./createStore";
 
 export const EMPTY_CACHE_TELEMETRY: CacheTelemetry = {
   inputTokens: 0,
@@ -92,4 +92,10 @@ export const chatStore = createStore<ChatState>(emptyChat);
 
 export function useChat<R>(selector: (state: ChatState) => R): R {
   return useStoreSelector(chatStore, selector);
+}
+
+export function useChatShallow<R extends Record<string, unknown>>(
+  selector: (state: ChatState) => R,
+): R {
+  return useStoreShallow(chatStore, selector);
 }

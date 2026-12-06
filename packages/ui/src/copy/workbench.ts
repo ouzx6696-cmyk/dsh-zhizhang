@@ -25,7 +25,6 @@ export const WORKBENCH_COPY = {
         cn = `${digits[Math.floor(n / 10)]}十${n % 10 === 0 ? "" : digits[n % 10]}`;
       return `第 ${cn.split("").join(" ")} 章`;
     },
-    edit: "编辑",
     editLabel: "编辑正文",
     find: "查找",
     findHint: "Ctrl+F 查找",
@@ -74,13 +73,8 @@ export const WORKBENCH_COPY = {
     count: (index: number, total: number) => `${index} / ${total}`,
   },
   dialogs: {
-    close: "关闭",
-    cancel: "取消",
-    busy: "处理中…",
-    finalizeTitle: "确认定稿",
     finalizeAsk: (chapter: string) => `确定将章节 ${chapter} 标记为定稿吗？`,
     finalizeNote: "定稿后该章将作为后续章节一致性检查的稳定基线。",
-    finalizeOk: "确认定稿",
   },
   toutiao: {
     steps: "头条写作阶段",

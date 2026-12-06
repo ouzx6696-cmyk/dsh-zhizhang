@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Columns2, Ellipsis, Pen, Search, Send } from "lucide-react";
+import { Columns2, Ellipsis, Pen, Send } from "lucide-react";
 import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import {
   Button,
@@ -18,10 +18,9 @@ import { articleDraftKey } from "@zhizhang/workbench/editor";
 import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
-import { Manuscript } from "../writing/Manuscript";
+import { countNonWhitespaceChars, ManuscriptPane } from "../writing/ManuscriptPane";
 import { useReadingPosition } from "../writing/reading-position";
 import { SourceEditor } from "../writing/SourceEditor";
-import { useReaderFind } from "../writing/useReaderFind";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { InlinePatchBanner } from "./InlinePatchBanner";
 import { TextField } from "./TextField";
@@ -88,12 +87,6 @@ export function ToutiaoDraftPanel({
   const draftWrapRef = useRef<HTMLDivElement | null>(null);
   const readyText = draft.status === "ready" && !editing ? draft.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
-  const find = useReaderFind(reading.body, !editing && draft.status === "ready");
-  const { setText: setFindText } = find;
-
-  useEffect(() => {
-    setFindText(draft.body);
-  }, [draft.body, setFindText]);
 
   const load = useCallback(async () => {
     const isCurrent = guard();
@@ -150,7 +143,15 @@ export function ToutiaoDraftPanel({
   const primaryTransition = !canDeliver ? transitions[0] : undefined;
   const overflowTransitions = primaryTransition ? transitions.slice(1) : transitions;
   const shownTitle = draft.title || row.title || row.id;
-  const words = draft.body.replace(/\s+/g, "").length;
+  const words = countNonWhitespaceChars(draft.body);
+  const enterEdit = () => {
+    if (readonly || status === TOUTIAO_DELIVERED) return;
+    reading.enter();
+    const initialTitle = draft.title || row.title;
+    setTitle(initialTitle);
+    setSavedTitle(initialTitle);
+    setEditing(true);
+  };
   const moreItems: MenuItem[] = overflowTransitions.map((to) => ({
     id: `to-${to}`,
     label: C.toutiao.moveTo(statusLabel("toutiao", to)),
@@ -268,20 +269,13 @@ export function ToutiaoDraftPanel({
               />
             </div>
           ) : (
-            <div className="zz-reader zz-sheet--article">
-              <header className="zz-bar">
-                <div className="zz-bar-lead">{lead}</div>
-                <div className="zz-bar-actions">
-                  <IconButton
-                    size="sm"
-                    label={W.reader.find}
-                    title={W.reader.findHint}
-                    aria-keyshortcuts="Control+F"
-                    data-testid="draft-find"
-                    disabled={draft.status !== "ready"}
-                    icon={<Search size={16} />}
-                    onClick={() => find.find.open("find")}
-                  />
+            <ManuscriptPane
+              className="zz-sheet--article"
+              findTestId="draft-find"
+              bodyTestId="draft-body"
+              lead={lead}
+              editTrigger={
+                <>
                   <Button
                     size="sm"
                     data-testid="draft-edit"
@@ -289,79 +283,60 @@ export function ToutiaoDraftPanel({
                     title={
                       status === TOUTIAO_DELIVERED ? C.toutiao.deliveredReadonlyHint : undefined
                     }
-                    onClick={() => {
-                      reading.enter();
-                      const initialTitle = draft.title || row.title;
-                      setTitle(initialTitle);
-                      setSavedTitle(initialTitle);
-                      setEditing(true);
-                    }}
+                    onClick={enterEdit}
                   >
                     <Pen size={14} aria-hidden="true" />
                     {draft.file ? C.toutiao.editDraft : C.toutiao.writeDraft}
                   </Button>
                   <span className="zz-bar-divider" aria-hidden="true" />
-                  {actions}
-                </div>
-              </header>
-              {find.bar}
-              {progress}
-              <InlinePatchBanner
-                target={{ mode: "toutiao", path: articleDir }}
-                docId={row.id}
-                docTitle={shownTitle}
-                docBody={draft.body}
-                docRevision={draft.revision}
-                docReady={draft.status === "ready"}
-                editing={editing}
-                readonly={readonly || status === TOUTIAO_DELIVERED}
-                onSaveDoc={async (nextBody, base) => {
-                  const saved = await desktop.workbench("toutiao.draft.save", {
-                    articleDir,
-                    title: shownTitle || undefined,
-                    body: nextBody,
-                    ...(base ? { revision: base } : {}),
-                  });
-                  setDraft((cur) => ({
-                    ...cur,
-                    body: nextBody.trim(),
-                    revision: saved.revision,
-                  }));
-                }}
-              />
-              <div
-                className="zz-reader-body"
-                ref={reading.body}
-                tabIndex={0}
-                data-testid="draft-body"
-                onDoubleClick={(event) => {
-                  if (readonly || status === TOUTIAO_DELIVERED) return;
-                  if (event.target instanceof Element && event.target.closest("button, a, input")) {
-                    return;
-                  }
-                  reading.enter();
-                  const initialTitle = draft.title || row.title;
-                  setTitle(initialTitle);
-                  setSavedTitle(initialTitle);
-                  setEditing(true);
-                }}
-              >
-                <Manuscript
-                  text={draft.body}
-                  title={shownTitle}
-                  emptyText={C.toutiao.draftEmpty}
-                  query={find.find.mode ? find.find.query : ""}
-                  matchCase={find.find.matchCase}
-                  activeMatch={find.active}
-                />
-              </div>
-              <footer className="zz-statusbar">
-                <span className="zz-statusbar-item">{W.editor.words(words)}</span>
-                {shownTitle ? (
-                  <span className="zz-statusbar-item">{C.split.titleChars(shownTitle.length)}</span>
-                ) : null}
-              </footer>
-            </div>
+                </>
+              }
+              actions={actions}
+              banner={
+                <>
+                  {progress}
+                  <InlinePatchBanner
+                    target={{ mode: "toutiao", path: articleDir }}
+                    docId={row.id}
+                    docTitle={shownTitle}
+                    docBody={draft.body}
+                    docRevision={draft.revision}
+                    docReady={draft.status === "ready"}
+                    editing={editing}
+                    readonly={readonly || status === TOUTIAO_DELIVERED}
+                    onSaveDoc={async (nextBody, base) => {
+                      const saved = await desktop.workbench("toutiao.draft.save", {
+                        articleDir,
+                        title: shownTitle || undefined,
+                        body: nextBody,
+                        ...(base ? { revision: base } : {}),
+                      });
+                      setDraft((cur) => ({
+                        ...cur,
+                        body: nextBody.trim(),
+                        revision: saved.revision,
+                      }));
+                    }}
+                  />
+                </>
+              }
+              reading={reading}
+              ready={!editing && draft.status === "ready"}
+              text={draft.body}
+              title={shownTitle}
+              emptyText={C.toutiao.draftEmpty}
+              onDoubleClick={enterEdit}
+              footer={
+                <>
+                  <span className="zz-statusbar-item">{W.editor.words(words)}</span>
+                  {shownTitle ? (
+                    <span className="zz-statusbar-item">
+                      {C.split.titleChars(shownTitle.length)}
+                    </span>
+                  ) : null}
+                </>
+              }
+            />
           )}
         </section>
       </div>

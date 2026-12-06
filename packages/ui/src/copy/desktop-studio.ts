@@ -25,7 +25,6 @@ export const DESKTOP_STUDIO_COPY = {
       ({ short: "短篇", medium: "中篇", long: "长篇" })[scale] ?? scale,
     openWarehouse: "技能与技法库",
     openSettings: "工作区与模型设置",
-    enter: "进入写作",
   },
   palette: {
     label: "全局命令面板",
@@ -86,12 +85,8 @@ export const DESKTOP_STUDIO_COPY = {
       return `${no ? `第 ${Number(no[1])} 章` : chapter} · 正式稿与候选稿`;
     },
     close: "关闭对照",
-    official: "正式稿",
-    candidate: "候选稿",
     noOfficial: "本章还没有正式稿",
     words: (n: number) => `${n} 字`,
-    adopt: "采纳",
-    discard: "丢弃",
     wordsDelta: (delta: number) =>
       delta === 0 ? "字数持平" : delta > 0 ? `多 ${delta} 字` : `少 ${-delta} 字`,
     staleDownstream: (count: number) =>
@@ -181,7 +176,6 @@ export const DESKTOP_STUDIO_COPY = {
     learningPromoted: "已晋升规则",
     learningObserving: "观察中",
     askAssistantAudit: "让创作搭档巡检并分析问题",
-    loadFailed: "设定集读取失败，请稍后重试",
     hotStateTitle: (asOf: number) => `上章现场与交接 · 截至第 ${asOf} 章`,
     hotStateEmpty:
       "尚未沉淀上章现场，完章后可一键让创作搭档同步定格帧、时刻天色、在场名单与核心数值。",
@@ -248,7 +242,6 @@ export const DESKTOP_STUDIO_COPY = {
     modeFanqie: "番茄长篇技能",
     modeToutiao: "今日头条技能",
     builtinBadge: "内置只读",
-    userBadge: "自定义",
     sourceBadge: (source: string): string =>
       ({
         builtin: "内置只读",
@@ -274,7 +267,6 @@ export const DESKTOP_STUDIO_COPY = {
     extraDirAdd: "挂载目录",
     extraDirRemove: "移除",
     diagnosticsTitle: (n: number) => `发现 ${n} 个格式异常的外部技能（已跳过）`,
-    forkSkill: "复制为自定义技能",
     forkTargetPlaceholder: "新技能 id（如 my-write-chapter）",
     forkSubmit: "创建自定义技能",
     forkDone: "已创建自定义技能",

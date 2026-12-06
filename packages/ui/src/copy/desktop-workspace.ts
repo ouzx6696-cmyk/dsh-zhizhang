@@ -11,8 +11,6 @@ export const DESKTOP_WORKSPACE_COPY = {
     chapterTitle: "章名",
     words: "字数",
     status: "状态",
-    more: "更多章节操作",
-    openBible: "查看设定集",
     loadFailed: "作品读取失败",
     emptyBoard: "还没有章节",
     boardChapters: (n: number) => `${n} 章`,
@@ -22,7 +20,6 @@ export const DESKTOP_WORKSPACE_COPY = {
     statFinal: "已定稿",
     statWords: "总字数",
     index: "序号",
-    finalize: "定稿",
   },
   toutiao: {
     draft: "草稿",
@@ -75,7 +72,6 @@ export const DESKTOP_WORKSPACE_COPY = {
         : `已批量写入 ${applied} 项提案`,
   },
   bible: {
-    title: "设定集",
     stats: (entities: number, threads: number, knowledge: number) =>
       `设定 ${entities} 条 · 未回收伏笔 ${threads} 条 · 知情 ${knowledge} 条`,
     pending: (n: number) => `待确认 ${n} 条`,

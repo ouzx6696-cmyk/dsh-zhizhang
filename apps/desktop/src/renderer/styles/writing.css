@@ -432,7 +432,7 @@
 
 .zz-find-field:focus-within {
   border-color: var(--zz-focus);
-  box-shadow: var(--zz-ring);
+  box-shadow: var(--zz-focus-ring);
 }
 
 .zz-find-input {

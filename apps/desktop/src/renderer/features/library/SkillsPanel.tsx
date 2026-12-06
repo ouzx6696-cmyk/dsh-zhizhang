@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Copy, Power, Save, Sparkles, Trash2 } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, Empty, Skeleton } from "@zhizhang/ui/primitives";
+import { Button, Empty, Segmented, Skeleton } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type {
   SkillDetailView,
@@ -154,34 +154,20 @@ export function SkillsPanel() {
   return (
     <div className="zz-warehouse-grid" data-testid="warehouse-skills">
       <aside className="zz-warehouse-side">
-        <div className="zz-seg" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            className="zz-seg__btn"
-            aria-selected={mode === "fanqie"}
-            data-testid="skills-mode-fanqie"
-            onClick={() => {
-              setMode("fanqie");
-              setActiveId("");
-            }}
-          >
-            {C.warehouse.modeFanqie}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className="zz-seg__btn"
-            aria-selected={mode === "toutiao"}
-            data-testid="skills-mode-toutiao"
-            onClick={() => {
-              setMode("toutiao");
-              setActiveId("");
-            }}
-          >
-            {C.warehouse.modeToutiao}
-          </button>
-        </div>
+        <Segmented<Mode>
+          size="sm"
+          label={C.warehouse.tabSkills}
+          testId="skills-mode"
+          value={mode}
+          options={[
+            { value: "fanqie", label: C.warehouse.modeFanqie },
+            { value: "toutiao", label: C.warehouse.modeToutiao },
+          ]}
+          onChange={(next) => {
+            setMode(next);
+            setActiveId("");
+          }}
+        />
 
         <section className="zz-panel-box">
           {!skills ? (

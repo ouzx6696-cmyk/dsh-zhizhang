@@ -33,7 +33,7 @@ body,
   justify-content: center;
   gap: var(--zz-space-4);
   color: var(--zz-text-2);
-  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease-out) both;
+  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease) both;
 }
 
 .zz-startup__text {
@@ -360,7 +360,7 @@ body,
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--zz-dur-page);
-  animation-timing-function: var(--zz-ease-out);
+  animation-timing-function: var(--zz-ease);
 }
 
 /* —— 外壳响应式断点（Compact 960–1199 / Narrow < 960） —— */
