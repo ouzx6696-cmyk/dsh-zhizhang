@@ -1,9 +1,9 @@
+import { systemClock } from "@zhizhang/core/clock";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, isEnoent, readJson } from "@zhizhang/core/fs";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { createWorkLayout, readWorkMeta, WorkMetaSchema, type WorkMeta } from "../storage/work.js";
 
 export interface WorkSummary {
@@ -29,7 +29,7 @@ export async function createWork(
     grade?: WorkMeta["grade"];
     scale?: WorkMeta["scale"];
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<WorkMeta> {
   return createWorkLayout(
     workPath,
@@ -97,7 +97,7 @@ export async function updateWorkSettings(
     dailyTargetChars?: number;
     synopsis?: string;
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<WorkMeta> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const meta = await readWorkMeta(workPath);

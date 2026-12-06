@@ -1,8 +1,8 @@
+import { systemClock } from "@zhizhang/core/clock";
 import path from "node:path";
 import type { ModeAgentSpec, ModeTarget, WorkspaceDeltaSnapshot } from "@zhizhang/core/agent";
-import { systemClock } from "@zhizhang/core/clock";
 import { readJson, sha256 } from "@zhizhang/core/fs";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { createBibleStore } from "./bible/store.js";
 import { listChapters } from "./commands/chapter.js";
 import { getWork } from "./commands/work.js";
@@ -19,7 +19,7 @@ const FANQIE_SYSTEM_RULES = [
 ] as const;
 
 async function buildFanqieWorkAnchor(target: ModeTarget, lock?: LockService): Promise<string> {
-  const effectiveLock = lock ?? createLockService(systemClock);
+  const effectiveLock = lock ?? defaultLockService;
   const [meta, card, foundation, bible] = await Promise.all([
     getWork(target.path).catch(() => undefined),
     readJson(path.join(target.path, "plan", "card.json"), BookCardFileSchema).catch(
@@ -56,7 +56,7 @@ async function buildFanqieDeltaSnapshot(
   lock?: LockService,
   options?: { readonly?: boolean },
 ): Promise<WorkspaceDeltaSnapshot> {
-  const effectiveLock = lock ?? createLockService(systemClock);
+  const effectiveLock = lock ?? defaultLockService;
   const [meta, bible, chapters] = await Promise.all([
     getWork(target.path).catch(() => undefined),
     createBibleStore(effectiveLock, systemClock)

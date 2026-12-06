@@ -4,7 +4,7 @@ import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson, readTextIfExists, resolveResourcePath } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { arr } from "@zhizhang/core/schema";
 import { BIBLE_FILE_NAME, invalidateBibleCache } from "../bible/cache.js";
@@ -118,7 +118,7 @@ export async function applyBookPlan(
   workPath: string,
   proposalId: string,
   plan: BookPlanResult,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
   opts: { scale?: WorkScale } = {},
 ): Promise<{ backupDir: string; writtenPlanFiles: string[] }> {
@@ -249,7 +249,7 @@ export async function applyBookPlan(
 export async function promotePlanProposal(
   workPath: string,
   proposalId: string,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
 ): Promise<{ proposalId: string; promoted: string[] }> {
   const dir = proposalDirOf(workPath, proposalId);

@@ -1,9 +1,8 @@
 import path from "node:path";
 import type { ContextPacket } from "@zhizhang/core/agent";
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { readJson, readTextIfExists, resolveResourcePath, sha256 } from "@zhizhang/core/fs";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { readJson, readTextIfExists, resolveResourcePathAsync, sha256 } from "@zhizhang/core/fs";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import { createBibleStore } from "../bible/store.js";
 import { readCandidate } from "../commands/candidate.js";
@@ -127,10 +126,15 @@ export async function assembleChapterContext(
     readonly?: boolean;
   } = {},
 ): Promise<PreparedChapter> {
-  const bibleStore = createBibleStore(options.lock ?? createLockService(systemClock));
+  const bibleStore = createBibleStore(options.lock ?? defaultLockService);
+  const chapterFilePath = await resolveResourcePathAsync(
+    workPath,
+    "chapters",
+    `${req.chapterId}.md`,
+  );
   const [workMeta, chapterRaw, bible, chapters, plan, referenceCards] = await Promise.all([
     readJson(path.join(workPath, "work.json"), WorkMetaSchema),
-    readTextIfExists(resolveResourcePath(workPath, "chapters", `${req.chapterId}.md`)),
+    readTextIfExists(chapterFilePath),
     bibleStore.read(workPath),
     listChapters(workPath, options.readonly ? { readonly: true } : undefined),
     readWorkPlan(workPath),
@@ -256,6 +260,7 @@ export async function assembleChapterContext(
     hits,
     extraTerms: extraRetrievalTerms,
     outlineText,
+    existingRows: chapters,
     ...(options.readonly ? { readonly: true } : {}),
   });
 

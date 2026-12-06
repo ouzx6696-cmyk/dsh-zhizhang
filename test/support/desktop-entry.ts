@@ -36,11 +36,17 @@ export {
   normalizeHostname,
 } from "../../apps/desktop/src/server/http-io.js";
 export { compactConversation } from "../../apps/desktop/src/session/compact.js";
+export { mergeCompactionState } from "../../apps/desktop/src/session/compaction-state.js";
 export {
   repairOrphanedToolCalls,
   resolvePiProviderId,
 } from "../../apps/desktop/src/session/transcript.js";
-export { runTool, toolSpecs } from "../../apps/desktop/src/session/tools.js";
+export {
+  advanceLoopGuard,
+  createLoopGuardState,
+  runTool,
+  toolSpecs,
+} from "../../apps/desktop/src/session/tools.js";
 export { createUniversalTools } from "../../apps/desktop/src/session/universal-tools.js";
 export {
   assertPublicEndpoint,

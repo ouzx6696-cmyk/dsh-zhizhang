@@ -3,7 +3,7 @@ import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { resolveResourcePath, sha256 } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { resolveWorkPace } from "../context/pace-resolve.js";
 import { gateDraft } from "../domain/draft-rules.js";
@@ -43,7 +43,7 @@ export interface StagedCandidateResult {
 export async function stageCandidateDraft(
   workPath: string,
   input: StageCandidateInput,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
 ): Promise<StagedCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {

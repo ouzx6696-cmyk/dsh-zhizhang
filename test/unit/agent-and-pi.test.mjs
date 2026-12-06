@@ -1629,4 +1629,109 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       assert.equal(diskConv.proposalDecisions?.["prop-1"], "applied");
     });
   });
+
+  it("V5 Agent 内核加固：压缩新优先保活(>16条)、压缩禁用 thinking、2-cycle 震荡拦截与空收尾兜底", async () => {
+    const {
+      mergeCompactionState,
+      advanceLoopGuard,
+      createLoopGuardState,
+      createConversationStore,
+      createSessionManager,
+    } = await desktop();
+
+    // 1. 纪元压缩超过 16 条决策时，保留最新决策而非静默丢弃
+    const prev16 = Array.from({ length: 16 }, (_, i) => `旧决策-${i + 1}`);
+    const merged = mergeCompactionState(
+      JSON.stringify({
+        activeTask: "推进第 40 章",
+        lockedDecisions: ["最新决策-17", "最新决策-18"],
+        continuityFacts: ["新线索-A"],
+        openNextSteps: ["起草高潮段"],
+      }),
+      { loadedSkills: [], stagedArtifacts: [], pendingProposals: [] },
+      {
+        version: 1,
+        epoch: 3,
+        activeTask: "旧任务",
+        scopeSummary: "",
+        loadedSkills: [],
+        lockedDecisions: prev16,
+        stagedArtifacts: [],
+        pendingProposals: [],
+        continuityFacts: [],
+        openNextSteps: [],
+      },
+    );
+    assert.equal(merged.state.lockedDecisions.length, 16);
+    assert.ok(merged.state.lockedDecisions.includes("最新决策-17"));
+    assert.ok(merged.state.lockedDecisions.includes("最新决策-18"));
+    assert.equal(merged.state.lockedDecisions.includes("旧决策-1"), false);
+
+    // 2. 2-cycle 震荡（A→B→A→B）在第 4 轮触发熔断
+    let guard = createLoopGuardState();
+    const callA = [{ id: "1", name: "chapter_read", args: { id: "ch-001" } }];
+    const callB = [{ id: "2", name: "quality_gate", args: { id: "ch-001" } }];
+    guard = advanceLoopGuard(guard, callA, [false]);
+    assert.equal(guard.tripped, false);
+    guard = advanceLoopGuard(guard, callB, [false]);
+    assert.equal(guard.tripped, false);
+    guard = advanceLoopGuard(guard, callA, [false]);
+    assert.equal(guard.tripped, false);
+    guard = advanceLoopGuard(guard, callB, [false]);
+    assert.equal(guard.tripped, true);
+
+    // 3. 震荡收尾轮若模型仍返回空正文，自动补齐结构化中文汇总而非空白气泡
+    await withTempDir("zz-v5-fallback-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 5, 1, 9, 0, 0));
+      const gw = await makeGateway();
+      let turnIdx = 0;
+      const manager = createSessionManager({
+        clock,
+        store: createConversationStore(path.join(dir, "sessions"), clock),
+        limiter: () => gw,
+        port: () => ({
+          async turn() {
+            turnIdx += 1;
+            if (turnIdx <= 4) {
+              const name = turnIdx % 2 === 1 ? "tool_a" : "tool_b";
+              return {
+                text: "",
+                toolCalls: [{ id: `tc-${turnIdx}`, name, args: {} }],
+                usage: { input: 20, cachedInput: 0, output: 10 },
+                cost: 0,
+              };
+            }
+            // 收尾轮故意返回空文本 + 工具调用，测试兜底文案
+            return {
+              text: "",
+              toolCalls: [{ id: "tc-ignored", name: "tool_a", args: {} }],
+              usage: { input: 20, cachedInput: 0, output: 5 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const sent = await manager.send(TARGET, { text: "测试震荡与空白兜底" });
+      await manager.idle(TARGET);
+      assert.equal(turnIdx, 5);
+      const view = await manager.view(TARGET, { conversationId: sent.conversationId });
+      const last = view.messages[view.messages.length - 1];
+      assert.ok((last?.text ?? "").includes("防打转保护"));
+      await manager.dispose();
+    });
+  });
 });

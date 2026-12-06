@@ -1,7 +1,6 @@
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { searchChapterIndex } from "@zhizhang/core/index-db";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
 import { createBibleStore } from "./store.js";
 import type { Entity } from "./types.js";
@@ -92,7 +91,7 @@ export async function traceEntityTimeline(
   workPath: string,
   query: string,
   options: TraceEntityOptions = {},
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<EntityTimelineResult> {
   const trimmed = query.trim();
   if (!trimmed) {

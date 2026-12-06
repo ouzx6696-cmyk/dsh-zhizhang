@@ -1,68 +1,257 @@
 /**
  * 会话消息投影与 Token 估算：把树状活跃分支消息折叠为界面 ChatMessage 列表，
- * 自动投影已加载 Skill、原子工具摘要（按 callId 精确匹配）、专家子代理卡（含分支产物与提案透传）、
- * 检查点摘要、暂存产物卡与 13 类结构化提案卡。
+ * 单次 JSON.parse 投影已加载 Skill、原子工具摘要、专家子代理卡、检查点、暂存产物卡与 13 类结构化提案卡。
  */
 import { estimateTokensRaw } from "@zhizhang/core/model";
+import { isRecord } from "@zhizhang/core/schema";
+import type { SubagentKind } from "@zhizhang/core/tool";
 import type {
   ActionProposal,
   ChatMessage,
+  ProposalField,
+  ProposalKind,
   StagedArtifactView,
+  SubagentBranchView,
   SubagentTraceView,
   ToolCallView,
 } from "../shared/types.js";
-import { parseArtifact, parseProposal, parseSubagentResult } from "./projection-subagent.js";
 import type { AgentMessage, AssistantToolSpec } from "./types.js";
 
-function summarizeToolOutput(raw: string): string {
-  const compact = raw.replace(/\s+/g, " ").trim();
-  if (!compact) return "";
-  try {
-    const parsed: unknown = JSON.parse(compact);
-    if (typeof parsed === "object" && parsed !== null) {
-      if (
-        "checkpoint" in parsed &&
-        typeof parsed.checkpoint === "object" &&
-        parsed.checkpoint !== null
-      ) {
-        const goal = Reflect.get(parsed.checkpoint, "goal");
-        const completed = Reflect.get(parsed.checkpoint, "completed");
-        const nextSteps = Reflect.get(parsed.checkpoint, "nextSteps");
-        const doneCount = Array.isArray(completed) ? completed.length : 0;
-        const nextCount = Array.isArray(nextSteps) ? nextSteps.length : 0;
-        if (typeof goal === "string" && goal) {
-          return `检查点：${goal}（已完成 ${doneCount} 项 · 待办 ${nextCount} 项）`;
+const PROPOSAL_KINDS = new Set<string>([
+  "fanqie.bible",
+  "fanqie.outline",
+  "fanqie.chapter",
+  "fanqie.work.settings",
+  "fanqie.plan.promote",
+  "fanqie.chapter.review",
+  "fanqie.chapter.finalize",
+  "fanqie.chapter.merge",
+  "fanqie.library.bind",
+  "fanqie.library.save",
+  "toutiao.source",
+  "toutiao.transition",
+  "toutiao.deliver",
+]);
+
+const SUBAGENT_KIND_SET = new Set<string>([
+  "researcher",
+  "reviewer",
+  "drafter",
+  "extractor",
+  "planner",
+]);
+
+const isProposalKind = (v: unknown): v is ProposalKind =>
+  typeof v === "string" && PROPOSAL_KINDS.has(v);
+const isSubagentKind = (v: unknown): v is SubagentKind =>
+  typeof v === "string" && SUBAGENT_KIND_SET.has(v);
+
+function parseRawProposal(raw: unknown): ActionProposal | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    !raw.id ||
+    !isProposalKind(raw.kind) ||
+    typeof raw.title !== "string" ||
+    !raw.title ||
+    !Array.isArray(raw.fields) ||
+    !isRecord(raw.payload)
+  ) {
+    return null;
+  }
+  const fields: ProposalField[] = [];
+  for (const item of raw.fields) {
+    if (isRecord(item) && typeof item.label === "string" && typeof item.value === "string") {
+      fields.push({ label: item.label, value: item.value });
+    }
+  }
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    title: raw.title,
+    ...(typeof raw.summary === "string" && raw.summary ? { summary: raw.summary } : {}),
+    fields,
+    payload: { ...raw.payload },
+  };
+}
+
+function parseProposal(value: unknown): ActionProposal | null {
+  return isRecord(value) && "proposal" in value ? parseRawProposal(value.proposal) : null;
+}
+
+function parseStagedNotice(raw: unknown): StagedArtifactView | null {
+  if (!isRecord(raw)) return null;
+  const { kind, id, title, chapterId, summary } = raw;
+  if (
+    (kind !== "candidate" && kind !== "plan" && kind !== "draft" && kind !== "delivery") ||
+    typeof id !== "string" ||
+    !id ||
+    typeof title !== "string" ||
+    !title
+  ) {
+    return null;
+  }
+  return {
+    kind,
+    id,
+    title,
+    ...(typeof chapterId === "string" && chapterId ? { chapterId } : {}),
+    ...(kind === "candidate" ? { candidateId: id } : {}),
+    ...(typeof summary === "string" && summary ? { summary } : {}),
+  };
+}
+
+function parseArtifact(value: unknown): StagedArtifactView | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.candidateId === "string" && typeof value.chapterId === "string") {
+    const display =
+      typeof value.title === "string" && value.title
+        ? value.title
+        : typeof value.label === "string" && value.label
+          ? value.label
+          : "";
+    return {
+      kind: "candidate",
+      id: value.candidateId,
+      title: display ? `候选稿 · ${display}` : `候选稿 ${value.candidateId}`,
+      chapterId: value.chapterId,
+      candidateId: value.candidateId,
+      ...(typeof value.wordCount === "number" ? { summary: `${value.wordCount} 字` } : {}),
+    };
+  }
+  if (typeof value.proposalId === "string") {
+    return {
+      kind: "plan",
+      id: value.proposalId,
+      title:
+        typeof value.kind === "string"
+          ? `规划草案（${value.kind}）`
+          : `规划草案 ${value.proposalId}`,
+    };
+  }
+  if (value.staged === true && typeof value.file === "string") {
+    return {
+      kind: value.file.includes("card") ? "plan" : "draft",
+      id: value.file,
+      title: typeof value.title === "string" && value.title ? value.title : value.file,
+    };
+  }
+  return null;
+}
+
+function parseSubagentResult(
+  value: unknown,
+  msgId: string,
+): {
+  trace: SubagentTraceView;
+  artifacts: StagedArtifactView[];
+  proposals: ActionProposal[];
+} | null {
+  if (!isRecord(value) || !isRecord(value.subagent)) return null;
+  const raw = value.subagent;
+  if (!isSubagentKind(raw.kind) || typeof raw.summary !== "string") return null;
+
+  const branches: SubagentBranchView[] = [];
+  if (Array.isArray(raw.branches)) {
+    for (const item of raw.branches) {
+      if (!isRecord(item) || typeof item.label !== "string") continue;
+      const resolvedStatus =
+        item.status === "done" || item.status === "failed"
+          ? item.status
+          : item.ok === true
+            ? "done"
+            : item.ok === false
+              ? "failed"
+              : undefined;
+      if (!resolvedStatus) continue;
+      let candidateId = typeof item.candidateId === "string" ? item.candidateId : undefined;
+      let artifactId = typeof item.artifactId === "string" ? item.artifactId : undefined;
+      if (!candidateId && Array.isArray(item.artifacts)) {
+        for (const a of item.artifacts) {
+          const parsed = parseStagedNotice(a);
+          if (parsed?.kind === "candidate") {
+            candidateId = parsed.id;
+            artifactId = parsed.id;
+            break;
+          }
         }
       }
-      if ("skillId" in parsed && typeof parsed.skillId === "string") {
-        const ref =
-          "reference" in parsed && typeof parsed.reference === "string"
-            ? ` / ${parsed.reference}`
-            : "";
-        return `Skill: ${parsed.skillId}${ref}`;
-      }
-      if ("title" in parsed && typeof parsed.title === "string") {
-        const words =
-          "body" in parsed && typeof parsed.body === "string" ? ` · ${parsed.body.length} 字` : "";
-        return `${parsed.title}${words}`;
-      }
-      if ("chapters" in parsed && Array.isArray(parsed.chapters)) {
-        return `共 ${parsed.chapters.length} 章`;
-      }
-      if ("passed" in parsed && typeof parsed.passed === "boolean") {
-        const score =
-          "score" in parsed && typeof parsed.score === "number" ? ` · ${parsed.score} 分` : "";
-        return `${parsed.passed ? "门禁通过" : "门禁未通过"}${score}`;
-      }
-      if ("candidateId" in parsed && typeof parsed.candidateId === "string") {
-        return `已暂存候选稿 ${parsed.candidateId}`;
-      }
-      const proposal = parseProposal(parsed);
-      if (proposal) return proposal.title;
+      branches.push({
+        label: item.label,
+        status: resolvedStatus,
+        ...(typeof item.summary === "string" ? { summary: item.summary } : {}),
+        ...(candidateId ? { candidateId } : {}),
+        ...(artifactId ? { artifactId } : {}),
+      });
     }
-  } catch {
-    // 非 JSON 文本直接截断展示
   }
+
+  const artifacts: StagedArtifactView[] = [];
+  if (Array.isArray(raw.artifacts)) {
+    for (const item of raw.artifacts) {
+      const parsed = parseStagedNotice(item);
+      if (parsed) artifacts.push(parsed);
+    }
+  }
+
+  const proposals: ActionProposal[] = [];
+  if (Array.isArray(raw.proposals)) {
+    for (const item of raw.proposals) {
+      const parsed = parseRawProposal(item);
+      if (parsed) proposals.push(parsed);
+    }
+  }
+
+  return {
+    trace: {
+      id: msgId,
+      kind: raw.kind,
+      title: "",
+      status: "done",
+      summary: raw.summary.length > 260 ? `${raw.summary.slice(0, 260)}…` : raw.summary,
+      ...(branches.length ? { branches } : {}),
+      ...(typeof raw.cacheHitRate === "number" ? { cacheHitRate: raw.cacheHitRate } : {}),
+      ...(typeof raw.tokens === "number" ? { tokens: raw.tokens } : {}),
+    },
+    artifacts,
+    proposals,
+  };
+}
+
+function summarizeToolOutput(raw: string, parsed?: unknown): string {
+  if (isRecord(parsed)) {
+    if (
+      isRecord(parsed.checkpoint) &&
+      typeof parsed.checkpoint.goal === "string" &&
+      parsed.checkpoint.goal
+    ) {
+      const doneCount = Array.isArray(parsed.checkpoint.completed)
+        ? parsed.checkpoint.completed.length
+        : 0;
+      const nextCount = Array.isArray(parsed.checkpoint.nextSteps)
+        ? parsed.checkpoint.nextSteps.length
+        : 0;
+      return `检查点：${parsed.checkpoint.goal}（已完成 ${doneCount} 项 · 待办 ${nextCount} 项）`;
+    }
+    if (typeof parsed.skillId === "string") {
+      const ref = typeof parsed.reference === "string" ? ` / ${parsed.reference}` : "";
+      return `Skill: ${parsed.skillId}${ref}`;
+    }
+    if (typeof parsed.title === "string") {
+      const words = typeof parsed.body === "string" ? ` · ${parsed.body.length} 字` : "";
+      return `${parsed.title}${words}`;
+    }
+    if (Array.isArray(parsed.chapters)) return `共 ${parsed.chapters.length} 章`;
+    if (typeof parsed.passed === "boolean") {
+      const score = typeof parsed.score === "number" ? ` · ${parsed.score} 分` : "";
+      return `${parsed.passed ? "门禁通过" : "门禁未通过"}${score}`;
+    }
+    if (typeof parsed.candidateId === "string") return `已暂存候选稿 ${parsed.candidateId}`;
+    const proposal = parseProposal(parsed);
+    if (proposal) return proposal.title;
+  }
+  const compact = raw.replace(/\s+/g, " ").trim();
+  if (!compact) return "";
   return compact.length > 140 ? `${compact.slice(0, 140)}…` : compact;
 }
 
@@ -154,34 +343,39 @@ export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
       }
     } else {
       turnId = msg.id;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(msg.text);
+      } catch {
+        parsed = undefined;
+      }
       const hit =
         (msg.callId ? tools.find((t) => t.callId === msg.callId) : undefined) ??
         [...tools].reverse().find((t) => t.name === msg.name);
       if (hit) {
         hit.isError = msg.isError;
-        const summary = summarizeToolOutput(msg.text);
+        const summary = summarizeToolOutput(msg.text, parsed);
         if (summary) hit.summary = summary;
       }
-      if (!msg.isError) {
-        try {
-          const value: unknown = JSON.parse(msg.text);
-          if (msg.name === "skill_load" && typeof value === "object" && value !== null) {
-            const skillId = Reflect.get(value, "skillId");
-            if (typeof skillId === "string" && skillId) skillsLoaded.push(skillId);
-          }
-          const sub = parseSubagentResult(value, msg.id);
-          if (sub) {
-            subagents.push(sub.trace);
-            artifacts.push(...sub.artifacts);
-            proposals.push(...sub.proposals);
-          }
-          const artifact = parseArtifact(value);
-          if (artifact) artifacts.push(artifact);
-          const proposal = parseProposal(value);
-          if (proposal) proposals.push(proposal);
-        } catch {
-          // 非 JSON 文本忽略结构化卡片提取
+      if (!msg.isError && parsed !== undefined) {
+        if (
+          msg.name === "skill_load" &&
+          isRecord(parsed) &&
+          typeof parsed.skillId === "string" &&
+          parsed.skillId
+        ) {
+          skillsLoaded.push(parsed.skillId);
         }
+        const sub = parseSubagentResult(parsed, msg.id);
+        if (sub) {
+          subagents.push(sub.trace);
+          artifacts.push(...sub.artifacts);
+          proposals.push(...sub.proposals);
+        }
+        const artifact = parseArtifact(parsed);
+        if (artifact) artifacts.push(artifact);
+        const proposal = parseProposal(parsed);
+        if (proposal) proposals.push(proposal);
       }
     }
   }

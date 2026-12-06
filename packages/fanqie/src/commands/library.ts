@@ -1,6 +1,6 @@
+import { systemClock } from "@zhizhang/core/clock";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   atomicWrite,
@@ -9,7 +9,7 @@ import {
   readJson,
   readTextIfExists,
 } from "@zhizhang/core/fs";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import {
@@ -71,7 +71,7 @@ function builtinSourceSummary(): LibrarySourceSummary {
 export async function importLibrarySource(
   libraryRoot: string,
   input: { id: string; title: string; content: string },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<LibrarySourceMeta> {
   if (isBuiltinLibrarySource(input.id)) {
     throw new AppError("gate.denied", "内置技法库为只读资源，不可覆写导入", {
@@ -164,7 +164,7 @@ export async function saveLibraryCards(
   libraryRoot: string,
   sourceId: string,
   cards: unknown,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ cards: TechniqueCard[] }> {
   if (isBuiltinLibrarySource(sourceId)) {
     throw new AppError("gate.denied", "内置技法库为只读资源，不可直接修改", { sourceId });
@@ -221,7 +221,7 @@ export async function bindReferenceCards(
   libraryRoot: string,
   input: { sourceId: string; cardIds?: string[]; scope?: "work" | "chapter"; chapterId?: string },
   nowIso: string = systemClock.iso(),
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ work: string; sourceId: string; boundCount: number }> {
   const { cards } = await readLibraryCards(libraryRoot, input.sourceId);
   const wanted = input.cardIds ?? cards.map((c) => c.id);

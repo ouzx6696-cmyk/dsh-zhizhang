@@ -1,9 +1,5 @@
+import rawBuiltinTechniques from "./builtin-techniques.json" with { type: "json" };
 import { TechniqueCardSchema, type TechniqueCard } from "./dissect.js";
-import { BUILTIN_TECHNIQUES_PART_1 } from "./builtin-techniques-1.js";
-import { BUILTIN_TECHNIQUES_PART_2 } from "./builtin-techniques-2.js";
-import { BUILTIN_TECHNIQUES_PART_3 } from "./builtin-techniques-3.js";
-import { BUILTIN_TECHNIQUES_PART_4 } from "./builtin-techniques-4.js";
-import { BUILTIN_TECHNIQUES_PART_5 } from "./builtin-techniques-5.js";
 import {
   expandTechniqueQuery,
   extractBigramTokens,
@@ -16,7 +12,46 @@ export const BUILTIN_TECHNIQUE_SOURCE_TITLE = "番茄网文内置技法库（9�
 
 export { SYMPTOM_TECHNIQUE_INDEX, type SymptomTechniqueEntry };
 
-let cachedCards: TechniqueCard[] | undefined;
+interface IndexedCard {
+  card: TechniqueCard;
+  titleLower: string;
+  categoryLower: string;
+  hay: string;
+  bigrams: ReadonlySet<string>;
+}
+
+let cachedIndex: IndexedCard[] | undefined;
+
+function getIndexedCards(): readonly IndexedCard[] {
+  if (!cachedIndex) {
+    const rawList: readonly unknown[] = Array.isArray(rawBuiltinTechniques)
+      ? rawBuiltinTechniques
+      : [];
+    cachedIndex = rawList.map((raw, idx) => {
+      const card = TechniqueCardSchema(raw, `builtin-techniques[${idx}]`);
+      const titleLower = card.title.toLowerCase();
+      const categoryLower = card.category.toLowerCase();
+      const hay = [
+        card.title,
+        card.category,
+        card.pattern,
+        card.usage,
+        card.transfer ?? "",
+        card.failWhen ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return {
+        card,
+        titleLower,
+        categoryLower,
+        hay,
+        bigrams: new Set(extractBigramTokens(hay)),
+      };
+    });
+  }
+  return cachedIndex;
+}
 
 export function isBuiltinLibrarySource(sourceId: string): boolean {
   return sourceId.trim().toLowerCase() === BUILTIN_TECHNIQUE_SOURCE_ID;
@@ -26,21 +61,9 @@ export function buildSymptomIndexMap(): Record<string, readonly string[]> {
   return Object.fromEntries(SYMPTOM_TECHNIQUE_INDEX.map((e) => [e.symptom, e.cardIds]));
 }
 
-/** 返回经过 schema 校验的内置 9 类精选技法卡列表。 */
+/** 返回经过 schema 校验的内置 9 类精选技法卡列表（防调用方原地修改污染只读缓存）。 */
 export function listBuiltinTechniqueCards(): TechniqueCard[] {
-  if (!cachedCards) {
-    const merged = [
-      ...BUILTIN_TECHNIQUES_PART_1,
-      ...BUILTIN_TECHNIQUES_PART_2,
-      ...BUILTIN_TECHNIQUES_PART_5,
-      ...BUILTIN_TECHNIQUES_PART_3,
-      ...BUILTIN_TECHNIQUES_PART_4,
-    ];
-    cachedCards = merged.map((card, idx) =>
-      TechniqueCardSchema(card, `builtin-techniques[${idx}]`),
-    );
-  }
-  return cachedCards.map((card) => ({
+  return getIndexedCards().map(({ card }) => ({
     ...card,
     ...(card.steps ? { steps: [...card.steps] } : {}),
     ...(card.replaceables ? { replaceables: [...card.replaceables] } : {}),
@@ -51,7 +74,7 @@ export function listBuiltinTechniqueCards(): TechniqueCard[] {
 
 /** 生成内置技法库症状索引与总览 Markdown 报告。 */
 export function buildBuiltinTechniqueReport(): string {
-  const cards = listBuiltinTechniqueCards();
+  const cards = getIndexedCards();
   const rows = SYMPTOM_TECHNIQUE_INDEX.map(
     (item) => `| ${item.symptom} | ${item.rootCause} | ${item.cardIds.join("、")} |`,
   );
@@ -73,12 +96,12 @@ export function splitSearchTerms(raw: string): string[] {
   return expandTechniqueQuery(raw).terms;
 }
 
-/** 按症状或关键词检索内置技法卡，结合同义扩展、症状定位与二字切片重排。 */
+/** 按症状或关键词检索内置技法卡，复用预计算二字切片索引并结合同义扩展与症状定位。 */
 export function searchBuiltinTechniques(
   query: string,
   opts: { category?: string; limit?: number } = {},
 ): { symptomMatches: SymptomTechniqueEntry[]; cards: TechniqueCard[] } {
-  const cards = listBuiltinTechniqueCards();
+  const indexed = getIndexedCards();
   const { terms, bigrams } = expandTechniqueQuery(query);
   const category = opts.category?.trim();
   const limit = opts.limit ?? 8;
@@ -96,34 +119,23 @@ export function searchBuiltinTechniques(
   const boostedIds = new Set(symptomMatches.flatMap((m) => m.cardIds));
 
   const scored: Array<{ card: TechniqueCard; score: number }> = [];
-  for (const card of cards) {
-    if (category && card.category !== category) continue;
-    let score = boostedIds.has(card.id) ? 6 : 0;
-    const hay = [
-      card.title,
-      card.category,
-      card.pattern,
-      card.usage,
-      card.transfer ?? "",
-      card.failWhen ?? "",
-    ]
-      .join(" ")
-      .toLowerCase();
+  for (const item of indexed) {
+    if (category && item.card.category !== category) continue;
+    let score = boostedIds.has(item.card.id) ? 6 : 0;
     for (const term of terms) {
-      if (card.title.toLowerCase().includes(term)) score += 5;
-      if (card.category.toLowerCase().includes(term)) score += 3;
-      if (hay.includes(term)) score += 2;
+      if (item.titleLower.includes(term)) score += 5;
+      if (item.categoryLower.includes(term)) score += 3;
+      if (item.hay.includes(term)) score += 2;
     }
     if (bigrams.length > 0) {
-      const hayBigrams = new Set(extractBigramTokens(hay));
       let gramHits = 0;
       for (const bg of bigrams) {
-        if (hayBigrams.has(bg)) gramHits += 1;
+        if (item.bigrams.has(bg)) gramHits += 1;
       }
       score += Math.min(6, gramHits);
     }
     if (terms.length === 0 || score > 0) {
-      scored.push({ card, score });
+      scored.push({ card: item.card, score });
     }
   }
 

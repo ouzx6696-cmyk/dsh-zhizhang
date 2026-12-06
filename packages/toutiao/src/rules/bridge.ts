@@ -250,57 +250,33 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
         };
       }
     },
-    async ledgerAdd(args: {
+    ledgerAdd: (args: {
       card: string;
       ledger: string;
       articleId?: string;
       status?: string;
       date?: string;
-    }): Promise<LedgerMutateResult> {
-      try {
-        return await runLedgerAdd({ ...args, lock: _defaultOpts?.lock });
-      } catch (err) {
-        return {
-          ok: false,
-          rules_version: RULES_VERSION,
-          code: "SCRIPT_FAILED",
-          message: err instanceof Error ? err.message : String(err),
-        };
-      }
-    },
-    async ledgerStatus(args: {
-      title: string;
-      to: string;
-      ledger: string;
-      articleId?: string;
-    }): Promise<LedgerMutateResult> {
-      try {
-        return await runLedgerStatus({ ...args, lock: _defaultOpts?.lock });
-      } catch (err) {
-        return {
-          ok: false,
-          rules_version: RULES_VERSION,
-          code: "SCRIPT_FAILED",
-          message: err instanceof Error ? err.message : String(err),
-        };
-      }
-    },
-    async metricsImport(args: {
+    }) => runLedgerMutate(() => runLedgerAdd({ ...args, lock: _defaultOpts?.lock })),
+    ledgerStatus: (args: { title: string; to: string; ledger: string; articleId?: string }) =>
+      runLedgerMutate(() => runLedgerStatus({ ...args, lock: _defaultOpts?.lock })),
+    metricsImport: (args: {
       articleId: string;
       metricsJson: string;
       ledger: string;
       url?: string;
-    }): Promise<LedgerMutateResult> {
-      try {
-        return await runMetricsImport({ ...args, lock: _defaultOpts?.lock });
-      } catch (err) {
-        return {
-          ok: false,
-          rules_version: RULES_VERSION,
-          code: "SCRIPT_FAILED",
-          message: err instanceof Error ? err.message : String(err),
-        };
-      }
-    },
+    }) => runLedgerMutate(() => runMetricsImport({ ...args, lock: _defaultOpts?.lock })),
   };
+}
+
+async function runLedgerMutate(fn: () => Promise<LedgerMutateResult>): Promise<LedgerMutateResult> {
+  try {
+    return await fn();
+  } catch (err) {
+    return {
+      ok: false,
+      rules_version: RULES_VERSION,
+      code: "SCRIPT_FAILED",
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
 }

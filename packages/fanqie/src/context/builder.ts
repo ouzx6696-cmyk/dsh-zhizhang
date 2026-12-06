@@ -17,9 +17,8 @@ import {
   type ChapterContextInput,
 } from "./layers.js";
 import {
-  computeQueryTermIdf,
   extractMatchExcerpt,
-  retrieveEarlyChapters,
+  retrieveEarlyChaptersWithIdf,
   type EarlyChapterDoc,
 } from "./retrieval.js";
 
@@ -212,9 +211,12 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
   ]
     .filter(Boolean)
     .join("\n");
-  const earlyHits = retrieveEarlyChapters(retrievalQuery, earlyCandidates, input.l5TopK ?? 3);
+  const { hits: earlyHits, idfMap: queryIdf } = retrieveEarlyChaptersWithIdf(
+    retrievalQuery,
+    earlyCandidates,
+    input.l5TopK ?? 3,
+  );
   if (earlyHits.length > 0) {
-    const queryIdf = computeQueryTermIdf(retrievalQuery, earlyCandidates);
     const header = "【远期章节定向检索】";
     const fitted = fitItemsByBudget(
       header,

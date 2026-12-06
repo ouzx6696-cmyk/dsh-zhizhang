@@ -1,6 +1,6 @@
+import { systemClock } from "@zhizhang/core/clock";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   assertRevisionMatch,
@@ -14,7 +14,7 @@ import {
 } from "@zhizhang/core/fs";
 import { upsertChapterIndexEntry } from "@zhizhang/core/index-db";
 import { commitIntent } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
 import {
@@ -184,7 +184,7 @@ export async function acceptCandidate(
     mode?: "replace" | "append";
     expectedRevision?: string;
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<AcceptCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const cand = await readCandidate(workPath, input.chapterId, input.candidateId);
@@ -320,7 +320,7 @@ export async function acceptCandidate(
 export async function rejectCandidate(
   workPath: string,
   input: { chapterId: string; candidateId: string; reason?: string },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ candidateId: string; rejectedAt: string }> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     await readCandidate(workPath, input.chapterId, input.candidateId);

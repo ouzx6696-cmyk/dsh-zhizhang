@@ -12,20 +12,10 @@ import {
 } from "@zhizhang/core/fs";
 import { removeChapterIndexEntries } from "@zhizhang/core/index-db";
 import { replayIntents } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
-import { arr, bool, isRecord, obj, opt, str } from "@zhizhang/core/schema";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
+import { arr, bool, obj, opt, str } from "@zhizhang/core/schema";
 import { invalidateBibleCache } from "../bible/cache.js";
-import {
-  BibleHotStateSchema,
-  ChaptersFileSchema,
-  EntitiesFileSchema,
-  KnowledgeFileSchema,
-  PendingFileSchema,
-  RollupsFileSchema,
-  StatesFileSchema,
-  StyleContractSchema,
-  ThreadsFileSchema,
-} from "../bible/schemas.js";
+import { validateBible } from "../bible/io.js";
 import { createBibleStore } from "../bible/store.js";
 import type { Bible } from "../bible/types.js";
 import { listChapters } from "./chapter.js";
@@ -214,31 +204,13 @@ function parseSavedBible(raw: string): Bible {
   } catch {
     throw new AppError("storage.format_unsupported", "预计算设定集快照损坏，建议改为从备份回滚");
   }
-  if (!isRecord(parsed)) {
-    throw new AppError(
-      "storage.format_unsupported",
-      "预计算设定集快照格式无效，建议改为从备份回滚",
-    );
-  }
-  return {
-    entities: EntitiesFileSchema(parsed.entities, "bible.entities"),
-    states: StatesFileSchema(parsed.states, "bible.states"),
-    threads: ThreadsFileSchema(parsed.threads, "bible.threads"),
-    knowledge: KnowledgeFileSchema(parsed.knowledge, "bible.knowledge"),
-    chapters: ChaptersFileSchema(parsed.chapters, "bible.chapters"),
-    rollups: RollupsFileSchema(parsed.rollups ?? [], "bible.rollups"),
-    ...(parsed.hotState
-      ? { hotState: BibleHotStateSchema(parsed.hotState, "bible.hotState") }
-      : {}),
-    style: StyleContractSchema(parsed.style, "bible.style"),
-    pending: PendingFileSchema(parsed.pending, "bible.pending"),
-  };
+  return validateBible(parsed, NEXT_BIBLE_FILE);
 }
 
 export async function resumePendingMerge(
   workPath: string,
   backupDir: string,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
   hooks?: MergePostCommitHooks,
 ): Promise<void> {
@@ -296,7 +268,7 @@ export async function resumePendingMerge(
 export async function rollbackPendingMerge(
   workPath: string,
   backupDir: string,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<void> {
   const safeBackup = await resolveInsideAsync(workPath, path.relative(workPath, backupDir));
   return lock.write({ kind: "work", path: workPath }, async () => {

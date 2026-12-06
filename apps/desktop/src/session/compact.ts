@@ -57,15 +57,6 @@ export interface CompactOptions {
   model?: string;
 }
 
-const BULKY_READ_TOOLS = new Set([
-  "context_build",
-  "chapter_read",
-  "work_read",
-  "work_search",
-  "bible_query",
-  "tt_read",
-]);
-
 function isSafeSplitBoundary(messages: readonly AgentMessage[], index: number): boolean {
   if (index <= 0 || index >= messages.length) return false;
   const curr = messages[index];
@@ -137,8 +128,8 @@ function formatMessageForTranscript(msg: AgentMessage): string {
   }
   if (msg.name === "session_checkpoint") return `检查点：${msg.text.slice(0, 2000)}`;
   if (msg.name === "skill_load") return `已加载技能(${msg.name})：${msg.text.slice(0, 320)}`;
-  if (BULKY_READ_TOOLS.has(msg.name) && msg.text.length > 1200) {
-    return `工具 ${msg.name}（只读大载荷，已折叠，共 ${msg.text.length} 字）：${msg.text.slice(0, 360)}…`;
+  if (msg.text.length > 1200) {
+    return `工具 ${msg.name}（大载荷输出，已折叠，共 ${msg.text.length} 字）：${msg.text.slice(0, 360)}…`;
   }
   return `工具 ${msg.name}：${msg.text.slice(0, 800)}`;
 }
@@ -222,6 +213,7 @@ async function synthesizeCompaction(
         },
       ],
       tools: [],
+      thinking: "off",
       maxOutput: Math.min(2048, binding.maxTokens),
     },
   });

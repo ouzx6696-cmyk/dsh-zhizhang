@@ -4,7 +4,7 @@ import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, resolveInsideAsync, sha256 } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { BIBLE_FILE_NAME } from "../bible/cache.js";
 import { EMPTY_BIBLE, serializeBibleDocument } from "../bible/io.js";
@@ -208,7 +208,7 @@ export async function previewLegacyWork(
 
 export async function importLegacyWork(
   input: ImportLegacyWorkInput,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
 ): Promise<ImportLegacyWorkResult> {
   const workId = input.workId.trim();

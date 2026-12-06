@@ -12,7 +12,7 @@ import {
 } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { classify, isAppError } from "@zhizhang/core/errors";
-import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
+import { estimateTokensRaw, type ConcurrencyLimiter, type ModelPrice } from "@zhizhang/core/model";
 import type { SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import type { DesktopEvent, SessionEvent } from "../shared/events.js";
@@ -24,7 +24,13 @@ import { activeMessages, appendMessage, type ConversationStore } from "./history
 import { contextTokens, toChatMessages } from "./projection.js";
 import { resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
 import type { SubagentRunner } from "./subagent-runner.js";
-import { advanceLoopGuard, executeToolBatch, toAssistantRecord, toolSpecs } from "./tools.js";
+import {
+  advanceLoopGuard,
+  createLoopGuardState,
+  executeToolBatch,
+  toAssistantRecord,
+  toolSpecs,
+} from "./tools.js";
 import type { AssistantPort, AssistantTurnAnswer, ConversationFile } from "./types.js";
 import { createUniversalTools } from "./universal-tools.js";
 
@@ -268,24 +274,35 @@ export async function runSessionTurn(
 
   try {
     const binding = deps.bindingForTier("primary");
+    const staticTokens =
+      estimateTokensRaw(system, binding.model) +
+      (specs.length ? estimateTokensRaw(JSON.stringify(specs), binding.model) : 0);
+    let lastKnownTokens = 0;
+    let deltaTokensSinceReport = 0;
     const maybeCompact = async () => {
-      if (
-        deps.context().enabled &&
-        contextTokens(system, activeMessages(conv), specs, binding.model) >
-          host.compactThreshold(binding.contextWindow)
-      ) {
+      if (!deps.context().enabled) return;
+      const estimated =
+        lastKnownTokens > 0
+          ? lastKnownTokens + deltaTokensSinceReport
+          : staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
+      if (estimated > host.compactThreshold(binding.contextWindow)) {
         await host.runCompact(state, system, { signal, tools: specs, model: binding.model });
+        lastKnownTokens = 0;
+        deltaTokensSinceReport = 0;
       }
     };
     await maybeCompact();
 
     let completedNormally = false;
     let loopBroken = false;
-    let loopGuard = { fingerprint: "", repeats: 0 };
+    let loopGuard = createLoopGuardState();
+    const stagedThisTurn: string[] = [];
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       if (round > 0) await maybeCompact();
       const answer = await invokeRound(host, state, binding, system, specs, signal);
       recordAnswerUsage(answer, binding);
+      lastKnownTokens = totalUsageTokens(answer.usage);
+      deltaTokensSinceReport = 0;
       const origin = { connection: binding.connection, model: binding.model };
       appendMessage(conv, toAssistantRecord(host.nextId("a"), answer, deps.clock.now(), origin));
       state.stream = "";
@@ -309,6 +326,7 @@ export async function runSessionTurn(
         onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
         onToolEnd(call, outcome) {
           roundErrors.push(outcome.isError);
+          deltaTokensSinceReport += estimateTokensRaw(outcome.text, binding.model);
           appendMessage(conv, {
             role: "tool",
             id: host.nextId("r"),
@@ -318,7 +336,16 @@ export async function runSessionTurn(
             isError: outcome.isError,
             at: deps.clock.now(),
           });
-          if (!outcome.isError) task.completed.push(call.name);
+          if (!outcome.isError) {
+            task.completed.push(call.name);
+            if (
+              call.name === "draft_stage" ||
+              call.name === "plan_stage" ||
+              call.name === "tt_draft_stage"
+            ) {
+              stagedThisTurn.push(call.name);
+            }
+          }
           host.emit(state, {
             type: "tool",
             name: call.name,
@@ -333,7 +360,7 @@ export async function runSessionTurn(
       await deps.store.save(conv);
       signal.throwIfAborted();
       if (steered) {
-        loopGuard = { fingerprint: "", repeats: 0 };
+        loopGuard = createLoopGuardState();
       } else {
         const nextGuard = advanceLoopGuard(loopGuard, answer.toolCalls, roundErrors);
         loopGuard = nextGuard;
@@ -349,16 +376,35 @@ export async function runSessionTurn(
         role: "user",
         id: host.nextId("u"),
         text: loopBroken
-          ? "检测到连续重复调用同一工具未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
+          ? "检测到连续重复调用同一工具或交替震荡未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
           : "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
         at: deps.clock.now(),
       });
       const finalAnswer = await invokeRound(host, state, binding, system, specs, signal);
       recordAnswerUsage(finalAnswer, binding);
       const origin = { connection: binding.connection, model: binding.model };
+      const safeFinal = finalAnswer.text.trim()
+        ? finalAnswer
+        : {
+            ...finalAnswer,
+            text: [
+              loopBroken
+                ? "已触发防打转保护并自动停止继续调用工具。"
+                : "本轮工具调用已达上限，已自动收束。",
+              task.completed.length > 0
+                ? `本轮已完成工具：${[...new Set(task.completed)].join("、")}。`
+                : "",
+              stagedThisTurn.length > 0
+                ? `已产出暂存操作：${stagedThisTurn.join("、")}，请在右侧卡片或对应工作区查看确认。`
+                : "",
+              "请告诉我希望继续推进的具体方向或补充条件。",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          };
       appendMessage(
         conv,
-        toAssistantRecord(host.nextId("a"), finalAnswer, deps.clock.now(), origin, false),
+        toAssistantRecord(host.nextId("a"), safeFinal, deps.clock.now(), origin, false),
       );
     }
 

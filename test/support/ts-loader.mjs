@@ -44,6 +44,7 @@ function writeAtomic(target, contents) {
 }
 
 function compile(source) {
+  if (source.endsWith(".json")) return source;
   if (compiled.has(source)) return compiled.get(source);
   const raw = fs.readFileSync(source, "utf8");
   const digest = createHash("sha256").update(`${source}\0${raw}`).digest("hex").slice(0, 12);

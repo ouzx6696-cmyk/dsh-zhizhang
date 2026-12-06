@@ -4,10 +4,9 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, isEnoent } from "@zhizhang/core/fs";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import {
   GENRE_MODE,
@@ -22,7 +21,7 @@ import {
 } from "./constants.js";
 import { escapeCsvFormula, formatCsvCell, parseCsvRows, unescapeCsvFormula } from "./csv.js";
 
-const ledgerLock = createLockService(systemClock);
+const ledgerLock = defaultLockService;
 const LEDGER_STATUS_SET = new Set<string>(LEDGER_STATUSES);
 
 function failLedger(code: string, message: string) {

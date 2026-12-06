@@ -6,7 +6,7 @@ import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { readJson, readTextIfExists, resolveResourcePathAsync } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { arr } from "@zhizhang/core/schema";
 import { normalizeVolumes, type WorkPlanView } from "../domain/plan.js";
@@ -58,7 +58,7 @@ export async function saveWorkPlan(
     volumes?: BookVolume[];
     outlines?: ChapterOutlineItem[];
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
 ): Promise<WorkPlanView> {
   if (!input.volumes && !input.outlines) {
@@ -105,7 +105,7 @@ export async function saveWorkPlan(
 export async function createChapterFromOutline(
   workPath: string,
   input: { position: number; chapterId?: string },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ) {
   const plan = await readWorkPlan(workPath);
   const item = plan.outlines.find((o) => o.position === input.position);

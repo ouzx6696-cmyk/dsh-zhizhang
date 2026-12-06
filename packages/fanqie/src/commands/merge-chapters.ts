@@ -12,7 +12,7 @@ import {
   sha256,
 } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { arr } from "@zhizhang/core/schema";
 import { createBibleStore } from "../bible/store.js";
@@ -62,7 +62,7 @@ export interface MergeChaptersResult {
 export async function mergeChapters(
   workPath: string,
   input: MergeChaptersInput,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   clock: Clock = systemClock,
   hooks?: MergePostCommitHooks,
 ): Promise<MergeChaptersResult> {

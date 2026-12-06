@@ -32,9 +32,10 @@ import {
 } from "./subagent-branch.js";
 import { toolSpecs } from "./tools.js";
 import type { AssistantPort } from "./types.js";
-import { createUniversalTools } from "./universal-tools.js";
+import { createUniversalTools, renderAdaptedSkillBody } from "./universal-tools.js";
 
-const DEFAULT_FANOUT_STAGGER_MS = 1200;
+/** 分支 0 首流事件到达（TTFT，已完成 prefill 写入缓存）立即唤醒其余分支；8s 兜底防长时间卡住。 */
+const DEFAULT_FANOUT_STAGGER_MS = 8_000;
 
 export interface SubagentRunnerDeps {
   clock: Clock;
@@ -102,7 +103,8 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
           ...(baseCtx.stylePack ? { stylePack: baseCtx.stylePack } : {}),
         }).catch(() => undefined);
         if (loaded) {
-          skillSections.push(`## 已加载技能：${loaded.name} (${loaded.id})\n${loaded.body}`);
+          const body = renderAdaptedSkillBody(runCtx.target.mode, loaded);
+          skillSections.push(`## 已加载技能：${loaded.name} (${loaded.id})\n${body}`);
         } else {
           missingSkills.push(skillId);
         }
@@ -193,6 +195,7 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
               scope,
               toolCtx: toolCtxWithStage,
               signal: runCtx.signal,
+              onFirstActivity: idx === 0 ? resolveWarmup : undefined,
               onFirstRoundDone: idx === 0 ? resolveWarmup : undefined,
             });
             if (trace.branches && trace.branches[idx]) {

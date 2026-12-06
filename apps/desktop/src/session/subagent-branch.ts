@@ -11,9 +11,15 @@ import {
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
 import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
+import { isRecord } from "@zhizhang/core/schema";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import { resolveTurnCost, runAssistantRound } from "./round.js";
-import { executeToolBatch, type toolSpecs } from "./tools.js";
+import {
+  advanceLoopGuard,
+  createLoopGuardState,
+  executeToolBatch,
+  type toolSpecs,
+} from "./tools.js";
 import type { AgentMessage, AssistantPort, AssistantTurnAnswer } from "./types.js";
 
 export interface SubagentBinding {
@@ -60,16 +66,19 @@ export interface BranchExecOptions {
   scope: string;
   toolCtx: ToolCtx;
   signal: AbortSignal;
+  onFirstActivity?: () => void;
   onFirstRoundDone?: () => void;
   onDelta?: (delta: string) => void;
   onReset?: () => void;
 }
 
+const SUBAGENT_TOOL_RESULT_SOFT_CAP = 12_000;
+
 function extractToolProposal(text: string): unknown | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === "object" && parsed !== null && "proposal" in parsed) {
-      return Reflect.get(parsed, "proposal");
+    if (isRecord(parsed) && "proposal" in parsed) {
+      return parsed.proposal;
     }
   } catch {
     // 非 JSON 忽略
@@ -77,11 +86,19 @@ function extractToolProposal(text: string): unknown | undefined {
   return undefined;
 }
 
+function capSubagentToolOutput(text: string): string {
+  if (text.length <= SUBAGENT_TOOL_RESULT_SOFT_CAP) return text;
+  const omitted = text.length - SUBAGENT_TOOL_RESULT_SOFT_CAP;
+  return `${text.slice(0, SUBAGENT_TOOL_RESULT_SOFT_CAP)}\n…（子代理工具载荷已软裁剪 ${omitted} 字，防止触发上下文窗口溢出）`;
+}
+
 async function invokeSubagentRound(
   deps: BranchExecDeps,
   opts: BranchExecOptions,
   messages: AgentMessage[],
+  onFirstEvent?: () => void,
 ): Promise<AssistantTurnAnswer> {
+  let seenEvent = false;
   return runAssistantRound({
     clock: deps.clock,
     limiter: deps.limiter(),
@@ -102,6 +119,10 @@ async function invokeSubagentRound(
       cacheRetention: opts.binding.cacheRetention ?? "long",
     },
     onDelta(ev) {
+      if (!seenEvent) {
+        seenEvent = true;
+        onFirstEvent?.();
+      }
       if (ev.type === "text_delta") opts.onDelta?.(ev.delta);
     },
     onReset: opts.onReset,
@@ -137,15 +158,29 @@ export async function runSubagentBranch(
   ];
   let usage = emptyAgentUsage();
   let lastText = "";
+  let firstActivityFired = false;
   let firstDone = false;
+  const fireFirstActivity = () => {
+    if (firstActivityFired) return;
+    firstActivityFired = true;
+    opts.onFirstActivity?.();
+  };
 
   try {
     let finished = false;
+    let loopBroken = false;
+    let loopGuard = createLoopGuardState();
     for (let round = 0; round < opts.maxRounds; round++) {
       opts.signal.throwIfAborted();
-      const answer = await invokeSubagentRound(deps, opts, messages);
+      const answer = await invokeSubagentRound(
+        deps,
+        opts,
+        messages,
+        round === 0 ? fireFirstActivity : undefined,
+      );
       if (!firstDone) {
         firstDone = true;
+        fireFirstActivity();
         opts.onFirstRoundDone?.();
       }
       const turnCost = resolveTurnCost(answer, opts.binding.price);
@@ -164,6 +199,7 @@ export async function runSubagentBranch(
         finished = true;
         break;
       }
+      const roundErrors: boolean[] = [];
       await executeToolBatch(opts.tools, answer.toolCalls, branchCtx, {
         onBatchStart() {
           // no-op
@@ -172,6 +208,7 @@ export async function runSubagentBranch(
           // no-op
         },
         onToolEnd(call, outcome) {
+          roundErrors.push(outcome.isError);
           if (!outcome.isError) {
             const proposal = extractToolProposal(outcome.text);
             if (proposal !== undefined) branchProposals.push(proposal);
@@ -181,18 +218,26 @@ export async function runSubagentBranch(
             id: deps.nextId("sr"),
             callId: call.id,
             name: call.name,
-            text: outcome.text,
+            text: capSubagentToolOutput(outcome.text),
             isError: outcome.isError,
             at: deps.clock.now(),
           });
         },
       });
+      const nextGuard = advanceLoopGuard(loopGuard, answer.toolCalls, roundErrors);
+      loopGuard = nextGuard;
+      if (nextGuard.tripped) {
+        loopBroken = true;
+        break;
+      }
     }
     if (!finished && !opts.signal.aborted) {
       messages.push({
         role: "user",
         id: deps.nextId("su"),
-        text: "工具轮次已达上限，请直接用中文输出简明结论与已暂存产物 id，不要再调用工具。",
+        text: loopBroken
+          ? "检测到重复或震荡调用工具未取得进展，请立即停止调用工具，直接用中文输出当前结论与已暂存产物 id。"
+          : "工具轮次已达上限，请直接用中文输出简明结论与已暂存产物 id，不要再调用工具。",
         at: deps.clock.now(),
       });
       const closing = await invokeSubagentRound(deps, opts, messages);
@@ -210,6 +255,7 @@ export async function runSubagentBranch(
       proposals: branchProposals,
     };
   } catch (err) {
+    fireFirstActivity();
     if (!firstDone) opts.onFirstRoundDone?.();
     const appErr = classify(err);
     return {

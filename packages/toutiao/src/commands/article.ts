@@ -1,6 +1,6 @@
+import { systemClock } from "@zhizhang/core/clock";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   assertRevisionMatch,
@@ -13,7 +13,7 @@ import {
   sha256,
 } from "@zhizhang/core/fs";
 import { commitIntent } from "@zhizhang/core/journal";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { lit, num, obj, opt, str } from "@zhizhang/core/schema";
 import { assertArticleTransition, ARTICLE_STATUSES, type ArticleStatus } from "../domain/status.js";
@@ -61,7 +61,7 @@ export const RegisterSourceReq = obj({
 
 export async function createArticleCommand(
   rawInput: unknown,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ articleDir: string; meta: ArticleMeta }> {
   const input = CreateArticleReq(rawInput);
   const id = input.id ?? `tt-${systemClock.now()}`;
@@ -106,7 +106,7 @@ export async function createArticleCommand(
 
 export async function transitionArticleCommand(
   rawInput: unknown,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ status: ArticleStatus; meta: ArticleMeta }> {
   const input = TransitionArticleReq(rawInput);
   if (input.to === "已交稿") {
@@ -135,7 +135,7 @@ export async function transitionArticleCommand(
 
 export async function deliverArticleCommand(
   rawInput: unknown,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ deliveryPath: string; status: ArticleStatus; ledger?: LedgerMutateResult }> {
   const input = DeliverArticleReq(rawInput);
   return lock.write({ kind: "article", path: input.articleDir }, async () => {
@@ -223,7 +223,7 @@ export async function deliverArticleCommand(
 
 export async function registerSourceCommand(
   rawInput: unknown,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ sourceId: string }> {
   const input = RegisterSourceReq(rawInput);
   await registerSource(
@@ -302,7 +302,7 @@ export const SaveDraftReq = obj({
 
 export async function saveDraftCommand(
   rawInput: unknown,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ draftPath: string; revision: string; chars: number }> {
   const input = SaveDraftReq(rawInput);
   return lock.write({ kind: "article", path: input.articleDir }, async () => {

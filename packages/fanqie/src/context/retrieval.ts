@@ -66,34 +66,34 @@ function getTokenizedDoc(doc: EarlyChapterDoc): TokenizedDoc {
   return entry;
 }
 
-export function retrieveEarlyChapters(
+export function retrieveEarlyChaptersWithIdf(
   query: string,
   docs: EarlyChapterDoc[],
   topK = 3,
-): RetrievedChapterHit[] {
-  if (docs.length === 0 || topK <= 0) return [];
+): { hits: RetrievedChapterHit[]; idfMap: Map<string, number> } {
+  const idfMap = new Map<string, number>();
+  if (docs.length === 0 || topK <= 0) return { hits: [], idfMap };
   const queryTerms = tokenize2Grams(query);
-  if (queryTerms.length === 0) return [];
+  if (queryTerms.length === 0) return { hits: [], idfMap };
 
   const uniqueQueryTerms = Array.from(new Set(queryTerms));
   const tokenizedDocs = docs.map((doc) => ({ doc, ...getTokenizedDoc(doc) }));
 
   const avgDl =
     tokenizedDocs.reduce((sum, d) => sum + d.length, 0) / Math.max(1, tokenizedDocs.length);
-  if (avgDl === 0) return [];
+  if (avgDl === 0) return { hits: [], idfMap };
 
-  const df = new Map<string, number>();
+  const N = tokenizedDocs.length;
   for (const term of uniqueQueryTerms) {
     let count = 0;
     for (const d of tokenizedDocs) {
       if ((d.tf.get(term) ?? 0) > 0) count += 1;
     }
-    df.set(term, count);
+    idfMap.set(term, Math.log((N - count + 0.5) / (count + 0.5) + 1));
   }
 
   const k1 = 1.5;
   const b = 0.75;
-  const N = tokenizedDocs.length;
   const hits: RetrievedChapterHit[] = [];
 
   for (const d of tokenizedDocs) {
@@ -103,8 +103,7 @@ export function retrieveEarlyChapters(
       const freq = d.tf.get(term) ?? 0;
       if (freq === 0) continue;
       matchedTerms += 1;
-      const docFreq = df.get(term) ?? 0;
-      const idf = Math.log((N - docFreq + 0.5) / (docFreq + 0.5) + 1);
+      const idf = idfMap.get(term) ?? 0;
       const tfNorm = (freq * (k1 + 1)) / (freq + k1 * (1 - b + (b * d.length) / avgDl));
       score += idf * tfNorm;
     }
@@ -113,14 +112,25 @@ export function retrieveEarlyChapters(
     }
   }
 
-  return hits
-    .sort(
-      (a, bHit) =>
-        bHit.score - a.score ||
-        bHit.matchedTerms - a.matchedTerms ||
-        bHit.doc.position - a.doc.position,
-    )
-    .slice(0, topK);
+  return {
+    hits: hits
+      .sort(
+        (a, bHit) =>
+          bHit.score - a.score ||
+          bHit.matchedTerms - a.matchedTerms ||
+          bHit.doc.position - a.doc.position,
+      )
+      .slice(0, topK),
+    idfMap,
+  };
+}
+
+export function retrieveEarlyChapters(
+  query: string,
+  docs: EarlyChapterDoc[],
+  topK = 3,
+): RetrievedChapterHit[] {
+  return retrieveEarlyChaptersWithIdf(query, docs, topK).hits;
 }
 
 export function computeQueryTermIdf(query: string, docs: EarlyChapterDoc[]): Map<string, number> {

@@ -6,7 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { createLockService } from "@zhizhang/core/lock";
+import { defaultLockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import type { SkillRoots } from "@zhizhang/core/skills";
 import type { ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
@@ -62,7 +62,7 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
   handleMessage(raw: unknown): Promise<Record<string, unknown> | null>;
 } {
   const workPath = path.resolve(options.workPath);
-  const lock = createLockService(systemClock);
+  const lock = defaultLockService;
   const tools = fanqieTools("lead", { mode: "fanqie", path: workPath }).filter(
     (t) => t.readonly === true && !t.hostOnly,
   );

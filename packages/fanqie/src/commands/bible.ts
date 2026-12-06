@@ -1,5 +1,4 @@
-import { systemClock } from "@zhizhang/core/clock";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { createBibleStore, type DecideManyResult, type DecideOptions } from "../bible/store.js";
 import {
   traceEntityTimeline,
@@ -19,7 +18,7 @@ import type {
 
 export async function readBible(
   workPath: string,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<Bible> {
   return createBibleStore(lock).read(workPath);
 }
@@ -27,7 +26,7 @@ export async function readBible(
 export async function viewBibleAt(
   workPath: string,
   position: number,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<BibleView> {
   const store = createBibleStore(lock);
   const bible = await store.read(workPath);
@@ -38,7 +37,7 @@ export async function proposeBibleOps(
   workPath: string,
   ops: BibleOp[],
   from: Provenance,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<PendingItem[]> {
   return createBibleStore(lock).propose(workPath, ops, from);
 }
@@ -47,7 +46,7 @@ export async function decideBiblePending(
   workPath: string,
   id: string,
   decision: "accept" | "reject" | { edit: BibleOp },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   opts?: DecideOptions,
 ): Promise<void> {
   return createBibleStore(lock).decide(workPath, id, decision, opts);
@@ -57,7 +56,7 @@ export async function decideManyBiblePending(
   workPath: string,
   ids: readonly string[],
   decision: "accept" | "reject",
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
   opts?: DecideOptions,
 ): Promise<DecideManyResult> {
   return createBibleStore(lock).decideMany(workPath, ids, decision, opts);
@@ -67,7 +66,7 @@ export async function updateEntityLockedRules(
   workPath: string,
   entityId: string,
   locked: string[],
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<Entity> {
   return createBibleStore(lock).updateEntityLocks(workPath, entityId, locked);
 }
@@ -75,7 +74,7 @@ export async function updateEntityLockedRules(
 export async function upsertMemoryRollup(
   workPath: string,
   rollup: Omit<MemoryRollup, "provenance"> & { provenance?: Provenance },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<MemoryRollup> {
   return createBibleStore(lock).upsertRollup(workPath, rollup);
 }
@@ -83,7 +82,7 @@ export async function upsertMemoryRollup(
 export async function auditBible(
   workPath: string,
   upTo: number,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<AuditFinding[]> {
   const store = createBibleStore(lock);
   const bible = await store.read(workPath);
@@ -94,7 +93,7 @@ export async function traceBibleEntity(
   workPath: string,
   query: string,
   options?: TraceEntityOptions,
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<EntityTimelineResult> {
   return traceEntityTimeline(workPath, query, options, lock);
 }

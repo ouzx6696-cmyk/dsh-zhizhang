@@ -42,13 +42,15 @@ export async function loadEarlyChaptersForContext(opts: {
   outlineText: string;
   maxChapters?: number;
   readonly?: boolean;
+  existingRows?: readonly { id: string; position: number }[];
 }): Promise<EarlyChapterDoc[]> {
   const cutoff = opts.position - DEFAULT_EARLY_WINDOW;
   if (cutoff <= 1) return [];
   const maxChapters = opts.maxChapters ?? DEFAULT_MAX_EARLY_DOCS;
   const readonlyOpts = opts.readonly ? { readonly: true } : undefined;
 
-  const rows = await listChapters(opts.workPath, readonlyOpts).catch(() => []);
+  const rows =
+    opts.existingRows ?? (await listChapters(opts.workPath, readonlyOpts).catch(() => []));
   const posById = new Map<string, number>();
   const summaryById = new Map<string, string>();
   const idByPos = new Map<number, string>();

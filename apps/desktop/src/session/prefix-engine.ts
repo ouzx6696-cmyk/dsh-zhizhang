@@ -109,8 +109,9 @@ export async function computeWorkspaceDelta(
     ? (await spec.buildDeltaSnapshot(target, lock, { readonly: deps.readonly() })).text.trim()
     : "";
 
-  const liveSkills = await listSkills(target.mode, deps.skillRoots(target.mode));
-  const liveSkillIndex = renderSkillIndex(liveSkills);
+  const liveSkillIndex = options?.freshlyFrozen
+    ? (conversation.frozenSkillIndex ?? "")
+    : renderSkillIndex(await listSkills(target.mode, deps.skillRoots(target.mode)));
   const skillChanged =
     Boolean(conversation.frozenSkillIndex) && liveSkillIndex !== conversation.frozenSkillIndex;
 

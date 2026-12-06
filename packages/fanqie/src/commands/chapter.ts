@@ -12,7 +12,7 @@ import {
   upsertChapterIndexEntry,
   type ParsedChapterIndexInput,
 } from "@zhizhang/core/index-db";
-import { createLockService, type LockService } from "@zhizhang/core/lock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import {
   chapterPositionFromId,
   countChineseWords,
@@ -98,7 +98,7 @@ export async function saveChapter(
     createOnly?: boolean;
     allowEmpty?: boolean;
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const collision = await findExistingChapterId(workPath, input.chapterId);
@@ -186,7 +186,7 @@ export async function reviewChapter(
     quotes?: string[];
     expectedRevision?: string;
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const doc = await readChapter(workPath, input.chapterId);
@@ -223,7 +223,7 @@ export async function reviewChapter(
 export async function finalizeChapter(
   workPath: string,
   input: { chapterId: string; expectedRevision?: string },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const workMeta = await readWorkMeta(workPath);
@@ -268,7 +268,7 @@ export async function recordChapterEditLearning(
     nowIso?: string;
     proposeOnly?: boolean;
   },
-  lock: LockService = createLockService(systemClock),
+  lock: LockService = defaultLockService,
 ): Promise<{ recorded: number }> {
   const edits = classifyHunks(alignTwoLevel(input.beforeBody, input.afterBody));
   if (edits.length === 0) return { recorded: 0 };
