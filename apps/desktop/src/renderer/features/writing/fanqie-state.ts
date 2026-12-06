@@ -57,7 +57,7 @@ export type FanqieAction =
       row: ChapterRowView;
       stayEditing?: boolean;
     }
-  | { type: "reloadBodies" }
+  | { type: "reloadBodies"; force?: boolean }
   | { type: "busy"; action: string };
 
 export function initialState(initialWork?: string): FanqieState {
@@ -75,7 +75,7 @@ export function initialState(initialWork?: string): FanqieState {
     chapterId,
     chapter: idleBody,
     bodyEpoch: 0,
-    edit: false,
+    edit: true,
     busyAction: "",
   };
 }
@@ -126,7 +126,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         buffer: undefined,
         chapterId: "",
         chapter: idleBody,
-        edit: false,
+        edit: true,
         phase: "boot",
       };
     case "selectChapter":
@@ -135,7 +135,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         ...state,
         chapterId: action.id,
         chapter: idleBody,
-        edit: false,
+        edit: true,
       };
     case "edit":
       return { ...state, edit: action.value };
@@ -173,8 +173,8 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
       };
     }
     case "reloadBodies":
-      // 编辑中不重读（D3）：保存 / 取消会先退出编辑再触发重读。
-      if (state.edit && state.chapter.status === "ready") return state;
+      // 编辑中默认不重读（D3），除非外部更新强制刷新干净态正文。
+      if (!action.force && state.edit && state.chapter.status === "ready") return state;
       return { ...state, bodyEpoch: state.bodyEpoch + 1, chapter: idleBody };
     case "busy":
       return { ...state, busyAction: action.action };

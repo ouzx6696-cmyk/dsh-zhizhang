@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BookOpen, Pen } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Empty, Notice } from "@zhizhang/ui/primitives";
@@ -43,19 +43,45 @@ export function ChapterReader({
   actions,
   editActions,
 }: ChapterReaderProps) {
-  const readyText = state.chapter.status === "ready" && !state.edit ? state.chapter.body : null;
+  const isEditing = !readonly && state.edit && state.chapter.status === "ready";
+  const readyText = state.chapter.status === "ready" && !isEditing ? state.chapter.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
   const [editTitle, setEditTitle] = useState("");
   const [savedTitle, setSavedTitle] = useState("");
+  const [explicitEnter, setExplicitEnter] = useState(false);
+  const lastSyncedKeyRef = useRef("");
+  const editTitleRef = useRef(editTitle);
+  editTitleRef.current = editTitle;
+  const savedTitleRef = useRef(savedTitle);
+  savedTitleRef.current = savedTitle;
 
   const current = view.current;
+  const currentId = current?.id ?? "";
+  const rawTitle = current ? stripChapterPrefix(state.chapter.title || current.title) : "";
+  useEffect(() => {
+    if (state.chapter.status !== "ready" || !currentId) return;
+    if (lastSyncedKeyRef.current !== state.chapter.key) {
+      lastSyncedKeyRef.current = state.chapter.key;
+      setEditTitle(rawTitle);
+      setSavedTitle(rawTitle);
+      return;
+    }
+    if (
+      rawTitle !== savedTitleRef.current &&
+      editTitleRef.current.trim() === savedTitleRef.current.trim()
+    ) {
+      setEditTitle(rawTitle);
+      setSavedTitle(rawTitle);
+    }
+  }, [state.chapter.status, state.chapter.key, currentId, rawTitle]);
+
   if (!current) {
     return (
       <Empty title={W.reader.pick} description={W.reader.pickHint} icon={<BookOpen size={18} />} />
     );
   }
   const ordinal = view.chapters.findIndex((c) => c.id === current.id) + 1;
-  const title = stripChapterPrefix(state.chapter.title || current.title);
+  const title = rawTitle;
   const barTitle = current.title ? stripChapterPrefix(current.title) : "";
   const ordinalText = W.reader.chapterOrdinal(ordinal || 1);
   const showBarTitle = Boolean(barTitle && barTitle !== ordinalText);
@@ -73,10 +99,11 @@ export function ChapterReader({
     reading.enter();
     setEditTitle(title);
     setSavedTitle(title);
+    setExplicitEnter(true);
     dispatch({ type: "edit", value: true });
   };
 
-  if (state.edit && state.chapter.status === "ready") {
+  if (isEditing) {
     const draftKey = chapterDraftKey({
       work: state.work,
       chapter: current.id,
@@ -86,6 +113,7 @@ export function ChapterReader({
       <SourceEditor
         key={draftKey}
         initial={state.chapter.body}
+        autoFocus={explicitEnter}
         kicker={W.reader.chapterKicker(ordinal || 1)}
         title={editTitle || title}
         titleEditable={{
@@ -112,6 +140,7 @@ export function ChapterReader({
         }}
         onCancel={() => {
           reading.leave();
+          setExplicitEnter(false);
           dispatch({ type: "edit", value: false });
         }}
         onStateChange={onEditState}
@@ -145,7 +174,7 @@ export function ChapterReader({
         ) : null
       }
       reading={reading}
-      ready={!state.edit && state.chapter.status === "ready"}
+      ready={!isEditing && state.chapter.status === "ready"}
       loading={state.chapter.status === "loading"}
       text={state.chapter.body}
       kicker={W.reader.chapterKicker(ordinal || 1)}

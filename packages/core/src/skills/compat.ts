@@ -12,13 +12,21 @@ export interface SkillDiagnostic {
   reason: string;
 }
 
-const NATIVE_TOOL_PATTERN =
-  /\b(?:work_read|chapter_read|bible_query|work_search|context_build|quality_gate|draft_stage|plan_stage|patch_propose|propose_mutation|tt_read|tt_search_ledger|tt_quality_gate|tt_plan_stage|tt_draft_stage|tt_patch_propose|tt_propose_mutation)\b/;
-
 const cmpAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function detectSkillCompatibility(source: SkillSource, body: string): SkillCompatMode {
-  if (source === "builtin" || NATIVE_TOOL_PATTERN.test(body)) return "native";
+export function detectSkillCompatibility(
+  source: SkillSource,
+  body: string,
+  nativeTools?: Iterable<string>,
+): SkillCompatMode {
+  if (source === "builtin") return "native";
+  if (!nativeTools) return "adapted";
+  const toolSet: ReadonlySet<string> =
+    nativeTools instanceof Set ? nativeTools : new Set(nativeTools);
+  if (toolSet.size === 0) return "adapted";
+  for (const match of body.matchAll(/\b[a-z][a-z0-9_]+\b/g)) {
+    if (toolSet.has(match[0])) return "native";
+  }
   return "adapted";
 }
 

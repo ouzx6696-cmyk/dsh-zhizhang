@@ -7,14 +7,13 @@ import { askConfirm } from "../../state/confirm";
 import { compactConversation, handoffConversation, refreshUsage } from "../../state/controller";
 import { run } from "../../format";
 
-/** 右栏助手上下文占用轨：展示窗口占比、纪元整理次数、缓存命中数、结构化整理与交接开新会话入口。 */
+/** 右栏对话空间轨：展示对话容量占比与整理入口（75% 以上提示另开新对话）。 */
 export function AgentContextBar() {
   const usage = useChat((c) => c.usage);
   const busy = useChat((c) => c.busy);
   const actionPending = useChat((c) => c.actionPending);
   const conversationId = useChat((c) => c.conversationId);
   const activeLeafId = useChat((c) => c.activeLeafId);
-  const compactionEpoch = useChat((c) => c.compactionEpoch);
 
   useEffect(() => {
     if (!busy && conversationId) refreshUsage().catch(() => undefined);
@@ -47,9 +46,6 @@ export function AgentContextBar() {
         <span style={{ width: `${Math.min(100, usage.percent)}%` }} />
       </div>
       <span className="zz-context__label">{C.agent.contextUsage(usage.percent)}</span>
-      {compactionEpoch > 0 ? (
-        <span className="zz-context__cache">{C.agent.compactionEpochBadge(compactionEpoch)}</span>
-      ) : null}
       <Button
         size="sm"
         variant="ghost"
@@ -60,7 +56,7 @@ export function AgentContextBar() {
       >
         {C.agent.compact}
       </Button>
-      {usage.percent >= 55 ? (
+      {usage.percent >= 75 ? (
         <Button
           size="sm"
           variant="ghost"

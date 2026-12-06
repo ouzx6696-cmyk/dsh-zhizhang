@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from "react";
-import { Columns2, Download, Maximize2, Minimize2, PanelRight, RotateCcw } from "lucide-react";
+import {
+  Columns2,
+  Download,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  PanelRight,
+  RotateCcw,
+} from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton, Kbd, Menu } from "@zhizhang/ui/primitives";
@@ -7,13 +15,15 @@ import type { ExportRequest, TargetItem } from "../../../shared/views";
 import {
   openActReadForPosition,
   openCompare,
-  switchView,
+  navigate,
   toggleCompanionDrawer,
 } from "../../state/controller";
 import { desktop } from "../../state/desktop";
+import { toggleDock, toggleShelf } from "../../state/layout";
 import { desktopStore, sameTarget, useDesktopShallow } from "../../state/store";
 import { triggerWebDownload } from "../../state/web-bridge";
 import { notifyError, run } from "../../format";
+import { PendingInbox } from "./PendingInbox";
 
 const set = desktopStore.set;
 
@@ -63,19 +73,21 @@ export function CenterBar({ item }: { item: TargetItem }) {
     splitRefOpen,
     zenMode,
     dockOpen,
+    shelfOpen,
     adoptedUndo,
   } = useDesktopShallow((s) => ({
     activeChapter: s.focus.chapter ?? "",
     focusTitle: s.focus.title ?? "",
     focusArticle: s.focus.article ?? "",
-    view: s.view,
+    view: s.route.kind,
     stagedChapters: s.stagedChapters,
-    compare: s.compare,
-    actRead: s.actRead,
+    compare: s.route.kind === "compare" ? s.route.request : null,
+    actRead: s.route.kind === "act-read",
     chapters: s.chapters,
     splitRefOpen: s.splitRefOpen,
     zenMode: s.zenMode,
     dockOpen: s.dockOpen,
+    shelfOpen: s.shelfOpen,
     adoptedUndo: s.adoptedUndo,
   }));
   const [exportOpen, setExportOpen] = useState(false);
@@ -186,6 +198,17 @@ export function CenterBar({ item }: { item: TargetItem }) {
   return (
     <header className="zz-centerbar" data-testid="center-bar">
       <div className="zz-centerbar__crumb">
+        {!zenMode ? (
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label={C.topbar.toggleShelf}
+            pressed={shelfOpen}
+            data-testid="shelf-toggle"
+            icon={<PanelLeft size={14} />}
+            onClick={toggleShelf}
+          />
+        ) : null}
         <span className="zz-centerbar__work">{parentCrumb}</span>
         {rawSubCrumb ? (
           <>
@@ -222,9 +245,9 @@ export function CenterBar({ item }: { item: TargetItem }) {
             type="button"
             role="tab"
             data-testid="view-writing"
-            aria-selected={view === "writing" && !comparing && !actRead}
+            aria-selected={view === "writing"}
             className="zz-centerbar__seg-btn"
-            onClick={() => run(() => switchView("writing"))}
+            onClick={() => run(() => navigate({ kind: "writing" }))}
           >
             {C.topbar.viewWriting}
           </button>
@@ -233,7 +256,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
               type="button"
               role="tab"
               data-testid="toggle-act-read"
-              aria-selected={view === "writing" && Boolean(actRead) && !comparing}
+              aria-selected={actRead}
               className="zz-centerbar__seg-btn"
               onClick={() => run(() => openActReadForPosition(item.target.path, activePos))}
             >
@@ -246,7 +269,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
             data-testid="view-board"
             aria-selected={view === "board"}
             className="zz-centerbar__seg-btn"
-            onClick={() => run(() => switchView("board"))}
+            onClick={() => run(() => navigate({ kind: "board" }))}
           >
             {isFanqie ? C.topbar.viewBoard : C.topbar.viewLedger}
           </button>
@@ -257,7 +280,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
               data-testid="view-bible"
               aria-selected={view === "bible"}
               className="zz-centerbar__seg-btn"
-              onClick={() => run(() => switchView("bible"))}
+              onClick={() => run(() => navigate({ kind: "bible" }))}
             >
               {C.topbar.viewBible}
               {pendingBible > 0 ? (
@@ -286,7 +309,8 @@ export function CenterBar({ item }: { item: TargetItem }) {
       ) : null}
 
       <div className="zz-centerbar__tools">
-        {view === "writing" && !actRead && !comparing ? (
+        <PendingInbox item={item} />
+        {view === "writing" ? (
           <Button
             size="xs"
             variant="ghost"
@@ -301,12 +325,12 @@ export function CenterBar({ item }: { item: TargetItem }) {
           </Button>
         ) : null}
 
-        {view === "writing" || zenMode ? (
+        {view === "writing" || actRead || zenMode ? (
           <Button
             size="xs"
             variant="ghost"
             title={zenMode ? C.rail.exitFocus : `${C.rail.focusMode} (${C.rail.focusShortcut})`}
-            aria-label={zenMode ? C.rail.exitFocus : C.rail.focusMode}
+            aria-label={zenMode ? C.rail.exitFocus : `${C.rail.focusMode} ${C.rail.focusShortcut}`}
             data-testid="zen-toggle"
             aria-pressed={zenMode}
             onClick={() => set({ zenMode: !zenMode })}
@@ -356,7 +380,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
             pressed={dockOpen}
             data-testid="dock-toggle"
             icon={<PanelRight size={14} />}
-            onClick={() => set({ dockOpen: !dockOpen })}
+            onClick={toggleDock}
           />
         ) : null}
       </div>

@@ -471,3 +471,11 @@
     display: none;
   }
 }
+
+.zz-desktop[data-shelf="collapsed"] .zz-rail {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.zz-desktop[data-shelf="collapsed"] .zz-rail-dock {
+  border-right: none;
+}

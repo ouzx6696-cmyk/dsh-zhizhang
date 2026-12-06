@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/desktop",
-  "version": "5.1.1",
+  "version": "5.2.0",
   "private": true,
   "type": "module",
   "main": "out/main/main.js",
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",
+    "@zhizhang/agent": "*",
     "@zhizhang/core": "*",
     "@zhizhang/fanqie": "*",
     "@zhizhang/toutiao": "*",

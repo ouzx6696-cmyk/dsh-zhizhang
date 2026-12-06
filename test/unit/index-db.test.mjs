@@ -97,7 +97,7 @@ test("1000 章工作区走 SQLite 索引、同字节更新不陈旧、损坏自�
   });
 });
 
-test("state.sqlite 正确索引 V4.0 PI 树状 ConversationStore 并保持分支切换与消息计数同步", async () => {
+test("state.sqlite 正确索引 PI 树状 ConversationStore 并保持分支切换与消息计数同步", async () => {
   await withTempDir("zz-statedb-", async (dir) => {
     const clock = createFakeClock(1_700_000_000_000);
     const sessionsRoot = path.join(dir, "sessions");

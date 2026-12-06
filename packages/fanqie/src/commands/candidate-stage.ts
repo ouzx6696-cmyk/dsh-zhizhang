@@ -6,7 +6,7 @@ import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { resolveWorkPace } from "../context/pace-resolve.js";
-import { gateDraft } from "../domain/draft-rules.js";
+import { DEFAULT_TARGET_WORDS, gateDraft } from "../domain/draft-rules.js";
 import type { DerivedFrom, GateReport, ReviewResult } from "../domain/draft-schemas.js";
 import { readWorkMeta } from "../storage/work.js";
 import { readWorkPlan } from "./plan.js";
@@ -52,7 +52,7 @@ export async function stageCandidateDraft(
       resolveWorkPace(workPath),
       readWorkPlan(workPath).catch(() => undefined),
     ]);
-    const targetWords = workMeta?.settings.targetWords ?? 3000;
+    const targetWords = workMeta?.settings.targetWords ?? DEFAULT_TARGET_WORDS;
     const posMatch = /(\d+)$/.exec(input.chapterId);
     const chPos = posMatch ? Number(posMatch[1]) : 0;
     const rhythmIntent = plan?.outlines.find((o) => o.position === chPos)?.rhythmIntent;

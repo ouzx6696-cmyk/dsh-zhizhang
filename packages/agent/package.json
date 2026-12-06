@@ -1,0 +1,12 @@
+{
+  "name": "@zhizhang/agent",
+  "version": "5.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@zhizhang/core": "*"
+  }
+}

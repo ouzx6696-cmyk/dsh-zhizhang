@@ -18,7 +18,7 @@ references:
    - `quality_gate(scope: "range")`：硬伤残留、残废标点、字数与对话指标；
    - `quality_gate(scope: "panels")`：按章序核查 `【…】` 面板与熟练度/等级单调守恒，拦截并发子状态倒退；
    - `quality_gate(scope: "audit_refs")`：单点清查热态账、伏笔、阶段摘要与大纲中的溢出旧章号或重复章号；
-   - `bible_query(scope: "audit")`：核查到期未兑现伏笔、状态时间窗重叠与知情越界。
+   - `bible_query(scope: "audit")`：核查到期未兑现伏笔、状态时间窗重叠与知情越界（需要核查连续性审计规范时先调 `skill_load(skillId: "book-health", reference: "continuity.md")`）。
 2. **接缝直连巡检**：对跨幕与近期相邻章调用 `quality_gate(scope: "seam")`，排查微倒带、非跨多日章首报时天气模板与跨多日误用"昨天"。
 3. **字数里程碑与 30 / 80 / 150 章回检（绝不为凑统计数字改稿）**：
    - 在 **2 万 / 8 万 / 10 万 / 15 万字** 平台签约/推荐评估关键节点前（尤其推荐评估已取消保底，连载仅 3 次、完本仅 1 次机会，见 `platform.md`），务必完成本页全套扫描与按幕连读复验，切忌带硬伤或 AI 腔裸奔提审；

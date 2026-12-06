@@ -10,8 +10,9 @@ import {
   openSettings,
   select,
   startCreate,
-  switchView,
+  navigate,
 } from "../../state/controller";
+import { toggleDock, toggleShelf } from "../../state/layout";
 import { getCachedSkills } from "../../state/resourceCache";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
@@ -111,14 +112,14 @@ export function CommandPalette() {
         kind: "view",
         group: C.palette.groupViews,
         label: C.topbar.viewHub,
-        action: () => run(() => switchView("hub")),
+        action: () => run(() => navigate({ kind: "hub" })),
       },
       {
         id: "view-warehouse",
         kind: "view",
         group: C.palette.groupViews,
         label: C.topbar.viewWarehouse,
-        action: () => run(() => switchView("warehouse")),
+        action: () => run(() => navigate({ kind: "library" })),
       },
     );
     if (selected) {
@@ -128,14 +129,14 @@ export function CommandPalette() {
           kind: "view",
           group: C.palette.groupViews,
           label: C.topbar.viewWriting,
-          action: () => run(() => switchView("writing")),
+          action: () => run(() => navigate({ kind: "writing" })),
         },
         {
           id: "view-board",
           kind: "view",
           group: C.palette.groupViews,
           label: selected.target.mode === "toutiao" ? C.topbar.viewLedger : C.topbar.viewBoard,
-          action: () => run(() => switchView("board")),
+          action: () => run(() => navigate({ kind: "board" })),
         },
       );
       if (selected.target.mode === "fanqie") {
@@ -144,7 +145,7 @@ export function CommandPalette() {
           kind: "view",
           group: C.palette.groupViews,
           label: C.topbar.viewBible,
-          action: () => run(() => switchView("bible")),
+          action: () => run(() => navigate({ kind: "bible" })),
         });
       }
     }
@@ -155,7 +156,7 @@ export function CommandPalette() {
         group: C.palette.groupChapters,
         label: ch.title || ch.id,
         detail: ch.id,
-        action: () => run(() => switchView("writing", { jumpChapterId: ch.id })),
+        action: () => run(() => navigate({ kind: "writing", chapterId: ch.id })),
       });
     }
     for (const t of targets) {
@@ -191,16 +192,23 @@ export function CommandPalette() {
         shortcut: C.rail.focusShortcut,
         action: () => {
           const cur = desktopStore.get();
-          if (!cur.selected || cur.view === "hub" || cur.view === "warehouse") return;
+          if (!cur.selected || cur.route.kind === "hub" || cur.route.kind === "library") return;
           desktopStore.set((s) => ({ zenMode: !s.zenMode }));
         },
+      },
+      {
+        id: "act-shelf",
+        kind: "action",
+        group: C.palette.groupActions,
+        label: C.palette.actionShelf,
+        action: () => toggleShelf(),
       },
       {
         id: "act-dock",
         kind: "action",
         group: C.palette.groupActions,
         label: C.palette.actionDock,
-        action: () => desktopStore.set((s) => ({ dockOpen: !s.dockOpen })),
+        action: () => toggleDock(),
       },
       {
         id: "act-settings",

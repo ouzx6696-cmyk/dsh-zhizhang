@@ -90,6 +90,11 @@ export async function exportTarget(
     await atomicWrite(outPath, await wordDocument(result.title, result.content));
     return fileResult(host, outPath, result.chapterCount);
   }
+  if (target.mode !== "toutiao") {
+    throw new AppError("input.invalid", `不支持的写作模式：${String(target.mode)}`, {
+      mode: String(target.mode),
+    });
+  }
 
   const articleDir = ctx.inside(target.path);
   const includeDelivery = request.includeDelivery ?? false;

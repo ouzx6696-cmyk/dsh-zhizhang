@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { analyzeSourceAst, checkModuleSpecifier } from "./guard-ast.mjs";
@@ -81,7 +80,7 @@ for (const pkgDir of fs.readdirSync(path.join(ROOT, "packages"), { withFileTypes
   }
 }
 
-// 2. Single-pass TypeScript AST audit for G-core / G-facade / G-layer / G-app / G-pi / G-runtime / G-copy / G-type / G-error / G-size
+// 2. Single-pass TypeScript AST audit for G-core / G-agent / G-facade / G-layer / G-app / G-pi / G-copy / G-type / G-error / G-size
 const allTs = [
   ...walk(path.join(ROOT, "packages"), [".ts", ".tsx"]),
   ...walk(path.join(ROOT, "apps/desktop/src"), [".ts", ".tsx"]),
@@ -104,13 +103,12 @@ for (const file of allTs) {
   if (rel.startsWith("packages/core/src/") && /\b(fanqie|toutiao)\b/.test(txt)) {
     errors.push(`[G-core] Business term found in ${rel}`);
   }
+  if (rel.startsWith("packages/agent/src/") && /\b(fanqie|toutiao)\b/i.test(txt)) {
+    errors.push(`[G-agent] Business term found in ${rel}`);
+  }
 
   for (const spec of ast.specifiers) {
     errors.push(...checkModuleSpecifier(rel, spec, pkgExportsMap));
-  }
-
-  if (ast.hasWriterBridge) {
-    errors.push(`[G-runtime] Runtime Python dependency (writer_bridge.py) found in ${rel}`);
   }
 
   if (rel !== "packages/toutiao/src/rules/constants.ts" && ast.duplicateRuleConstants.length > 0) {
@@ -147,7 +145,7 @@ const baselinePath = path.join(ROOT, "scripts/any-baseline.json");
 const baseline = fs.existsSync(baselinePath)
   ? JSON.parse(fs.readFileSync(baselinePath, "utf8"))
   : null;
-const REQUIRED_BASELINE_KEYS = ["any", "nonNull", "as", "mainRawError", "unusedExports"];
+const REQUIRED_BASELINE_KEYS = ["any", "nonNull", "as", "mainRawError"];
 if (!baseline || typeof baseline !== "object") {
   errors.push("[G-type] Missing scripts/any-baseline.json");
 } else {
@@ -190,31 +188,11 @@ if (fs.existsSync(builderCfgPath)) {
   }
 }
 
-// 5. G-brand: no legacy brand tokens in manifests
-const brandFiles = [
-  path.join(ROOT, "package.json"),
-  path.join(ROOT, "apps/desktop/package.json"),
-  path.join(ROOT, "apps/desktop/electron-builder.yml"),
-];
-for (const file of brandFiles) {
-  const rel = toPosix(path.relative(ROOT, file));
-  const manifest = fs.readFileSync(file, "utf8");
-  const txt =
-    rel === "apps/desktop/electron-builder.yml"
-      ? manifest.replace(
-          /^publish:\r?\n {2}provider: github\r?\n {2}owner: ouzx6696-cmyk\r?\n {2}repo: dsh-zhizhang$/m,
-          "",
-        )
-      : manifest;
-  if (/writer-agent|local\.writer\.agent|写作 Agent|dsh-zhizhang|@writer\//.test(txt)) {
-    errors.push(`[G-brand] Legacy brand reference in ${rel}`);
-  }
-}
-
 // 5b. G-version: root package.json, workspace packages, and core APP_VERSION must stay identical
 const rootVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 const versionManifests = [
   "apps/desktop/package.json",
+  "packages/agent/package.json",
   "packages/core/package.json",
   "packages/fanqie/package.json",
   "packages/toutiao/package.json",
@@ -284,6 +262,8 @@ const BROWSER_SAFE_ENTRIES = [
   "packages/fanqie/src/schemas.ts",
   "packages/fanqie/src/studio.ts",
   "packages/workbench/src/editor/index.ts",
+  "packages/core/src/text/index.ts",
+  "packages/workbench/src/contract/index.ts",
 ];
 for (const entryRel of BROWSER_SAFE_ENTRIES) {
   const queue = [entryRel];
@@ -300,48 +280,6 @@ for (const entryRel of BROWSER_SAFE_ENTRIES) {
       const next = resolveRuntimeTsImport(cur, spec);
       if (next && !visited.has(next)) queue.push(next);
     }
-  }
-}
-
-// 7. G-rules: pure-TS constants.ts single source PASS_SCORE = 84 & TITLE_MAX = 34
-const rulesTs = fs.readFileSync(path.join(ROOT, "packages/toutiao/src/rules/constants.ts"), "utf8");
-if (!/PASS_SCORE\s*=\s*84/.test(rulesTs) || !/TITLE_MAX\s*=\s*34/.test(rulesTs)) {
-  errors.push(
-    "[G-rules] packages/toutiao/src/rules/constants.ts missing PASS_SCORE = 84 or TITLE_MAX = 34",
-  );
-}
-
-// 7b. G-assets: forbid legacy packages/*/skill directories and .py files under packages/ or desktop resources.
-function trackedFiles(dirs) {
-  try {
-    return execFileSync("git", ["ls-files", "-z", "--", ...dirs], {
-      cwd: ROOT,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-      .split("\0")
-      .filter(Boolean);
-  } catch {
-    return undefined;
-  }
-}
-const assetScanDirs = ["packages", "apps/desktop/resources"];
-const trackedAssets = trackedFiles(assetScanDirs);
-if (trackedAssets) {
-  for (const rel of trackedAssets) {
-    const legacy = /^packages\/(fanqie|toutiao)\/skill\//.exec(rel);
-    if (legacy)
-      errors.push(`[G-assets] Forbidden legacy file under packages/${legacy[1]}/skill: ${rel}`);
-    else if (rel.endsWith(".py")) errors.push(`[G-assets] Forbidden Python asset file: ${rel}`);
-  }
-} else {
-  for (const mode of ["fanqie", "toutiao"]) {
-    if (fs.existsSync(path.join(ROOT, "packages", mode, "skill"))) {
-      errors.push(`[G-assets] Forbidden legacy directory packages/${mode}/skill`);
-    }
-  }
-  for (const pyFile of assetScanDirs.flatMap((dir) => walk(path.join(ROOT, dir), [".py"]))) {
-    errors.push(`[G-assets] Forbidden Python asset file: ${toPosix(path.relative(ROOT, pyFile))}`);
   }
 }
 

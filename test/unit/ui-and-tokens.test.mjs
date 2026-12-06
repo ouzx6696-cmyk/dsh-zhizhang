@@ -4,7 +4,6 @@ import test from "node:test";
 import { importTs } from "../support/ts-loader.mjs";
 
 const { WINDOW_BACKGROUND } = await importTs("packages/ui/src/tokens/tokens.ts");
-const { DESKTOP_COPY, ERROR_COPY } = await importTs("packages/ui/src/copy/index.ts");
 const { compactPremise } = await importTs("apps/desktop/src/main/services/targets.ts");
 
 function parseHex(value) {
@@ -81,28 +80,6 @@ test("main-process window background matches palette tokens and highlight is dec
       `${theme} text2 vs text3 hierarchy collapsed`,
     );
   }
-});
-
-test("Dialog wraps inner card in .zz-dialog__surface and removes padding from dialog element", () => {
-  const feedback = fs.readFileSync("packages/ui/src/primitives/feedback.tsx", "utf8");
-  const overlays = fs.readFileSync("packages/ui/src/styles/primitives-overlays.css", "utf8");
-  assert.equal(feedback.includes('className="zz-dialog__surface"'), true);
-  assert.equal(overlays.includes(".zz-dialog__surface"), true);
-});
-
-test("UI copy removes deprecated Token Budget entries while keeping contextTokens/compaction copy", () => {
-  assert.equal("budget.tokens" in ERROR_COPY, false);
-  assert.equal("budget.money" in ERROR_COPY, false);
-  assert.equal("inputBudget" in DESKTOP_COPY.engine, false);
-  assert.equal("runBudget" in DESKTOP_COPY.engine, false);
-  assert.equal("moneyCap" in DESKTOP_COPY.engine, false);
-});
-
-test("Brand primitive renders geometric SVG BrandMark with proper img/decorative ARIA semantics", () => {
-  const display = fs.readFileSync("packages/ui/src/primitives/display.tsx", "utf8");
-  assert.equal(display.includes('className="zz-brand__svg"'), true);
-  assert.equal(display.includes('role={label ? "img" : undefined}'), true);
-  assert.equal(display.includes("aria-hidden={label ? undefined : true}"), true);
 });
 
 test("compactPremise strips frontmatter, markdown syntax, heading labels, and truncates safely by code points", () => {

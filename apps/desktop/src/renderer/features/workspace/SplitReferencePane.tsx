@@ -5,7 +5,7 @@ import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
-import { switchView } from "../../state/controller";
+import { navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore } from "../../state/store";
 import { notifyError, run } from "../../format";
@@ -59,7 +59,11 @@ export function ToutiaoSplitReference({
       <header className="zz-split-ref__head">
         <h3>{C.split.toutiaoTitle}</h3>
         <div className="zz-split-ref__links">
-          <Button size="sm" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => run(() => navigate({ kind: "library" }))}
+          >
             <Layers size={13} aria-hidden="true" />
             {C.split.openWarehouse}
           </Button>

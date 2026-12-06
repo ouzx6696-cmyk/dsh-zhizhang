@@ -813,7 +813,7 @@ test("头条、技能与拆书库命令分派覆盖全部 51 条契约命令", a
       "input.invalid",
     );
 
-    // 技能命令（V4.0 SKILL.md 体系）
+    // 技能命令（SKILL.md 体系）
     const listedSkills = await run(ctx, mark("skills.list"), { mode: "fanqie" });
     assert.ok(listedSkills.skills.length >= 8);
     assert.ok(listedSkills.styles.length >= 3);
@@ -981,7 +981,7 @@ test("头条、技能与拆书库命令分派覆盖全部 51 条契约命令", a
   });
 });
 
-test("V4.0 AppRuntime 端到端：2-Tier 模型路由、协作档位、内置技能加载与安全边界", async () => {
+test("AppRuntime 端到端：2-Tier 模型路由、协作档位、内置技能加载与安全边界", async () => {
   await withTempDir("zz-runtime-v4-", async (base) => {
     const stateRoot = path.join(base, "state");
     const wsRoot = path.join(base, "ws");

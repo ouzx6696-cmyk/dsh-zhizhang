@@ -6,6 +6,7 @@ import {
   Library,
   Moon,
   Newspaper,
+  PanelLeft,
   PenLine,
   Plus,
   Search,
@@ -21,15 +22,16 @@ import {
   saveSettings,
   select,
   startCreate,
-  switchView,
+  navigate,
 } from "../../state/controller";
+import { toggleShelf } from "../../state/layout";
 import {
   baseName,
   desktopStore,
   joinPath,
   sameTarget,
   useDesktopShallow,
-  type MainView,
+  type AppRoute,
 } from "../../state/store";
 import { useSystemDark } from "../../app/useAppearance";
 import { run } from "../../format";
@@ -47,7 +49,7 @@ export function LeftRail() {
   const {
     selected,
     targets,
-    view,
+    routeKind,
     stagedChapters,
     chapters,
     articles,
@@ -59,29 +61,31 @@ export function LeftRail() {
     readonly,
     toutiaoRoot,
     theme,
+    shelfOpen,
     ready,
   } = useDesktopShallow((s) => ({
     selected: s.selected,
     targets: s.targets,
-    view: s.view,
+    routeKind: s.route.kind,
     stagedChapters: s.stagedChapters,
     chapters: s.chapters,
     articles: s.articles,
     articlesLoading: s.articlesLoading,
     articlesError: s.articlesError,
     focusChapter: s.focus.chapter ?? "",
-    compare: s.compare,
+    compare: s.route.kind === "compare" ? s.route.request : null,
     configured: Boolean(s.workspace?.configured),
     readonly: Boolean(s.workspace?.readonly),
     toutiaoRoot: s.workspace?.roots.toutiao ?? "",
     theme: s.settings?.appearance.theme ?? "light",
+    shelfOpen: s.shelfOpen,
     ready: modelReady(s.settings),
   }));
   const [menuOpen, setMenuOpen] = useState(false);
 
   const awaiting = Object.keys(stagedChapters).length > 0;
   const mode = selected?.target.mode ?? "fanqie";
-  const inStudio = Boolean(selected && view !== "hub" && view !== "warehouse");
+  const inStudio = Boolean(selected && routeKind !== "hub" && routeKind !== "library");
   const awaitingIds = useMemo(() => {
     const ids = new Set<string>(Object.keys(stagedChapters));
     if (compare && selected && compare.target.path === selected.target.path && compare.chapter) {
@@ -93,13 +97,13 @@ export function LeftRail() {
   const activeArticleId = selected?.target.mode === "toutiao" ? baseName(selected.target.path) : "";
 
   const selectChapterFromRail = useCallback((id: string) => {
-    void run(() => switchView("writing", { jumpChapterId: id }));
+    void run(() => navigate({ kind: "writing", chapterId: id }));
   }, []);
 
   const selectArticleFromRail = (id: string) =>
     run(async () => {
       if (id === activeArticleId) {
-        set({ view: "writing" });
+        set({ route: { kind: "writing" } });
         return;
       }
       if (!toutiaoRoot || !(await canLeave())) return;
@@ -133,8 +137,8 @@ export function LeftRail() {
     );
   };
 
-  const navTo = (nextView: MainView) => {
-    void run(() => switchView(nextView));
+  const navTo = (next: AppRoute) => {
+    void run(() => navigate(next));
   };
 
   const chaptersTotal = selected?.chapterCount ?? 0;
@@ -149,9 +153,9 @@ export function LeftRail() {
         <button
           type="button"
           className="zz-rail-dock__brand"
-          onClick={() => navTo("hub")}
-          title={C.topbar.viewHub}
-          aria-label={C.topbar.viewHub}
+          onClick={() => navTo({ kind: "hub" })}
+          title={C.topbar.brandHome}
+          aria-label={C.topbar.brandHome}
         >
           <Brand label="" />
         </button>
@@ -186,14 +190,15 @@ export function LeftRail() {
         <span className="zz-rail-dock__sep" aria-hidden="true" />
 
         <div className="zz-rail-dock__group">
-          {selected && !inStudio ? (
+          {selected ? (
             <button
               type="button"
               className="zz-rail-dock__btn"
-              data-testid="view-writing"
+              data-testid="rail-writing"
+              aria-current={inStudio ? "page" : undefined}
               title={C.topbar.viewWriting}
               aria-label={C.topbar.viewWriting}
-              onClick={() => navTo("writing")}
+              onClick={() => navTo({ kind: "writing" })}
             >
               <PenLine size={16} aria-hidden="true" />
             </button>
@@ -203,10 +208,10 @@ export function LeftRail() {
               type="button"
               className="zz-rail-dock__btn"
               data-testid="view-warehouse"
-              aria-current={view === "warehouse" ? "page" : undefined}
+              aria-current={routeKind === "library" ? "page" : undefined}
               title={C.topbar.viewWarehouse}
               aria-label={C.topbar.viewWarehouse}
-              onClick={() => navTo("warehouse")}
+              onClick={() => navTo({ kind: "library" })}
             >
               <Library size={17} aria-hidden="true" />
             </button>
@@ -215,13 +220,24 @@ export function LeftRail() {
             type="button"
             className="zz-rail-dock__btn"
             data-testid="view-hub"
-            aria-current={view === "hub" ? "page" : undefined}
+            aria-current={routeKind === "hub" ? "page" : undefined}
             title={C.topbar.viewHub}
             aria-label={C.topbar.viewHub}
-            onClick={() => navTo("hub")}
+            onClick={() => navTo({ kind: "hub" })}
           >
             <FolderKanban size={17} aria-hidden="true" />
           </button>
+          {!inStudio ? (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              data-testid="shelf-toggle"
+              label={C.topbar.toggleShelf}
+              pressed={shelfOpen}
+              icon={<PanelLeft size={16} />}
+              onClick={toggleShelf}
+            />
+          ) : null}
         </div>
 
         <span className="zz-rail-dock__spacer" aria-hidden="true" />
@@ -268,147 +284,149 @@ export function LeftRail() {
       </nav>
 
       {/* 2. 纯净作品章节夹：书名 + 简介卡片（无假封面） + 章节/文章目录 + 静默底栏 */}
-      <div className="zz-rail-binder">
-        <div className="zz-rail__work zz-menu-root">
-          <button
-            type="button"
-            className="zz-rail__work-trigger"
-            data-testid="target-switch"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            disabled={!configured}
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            <span className="zz-rail__work-head">
-              <strong className="zz-rail__work-title" data-testid="target-label">
-                {selected?.label ?? C.topbar.pickTarget}
-              </strong>
-              <ChevronDown size={14} className="zz-rail__chev" aria-hidden="true" />
-            </span>
-            {selected?.premise ? (
-              <span className="zz-rail__work-premise">{selected.premise}</span>
-            ) : null}
-            {selected ? (
-              <span className="zz-rail__work-sub">
-                {selected.kind === "work"
-                  ? C.hub.chaptersCount(chaptersTotal, chaptersFinal)
-                  : selected.qaScore !== undefined
-                    ? C.hub.qaBadge(selected.qaScore)
-                    : selected.genre || C.topbar.articles}
+      {shelfOpen ? (
+        <div className="zz-rail-binder" data-testid="rail-shelf">
+          <div className="zz-rail__work zz-menu-root">
+            <button
+              type="button"
+              className="zz-rail__work-trigger"
+              data-testid="target-switch"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              disabled={!configured}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <span className="zz-rail__work-head">
+                <strong className="zz-rail__work-title" data-testid="target-label">
+                  {selected?.label ?? C.topbar.pickTarget}
+                </strong>
+                <ChevronDown size={14} className="zz-rail__chev" aria-hidden="true" />
               </span>
-            ) : null}
-            {selected?.kind === "work" && chaptersTotal > 0 ? (
-              <span className="zz-rail__progress" aria-hidden="true">
-                <span style={{ width: `${Math.max(progressPct, 6)}%` }} />
-              </span>
-            ) : null}
-          </button>
-          {menuOpen ? (
-            <div data-testid="target-menu" className="zz-rail__target-menu">
-              <Menu
-                label={C.topbar.pickTarget}
-                items={targetMenu(targets, selected)}
-                onClose={() => setMenuOpen(false)}
-              />
-            </div>
-          ) : null}
-        </div>
-
-        <div className="zz-rail__scroll">
-          {inStudio && mode === "fanqie" ? (
-            <nav className="zz-rail-chapters" aria-label={C.fanqie.chapters}>
-              <header className="zz-nav-head">
-                <h2>
-                  {C.fanqie.chapters}
-                  <span className="zz-nav-head__count">{chapters.length}</span>
-                </h2>
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  label={C.fanqie.newChapter}
-                  data-testid="new-chapter"
-                  disabled={readonly}
-                  icon={<Plus size={14} />}
-                  onClick={() => set({ newChapterOpen: true })}
-                />
-              </header>
-              <div className="zz-nav-body">
-                <ChapterList
-                  chapters={chapters}
-                  selectedId={focusChapter}
-                  awaitingIds={awaitingIds}
-                  onSelect={selectChapterFromRail}
-                />
-              </div>
-              {chapters.length ? (
-                <footer className="zz-nav-foot">
-                  {C.fanqie.navTotal(chapters.length, totalWords)}
-                </footer>
+              {selected?.premise ? (
+                <span className="zz-rail__work-premise">{selected.premise}</span>
               ) : null}
-            </nav>
-          ) : inStudio && mode === "toutiao" ? (
-            <nav className="zz-rail-chapters" aria-label={W.list.articleNav}>
-              <header className="zz-nav-head">
-                <h2>
-                  {C.topbar.articles}
-                  <span className="zz-nav-head__count">{articles.length}</span>
-                </h2>
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  label={C.create.newArticle}
-                  disabled={readonly}
-                  data-testid="new-article-rail"
-                  icon={<Plus size={14} />}
-                  onClick={() => startCreate("toutiao")}
-                />
-              </header>
-              <div className="zz-nav-body">
-                <ArticleList
-                  rows={articles}
-                  selectedId={activeArticleId}
-                  loading={articlesLoading}
-                  error={articlesError}
-                  onSelect={selectArticleFromRail}
+              {selected ? (
+                <span className="zz-rail__work-sub">
+                  {selected.kind === "work"
+                    ? C.hub.chaptersCount(chaptersTotal, chaptersFinal)
+                    : selected.qaScore !== undefined
+                      ? C.hub.qaBadge(selected.qaScore)
+                      : selected.genre || C.topbar.articles}
+                </span>
+              ) : null}
+              {selected?.kind === "work" && chaptersTotal > 0 ? (
+                <span className="zz-rail__progress" aria-hidden="true">
+                  <span style={{ width: `${Math.max(progressPct, 6)}%` }} />
+                </span>
+              ) : null}
+            </button>
+            {menuOpen ? (
+              <div data-testid="target-menu" className="zz-rail__target-menu">
+                <Menu
+                  label={C.topbar.pickTarget}
+                  items={targetMenu(targets, selected)}
+                  onClose={() => setMenuOpen(false)}
                 />
               </div>
-            </nav>
-          ) : (
-            <div className="zz-rail__recent">
-              <div className="zz-rail__section-head">{C.rail.recentTargets}</div>
-              {targets.length ? (
-                <ul className="zz-rail__recent-list">
-                  {targets.slice(0, 8).map((item) => (
-                    <li key={item.target.mode + item.target.path}>
-                      <button
-                        type="button"
-                        className="zz-rail__nav-link"
-                        aria-current={
-                          sameTarget(item.target, selected?.target) ? "page" : undefined
-                        }
-                        onClick={() => run(() => select(item.target))}
-                      >
-                        <span className="zz-rail__nav-text">{item.label}</span>
-                        <span className="zz-rail__nav-meta">
-                          {item.kind === "work"
-                            ? C.fanqie.boardChapters(item.chapterCount ?? 0)
-                            : item.genre || C.topbar.articles}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="zz-rail__empty">{C.rail.noTargetsHint}</p>
-              )}
-            </div>
-          )}
-        </div>
+            ) : null}
+          </div>
 
-        <footer className="zz-rail__foot">
-          <QuietFooter />
-        </footer>
-      </div>
+          <div className="zz-rail__scroll">
+            {inStudio && mode === "fanqie" ? (
+              <nav className="zz-rail-chapters" aria-label={C.fanqie.chapters}>
+                <header className="zz-nav-head">
+                  <h2>
+                    {C.fanqie.chapters}
+                    <span className="zz-nav-head__count">{chapters.length}</span>
+                  </h2>
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    label={C.fanqie.newChapter}
+                    data-testid="new-chapter"
+                    disabled={readonly}
+                    icon={<Plus size={14} />}
+                    onClick={() => set({ newChapterOpen: true })}
+                  />
+                </header>
+                <div className="zz-nav-body">
+                  <ChapterList
+                    chapters={chapters}
+                    selectedId={focusChapter}
+                    awaitingIds={awaitingIds}
+                    onSelect={selectChapterFromRail}
+                  />
+                </div>
+                {chapters.length ? (
+                  <footer className="zz-nav-foot">
+                    {C.fanqie.navTotal(chapters.length, totalWords)}
+                  </footer>
+                ) : null}
+              </nav>
+            ) : inStudio && mode === "toutiao" ? (
+              <nav className="zz-rail-chapters" aria-label={W.list.articleNav}>
+                <header className="zz-nav-head">
+                  <h2>
+                    {C.topbar.articles}
+                    <span className="zz-nav-head__count">{articles.length}</span>
+                  </h2>
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    label={C.create.newArticle}
+                    disabled={readonly}
+                    data-testid="new-article-rail"
+                    icon={<Plus size={14} />}
+                    onClick={() => startCreate("toutiao")}
+                  />
+                </header>
+                <div className="zz-nav-body">
+                  <ArticleList
+                    rows={articles}
+                    selectedId={activeArticleId}
+                    loading={articlesLoading}
+                    error={articlesError}
+                    onSelect={selectArticleFromRail}
+                  />
+                </div>
+              </nav>
+            ) : (
+              <div className="zz-rail__recent">
+                <div className="zz-rail__section-head">{C.rail.recentTargets}</div>
+                {targets.length ? (
+                  <ul className="zz-rail__recent-list">
+                    {targets.slice(0, 8).map((item) => (
+                      <li key={item.target.mode + item.target.path}>
+                        <button
+                          type="button"
+                          className="zz-rail__nav-link"
+                          aria-current={
+                            sameTarget(item.target, selected?.target) ? "page" : undefined
+                          }
+                          onClick={() => run(() => select(item.target))}
+                        >
+                          <span className="zz-rail__nav-text">{item.label}</span>
+                          <span className="zz-rail__nav-meta">
+                            {item.kind === "work"
+                              ? C.fanqie.boardChapters(item.chapterCount ?? 0)
+                              : item.genre || C.topbar.articles}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="zz-rail__empty">{C.rail.noTargetsHint}</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <footer className="zz-rail__foot">
+            <QuietFooter />
+          </footer>
+        </div>
+      ) : null}
     </aside>
   );
 }

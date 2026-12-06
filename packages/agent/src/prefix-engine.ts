@@ -5,19 +5,18 @@
  *  - Tier 2（增量追加）：按活跃分支对比动态状态摘要，仅当变化时在用户消息前注入 <workspace_delta>；
  *  - Tier 3（易变尾注）：当前焦点/选区/@引用，全部放在用户消息末尾。
  */
-import type { ModeAgentSpec } from "@zhizhang/core/agent";
+import type { ModeAgentSpec, ModeTarget } from "@zhizhang/core/agent";
 import { listSkills, renderSkillIndex, type SkillRoots } from "@zhizhang/core/skills";
 import type { ToolCtx } from "@zhizhang/core/tool";
-import type { CollaborationMode } from "../shared/settings.js";
-import type { Target } from "../shared/views.js";
+import type { CollaborationMode } from "./contracts.js";
 import { resolveActiveBranch } from "./tree.js";
 import { LEAD_AGENT_CONSTITUTION } from "./prompt.js";
 import type { ConversationFile } from "./types.js";
 
 export interface PrefixEngineDeps {
-  modeSpec(mode: Target["mode"]): ModeAgentSpec;
-  skillRoots(mode: Target["mode"]): SkillRoots;
-  toolCtx(target: Target): ToolCtx;
+  modeSpec(mode: string): ModeAgentSpec;
+  skillRoots(mode: string): SkillRoots;
+  toolCtx(target: ModeTarget): ToolCtx;
   preferences(): string;
   readonly(): boolean;
   collaborationMode(): CollaborationMode;
@@ -25,7 +24,7 @@ export interface PrefixEngineDeps {
 
 async function computeAnchorText(
   deps: PrefixEngineDeps,
-  target: Target,
+  target: ModeTarget,
   spec: ModeAgentSpec,
 ): Promise<string> {
   const anchorParts: string[] = [];
@@ -38,7 +37,7 @@ async function computeAnchorText(
 }
 
 function assembleSystemPrompt(
-  target: Target,
+  target: ModeTarget,
   spec: ModeAgentSpec,
   skillIndex: string,
   frozenAnchor: string,
@@ -46,7 +45,7 @@ function assembleSystemPrompt(
   const tier0Parts = [
     LEAD_AGENT_CONSTITUTION,
     spec.systemRules.length
-      ? `## ${target.mode === "fanqie" ? "番茄长篇" : "头条号"}模式规范\n${spec.systemRules.join("\n")}`
+      ? `## ${spec.label ?? target.mode}模式规范\n${spec.systemRules.join("\n")}`
       : "",
     skillIndex,
   ].filter(Boolean);

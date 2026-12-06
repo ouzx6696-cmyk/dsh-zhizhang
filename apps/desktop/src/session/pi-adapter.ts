@@ -8,7 +8,6 @@
 import {
   getSupportedThinkingLevels,
   isContextOverflow,
-  isRecoverableLength,
   type Api,
   type AssistantMessage,
   type Context,
@@ -20,10 +19,17 @@ import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { LookupAddress } from "node:dns";
 import { AppError, classify } from "@zhizhang/core/errors";
+import {
+  resolvePiProviderId,
+  type AssistantPort,
+  type AssistantTurnAnswer,
+  type AssistantTurnEvent,
+} from "@zhizhang/agent";
 import { createPinnedPublicFetch } from "../network.js";
 import type { ModelCatalogView, ModelTestResult } from "../shared/views.js";
 import {
   configureSystemProxy,
+  isLengthContextOverflow,
   providerIdFor,
   reasoningOf,
   shouldEnableReasoning,
@@ -40,8 +46,6 @@ import {
   toPiMessages,
   usageOf,
 } from "./pi-messages.js";
-import { resolvePiProviderId } from "./transcript.js";
-import type { AssistantPort, AssistantTurnAnswer, AssistantTurnEvent } from "./types.js";
 
 export type { PiPortOptions, ResolvedConnection } from "./pi-helpers.js";
 
@@ -166,9 +170,16 @@ export function createPiPorts(options: PiPortOptions): AssistantPort {
       }
       if (
         message.stopReason === "length" &&
-        isRecoverableLength(message, params.maxOutput ?? conn.maxTokens)
+        isLengthContextOverflow(
+          message.usage,
+          conn.contextWindow,
+          params.maxOutput ?? conn.maxTokens,
+        )
       ) {
-        throw new AppError("model.context_overflow", "输出受上下文长度截断，需压缩上下文后重试");
+        throw new AppError(
+          "model.context_overflow",
+          "输入接近上下文上限致输出受限，需压缩上下文后重试",
+        );
       }
       return { message, model };
     } catch (err) {
@@ -205,9 +216,18 @@ export function createPiPorts(options: PiPortOptions): AssistantPort {
         on,
       );
       const thinking = thinkingOf(message);
+      const stopReason =
+        message.stopReason === "stop" ||
+        message.stopReason === "length" ||
+        message.stopReason === "toolUse" ||
+        message.stopReason === "error" ||
+        message.stopReason === "aborted"
+          ? message.stopReason
+          : undefined;
       return {
         text: textOf(message),
         ...(thinking ? { thinking } : {}),
+        ...(stopReason ? { stopReason } : {}),
         toolCalls: toolCallsOf(message, tools),
         usage: usageOf(message),
         cost: costOf(message, model),

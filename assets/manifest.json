@@ -7,7 +7,7 @@
       "mode": "fanqie",
       "kind": "skills",
       "files": 39,
-      "bytes": 160866,
+      "bytes": 161842,
       "skills": 9,
       "styles": 3,
       "byKind": {
@@ -24,7 +24,7 @@
       "mode": "toutiao",
       "kind": "skills",
       "files": 33,
-      "bytes": 97790,
+      "bytes": 98198,
       "skills": 4,
       "styles": 0,
       "byKind": {
@@ -93,8 +93,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/book-health/SKILL.md",
-      "bytes": 2379,
-      "sha256": "88af5e17c24ca4ee9ae138488ecc5cfc72065fe7b9087b631bf3dd03c599b250"
+      "bytes": 2492,
+      "sha256": "5e29dce2a3ab310eb9c566291f7c8180afc992c397a53d42947e508ee4f0ff40"
     },
     {
       "source": "fanqie-skills",
@@ -123,8 +123,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/extract-ledger/SKILL.md",
-      "bytes": 2039,
-      "sha256": "26b315e787c3c000569d805cd8b2dbe96cb3071d789ac58504582d27a6d4bcf3"
+      "bytes": 2203,
+      "sha256": "fa0fbe2cef48cbf0cd755c67c7b2c59a0ad7a25b6311dc7b5996cbfe3436f994"
     },
     {
       "source": "fanqie-skills",
@@ -133,8 +133,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/plan-book/SKILL.md",
-      "bytes": 2079,
-      "sha256": "af0f0363ed2df395e9148f0a9228b285b8274e07daa578df331492bc4417a86f"
+      "bytes": 2312,
+      "sha256": "30dbeeda34ea0aae73a5a53c2aa30f4e0110b9c2f7616cf38d042cfa46905edd"
     },
     {
       "source": "fanqie-skills",
@@ -253,8 +253,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/revise-chapter/SKILL.md",
-      "bytes": 3279,
-      "sha256": "6f2d854032a3a9bc575c55f3a27d2fe8f881826c17f7b5893b227d1dd950ba3c"
+      "bytes": 3376,
+      "sha256": "0e1d8765e8372c38d22df0f8204ef4639eb2e44a1e11c6165c2fa0d71bcdb2cc"
     },
     {
       "source": "fanqie-skills",
@@ -313,8 +313,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/write-chapter/SKILL.md",
-      "bytes": 3765,
-      "sha256": "61e3006c9397e743b3e2a233f3b4c329c27ead517f5518809fd1ab1fe78feb40"
+      "bytes": 4134,
+      "sha256": "1d9ab4b7d55eec8a4ddcfd301effaef8e417898830ca0aca042e888ccfe4d368"
     },
     {
       "source": "fanqie-skills",
@@ -433,8 +433,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/toutiao/skills/tt-deliver/SKILL.md",
-      "bytes": 1082,
-      "sha256": "b06424f62065ff02326c6224bcaed85bb37ad361fa31253386f9674dbb93cc20"
+      "bytes": 1241,
+      "sha256": "f6f362b9582d6d52c08a8332ccbb542374611fc047f32fc3a76d2de92db426ef"
     },
     {
       "source": "toutiao-skills",
@@ -463,8 +463,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/toutiao/skills/tt-plan/SKILL.md",
-      "bytes": 1548,
-      "sha256": "588d0d5f4e30775a32e4d46d4919b19c59965a0e14c9c3e4c8ae781c2c8c9b84"
+      "bytes": 1739,
+      "sha256": "3f6b6121321969c412d7cbe0e05e96f64a12d8995e5c83bc65908adb7825716a"
     },
     {
       "source": "toutiao-skills",
@@ -553,8 +553,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/toutiao/skills/tt-write/SKILL.md",
-      "bytes": 1897,
-      "sha256": "a1f4b13a0af24fde5ce40f285ea08058815b2876770d2377f1ecacec4729f564"
+      "bytes": 1955,
+      "sha256": "46c631d9b8918c2370fcf2a842cd2b3282aa7f450421ba303ab3679c270e157c"
     },
     {
       "source": "toutiao-skills",

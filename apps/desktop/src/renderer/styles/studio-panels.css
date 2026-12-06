@@ -1,4 +1,4 @@
-/* V4.2 按幕去章题连读、幕承重墙折叠面板与加载旋转态 */
+/* 按幕去章题连读、幕承重墙折叠面板与加载旋转态 */
 .zz-act-wall-details > summary {
   cursor: pointer;
   font-size: var(--zz-text-caption);
@@ -333,7 +333,7 @@
   font-size: var(--zz-text-caption);
 }
 
-/* 命令面板 (Ctrl+K)：纸感极简 4.0 分组索引、图标与快捷键列表。仅使用 --zz-* 令牌。 */
+/* 命令面板 (Ctrl+K)：分组索引、图标与快捷键列表。仅使用 --zz-* 令牌。 */
 
 .zz-palette-backdrop {
   position: fixed;
@@ -471,4 +471,26 @@
   border-top: 1px solid var(--zz-border);
   color: var(--zz-text-3);
   font-size: var(--zz-text-caption);
+}
+
+.zz-skill-meta__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--zz-space-2) var(--zz-space-4);
+  margin: 0;
+  font-size: var(--zz-text-meta);
+}
+
+.zz-skill-meta__grid dt {
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-caption);
+}
+
+.zz-skill-meta__grid dd {
+  margin: 0;
+  color: var(--zz-text-1);
+}
+
+.zz-skill-meta__wide {
+  grid-column: 1 / -1;
 }

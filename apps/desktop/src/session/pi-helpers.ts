@@ -3,7 +3,8 @@
  */
 import { createHash } from "node:crypto";
 import type { LookupAddress } from "node:dns";
-import type { ModelApi, ThinkingLevel } from "../shared/settings.js";
+import type { ThinkingLevel } from "@zhizhang/agent";
+import type { ModelApi } from "../shared/settings.js";
 
 export interface ResolvedConnection {
   id: string;
@@ -112,6 +113,18 @@ export function reasoningOf(
   level: ThinkingLevel | undefined,
 ): Exclude<ThinkingLevel, "off"> | undefined {
   return level === undefined || level === "off" ? undefined : level;
+}
+
+/** 仅当输入几乎填满上下文窗口、输出空间不足时，才将 length 截断视为真上下文溢出。 */
+export function isLengthContextOverflow(
+  usage: { input: number; cacheRead?: number; cacheWrite?: number; output: number },
+  contextWindow: number,
+  maxOutput: number,
+): boolean {
+  if (contextWindow <= 0) return false;
+  const totalInput = usage.input + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+  const reserve = Math.min(256, Math.max(64, maxOutput || 256));
+  return totalInput >= contextWindow - reserve && usage.output < reserve;
 }
 
 export function extractStatusCode(message: object, text: string): number | undefined {

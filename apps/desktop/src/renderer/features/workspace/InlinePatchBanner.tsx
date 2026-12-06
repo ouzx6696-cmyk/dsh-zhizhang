@@ -19,7 +19,7 @@ export interface InlinePatchBannerProps {
   docBody: string;
   docRevision: string;
   docReady: boolean;
-  editing: boolean;
+  dirty: boolean;
   readonly: boolean;
   onJumpDoc?: (id: string) => void;
   onSaveDoc: (body: string, base: string) => Promise<void>;
@@ -36,7 +36,7 @@ export function InlinePatchBanner({
   docBody,
   docRevision,
   docReady,
-  editing,
+  dirty,
   readonly,
   onJumpDoc,
   onSaveDoc,
@@ -63,7 +63,7 @@ export function InlinePatchBanner({
   const dismiss = () => desktopStore.set({ pendingPatch: null });
 
   const acceptPatch = async () => {
-    if (!match || !match.ok || noChange || editing || readonly) return;
+    if (!match || !match.ok || noChange || dirty || readonly) return;
     setBusy(true);
     try {
       desktopStore.set({
@@ -160,7 +160,7 @@ export function InlinePatchBanner({
     );
   }
 
-  const warning = editing
+  const warning = dirty
     ? C.patch.editConflict
     : match && !match.ok
       ? match.reason === "ambiguous"
@@ -190,7 +190,7 @@ export function InlinePatchBanner({
             variant="decide"
             data-testid="inline-patch-accept"
             loading={busy}
-            disabled={readonly || editing || noChange || !match?.ok}
+            disabled={readonly || dirty || noChange || !match?.ok}
             onClick={() => void acceptPatch()}
           >
             <Check size={12} aria-hidden="true" />

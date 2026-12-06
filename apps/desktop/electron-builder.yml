@@ -8,6 +8,7 @@ files:
   - out/main/**/*
   - out/preload/**/*
   - out/renderer/**/*
+  - out/worker/**/*
   - package.json
   - "!**/node_modules/**/*.{d.ts,d.cts,map}"
 electronLanguages:
@@ -19,8 +20,7 @@ extraResources:
 asar: true
 asarUnpack:
   - package.json
-  - out/main/docx-worker.js
-  - out/main/chunks/**
+  - out/worker/docx-worker.js
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false

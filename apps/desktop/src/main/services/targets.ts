@@ -131,6 +131,11 @@ export async function describeTarget(
       options,
     );
   }
+  if (target.mode !== "toutiao") {
+    throw new AppError("input.invalid", `不支持的写作模式：${String(target.mode)}`, {
+      mode: String(target.mode),
+    });
+  }
   const row = await toutiao.readArticleRowCommand(target.path);
   if (!row)
     throw new AppError("input.not_found", `未找到文章：${target.path}`, { path: target.path });

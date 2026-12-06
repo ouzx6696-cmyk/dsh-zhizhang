@@ -19,7 +19,15 @@ import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { SkillImportControls } from "./SkillImportControls";
 
-/** V4.0 标准 SKILL.md 技能与垂直风格包管理面板（只读内置技能可一键复制为自定义技能并实时编辑）。 */
+const FRONTMATTER_RE = /^(?:\uFEFF)?---\r?\n[\s\S]*?\r?\n---\r?\n?/;
+
+function splitFrontmatter(raw: string): { frontmatter: string; body: string } {
+  const match = FRONTMATTER_RE.exec(raw);
+  if (!match) return { frontmatter: "", body: raw };
+  return { frontmatter: match[0], body: raw.slice(match[0].length) };
+}
+
+/** 标准 SKILL.md 技能与垂直风格包管理面板（展示结构化元信息，正文区专注编辑说明正文）。 */
 export function SkillsPanel() {
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
   const skillsRev = useDesktop((s) => s.revisions.skills);
@@ -68,7 +76,7 @@ export function SkillsPanel() {
       const res = await desktop.workbench("skills.get", { mode, skillId: activeId });
       if (!isCurrent()) return;
       setDetail(res);
-      setDraft(res.content);
+      setDraft(splitFrontmatter(res.content).body);
     } catch (err) {
       if (isCurrent()) notifyError(err);
     }
@@ -82,7 +90,12 @@ export function SkillsPanel() {
     if (!detail || detail.skill.source !== "user") return;
     setBusy("save");
     try {
-      await desktop.workbench("skills.save", { mode, skillId: detail.skill.id, content: draft });
+      const { frontmatter } = splitFrontmatter(detail.content);
+      await desktop.workbench("skills.save", {
+        mode,
+        skillId: detail.skill.id,
+        content: frontmatter ? `${frontmatter}${draft}` : draft,
+      });
       notify({ tone: "success", text: C.warehouse.savedSkill });
       await loadDetail();
     } catch (err) {
@@ -149,7 +162,8 @@ export function SkillsPanel() {
 
   const isBuiltin = detail?.skill.source === "builtin";
   const isUserSkill = detail?.skill.source === "user";
-  const dirty = detail !== null && draft !== detail.content;
+  const dirty = detail !== null && draft !== splitFrontmatter(detail.content).body;
+  const subagentKinds = new Map<string, string>(Object.entries(C.agent.subagentKinds));
 
   return (
     <div className="zz-warehouse-grid" data-testid="warehouse-skills">
@@ -331,6 +345,48 @@ export function SkillsPanel() {
                 ) : null}
               </div>
             </header>
+
+            <section className="zz-panel-box zz-skill-meta" data-testid="skill-meta-card">
+              <dl className="zz-skill-meta__grid">
+                <div>
+                  <dt>{C.warehouse.skillMetaCommand}</dt>
+                  <dd>/{detail.skill.command}</dd>
+                </div>
+                <div>
+                  <dt>{C.warehouse.skillMetaSubagent}</dt>
+                  <dd>
+                    {detail.skill.defaultSubagent
+                      ? (subagentKinds.get(detail.skill.defaultSubagent) ??
+                        detail.skill.defaultSubagent)
+                      : C.warehouse.skillMetaNone}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{C.warehouse.skillMetaStyleOverlay}</dt>
+                  <dd>
+                    {detail.skill.styleOverlay ? C.warehouse.skillMetaOn : C.warehouse.skillMetaOff}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{C.warehouse.skillMetaRefs}</dt>
+                  <dd>{C.warehouse.skillMetaRefsCount(detail.skill.references.length)}</dd>
+                </div>
+                {detail.skill.when ? (
+                  <div className="zz-skill-meta__wide">
+                    <dt>{C.warehouse.skillMetaWhen}</dt>
+                    <dd>{detail.skill.when}</dd>
+                  </div>
+                ) : null}
+                {detail.skill.allowedTools?.length ? (
+                  <div className="zz-skill-meta__wide">
+                    <dt>{C.warehouse.skillMetaTools}</dt>
+                    <dd>
+                      {detail.skill.allowedTools.map((t) => C.agent.tools[t] ?? t).join(" · ")}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </section>
 
             <label className="zz-stack">
               <strong>{C.warehouse.skillBodyTitle}</strong>

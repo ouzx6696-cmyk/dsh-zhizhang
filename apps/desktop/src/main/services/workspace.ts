@@ -17,8 +17,13 @@ import type { Lease, LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import { FORMAT_VERSION, isReadableFormat, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
 import type { WorkspaceRoots, WorkspaceStatus } from "../../shared/views.js";
+import { ModeRegistry } from "../modes.js";
 
-export const MODE_DIRS = { fanqie: "长篇", toutiao: "头条", library: "拆书库" } as const;
+export const MODE_DIRS = {
+  fanqie: ModeRegistry.get("fanqie").workspaceDirName ?? "长篇",
+  toutiao: ModeRegistry.get("toutiao").workspaceDirName ?? "头条",
+  library: "拆书库",
+} as const;
 
 export function workspaceRoots(root: string): WorkspaceRoots {
   return root

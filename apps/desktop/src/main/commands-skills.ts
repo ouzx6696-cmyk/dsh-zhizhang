@@ -21,6 +21,7 @@ import type {
   SkillSummaryView,
   StylePackView,
 } from "@zhizhang/workbench/contract";
+import { ModeRegistry } from "./modes.js";
 import type { Mode } from "../shared/views.js";
 import type { CommandGroup, CommandHandler } from "./commands-shared.js";
 
@@ -36,12 +37,16 @@ export function skillRootsFor(dirs: SkillDirs, mode: Mode): SkillRoots {
   const wsRoot = dirs.workspaceDir?.();
   const extraDirs = dirs.extraDirs?.();
   const disabledIds = dirs.disabledIds?.();
+  const nativeToolNames = ModeRegistry.get(mode)
+    .tools("lead", { mode, path: "" })
+    .map((t) => t.name);
   return {
     builtinDir: dirs.builtin(mode),
     userDir: dirs.userDir,
     ...(wsRoot ? { workspaceDir: path.join(wsRoot, ".zhizhang", "skills") } : {}),
     ...(extraDirs?.length ? { extraDirs } : {}),
     ...(disabledIds?.size ? { disabledIds } : {}),
+    ...(nativeToolNames.length ? { nativeToolNames } : {}),
   };
 }
 
@@ -115,12 +120,14 @@ export const SKILLS_HANDLERS: { [K in CommandGroup<"skills">]: CommandHandler<K>
     if (!parsed.body.trim()) {
       throw new AppError("input.invalid", "技能正文不能为空", { field: "content" });
     }
+    const roots = skillRootsFor(ctx.skills, input.mode);
     const saved = await saveUserSkill(
       ctx.skills.userDir,
       input.mode,
       input.skillId,
       input.content,
       input.references,
+      roots.nativeToolNames,
     );
     return { skill: toSkillView(saved) };
   },

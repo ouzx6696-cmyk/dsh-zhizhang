@@ -17,7 +17,7 @@ const set = desktopStore.set;
 
 export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonly: boolean }) {
   const root = useDesktop((s) => s.workspace?.roots.toutiao ?? "");
-  const mainView = useDesktop((s) => s.view);
+  const routeKind = useDesktop((s) => s.route.kind);
   const revision = useDesktop((s) => s.revisions.article);
   const draftRevision = useDesktop((s) => s.revisions.draft);
   const zenMode = useDesktop((s) => s.zenMode);
@@ -71,7 +71,7 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
 
   const open = (id: string) =>
     run(async () => {
-      if (id === articleId) return set({ view: "writing" });
+      if (id === articleId) return set({ route: { kind: "writing" } });
       if (!(await canLeave())) return;
       await select({ mode: "toutiao", path: joinPath(root, id) }, {}, false);
     });
@@ -83,7 +83,7 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
       data-zen={zenMode ? "on" : "off"}
     >
       <section className="zz-workspace__center">
-        {mainView === "board" ? (
+        {routeKind === "board" ? (
           <div className="zz-center-scroll">
             <Suspense fallback={null}>
               <ToutiaoLedger

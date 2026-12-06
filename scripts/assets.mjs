@@ -206,6 +206,20 @@ async function check() {
           referencedFiles.add(sharedRel);
         } else {
           problems.push(`${src.id} ${d.name}/SKILL.md 引用的参考文件不存在：references/${ref}`);
+          continue;
+        }
+        const isVerticalCorpus =
+          ref.startsWith("corpus-") &&
+          ref !== "corpus-common.md" &&
+          ref !== "corpus-benchmark.md" &&
+          !ref.startsWith("corpus-story-");
+        const hasTrigger =
+          parsed.body.includes(ref) ||
+          (isVerticalCorpus && parsed.body.includes("corpus-<垂类>.md"));
+        if (!hasTrigger) {
+          problems.push(
+            `[G-assets-trigger] ${src.id} ${d.name}/SKILL.md 正文未写明参考 ${ref} 的按需加载触发时机`,
+          );
         }
       }
     }

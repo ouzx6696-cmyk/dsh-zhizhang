@@ -1,4 +1,4 @@
-/** 左栏章节列表、头条文章列表与头条进度条（直接由 LeftRail 与 Workspace 渲染，无 Portal  hack）。 */
+/** 左栏章节列表、头条文章列表与头条进度条。 */
 import React from "react";
 import { BookOpen, Newspaper } from "lucide-react";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";

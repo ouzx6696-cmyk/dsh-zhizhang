@@ -21,7 +21,7 @@ import {
   inspectSeam,
   tracePanels,
 } from "../domain/diagnostics.js";
-import { gateDraft, verifyLockedPrefix } from "../domain/draft-rules.js";
+import { DEFAULT_TARGET_WORDS, gateDraft, verifyLockedPrefix } from "../domain/draft-rules.js";
 import { formatInspectHintsForReview, inspectChapterText } from "../domain/inspect.js";
 import { readWorkMeta } from "../storage/work.js";
 
@@ -74,7 +74,7 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         readWorkMeta(work).catch(() => undefined),
         resolveWorkPace(work),
       ]);
-      const targetWords = meta?.settings.targetWords ?? 3000;
+      const targetWords = meta?.settings.targetWords ?? DEFAULT_TARGET_WORDS;
       const lock = ctx.lock ?? createLockService(ctx.clock ?? systemClock);
       const readonlyOpts = ctx.readonly ? { readonly: true } : undefined;
 

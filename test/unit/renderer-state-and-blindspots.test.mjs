@@ -9,7 +9,7 @@ import { withTempDir } from "../support/fixtures.mjs";
 const ROOT = process.cwd();
 const desk = await importBundle("test/support/desktop-entry.ts");
 
-test("V4.0 user-skills 支持自定义 SKILL.md 读写删、派生内置技能并拦截路径穿越与重名冲突", async () => {
+test("user-skills 支持自定义 SKILL.md 读写删、派生内置技能并拦截路径穿越与重名冲突", async () => {
   await withTempDir("zz-user-skills-", async (dir) => {
     const builtinDir = path.join(ROOT, "packages", "fanqie", "skills");
     const roots = { builtinDir, userDir: dir };
@@ -59,7 +59,7 @@ test("V4.0 user-skills 支持自定义 SKILL.md 读写删、派生内置技能�
   });
 });
 
-test("V4.0 番茄原子工具：plan_stage 暂存规划并经 fanqie.plan.promote 原子晋升，draft_stage 暂存候选稿", async () => {
+test("番茄原子工具：plan_stage 暂存规划并经 fanqie.plan.promote 原子晋升，draft_stage 暂存候选稿", async () => {
   await withTempDir("zz-v4-fanqie-stage-", async (dir) => {
     const clock = createFakeClock();
     const fanqieRoot = path.join(dir, "长篇");
@@ -193,7 +193,7 @@ test("V4.0 番茄原子工具：plan_stage 暂存规划并经 fanqie.plan.promot
   });
 });
 
-test("V4.0 头条原子工具：tt_quality_gate 质检返工与 tt_draft_stage 沙箱落盘", async () => {
+test("头条原子工具：tt_quality_gate 质检返工与 tt_draft_stage 沙箱落盘", async () => {
   await withTempDir("zz-v4-toutiao-tools-", async (dir) => {
     const clock = createFakeClock();
     const toutiaoRoot = path.join(dir, "头条");

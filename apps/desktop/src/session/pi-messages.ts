@@ -23,8 +23,8 @@ import {
   toJsonObject,
   ZERO_PI_USAGE,
 } from "./pi-helpers.js";
-import { repairOrphanedToolCalls } from "./transcript.js";
-import type { AgentMessage, AgentToolCall, AssistantTurnRequest, TurnUsage } from "./types.js";
+import type { AgentMessage, AgentToolCall, AssistantTurnRequest, TurnUsage } from "@zhizhang/agent";
+import { repairOrphanedToolCalls } from "@zhizhang/agent";
 
 /** 把失败的回答映射成错误码；优先看结构化 HTTP 状态码与 PI 判定，不匹配中文文案。 */
 export function answerError(message: AssistantMessage, contextWindow: number): AppError {

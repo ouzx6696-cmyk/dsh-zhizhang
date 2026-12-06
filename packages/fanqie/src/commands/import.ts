@@ -13,6 +13,7 @@ import {
   serializeChapterMarkdown,
   type ChapterDocument,
 } from "../domain/chapter.js";
+import { DEFAULT_TARGET_WORDS } from "../domain/draft-rules.js";
 import type { WorkMeta } from "../storage/work.js";
 import {
   decodeTextBuffer,
@@ -257,7 +258,7 @@ export async function importLegacyWork(
     updatedAt: nowIso,
     settings: {
       requireEditorPass: false,
-      targetWords: 3000,
+      targetWords: DEFAULT_TARGET_WORDS,
       previousTextMode: "auto",
     },
   };

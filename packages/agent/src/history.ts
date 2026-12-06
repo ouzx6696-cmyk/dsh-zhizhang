@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { emptyAgentUsage } from "@zhizhang/core/agent";
+import { emptyAgentUsage, type ModeTarget } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { isEnoent, normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
@@ -22,7 +22,7 @@ import {
   type StoredConversationRecord,
 } from "@zhizhang/core/index-db";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
-import type { ConversationItem, SessionNewOptions, Target } from "../shared/views.js";
+import type { ConversationItem, SessionNewOptions } from "./contracts.js";
 import { parseConversation, parseKind, parseScopeRef, text } from "./history-parse.js";
 import { activeMessages } from "./tree.js";
 import type { AgentMessage, ConversationFile } from "./types.js";
@@ -40,15 +40,15 @@ export {
   setBranchCompactionState,
 } from "./tree.js";
 
-export interface ConversationStore {
-  current(target: Target): Promise<ConversationFile>;
-  open(target: Target, id: string): Promise<ConversationFile>;
-  create(target: Target, options?: SessionNewOptions): Promise<ConversationFile>;
-  select(target: Target, id: string): Promise<ConversationFile>;
-  setCurrent(target: Target, id: string): Promise<void>;
-  remove(target: Target, id: string): Promise<string | undefined>;
+export interface ConversationStore<TTarget extends ModeTarget = ModeTarget> {
+  current(target: TTarget): Promise<ConversationFile>;
+  open(target: TTarget, id: string): Promise<ConversationFile>;
+  create(target: TTarget, options?: SessionNewOptions): Promise<ConversationFile>;
+  select(target: TTarget, id: string): Promise<ConversationFile>;
+  setCurrent(target: TTarget, id: string): Promise<void>;
+  remove(target: TTarget, id: string): Promise<string | undefined>;
   save(conversation: ConversationFile): Promise<void>;
-  list(target: Target): Promise<ConversationItem[]>;
+  list(target: TTarget): Promise<ConversationItem[]>;
 }
 
 /** 仅保留活跃分支最近 2 条助手节点的 raw SDK 对象（供思维签名回放），裁剪历史节点冗余 raw。 */
@@ -79,25 +79,26 @@ function stripStaleRawBlobs(conv: ConversationFile): Record<string, AgentMessage
   return out;
 }
 
-export function createConversationStore(
+export function createConversationStore<TTarget extends ModeTarget = ModeTarget>(
   root: string,
   clock: Clock,
   stateDbPath: string = path.basename(root) === "sessions"
     ? path.join(path.dirname(root), "state.sqlite")
     : path.join(root, "state.sqlite"),
-): ConversationStore {
+  opts?: { isSupportedMode?(mode: string): boolean },
+): ConversationStore<TTarget> {
   const migratedTargets = new Set<string>();
   const migrationInFlight = new Map<string, Promise<void>>();
 
-  const targetKeyOf = (target: Target) =>
+  const targetKeyOf = (target: ModeTarget) =>
     `${target.mode}-${shortHash(normalizePathKey(target.path))}`;
-  const legacyDirOf = (target: Target) => path.join(root, targetKeyOf(target));
+  const legacyDirOf = (target: ModeTarget) => path.join(root, targetKeyOf(target));
   const assertId = (id: string) => {
     if (!/^[\w-]+$/.test(id)) throw new AppError("input.invalid", `对话 id 无效：${id}`, { id });
     return id;
   };
 
-  function fresh(target: Target, options?: SessionNewOptions): ConversationFile {
+  function fresh(target: TTarget, options?: SessionNewOptions): ConversationFile {
     const now = clock.iso();
     return {
       format: FORMAT_VERSION,
@@ -143,7 +144,7 @@ export function createConversationStore(
   }
 
   /** 若存在旧版 sessions/<targetKey>/*.json，首次访问时按 targetKey 单飞且一次性事务迁入 state.sqlite。 */
-  async function ensureMigrated(target: Target): Promise<void> {
+  const ensureMigrated = async (target: ModeTarget): Promise<void> => {
     const targetKey = targetKeyOf(target);
     if (migratedTargets.has(targetKey)) return;
     const inflight = migrationInFlight.get(targetKey);
@@ -187,7 +188,7 @@ export function createConversationStore(
         const raw = await readTextIfExists(file);
         if (raw === undefined) continue;
         try {
-          const conv = parseConversation(raw, file);
+          const conv = parseConversation(raw, file, opts);
           assertId(conv.id);
           records.push(toRecord(conv, targetKey));
         } catch {
@@ -208,20 +209,20 @@ export function createConversationStore(
 
     migrationInFlight.set(targetKey, task);
     return task;
-  }
+  };
 
-  const writePointer = async (target: Target, id: string): Promise<void> => {
+  const writePointer = async (target: TTarget, id: string): Promise<void> => {
     await ensureMigrated(target);
     setCurrentConversationId(stateDbPath, targetKeyOf(target), assertId(id));
   };
 
-  async function open(target: Target, id: string): Promise<ConversationFile> {
+  async function open(target: TTarget, id: string): Promise<ConversationFile> {
     assertId(id);
     await ensureMigrated(target);
     const key = targetKeyOf(target);
     const raw = readConversationPayload(stateDbPath, key, id);
     if (raw === undefined) throw new AppError("input.not_found", `未找到对话：${id}`, { id });
-    return parseConversation(raw, `${key}/${id}`);
+    return parseConversation(raw, `${key}/${id}`, opts);
   }
 
   const save = async (conversation: ConversationFile): Promise<void> => {
@@ -231,7 +232,7 @@ export function createConversationStore(
     delete conversation.parseWarnings;
   };
 
-  const list = async (target: Target): Promise<ConversationItem[]> => {
+  const list = async (target: TTarget): Promise<ConversationItem[]> => {
     await ensureMigrated(target);
     const key = targetKeyOf(target);
     const currentId = getCurrentConversationId(stateDbPath, key) ?? "";
@@ -259,7 +260,7 @@ export function createConversationStore(
       if (id) {
         try {
           const raw = readConversationPayload(stateDbPath, key, assertId(id));
-          if (raw !== undefined) return parseConversation(raw, `${key}/${id}`);
+          if (raw !== undefined) return parseConversation(raw, `${key}/${id}`, opts);
           return { ...fresh(target), id };
         } catch {
           // 损坏的指针或会话直接创建新会话

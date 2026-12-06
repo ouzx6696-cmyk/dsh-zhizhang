@@ -10,8 +10,8 @@ import { importTs } from "../support/ts-loader.mjs";
 const { createLockService } = await importTs("packages/core/src/lock/index.ts");
 const { buildChapterContext } = await importTs("packages/fanqie/src/context/index.ts");
 const { createLearningStore } = await importTs("packages/fanqie/src/learning/store.ts");
-const { buildUserTurnText } = await importTs("apps/desktop/src/session/prompt.ts");
-const { compactConversation } = await importTs("apps/desktop/src/session/compact.ts");
+const { buildUserTurnText } = await importTs("packages/agent/src/prompt.ts");
+const { compactConversation } = await importTs("packages/agent/src/compact.ts");
 
 let cached;
 const desktop = () => (cached ??= importBundle("test/support/desktop-entry.ts"));
@@ -241,7 +241,7 @@ test("compactConversation 在树状会话内安全跳过短历史，并保护当
   });
 });
 
-describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Out、PI Tree 与 Steer", () => {
+describe("PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Out、PI Tree 与 Steer", () => {
   it("resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, shouldEnableReasoning", async () => {
     const { resolvePiProviderId, repairOrphanedToolCalls, toChatMessages, shouldEnableReasoning } =
       await desktop();
@@ -915,7 +915,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
     assert.equal(projected[1].proposals?.length, 1);
     assert.equal(projected[1].proposals[0].kind, "fanqie.bible");
 
-    // V4.0 Wave 1 regression: subagent branches + artifacts + proposals projection & safe compact split
+    // Wave 1 regression: subagent branches + artifacts + proposals projection & safe compact split
     const subProjected = toChatMessages([
       { role: "user", id: "u1", text: "生成双版本", at: 1 },
       {
@@ -1038,7 +1038,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
     });
   });
 
-  it("V4.1 同书多会话独立运行槽隔离：并发互不阻塞、定向停止与会话治理", async () => {
+  it("同书多会话独立运行槽隔离：并发互不阻塞、定向停止与会话治理", async () => {
     const { createSessionManager, createConversationStore, defineTool, obj } = await desktop();
     await withTempDir("zz-v41-multi-", async (dir) => {
       const clock = createFakeClock(1_700_000_000_000);
@@ -1197,7 +1197,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
     });
   });
 
-  it("V4.1 结构化纪元压缩：零丢失确定性事实、折叠长工具结果、CoW ID 保留与跨会话 Handoff", async () => {
+  it("结构化纪元压缩：零丢失确定性事实、折叠长工具结果、CoW ID 保留与跨会话 Handoff", async () => {
     const deskMod = await desktop();
     const {
       compactConversation,
@@ -1368,7 +1368,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
 
       // 头条 tt_draft_stage 真实返回字段 { file, title, qa } 确定性抽取回归
       const { extractDeterministicFacts } = await importTs(
-        "apps/desktop/src/session/compaction-state.ts",
+        "packages/agent/src/compaction-state.ts",
       );
       const ttFacts = extractDeterministicFacts([
         {
@@ -1431,11 +1431,9 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
 
   it("并发冷热首次加载共用单运行槽、损坏会话记录产生告警且不裁剪、技能并集超 12 项完整保活", async () => {
     const { FORMAT_VERSION, createConversationStore, createSessionManager } = await desktop();
-    const { parseConversation } = await importTs("apps/desktop/src/session/history-parse.ts");
-    const { replaceActiveBranchWithSummary } = await importTs("apps/desktop/src/session/tree.ts");
-    const { extractDeterministicFacts } = await importTs(
-      "apps/desktop/src/session/compaction-state.ts",
-    );
+    const { parseConversation } = await importTs("packages/agent/src/history-parse.ts");
+    const { replaceActiveBranchWithSummary } = await importTs("packages/agent/src/tree.ts");
+    const { extractDeterministicFacts } = await importTs("packages/agent/src/compaction-state.ts");
 
     // 缺 id、未知 role 与悬空 activeLeafId 产生 parseWarnings 并回退最长分支，且禁用 pruneUnreachableNodes
     const corruptRaw = JSON.stringify({
@@ -1546,7 +1544,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
 
   it("重复工具打转连续 3 轮触发早期熔断，且提案决定随会话持久化恢复", async () => {
     const { createConversationStore, createSessionManager } = await desktop();
-    const { advanceLoopGuard } = await importTs("apps/desktop/src/session/tools.ts");
+    const { advanceLoopGuard } = await importTs("packages/agent/src/tools.ts");
 
     // 1. advanceLoopGuard 连续 3 次同签名熔断，参数变化即复位
     let guard = { fingerprint: "", repeats: 0 };
@@ -1732,6 +1730,665 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const last = view.messages[view.messages.length - 1];
       assert.ok((last?.text ?? "").includes("防打转保护"));
       await manager.dispose();
+    });
+  });
+
+  it("插件化 ModeAgentSpec：拒绝未知写作模式，且自定义模式可无分支驱动内核", async () => {
+    const deskMod = await desktop();
+    const {
+      ModeRegistry,
+      isMode,
+      isAppError,
+      parseConversation,
+      describeTarget,
+      detectSkillCompatibility,
+      buildStableSystemPrompt,
+      createConversationStore,
+      createSessionManager,
+      FORMAT_VERSION,
+    } = deskMod;
+
+    assert.throws(
+      () => ModeRegistry.get("podcast"),
+      (err) => isAppError(err, "input.invalid"),
+    );
+
+    const badConv = JSON.stringify({
+      format: FORMAT_VERSION,
+      id: "c_bad",
+      target: { mode: "podcast", path: "/tmp/p" },
+      nodes: {},
+    });
+    assert.throws(
+      () => parseConversation(badConv, "bad.json", { isSupportedMode: isMode }),
+      (err) => isAppError(err, "storage.format_unsupported"),
+    );
+    await assert.rejects(
+      () =>
+        describeTarget(
+          { mode: "podcast", path: "/tmp/p" },
+          { fanqie: "/tmp/f", toutiao: "/tmp/t", library: "/tmp/l" },
+        ),
+      (err) => isAppError(err, "input.invalid"),
+    );
+
+    assert.equal(
+      detectSkillCompatibility("user", "请调 custom_stage 暂存", ["custom_stage"]),
+      "native",
+    );
+    assert.equal(detectSkillCompatibility("user", "仅写作指导", ["custom_stage"]), "adapted");
+
+    await withTempDir("zz-custom-plugin-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 6, 1, 9, 0, 0));
+      const gw = await makeGateway();
+      const customSpec = {
+        mode: "audio",
+        label: "有声剧本",
+        stagingToolNames: ["audio_stage"],
+        inferConversationKind: (cmd) => (cmd === "script-draft" ? "write" : undefined),
+        systemRules: ["遵循有声剧本对白规范。"],
+        tools: () => [],
+        subagents: () => ({}),
+        buildWorkAnchor: async () => "剧本锚点",
+      };
+      const store = createConversationStore(path.join(dir, "sessions"), clock);
+      const conv = await store.create({ mode: "audio", path: dir });
+      const prompt = await buildStableSystemPrompt(
+        {
+          modeSpec: () => customSpec,
+          skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+          toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+          preferences: () => "",
+          readonly: () => false,
+          collaborationMode: () => "standard",
+        },
+        conv,
+      );
+      assert.match(prompt.system, /## 有声剧本模式规范/);
+      await store.save(conv);
+
+      const mgr = createSessionManager({
+        clock,
+        store,
+        limiter: () => gw,
+        port: () => ({
+          async turn() {
+            return {
+              text: "已按有声剧本模式完成回复。",
+              toolCalls: [],
+              usage: { input: 10, cachedInput: 0, output: 5 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => customSpec,
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const res = await mgr.send(
+        { mode: "audio", path: dir },
+        { text: "写第一场", skillCommand: "script-draft" },
+      );
+      await mgr.idle({ mode: "audio", path: dir });
+      const view = await mgr.view(
+        { mode: "audio", path: dir },
+        { conversationId: res.conversationId },
+      );
+      assert.equal(view.kind, "write");
+      await mgr.dispose();
+    });
+  });
+
+  it("stopReason=length 正常长输出保留正文且不误触发压缩，仅真实窗口溢出才压缩重试", async () => {
+    const deskMod = await desktop();
+    const { isLengthContextOverflow, createConversationStore, createSessionManager, AppError } =
+      deskMod;
+
+    // 1. 判定函数：输出触及 maxOutput 而上下文仍有余量时返回 false；输入填满窗口致无输出空间时返回 true
+    assert.equal(
+      isLengthContextOverflow({ input: 12_000, cacheRead: 2000, output: 4096 }, 128_000, 4096),
+      false,
+    );
+    assert.equal(
+      isLengthContextOverflow({ input: 127_900, cacheRead: 0, output: 40 }, 128_000, 4096),
+      true,
+    );
+
+    // 2. SessionManager：stopReason="length" 时完整保留长正文，不触发压缩
+    await withTempDir("zz-length-preserve-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 6, 2, 9, 0, 0));
+      const gw = await makeGateway();
+      let calls = 0;
+      const mgr = createSessionManager({
+        clock,
+        store: createConversationStore(path.join(dir, "sessions"), clock),
+        limiter: () => gw,
+        port: () => ({
+          async turn(req) {
+            calls += 1;
+            if (req.messages.some((m) => m.role === "user" && m.text.includes("压缩"))) {
+              throw new Error("should not trigger compaction");
+            }
+            return {
+              text: "长章节正文第一段，内容完整未丢失。",
+              stopReason: "length",
+              toolCalls: [],
+              usage: { input: 10_000, cachedInput: 0, output: 4096 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const res = await mgr.send(TARGET, { text: "写一章长正文" });
+      await mgr.idle(TARGET);
+      assert.equal(calls, 1);
+      const view = await mgr.view(TARGET, { conversationId: res.conversationId });
+      const last = view.messages[view.messages.length - 1];
+      assert.ok((last?.text ?? "").includes("长章节正文第一段，内容完整未丢失。"));
+      assert.equal(view.compactionEpoch, undefined);
+
+      // 2b. stopReason="length" 且正文为空（思考预算耗尽）也应生成显式截断提示
+      let roundEmpty = 0;
+      const mgrEmpty = createSessionManager({
+        clock,
+        store: createConversationStore(path.join(dir, "sessions-empty"), clock),
+        limiter: () => gw,
+        port: () => ({
+          async turn() {
+            roundEmpty += 1;
+            return {
+              text: "",
+              thinking: "仅思考过程",
+              stopReason: "length",
+              toolCalls: [],
+              usage: { input: 5_000, cachedInput: 0, output: 4096 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const resEmpty = await mgrEmpty.send(TARGET, { text: "空正文截断" });
+      await mgrEmpty.idle(TARGET);
+      assert.equal(roundEmpty, 1);
+      const emptyView = await mgrEmpty.view(TARGET, { conversationId: resEmpty.conversationId });
+      const emptyLast = emptyView.messages[emptyView.messages.length - 1];
+      assert.ok((emptyLast?.text ?? "").includes("正文未能输出"));
+      await mgrEmpty.dispose();
+      await mgr.dispose();
+    });
+
+    // 3. 真实 model.context_overflow 仍触发自动压缩并重试成功
+    await withTempDir("zz-overflow-compact-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 6, 2, 10, 0, 0));
+      const gw = await makeGateway();
+      const store = createConversationStore(path.join(dir, "sessions"), clock);
+      const conv = await store.create(TARGET);
+      conv.frozenAnchor = "锚点";
+      for (let i = 0; i < 6; i++) {
+        deskMod.appendMessage(conv, {
+          id: `hist-u-${i}`,
+          role: "user",
+          text: `历史段落 ${i} ${"字".repeat(120)}`,
+          at: i + 1,
+        });
+        deskMod.appendMessage(conv, {
+          id: `hist-a-${i}`,
+          role: "assistant",
+          text: `历史回复 ${i} ${"字".repeat(120)}`,
+          toolCalls: [],
+          at: i + 1,
+        });
+      }
+      await store.save(conv);
+
+      let mainTurnCalls = 0;
+      let compactCalls = 0;
+      const mgr = createSessionManager({
+        clock,
+        store,
+        limiter: () => gw,
+        port: () => ({
+          async turn(req) {
+            if (req.tools.length === 0) {
+              compactCalls += 1;
+              return {
+                text: "压缩纪要：前情已归档。",
+                stopReason: "stop",
+                toolCalls: [],
+                usage: { input: 200, cachedInput: 0, output: 20 },
+                cost: 0,
+              };
+            }
+            mainTurnCalls += 1;
+            if (mainTurnCalls === 1) {
+              throw new AppError("model.context_overflow", "输入超出上下文窗口");
+            }
+            return {
+              text: "压缩重试后成功完成回复。",
+              stopReason: "stop",
+              toolCalls: [],
+              usage: { input: 100, cachedInput: 0, output: 15 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+      const res = await mgr.send(TARGET, { conversationId: conv.id, text: "继续写作" });
+      await mgr.idle(TARGET);
+      assert.equal(compactCalls, 1);
+      assert.equal(mainTurnCalls, 2);
+      const view = await mgr.view(TARGET, { conversationId: res.conversationId });
+      const last = view.messages[view.messages.length - 1];
+      assert.ok((last?.text ?? "").includes("压缩重试后成功完成回复。"));
+      await mgr.dispose();
+    });
+  });
+
+  it("3a: /skill 斜杠命令宿主侧在 Tier 2 注入 <injected_skill>，Tier 0/1 字节恒定且 UI/压缩剥离标签", async () => {
+    const deskMod = await desktop();
+    const { createConversationStore, createSessionManager, stripInjectedSkillTags } = deskMod;
+
+    await withTempDir("zz-host-inject-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 6, 3, 9, 0, 0));
+      const gw = await makeGateway();
+      const recordedRequests = [];
+      const emittedEvents = [];
+      const store = createConversationStore(path.join(dir, "sessions"), clock);
+      const mgr = createSessionManager({
+        clock,
+        store,
+        limiter: () => gw,
+        port: () => ({
+          async turn(req) {
+            recordedRequests.push({
+              system: req.system,
+              messages: req.messages.map((m) => ({ role: m.role, text: m.text })),
+            });
+            return {
+              text: "已按技能规范完成。",
+              stopReason: "stop",
+              toolCalls: [],
+              usage: { input: 100, cachedInput: 0, output: 12 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => makeSimpleModeSpec([]),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills") }),
+        toolCtx: () => ({ workspaceRoot: dir, readonly: false }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: (ev) => emittedEvents.push(ev),
+      });
+
+      // 首轮普通消息冻结 Tier 0+1
+      const c1 = await mgr.send(TARGET, { text: "先打个招呼" });
+      await mgr.idle(TARGET);
+      // 第二轮显式触发 /write（对应 write-chapter 槽位）
+      await mgr.send(TARGET, {
+        conversationId: c1.conversationId,
+        text: "写第3章",
+        skillCommand: "write",
+      });
+      await mgr.idle(TARGET);
+
+      assert.equal(recordedRequests.length, 2);
+      assert.equal(
+        recordedRequests[0].system,
+        recordedRequests[1].system,
+        "Tier 0/1 System Prompt 必须逐字节恒定",
+      );
+      const secondUserText =
+        recordedRequests[1].messages[recordedRequests[1].messages.length - 1].text;
+      assert.match(secondUserText, /<injected_skill id="write-chapter" command="write"/);
+      assert.match(secondUserText, /<\/injected_skill>/);
+      assert.equal(stripInjectedSkillTags(secondUserText), "写第3章");
+
+      assert.ok(
+        emittedEvents.some(
+          (e) =>
+            e.kind === "session" &&
+            e.event.type === "skill_loaded" &&
+            e.event.skillId === "write-chapter",
+        ),
+      );
+      const view = await mgr.view(TARGET, { conversationId: c1.conversationId });
+      assert.ok(view.loadedSkills?.includes("write-chapter"));
+      const userMsg = view.messages.filter((m) => m.role === "user")[1];
+      assert.equal(userMsg?.text, "写第3章", "UI 投影应剥离 <injected_skill> 正文块");
+      await mgr.dispose();
+    });
+  });
+
+  it("3b: 子代理省略 skillIds 时按 defaultSubagent 自动挂载技能（D-010），显式传入 skillIds 则仅加载指定技能", async () => {
+    const deskMod = await desktop();
+    const { createConversationStore, createSessionManager, saveUserSkill } = deskMod;
+    const { createUniversalTools } = deskMod;
+
+    // 1. skillIds 省略：自动挂载 drafter 默认技能（且 user fork 优先覆盖 builtin 槽位）；显式传 skillIds：仅挂指定技能
+    await withTempDir("zz-subagent-auto-skill-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 6, 4, 9, 0, 0));
+      const gw = await makeGateway();
+      const userDir = path.join(dir, "user-skills");
+      await saveUserSkill(
+        userDir,
+        "fanqie",
+        "my-drafter-fork",
+        [
+          "---",
+          "id: my-drafter-fork",
+          "name: 用户起稿覆盖",
+          "command: write",
+          "description: 用户覆盖起稿技能",
+          "mode: fanqie",
+          "defaultSubagent: drafter",
+          "---",
+          "",
+          "# 用户定制起稿规范",
+          "MARKER_USER_DRAFTER_OVERRIDE",
+        ].join("\n"),
+      );
+
+      const capturedSystems = [];
+      let leadRound = 0;
+      const mgr = createSessionManager({
+        clock,
+        store: createConversationStore(path.join(dir, "sessions"), clock),
+        limiter: () => gw,
+        port: () => ({
+          async turn(req) {
+            if (req.system.includes("番茄起稿专家")) {
+              capturedSystems.push(req.system);
+              return {
+                text: "子代理完成。",
+                stopReason: "stop",
+                toolCalls: [],
+                usage: { input: 20, cachedInput: 0, output: 8 },
+                cost: 0,
+              };
+            }
+            leadRound += 1;
+            if (leadRound === 1) {
+              return {
+                text: "",
+                toolCalls: [
+                  {
+                    id: "sub-auto",
+                    name: "subagent_run",
+                    args: { kind: "drafter", task: "写第1章" },
+                  },
+                ],
+                usage: { input: 20, cachedInput: 0, output: 8 },
+                cost: 0,
+              };
+            }
+            if (leadRound === 2) {
+              return {
+                text: "",
+                toolCalls: [
+                  {
+                    id: "sub-explicit",
+                    name: "subagent_run",
+                    args: { kind: "drafter", task: "只看纲要", skillIds: ["plan-outline"] },
+                  },
+                ],
+                usage: { input: 20, cachedInput: 0, output: 8 },
+                cost: 0,
+              };
+            }
+            if (leadRound === 3) {
+              return {
+                text: "",
+                toolCalls: [
+                  {
+                    id: "sub-opt-out",
+                    name: "subagent_run",
+                    args: { kind: "drafter", task: "纯空白不挂技能", skillIds: [] },
+                  },
+                ],
+                usage: { input: 20, cachedInput: 0, output: 8 },
+                cost: 0,
+              };
+            }
+            return {
+              text: "两次委派完成。",
+              toolCalls: [],
+              usage: { input: 20, cachedInput: 0, output: 8 },
+              cost: 0,
+            };
+          },
+        }),
+        bindingForTier: () => ({
+          connection: "c1",
+          model: "m1",
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        }),
+        modeSpec: () => ({
+          ...makeSimpleModeSpec([]),
+          tools: () => createUniversalTools({ mode: "fanqie" }),
+        }),
+        skillRoots: () => ({ builtinDir: path.join(ROOT, "packages/fanqie/skills"), userDir }),
+        toolCtx: () => ({
+          workspaceRoot: dir,
+          readonly: false,
+          host: {
+            navigate: () => {},
+            stageArtifact: () => {},
+            suggestPatch: () => {},
+            spawnSubagent: async () => {
+              throw new Error("unused");
+            },
+            notifyWorkspaceChanged: () => {},
+          },
+        }),
+        context: () => ({ enabled: false, triggerPercent: 85, budget: 0, keepRecentTokens: 80 }),
+        preferences: () => "",
+        readonly: () => false,
+        collaborationMode: () => "standard",
+        emit: () => {},
+      });
+
+      await mgr.send(TARGET, { text: "测试子代理自动挂技能" });
+      await mgr.idle(TARGET);
+      assert.equal(capturedSystems.length, 3);
+      assert.ok(
+        capturedSystems[0].includes("MARKER_USER_DRAFTER_OVERRIDE"),
+        "省略 skillIds 时应自动挂载 defaultSubagent=drafter 的用户覆盖技能",
+      );
+      assert.equal(
+        capturedSystems[1].includes("MARKER_USER_DRAFTER_OVERRIDE"),
+        false,
+        "显式传入 skillIds 时不应再自动叠加未请求的 defaultSubagent 技能",
+      );
+      assert.ok(capturedSystems[1].includes("(plan-outline)"));
+      assert.equal(
+        capturedSystems[2].includes("已加载技能"),
+        false,
+        "显式传入 skillIds: [] 时不应自动挂载任何默认技能",
+      );
+      await mgr.dispose();
+    });
+  });
+
+  it("3c: 压缩后按最近使用优先补回最多 3 项且 ≤12000 字符的技能，并跳过保留尾部已存在的技能", async () => {
+    const deskMod = await desktop();
+    const {
+      createConversationStore,
+      appendMessage,
+      compactConversation,
+      activeMessages,
+      toChatMessages,
+      saveUserSkill,
+    } = deskMod;
+
+    await withTempDir("zz-compact-reinject-", async (dir) => {
+      const clock = createFakeClock(Date.UTC(2026, 6, 5, 9, 0, 0));
+      const userDir = path.join(dir, "user-skills");
+      const builtinDir = path.join(ROOT, "packages/fanqie/skills");
+      const hugeBody = "正文规则段。".repeat(900);
+      for (const id of ["sk-1", "sk-2", "sk-3", "sk-4", "sk-kept"]) {
+        await saveUserSkill(
+          userDir,
+          "fanqie",
+          id,
+          `---\nid: ${id}\nname: 技能-${id}\ncommand: ${id}\nmode: fanqie\n---\n\n${hugeBody}`,
+        );
+      }
+      const roots = { builtinDir, userDir };
+      const store = createConversationStore(path.join(dir, "sessions"), clock);
+      const conv = await store.create(TARGET);
+      conv.frozenAnchor = "锚点";
+      conv.loadedSkills = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-kept"];
+
+      appendMessage(conv, {
+        id: "u1",
+        role: "user",
+        text:
+          '<injected_skill id="sk-1" command="sk-1" name="技能-1">body</injected_skill>\n\n第1轮：' +
+          "字".repeat(4500),
+        at: 1,
+      });
+      appendMessage(conv, {
+        id: "a1",
+        role: "assistant",
+        text: "第1轮回复" + "字".repeat(4500),
+        toolCalls: [],
+        at: 2,
+      });
+      appendMessage(conv, {
+        id: "u2",
+        role: "user",
+        text: '<injected_skill id="sk-kept" command="sk-kept" name="保留技能">kept</injected_skill>\n\n最新一轮问题',
+        at: 3,
+      });
+      appendMessage(conv, { id: "a2", role: "assistant", text: "最新回答", toolCalls: [], at: 4 });
+      await store.save(conv);
+
+      const gw = await makeGateway(clock);
+      await compactConversation(
+        {
+          clock,
+          store,
+          limiter: () => gw,
+          port: () => ({
+            async turn() {
+              return {
+                text: JSON.stringify({
+                  activeTask: "推进写作",
+                  scopeSummary: "第1章",
+                  lockedDecisions: [],
+                  continuityFacts: [],
+                  openNextSteps: ["续写"],
+                }),
+                stopReason: "stop",
+                toolCalls: [],
+                usage: { input: 50, cachedInput: 0, output: 20 },
+                cost: 0,
+              };
+            },
+          }),
+          binding: () => ({
+            connection: "c1",
+            model: "m1",
+            contextWindow: 128_000,
+            maxTokens: 2048,
+          }),
+          context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 120 }),
+          modeSpec: () => makeSimpleModeSpec([]),
+          skillRoots: () => roots,
+          nextId: (p) => `${p}-${clock.now()}`,
+          emit: () => {},
+        },
+        conv,
+        "scope",
+        "sys",
+        { force: true },
+      );
+
+      const active = activeMessages(conv);
+      const summary = active.find((m) => m.role === "summary");
+      assert.ok(summary);
+      const blockMatch = /<reinjected_skills>[\s\S]*?<\/reinjected_skills>/.exec(summary.text);
+      assert.ok(blockMatch, "压缩摘要消息中应附加 <reinjected_skills> 保活区块");
+      assert.ok(blockMatch[0].length <= 12_000, "再注入块总字符数不得超过 12000");
+      assert.equal(
+        blockMatch[0].includes("(sk-kept)"),
+        false,
+        "keptSuffix 中已有的技能不应重复注入",
+      );
+      assert.equal(blockMatch[0].includes("(sk-1)"), false, "最旧的技能应在超出 3 项上限时被淘汰");
+      assert.ok(blockMatch[0].includes("(sk-4)"), "最近的技能应优先保留");
+
+      // UI 投影剥离 <reinjected_skills> 与 <injected_skill>
+      const uiMsgs = toChatMessages(active);
+      assert.equal(
+        uiMsgs.some(
+          (m) => m.text.includes("<reinjected_skills>") || m.text.includes("<injected_skill"),
+        ),
+        false,
+      );
     });
   });
 });

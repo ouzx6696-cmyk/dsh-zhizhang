@@ -5,8 +5,9 @@
  *  3. canvas_focus       — 引导界面画布跳转（hostOnly，MCP 自动过滤）
  *  4. session_checkpoint — Manus 复述检查点（长任务中刷新目标与进度，防止目标漂移）
  */
+import type { ModeAgentSpec } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
-import { arr, bool, desc, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { arr, bool, desc, int, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
 import {
   loadSkill,
   readSkillReference,
@@ -14,7 +15,6 @@ import {
   type LoadedSkill,
 } from "@zhizhang/core/skills";
 import { defineTool, type SubagentKind, type ToolDefinition } from "@zhizhang/core/tool";
-import type { Mode } from "../shared/views.js";
 import { totalUsageTokens } from "./round.js";
 
 const SUBAGENT_KINDS: readonly [SubagentKind, ...SubagentKind[]] = [
@@ -30,39 +30,36 @@ export interface UniversalToolHooks {
 }
 
 /** 对 adapted 兼容态外部/用户 Skill 自动前置当前模式的工具映射桥。 */
-export function renderAdaptedSkillBody(mode: Mode, loaded: LoadedSkill): string {
+export function renderAdaptedSkillBody(
+  compatToolMap: readonly string[] | undefined,
+  loaded: LoadedSkill,
+): string {
   if (loaded.compat !== "adapted") return loaded.body;
-  const toolMap =
-    mode === "toutiao"
-      ? [
-          "- 读稿/查来源/查台账 → `tt_read`、`tt_search_ledger`",
-          "- 写立项/起稿/修订 → 暂存沙箱 `tt_plan_stage`、`tt_draft_stage`",
-          "- 质检与事实核验 → `tt_quality_gate`",
-          "- 正式改稿建议/入台账/交稿 → `tt_patch_propose`、`tt_propose_mutation`",
-        ]
-      : [
-          "- 读作品/章节/设定/上下文 → `work_read`、`chapter_read`、`bible_query`、`work_search`、`context_build`",
-          "- 写规划/章节起稿 → 暂存沙箱 `plan_stage`、`draft_stage`（勿直接覆盖正式稿）",
-          "- 机械质检/跨章接缝核查 → `quality_gate`",
-          "- 局部改写/正式设定/大纲/定稿 → `patch_propose`、`propose_mutation`（交作者确认）",
-        ];
-  return `${renderCompatBridge(loaded.name, toolMap, loaded.allowedTools)}\n\n---\n\n${loaded.body}`;
+  return `${renderCompatBridge(loaded.name, compatToolMap, loaded.allowedTools)}\n\n---\n\n${loaded.body}`;
 }
 
-export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): ToolDefinition[] {
+export type UniversalToolModeSpec = Pick<
+  ModeAgentSpec,
+  "mode" | "compatToolMap" | "canvasFocusParams"
+>;
+
+export function createUniversalTools(
+  spec: UniversalToolModeSpec,
+  hooks?: UniversalToolHooks,
+): ToolDefinition[] {
   const skillLoadTool = defineTool({
     name: "skill_load",
     description:
-      "渐进式加载指定 Skill 的操作手册（Level 2 SKILL.md，可选叠加大盘风格包）或细分参考文档（Level 3 references/*.md）。",
+      "渐进式加载指定 Skill 的操作手册（Level 2 SKILL.md，可选叠加风格包）或细分参考文档（Level 3 references/*.md）。",
     roles: ["lead", "researcher", "reviewer", "drafter", "extractor", "planner"],
     readonly: true,
     maxResultChars: 28_000,
     params: obj({
-      skillId: desc(str({ min: 1, max: 80 }), "Skill id（如 write-chapter、tt-write）"),
+      skillId: desc(str({ min: 1, max: 80 }), "Skill id 或能力槽位命令名"),
       reference: opt(
         desc(
           str({ min: 1, max: 120 }),
-          "可选：Level 3 参考文件名（不带 references/ 前缀，如 genres-35.md、prose.md 或 s4-common.md）",
+          "可选：Level 3 参考文件名（不带 references/ 前缀，以系统清单中列出的 references 为准）",
         ),
       ),
       sections: opt(
@@ -80,9 +77,15 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
         throw new AppError("input.invalid", "当前上下文未配置技能目录");
       }
       if (input.reference) {
-        const ref = await readSkillReference(mode, input.skillId, input.reference, ctx.skillRoots, {
-          ...(input.sections ? { sections: input.sections } : {}),
-        });
+        const ref = await readSkillReference(
+          spec.mode,
+          input.skillId,
+          input.reference,
+          ctx.skillRoots,
+          {
+            ...(input.sections ? { sections: input.sections } : {}),
+          },
+        );
         return {
           skillId: ref.skillId,
           reference: ref.reference,
@@ -91,7 +94,7 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
         };
       }
       const stylePack = input.includeStylePack === false ? undefined : ctx.stylePack;
-      const loaded = await loadSkill(mode, input.skillId, ctx.skillRoots, {
+      const loaded = await loadSkill(spec.mode, input.skillId, ctx.skillRoots, {
         ...(stylePack ? { stylePack } : {}),
         ...(input.sections ? { sections: input.sections } : {}),
       });
@@ -104,7 +107,7 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
         references: loaded.references,
         ...(loaded.appliedStyle ? { appliedStyle: loaded.appliedStyle } : {}),
         ...(loaded.omitted.length ? { omitted: loaded.omitted } : {}),
-        content: renderAdaptedSkillBody(mode, loaded),
+        content: renderAdaptedSkillBody(spec.compatToolMap, loaded),
       };
     },
   });
@@ -175,33 +178,34 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
     },
   });
 
+  const focusFields = spec.canvasFocusParams ?? [];
+  const focusShape: Record<string, Parser<string | undefined>> = {};
+  const sourceChoices: [string, ...string[]] = ["split"];
+  for (const field of focusFields) {
+    focusShape[field.key] = opt(desc(str({ max: 120 }), field.description));
+    if (!sourceChoices.includes(field.key)) sourceChoices.push(field.key);
+  }
+  focusShape.source = opt(desc(lit(...sourceChoices), "画布视图模式（split 为左右对照）"));
+
   const canvasFocusTool = defineTool({
     name: "canvas_focus",
-    description: "引导界面中栏画布跳转到指定章节、候选稿对照或头条文章视图。",
+    description: "引导界面中栏画布跳转到指定目标或对照视图。",
     roles: ["lead"],
     readonly: false,
     hostOnly: true,
-    params: obj({
-      chapter: opt(desc(str({ max: 120 }), "番茄章节 id（如 ch-003）")),
-      candidate: opt(desc(str({ max: 120 }), "候选稿 id")),
-      article: opt(desc(str({ max: 120 }), "头条文章 id")),
-      source: opt(
-        desc(lit("chapter", "candidate", "article", "split"), "画布视图模式（split 为左右对照）"),
-      ),
-    }),
+    params: obj(focusShape),
     async run(input, ctx) {
       if (!ctx.host) {
         throw new AppError("gate.denied", "当前宿主不支持画布跳转");
       }
       const focus: Record<string, string> = {};
-      if (input.chapter) focus.chapter = input.chapter;
-      if (input.candidate) focus.candidate = input.candidate;
-      if (input.article) focus.article = input.article;
-      if (input.source) focus.source = input.source;
+      for (const [key, value] of Object.entries(input)) {
+        if (typeof value === "string" && value) focus[key] = value;
+      }
       if (Object.keys(focus).length === 0) {
         throw new AppError(
           "input.invalid",
-          "canvas_focus 至少需要指定 chapter、candidate、article 或 source 之一",
+          `canvas_focus 至少需要指定 ${Object.keys(focusShape).join("、")} 之一`,
         );
       }
       ctx.host.navigate(focus);

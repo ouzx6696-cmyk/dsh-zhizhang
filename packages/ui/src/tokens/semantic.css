@@ -2,7 +2,6 @@
  * 语义令牌：「织章 · 浮岛工坊 5.0」日间宣纸书案 / 夜间松烟暗房 + 字阶、间距、圆角、阴影、动效。
  * 一种颜色一种意思：accent 墨（主操作、选中）；decide 朱砂/古金（品牌印章、作者裁决与点睛）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
  */
-:root,
 [data-theme="night"] {
   color-scheme: dark;
   --zz-bg: var(--zz-raw-night-bg);
@@ -63,6 +62,7 @@
   --zz-decide-inset: var(--zz-raw-decide-inset-night);
 }
 
+:root,
 [data-theme="day"] {
   color-scheme: light;
   --zz-bg: var(--zz-raw-day-bg);

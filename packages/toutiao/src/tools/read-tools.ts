@@ -16,7 +16,7 @@ import {
   verifyClaimsAgainstSources,
 } from "../domain/article-rules.js";
 import { createRulesBridge } from "../rules/bridge.js";
-import { GENRE_MODE } from "../rules/constants.js";
+import { GENRE_MODE, PASS_SCORE } from "../rules/constants.js";
 import { ArticleMetaSchema, listDraftFiles, SourceRecordSchema } from "../storage/articles.js";
 
 const ALL_ROLES: readonly Role[] = [
@@ -220,8 +220,7 @@ export function toutiaoReadTools(articleDir: string): ToolDefinition[] {
 
   const ttQualityGateTool = defineTool({
     name: "tt_quality_gate",
-    description:
-      "零模型成本运行头条纯 TS 规则引擎：校验立项卡或纯内存执行文章 QA（≥84 分且零硬闸）、逐字来源证据核验与反刷分监测。",
+    description: `零模型成本运行头条纯 TS 规则引擎：校验立项卡或纯内存执行文章 QA（≥${PASS_SCORE} 分且零硬闸）、逐字来源证据核验与反刷分监测。`,
     params: TtQualityGateArgs,
     roles: ALL_ROLES,
     readonly: true,

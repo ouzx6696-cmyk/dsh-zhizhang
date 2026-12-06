@@ -1,6 +1,6 @@
 # 织章（Zhizhang）
 
-> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · **浮岛工坊 5.0** 界面体系 · 磁盘格式：`zhizhang/5.0`（自动无损兼容 `zhizhang/4.0`）
+> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · **v5.2.0** · **浮岛工坊 5.0** 界面体系 · 磁盘格式：`zhizhang/5.0`（自动无损兼容 `zhizhang/4.0`）
 
 织章以 **Lead Agent + 标准渐进式 `SKILL.md` + 5 类专家子代理 + 正交原子工具集** 为统一创作内核，围绕 **4 层字节稳定 KV-Cache 前缀引擎**、**同书多会话并发运行槽** 与 **以「幕」为单元的长篇呼吸节奏** 构建低摩擦本地协作工作台；同时严守 **「AI 起草与暂存，作者裁决落盘」** 原则——所有沙箱候选稿采纳、逐段合并、规划晋升、定稿、合章与 13 类结构化提案卡写入均由作者显式确认。
 
@@ -10,10 +10,11 @@
 
 | 模块 | 工作区包 | 职责定位 |
 | --- | --- | --- |
-| **统一 Agent 与技能内核** | `@zhizhang/core` | 零外部依赖机制层：标准 `SKILL.md` 三级渐进披露与兼容桥、5 类专家子代理契约、`CacheTelemetry` 缓存遥测、SQLite/FTS5 侧车与温连接池、路径沙箱与安全文本解码 |
-| **番茄长篇写作工作室** | `@zhizhang/fanqie` | 9 套内置长篇 Skill + 3 套垂直风格包 + 6 份冷启动样稿 + 70 张只读技法库；10 个正交原子工具、自然呼吸窗口、四层知情边界、60 行热态新陈代谢、事务安全合章与只读 MCP |
-| **今日头条图文引擎** | `@zhizhang/toutiao` | 4 套内置图文 Skill + 7 个正交原子工具；纯 TypeScript 内存规则质检、原文逐字证据核验、反刷分监测、验收修订锁、`交稿单.md` 与 `ledger.csv` 发稿台账 |
-| **浮岛工坊 5.0 工作台** | `@zhizhang/ui`<br>`@zhizhang/workbench`<br>`apps/desktop` | 日间宣纸书案（朱砂印泥）/ 夜间松烟暗房（古金砂）双主题浮岛工作台：几何品牌印章、全局图标轨 + 纯净书架（直显 `plan/premise.md` 简介）、圆角稿纸浮岛与指令行式 Agent 指挥舱；桌面端与同源 Web 预览共享 **51 条**单源命令契约 |
+| **基础机制与协议层** | `@zhizhang/core` | 零外部依赖机制层：`ModeAgentSpec` 与技能四层发现/能力槽解析（`user > workspace > external > builtin`）、5 类专家子代理契约、`CacheTelemetry` 缓存遥测、SQLite/FTS5 侧车与温连接池、路径沙箱与安全文本解码 |
+| **独立 Agent 运行时** | `@zhizhang/agent` | 零第三方依赖统一会话内核：`SessionManager`、统一 `runAgentLoop`（主对话与子代理共用）、4 层字节稳定 KV-Cache 前缀引擎、结构化纪元压缩 + `<reinjected_skills>`、`stopReason: "length"` 输出截断与上下文溢出严格分流 |
+| **番茄长篇写作工作室** | `@zhizhang/fanqie` | 9 套内置长篇 Skill + 3 套垂直风格包 + 6 份冷启动样稿 + 70 张只读技法库；注入 `fanqieModule`（`ModeAgentSpec`）、10 个正交原子工具、自然呼吸窗口、四层知情边界、60 行热态新陈代谢、事务安全合章与只读 MCP |
+| **今日头条图文引擎** | `@zhizhang/toutiao` | 4 套内置图文 Skill + 7 个正交原子工具；注入 `toutiaoModule`（`ModeAgentSpec`）、纯 TypeScript 内存规则质检、原文逐字证据核验、反刷分监测、验收修订锁、`交稿单.md` 与 `ledger.csv` 发稿台账 |
+| **浮岛工坊 5.0 工作台** | `@zhizhang/ui`<br>`@zhizhang/workbench`<br>`apps/desktop` | 日间宣纸书案（朱砂印泥）/ 夜间松烟暗房（古金砂）双主题浮岛工作台：统一 Studio 五视图 + 全局「技能与技法库 / 项目工作台」浮层、PI 适配器（`pi-{adapter,messages,helpers}.ts`）、统一独立线程 `out/worker/docx-worker.js` `.docx` 导出；桌面端与同源 Web 预览共享 **51 条**单源命令契约 |
 
 > 各模式内置技能、工具清单与创作协议见 [写作方法论与创作内核](docs/WRITING.md)；界面布局、快捷键与操作流见 [使用指南](docs/USER-GUIDE.md)。
 
@@ -24,7 +25,7 @@
 ### 环境要求
 
 - **Node.js**：`≥ 22.13.0`（支持原生 `node:sqlite`，CI 使用 Node `24`）
-- **轻依赖纯 TypeScript 内核**：`@zhizhang/core`、`@zhizhang/fanqie`、`@zhizhang/toutiao` 零外部运行时依赖；桌面端 `.docx` 导出使用 `docx`，界面与客户端依赖 React / Electron
+- **轻依赖纯 TypeScript 内核**：`@zhizhang/core`、`@zhizhang/agent`、`@zhizhang/fanqie`、`@zhizhang/toutiao` 零外部运行时依赖；桌面端 `.docx` 导出使用 `docx`，界面与客户端依赖 React / Electron
 
 ### 常用命令
 

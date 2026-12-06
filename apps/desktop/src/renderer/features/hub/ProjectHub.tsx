@@ -15,7 +15,6 @@ type ModeFilter = "all" | "work" | "article";
 function openTarget(item: TargetItem) {
   run(async () => {
     await select(item.target);
-    desktopStore.set({ view: "writing" });
   });
 }
 
@@ -135,7 +134,7 @@ export function ProjectHub() {
             <Button
               variant="ghost"
               data-testid="hub-open-warehouse"
-              onClick={() => desktopStore.set({ view: "warehouse" })}
+              onClick={() => desktopStore.set({ route: { kind: "library" } })}
             >
               <Library size={15} aria-hidden="true" />
               {C.hub.openWarehouse}

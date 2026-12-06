@@ -5,15 +5,16 @@ import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, Button, Skeleton, Spinner } from "@zhizhang/ui/primitives";
 import { boot, hasUnsavedChanges } from "../state/controller";
 import { subscribeDesktopEvents } from "../state/events";
+import { watchViewport } from "../state/layout";
 import { desktopStore, useDesktop } from "../state/store";
 import { checkWebAuthStatus } from "../state/web-bridge";
 import { errorText, notifyError } from "../format";
 import { WebPasscodeGate } from "../features/auth/WebPasscodeGate";
 import { ConfirmDialog } from "../features/confirm/ConfirmDialog";
 import { ProjectHub } from "../features/hub/ProjectHub";
-import { CommandPalette } from "../features/topbar/CommandPalette";
-import { LeftRail } from "../features/topbar/LeftRail";
-import { ZenNoticeToast } from "../features/topbar/LeftRailParts";
+import { CommandPalette } from "../features/shell/CommandPalette";
+import { LeftRail } from "../features/shell/LeftRail";
+import { ZenNoticeToast } from "../features/shell/LeftRailParts";
 import { RootErrorBoundary, reportUnhandledRejection, reportWindowError } from "./crash";
 import { useAppearance } from "./useAppearance";
 import { useShortcuts } from "./useShortcuts";
@@ -51,8 +52,9 @@ function App() {
   const bootState = useDesktop((state) => state.boot);
   const bootError = useDesktop((state) => state.bootError);
   const selected = useDesktop((state) => state.selected);
-  const view = useDesktop((state) => state.view);
+  const route = useDesktop((state) => state.route);
   const zenMode = useDesktop((state) => state.zenMode);
+  const shelfOpen = useDesktop((state) => state.shelfOpen);
   const appearance = useDesktop((state) => state.settings?.appearance);
   const settingsOpen = useDesktop((state) => state.settingsOpen);
   const onboarding = useDesktop((state) => state.onboarding);
@@ -64,13 +66,14 @@ function App() {
   const [authError, setAuthError] = useState("");
   useAppearance(appearance);
   useShortcuts();
-  const showWarehouse = view === "warehouse";
-  const showHub = view === "hub" || !selected;
+  useEffect(() => watchViewport(), []);
+  const showLibrary = route.kind === "library";
+  const showHub = route.kind === "hub" || !selected;
   useEffect(() => {
-    if (!showHub && !showWarehouse && appearance?.font !== "sans") {
+    if (!showHub && !showLibrary && appearance?.font !== "sans") {
       void import("../styles/paper-fonts");
     }
-  }, [showHub, showWarehouse, appearance?.font]);
+  }, [showHub, showLibrary, appearance?.font]);
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!hasUnsavedChanges()) return;
@@ -141,6 +144,7 @@ function App() {
       data-testid="app"
       data-mode={selected?.target.mode ?? "none"}
       data-zen={zenMode ? "on" : "off"}
+      data-shelf={shelfOpen ? "open" : "collapsed"}
     >
       {!zenMode ? <LeftRail /> : null}
       <div className="zz-desktop__stage">
@@ -160,7 +164,7 @@ function App() {
               {C.shell.retry}
             </Button>
           </div>
-        ) : showWarehouse ? (
+        ) : showLibrary ? (
           <Suspense fallback={<StudioFallback />}>
             <TechniqueWarehouse />
           </Suspense>
@@ -190,6 +194,27 @@ function App() {
     </div>
   );
 }
+
+function readSavedTheme(): string | null {
+  try {
+    return window.localStorage?.getItem("zz.theme.v1") ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function initThemeBeforeMount() {
+  if (typeof window === "undefined") return;
+  const queryTheme = new URLSearchParams(window.location.search).get("theme");
+  const raw = queryTheme || readSavedTheme();
+  if (raw === "dark" || raw === "night") {
+    document.documentElement.dataset.theme = "night";
+  } else if (raw === "light" || raw === "day") {
+    document.documentElement.dataset.theme = "day";
+  }
+}
+
+initThemeBeforeMount();
 
 const root = document.getElementById("root");
 if (root) {

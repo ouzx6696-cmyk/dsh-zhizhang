@@ -10,6 +10,7 @@ export {
   emptyAgentUsage,
   type AgentUsage,
   type CacheTelemetry,
+  type CanvasFocusField,
   type ModeAgentSpec,
   type ModeTarget,
   type StagedArtifactNotice,

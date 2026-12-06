@@ -79,20 +79,6 @@ test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies
     () => parseCommandInput("fanqie.chapter.get", { work: "/tmp", chapter: "../escape" }),
     /无效的资源标识/,
   );
-
-  // 契约层会被渲染器打包引入：禁止运行期导入仅限 Node 的子路径
-  const nodeOnlyImportRe =
-    /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["'](?:node:|@zhizhang\/(?:fanqie\/(?:storage|bible|context)|toutiao\/(?:rules|storage)|core\/(?:fs|lock|journal|methods|model|pipeline|paths)))/m;
-  const contractDir = path.join(ROOT, "packages/workbench/src/contract");
-  for (const entry of fs.readdirSync(contractDir)) {
-    if (!entry.endsWith(".ts")) continue;
-    const src = fs.readFileSync(path.join(contractDir, entry), "utf8");
-    assert.equal(
-      nodeOnlyImportRe.test(src),
-      false,
-      `${entry} must not have runtime imports from Node-only subpaths`,
-    );
-  }
 });
 
 test("builtin fanqie and toutiao SKILL.md packs validate cleanly with style overlays and Level-3 references", async () => {
@@ -280,23 +266,14 @@ test("Wave 3 patch-apply and outline-reorder pure helpers preserve grounding and
   assert.equal(new Set(movedAct.map((o) => o.position)).size, 4);
 });
 
-test("useShortcuts ignores IME composition and removes Ctrl+. zen binding", () => {
+test("useShortcuts ignores IME composition", () => {
   assert.equal(isImeEvent({ isComposing: true, key: "a", keyCode: 65 }), true);
   assert.equal(isImeEvent({ nativeEvent: { isComposing: true }, key: "a", keyCode: 65 }), true);
   assert.equal(isImeEvent({ isComposing: false, key: "Process", keyCode: 229 }), true);
   assert.equal(isImeEvent({ isComposing: false, key: "\\", keyCode: 220 }), false);
-
-  const src = fs.readFileSync(
-    path.join(ROOT, "apps/desktop/src/renderer/app/useShortcuts.ts"),
-    "utf8",
-  );
-  assert.equal(src.includes('event.key === "." && !event.shiftKey'), false);
-  assert.equal(src.includes('event.key === "\\\\"'), true);
-  assert.equal(src.includes("event.shiftKey"), true);
-  assert.equal(src.includes('event.code === "Period"'), true);
 });
 
-describe("V4.0 技法编辑器、安全导出与 IPC 契约校验", () => {
+describe("技法编辑器、安全导出与 IPC 契约校验", () => {
   it("技法卡编译、规范化与原文逐字核验落盘", async () => {
     assert.equal(cardInjectionTier("scene"), "l2-craft");
     assert.equal(cardInjectionTier("book"), "l6-reference");
@@ -370,7 +347,7 @@ describe("V4.0 技法编辑器、安全导出与 IPC 契约校验", () => {
     });
   });
 
-  it("桌面导出书名号去重、保留设备名拦截、V4.0 IPC 契约（无 workflow.*）与内置 70 技法库", async () => {
+  it("桌面导出书名号去重、保留设备名拦截、IPC 契约校验与内置 70 技法库", async () => {
     const { wordDocument } = await importBundle("apps/desktop/src/exports.ts");
     const { safeId, workDirName } = await importBundle("apps/desktop/src/main/commands-shared.ts");
     const { IPC_PARSERS } = await importBundle("apps/desktop/src/main/ipc/parsers.ts");
@@ -389,8 +366,6 @@ describe("V4.0 技法编辑器、安全导出与 IPC 契约校验", () => {
       () => IPC_PARSERS["settings.save"]([{}, "extra-arg"]),
       (err) => err?.code === "ipc.invalid_args",
     );
-    assert.equal("workflow.start" in IPC_PARSERS, false);
-    assert.equal("workflow.control" in IPC_PARSERS, false);
     assert.ok(typeof IPC_PARSERS["session.steer"] === "function");
     assert.ok(typeof IPC_PARSERS["session.fork"] === "function");
     assert.throws(

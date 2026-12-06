@@ -2,9 +2,19 @@
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import type { PublicSettings } from "../../shared/settings";
 import type { AppStateView, Focus, Target, TargetItem, WorkspaceStatus } from "../../shared/views";
+import { BREAKPOINTS, defaultShelfOpen, viewportWidth } from "./breakpoints";
 import { createStore, useStoreSelector, useStoreShallow } from "./createStore";
 
-export type MainView = "hub" | "writing" | "board" | "bible" | "warehouse";
+export { isCompactViewport } from "./breakpoints";
+
+export type AppRoute =
+  | { kind: "hub" }
+  | { kind: "library" }
+  | { kind: "writing"; chapterId?: string }
+  | { kind: "act-read"; request: ActReadRequest }
+  | { kind: "compare"; request: CompareRequest }
+  | { kind: "board" }
+  | { kind: "bible"; tab?: string };
 export type SettingsTab = "models" | "engine" | "appearance" | "workspace" | "about";
 export type CreateKind = "fanqie" | "toutiao";
 export type CompanionTab = "chapter" | "bible" | "history" | "preflight";
@@ -61,8 +71,13 @@ export interface DesktopState {
   selected: TargetItem | null;
   focus: Focus;
   revisions: Revisions;
-  view: MainView;
+  route: AppRoute;
+  /** 右侧 Agent 栏（创作搭档）。 */
   dockOpen: boolean;
+  /** 左侧书架（作品与章节目录）；图标轨始终常驻。 */
+  shelfOpen: boolean;
+  /** 书架是因为给 Agent 栏让位而被自动收起的：Agent 栏关闭时自动恢复。 */
+  shelfYielded: boolean;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   onboarding: boolean;
@@ -71,20 +86,15 @@ export interface DesktopState {
   zenMode: boolean;
   splitRefOpen: boolean;
   companionTab: CompanionTab;
-  actRead: ActReadRequest | null;
-  jumpChapterId: string;
-  jumpBibleTab: string;
   newChapterOpen: boolean;
   /** 当前番茄作品的章节列表（左栏、@ 引用、设定集巡检与看板共用）。 */
   chapters: { id: string; title: string; status: string; wordCount: number }[];
-  /** 当前头条工作区的文章列表（左栏直接渲染，免除 Portal）。 */
+  /** 当前头条工作区的文章列表（由左栏书架直接渲染）。 */
   articles: ArticleRowView[];
   articlesLoading: boolean;
   articlesError: string | null;
   /** 已在沙箱中暂存候选稿的章节 id → 最新 candidateId（用于左栏赭石色小点与顶栏对照切换）。 */
   stagedChapters: Record<string, string>;
-  /** 中栏对照视图：正式稿 vs 候选稿；null 表示关闭。 */
-  compare: CompareRequest | null;
   /** 最近一次本地保存时间（HH:mm），供左栏底部静默展示。 */
   lastSavedAt: string;
   /** 采纳候选稿后的可撤销快照。 */
@@ -103,12 +113,6 @@ export const initialRevisions: Revisions = {
   library: 0,
 };
 
-export const COMPACT_DOCK_BREAKPOINT = 1200;
-
-export function isCompactViewport(): boolean {
-  return typeof window !== "undefined" && window.innerWidth < COMPACT_DOCK_BREAKPOINT;
-}
-
 export const desktopStore = createStore<DesktopState>({
   boot: "loading",
   bootError: "",
@@ -119,8 +123,10 @@ export const desktopStore = createStore<DesktopState>({
   selected: null,
   focus: {},
   revisions: initialRevisions,
-  view: "hub",
-  dockOpen: !isCompactViewport(),
+  route: { kind: "hub" },
+  dockOpen: viewportWidth() >= BREAKPOINTS.wide,
+  shelfOpen: defaultShelfOpen(),
+  shelfYielded: false,
   settingsOpen: false,
   settingsTab: "models",
   onboarding: false,
@@ -129,16 +135,12 @@ export const desktopStore = createStore<DesktopState>({
   zenMode: false,
   splitRefOpen: false,
   companionTab: "chapter",
-  actRead: null,
-  jumpChapterId: "",
-  jumpBibleTab: "",
   newChapterOpen: false,
   chapters: [],
   articles: [],
   articlesLoading: false,
   articlesError: null,
   stagedChapters: {},
-  compare: null,
   lastSavedAt: "",
   adoptedUndo: null,
   pendingPatch: null,

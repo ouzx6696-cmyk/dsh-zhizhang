@@ -566,3 +566,19 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+.zz-settings__advanced {
+  padding-top: var(--zz-space-3);
+  border-top: 1px solid var(--zz-border);
+}
+
+.zz-settings__advanced > summary {
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-medium);
+  cursor: pointer;
+}
+
+.zz-settings__advanced[open] > summary {
+  margin-bottom: var(--zz-space-4);
+}

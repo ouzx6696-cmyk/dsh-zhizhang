@@ -5,22 +5,24 @@
  *  - 支持结构化纪元压缩（compact）、会话治理（manage）与跨会话交接（handoff）。
  */
 import { randomBytes } from "node:crypto";
+import type { ModeTarget } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { normalizePathKey } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
-import type { SessionEvent } from "../shared/events.js";
+import { loadSkill } from "@zhizhang/core/skills";
 import type {
   CompactResult,
   ContextUsageView,
   ConversationItem,
   ConversationManageAction,
+  RunningRow,
+  SessionEvent,
   SessionHandoffOptions,
   SessionHandoffResult,
   SessionNewOptions,
   SessionSend,
   SessionView,
-  Target,
-} from "../shared/views.js";
+} from "./contracts.js";
 import { compactConversation, type CompactOptions } from "./compact.js";
 import { activeMessages, forkAtMessage } from "./history.js";
 import {
@@ -36,6 +38,7 @@ import {
   executeManageAction,
   listSlotsWithRuntime,
   stampConversationTurnMeta,
+  type ManagerOpsHost,
 } from "./manager-ops.js";
 import { createSlotRegistry } from "./manager-slots.js";
 import {
@@ -52,16 +55,44 @@ import {
   type TargetState,
   type TurnRunnerHost,
 } from "./turn-runner.js";
-import { createUniversalTools } from "./universal-tools.js";
+import { createUniversalTools, renderAdaptedSkillBody } from "./universal-tools.js";
 
 export { toChatMessages } from "./projection.js";
 export type { AgentBinding, SessionDeps } from "./turn-runner.js";
 
-const keyOf = (target: Target) => `${target.mode}:${normalizePathKey(target.path)}`;
-const slotKeyOf = (target: Target, conversationId: string) => `${keyOf(target)}#${conversationId}`;
+const keyOf = (target: ModeTarget) => `${target.mode}:${normalizePathKey(target.path)}`;
+const slotKeyOf = (target: ModeTarget, conversationId: string) =>
+  `${keyOf(target)}#${conversationId}`;
 
-export function createSessionManager(deps: SessionDeps) {
-  const states = new Map<string, TargetState>();
+export interface SessionManager<TTarget extends ModeTarget = ModeTarget> {
+  view(
+    target: TTarget,
+    options?: { conversationId?: string; leafId?: string; branchId?: string; limit?: number },
+  ): Promise<SessionView>;
+  send(target: TTarget, send: SessionSend): Promise<{ conversationId: string }>;
+  steer(target: TTarget, text: string, conversationId?: string): Promise<{ queued: boolean }>;
+  fork(
+    target: TTarget,
+    fromMessageId: string,
+    label?: string,
+    conversationId?: string,
+  ): Promise<SessionView>;
+  stop(target: TTarget, conversationId?: string): Promise<void>;
+  list(target: TTarget): Promise<ConversationItem[]>;
+  newConversation(target: TTarget, options?: SessionNewOptions): Promise<ConversationItem>;
+  manage(target: TTarget, action: ConversationManageAction): Promise<ConversationItem[]>;
+  handoff(target: TTarget, options?: SessionHandoffOptions): Promise<SessionHandoffResult>;
+  usage(target: TTarget, conversationId?: string): Promise<ContextUsageView>;
+  compact(target: TTarget, instructions?: string, conversationId?: string): Promise<CompactResult>;
+  running(): RunningRow<TTarget>[];
+  idle(target: TTarget, conversationId?: string): Promise<void>;
+  dispose(): Promise<void>;
+}
+
+export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
+  deps: SessionDeps<TTarget>,
+): SessionManager<TTarget> {
+  const states = new Map<string, TargetState<TTarget>>();
   const activeByTarget = new Map<string, string>();
   const pendingStops = new Set<string>();
   const pendingSetups = new Map<string, Promise<unknown>>();
@@ -72,7 +103,7 @@ export function createSessionManager(deps: SessionDeps) {
     return `${prefix}${deps.clock.now().toString(36)}${idCounter.toString(36)}${randomBytes(2).toString("hex")}`;
   };
 
-  const subagents = createSubagentRunner({
+  const subagents = createSubagentRunner<TTarget>({
     clock: deps.clock,
     limiter: deps.limiter,
     port: deps.port,
@@ -85,7 +116,7 @@ export function createSessionManager(deps: SessionDeps) {
     ...(deps.fanOutStaggerMs !== undefined ? { staggerMs: deps.fanOutStaggerMs } : {}),
   });
 
-  const { createSlot, resolveSlot } = createSlotRegistry(
+  const { createSlot, resolveSlot } = createSlotRegistry<TTarget>(
     deps,
     states,
     activeByTarget,
@@ -93,7 +124,7 @@ export function createSessionManager(deps: SessionDeps) {
     slotKeyOf,
   );
 
-  function emit(state: TargetState, event: SessionEvent): void {
+  function emit(state: TargetState<TTarget>, event: SessionEvent): void {
     deps.emit({
       kind: "session",
       target: state.target,
@@ -102,7 +133,7 @@ export function createSessionManager(deps: SessionDeps) {
     });
   }
 
-  function setBusy(state: TargetState, busy: boolean): void {
+  function setBusy(state: TargetState<TTarget>, busy: boolean): void {
     state.busy = busy;
     if (busy) state.since = deps.clock.iso();
     emit(state, { type: "busy", busy });
@@ -124,24 +155,25 @@ export function createSessionManager(deps: SessionDeps) {
     collaborationMode: deps.collaborationMode,
   };
 
-  const leadToolSpecs = (target: Target) =>
-    toolSpecs([
-      ...deps.modeSpec(target.mode).tools("lead", target),
-      ...createUniversalTools(target.mode),
-    ]);
+  const leadToolSpecs = (target: TTarget) => {
+    const spec = deps.modeSpec(target.mode);
+    return toolSpecs([...spec.tools("lead", target), ...createUniversalTools(spec)]);
+  };
 
-  const compactCtxFor = (state: TargetState) => ({
+  const compactCtxFor = (state: TargetState<TTarget>) => ({
     clock: deps.clock,
     store: deps.store,
     limiter: deps.limiter,
     port: deps.port,
     binding: () => deps.bindingForTier("fast"),
     context: deps.context,
+    modeSpec: deps.modeSpec,
+    skillRoots: deps.skillRoots,
     nextId,
     emit: (event: SessionEvent) => emit(state, event),
   });
 
-  const runCompact = (state: TargetState, system: string, options?: CompactOptions) =>
+  const runCompact = (state: TargetState<TTarget>, system: string, options?: CompactOptions) =>
     compactConversation(
       compactCtxFor(state),
       state.conversation,
@@ -150,10 +182,10 @@ export function createSessionManager(deps: SessionDeps) {
       options,
     );
 
-  const listWithRuntime = (target: Target) =>
+  const listWithRuntime = (target: TTarget) =>
     listSlotsWithRuntime(deps, states, activeByTarget, keyOf, target);
 
-  const opsHost = {
+  const opsHost: ManagerOpsHost<TTarget> = {
     deps,
     states,
     activeByTarget,
@@ -165,7 +197,7 @@ export function createSessionManager(deps: SessionDeps) {
     compactCtxFor,
     listWithRuntime,
   };
-  const runnerHost: TurnRunnerHost = {
+  const runnerHost: TurnRunnerHost<TTarget> = {
     deps,
     subagents,
     keyOf,
@@ -178,7 +210,7 @@ export function createSessionManager(deps: SessionDeps) {
 
   return {
     async view(
-      target: Target,
+      target: TTarget,
       options: { conversationId?: string; leafId?: string; branchId?: string; limit?: number } = {},
     ): Promise<SessionView> {
       const state = await resolveSlot(target, options.conversationId);
@@ -190,7 +222,7 @@ export function createSessionManager(deps: SessionDeps) {
       return options.conversationId ? serial(`target:${keyOf(target)}`, runView) : runView();
     },
 
-    async send(target: Target, send: SessionSend): Promise<{ conversationId: string }> {
+    async send(target: TTarget, send: SessionSend): Promise<{ conversationId: string }> {
       const text = send.text.trim();
       if (!text) throw new AppError("input.invalid", "消息不能为空", { field: "text" });
       const state = await resolveSlot(target, send.conversationId);
@@ -217,10 +249,46 @@ export function createSessionManager(deps: SessionDeps) {
         const workspaceDelta = await computeWorkspaceDelta(prefixDeps, conv, { freshlyFrozen });
         const midStop = cancelIfStopped(conv.id);
         if (midStop) return midStop;
-        stampConversationTurnMeta(conv, send, text, workspaceDelta, nextId, deps.clock);
+        const modeSpec = deps.modeSpec(conv.target.mode);
+        let injectedSkill:
+          { id: string; command: string; name: string; content: string } | undefined;
+        if (send.skillCommand?.trim()) {
+          const stylePack = await modeSpec.resolveStylePack?.(conv.target).catch(() => undefined);
+          const loaded = await loadSkill(
+            conv.target.mode,
+            send.skillCommand,
+            deps.skillRoots(conv.target.mode),
+            { ...(stylePack ? { stylePack } : {}) },
+          ).catch(() => undefined);
+          if (loaded) {
+            injectedSkill = {
+              id: loaded.id,
+              command: loaded.command,
+              name: loaded.name,
+              content: renderAdaptedSkillBody(modeSpec.compatToolMap, loaded),
+            };
+          }
+        }
+        stampConversationTurnMeta(
+          conv,
+          send,
+          text,
+          workspaceDelta,
+          nextId,
+          deps.clock,
+          modeSpec.inferConversationKind,
+          injectedSkill,
+        );
         await deps.store.save(conv);
         const lateStop = cancelIfStopped(conv.id);
         if (lateStop) return lateStop;
+        if (injectedSkill) {
+          emit(state, {
+            type: "skill_loaded",
+            skillId: injectedSkill.id,
+            title: injectedSkill.name,
+          });
+        }
         const controller = new AbortController();
         state.controller = controller;
         setBusy(state, true);
@@ -236,7 +304,7 @@ export function createSessionManager(deps: SessionDeps) {
     },
 
     async steer(
-      target: Target,
+      target: TTarget,
       text: string,
       conversationId?: string,
     ): Promise<{ queued: boolean }> {
@@ -250,7 +318,7 @@ export function createSessionManager(deps: SessionDeps) {
     },
 
     async fork(
-      target: Target,
+      target: TTarget,
       fromMessageId: string,
       label?: string,
       conversationId?: string,
@@ -261,11 +329,11 @@ export function createSessionManager(deps: SessionDeps) {
         forkAtMessage(state.conversation, fromMessageId, label, deps.clock.now());
         state.conversation.updated = deps.clock.iso();
         await deps.store.save(state.conversation);
-        return buildSessionViewFromSlot(state);
+        return buildSessionViewFromSlot(state, 80, deps.modeSpec(target.mode).proposalKinds);
       });
     },
 
-    async stop(target: Target, conversationId?: string): Promise<void> {
+    async stop(target: TTarget, conversationId?: string): Promise<void> {
       const targetKeys = collectStopKeys(
         target,
         conversationId,
@@ -285,7 +353,7 @@ export function createSessionManager(deps: SessionDeps) {
 
     list: listWithRuntime,
 
-    newConversation: (target: Target, options?: SessionNewOptions): Promise<ConversationItem> =>
+    newConversation: (target: TTarget, options?: SessionNewOptions): Promise<ConversationItem> =>
       serial(`target:${keyOf(target)}`, async () => {
         const conv = await deps.store.create(target, options);
         createSlot(target, conv);
@@ -293,7 +361,7 @@ export function createSessionManager(deps: SessionDeps) {
         return buildConversationItem(conv);
       }),
 
-    manage: (target: Target, action: ConversationManageAction) =>
+    manage: (target: TTarget, action: ConversationManageAction) =>
       action.action === "delete"
         ? serial(`target:${keyOf(target)}`, () =>
             serial(slotKeyOf(target, action.conversationId), () =>
@@ -305,7 +373,7 @@ export function createSessionManager(deps: SessionDeps) {
           ),
 
     async handoff(
-      target: Target,
+      target: TTarget,
       options: SessionHandoffOptions = {},
     ): Promise<SessionHandoffResult> {
       const source = await resolveSlot(target, options.conversationId);
@@ -316,7 +384,7 @@ export function createSessionManager(deps: SessionDeps) {
       );
     },
 
-    async usage(target: Target, conversationId?: string): Promise<ContextUsageView> {
+    async usage(target: TTarget, conversationId?: string): Promise<ContextUsageView> {
       const state = await resolveSlot(target, conversationId);
       const binding = deps.bindingForTier("primary");
       const msgs = activeMessages(state.conversation);
@@ -332,7 +400,7 @@ export function createSessionManager(deps: SessionDeps) {
     },
 
     async compact(
-      target: Target,
+      target: TTarget,
       instructions?: string,
       conversationId?: string,
     ): Promise<CompactResult> {
@@ -352,7 +420,7 @@ export function createSessionManager(deps: SessionDeps) {
 
     running: () => collectRunningRows(states),
 
-    async idle(target: Target, conversationId?: string): Promise<void> {
+    async idle(target: TTarget, conversationId?: string): Promise<void> {
       if (conversationId) {
         await states.get(slotKeyOf(target, conversationId))?.pending;
         return;
@@ -366,5 +434,3 @@ export function createSessionManager(deps: SessionDeps) {
     dispose: () => disposeAllSlots(states, activeByTarget, pendingSetups, pendingStops),
   };
 }
-
-export type SessionManager = ReturnType<typeof createSessionManager>;

@@ -11,6 +11,7 @@ import {
   computeCacheTelemetry,
   emptyAgentUsage,
   type ModeAgentSpec,
+  type ModeTarget,
   type StagedArtifactNotice,
   type SubagentBranchOutcome,
   type SubagentSpawnRequest,
@@ -19,11 +20,9 @@ import {
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import type { ConcurrencyLimiter } from "@zhizhang/core/model";
-import { loadSkill, type SkillRoots } from "@zhizhang/core/skills";
+import { listSkills, loadSkill, pickSkillFromSlot, type SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx } from "@zhizhang/core/tool";
-import type { SessionEvent } from "../shared/events.js";
-import type { SubagentBranchView, SubagentTraceView } from "../shared/types.js";
-import type { Target } from "../shared/views.js";
+import type { SessionEvent, SubagentBranchView, SubagentTraceView } from "./contracts.js";
 import { totalUsageTokens } from "./round.js";
 import {
   runSubagentBranch,
@@ -37,27 +36,31 @@ import { createUniversalTools, renderAdaptedSkillBody } from "./universal-tools.
 /** 分支 0 首流事件到达（TTFT，已完成 prefill 写入缓存）立即唤醒其余分支；8s 兜底防长时间卡住。 */
 const DEFAULT_FANOUT_STAGGER_MS = 8_000;
 
-export interface SubagentRunnerDeps {
+export interface SubagentRunnerDeps<TTarget extends ModeTarget = ModeTarget> {
   clock: Clock;
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   bindingForTier(tier: ModelTier): SubagentBinding;
-  modeSpec(mode: Target["mode"]): ModeAgentSpec;
-  skillRoots(mode: Target["mode"]): SkillRoots;
-  baseToolCtx(target: Target): ToolCtx;
+  modeSpec(mode: string): ModeAgentSpec;
+  skillRoots(mode: string): SkillRoots;
+  baseToolCtx(target: TTarget): ToolCtx;
   nextId(prefix: string): string;
-  keyOf(target: Target): string;
+  keyOf(target: TTarget): string;
   staggerMs?: number;
 }
 
-export interface RunSubagentContext {
-  target: Target;
+export interface RunSubagentContext<TTarget extends ModeTarget = ModeTarget> {
+  target: TTarget;
   conversationId: string;
   frozenAnchor: string;
   signal: AbortSignal;
   emit(event: SessionEvent): void;
   onTraceUpdate(trace: SubagentTraceView): void;
   onArtifactStaged(artifact: StagedArtifactNotice): void;
+}
+
+export interface SubagentRunner<TTarget extends ModeTarget = ModeTarget> {
+  run(runCtx: RunSubagentContext<TTarget>, req: SubagentSpawnRequest): Promise<SubagentSpawnResult>;
 }
 
 function summarizeText(text: string, max = 320): string {
@@ -70,7 +73,9 @@ function sortUnique(items: readonly string[] | undefined): string[] {
   return [...new Set(items)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-export function createSubagentRunner(deps: SubagentRunnerDeps) {
+export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
+  deps: SubagentRunnerDeps<TTarget>,
+): SubagentRunner<TTarget> {
   const execDeps = {
     clock: deps.clock,
     limiter: deps.limiter,
@@ -79,7 +84,10 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
   };
 
   return {
-    async run(runCtx: RunSubagentContext, req: SubagentSpawnRequest): Promise<SubagentSpawnResult> {
+    async run(
+      runCtx: RunSubagentContext<TTarget>,
+      req: SubagentSpawnRequest,
+    ): Promise<SubagentSpawnResult> {
       const spec = deps.modeSpec(runCtx.target.mode);
       const roleCfg = spec.subagents(runCtx.target)[req.kind];
       if (!roleCfg) {
@@ -98,14 +106,28 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
 
       const skillSections: string[] = [];
       const missingSkills: string[] = [];
-      for (const skillId of sortUnique(req.skillIds)) {
+      let targetSkillIds = sortUnique(req.skillIds);
+      if (req.skillIds === undefined) {
+        const available = await listSkills(runCtx.target.mode, roots).catch(() => []);
+        const candidates = available.filter((s) => s.defaultSubagent === req.kind);
+        const slotKeys = [
+          ...new Set(candidates.map((s) => (s.command || s.id).trim().toLowerCase())),
+        ];
+        const winners: string[] = [];
+        for (const slot of slotKeys) {
+          const winner = pickSkillFromSlot(candidates, slot);
+          if (winner) winners.push(winner.id);
+        }
+        targetSkillIds = sortUnique(winners);
+      }
+      for (const skillId of targetSkillIds) {
         const loaded = await loadSkill(runCtx.target.mode, skillId, roots, {
           ...(baseCtx.stylePack ? { stylePack: baseCtx.stylePack } : {}),
         }).catch(() => undefined);
         if (loaded) {
-          const body = renderAdaptedSkillBody(runCtx.target.mode, loaded);
+          const body = renderAdaptedSkillBody(spec.compatToolMap, loaded);
           skillSections.push(`## 已加载技能：${loaded.name} (${loaded.id})\n${body}`);
-        } else {
+        } else if (req.skillIds && req.skillIds.length > 0) {
           missingSkills.push(skillId);
         }
       }
@@ -121,7 +143,7 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
       ]);
 
       const allowedSet = new Set(roleCfg.allowedTools);
-      const universal = createUniversalTools(runCtx.target.mode, {
+      const universal = createUniversalTools(spec, {
         onSkillLoaded: (skillId, title) => runCtx.emit({ type: "skill_loaded", skillId, title }),
       }).filter((t) => t.name !== "subagent_run");
       const subTools = [...spec.tools(req.kind, runCtx.target), ...universal].filter((t) =>
@@ -346,5 +368,3 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
     },
   };
 }
-
-export type SubagentRunner = ReturnType<typeof createSubagentRunner>;

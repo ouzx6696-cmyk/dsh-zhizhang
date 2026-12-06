@@ -2,10 +2,29 @@
  * IPC 结果与推送里用到的视图类型（主进程产出，渲染层只读）。
  * 写作区命令的结果直接引用 @zhizhang/workbench/contract，这里不建影子类型。
  */
+import type { RunningRow as AgentRunningRow } from "@zhizhang/agent";
 import type { ErrorCode } from "@zhizhang/core/errors";
 import type { StaleLock } from "@zhizhang/core/lock";
 import type { PublicSettings } from "./settings.js";
-import type { CacheTelemetry, ChatMessage, SubagentTraceView, TaskState } from "./types.js";
+
+export type {
+  CompactResult,
+  ContextMention,
+  ContextUsageView,
+  ConversationBranchItem,
+  ConversationHandoff,
+  ConversationItem,
+  ConversationKind,
+  ConversationManageAction,
+  ConversationScopeRef,
+  Focus,
+  FocusSelection,
+  SessionHandoffOptions,
+  SessionHandoffResult,
+  SessionNewOptions,
+  SessionSend,
+  SessionView,
+} from "@zhizhang/agent";
 
 export type Mode = "fanqie" | "toutiao";
 
@@ -14,31 +33,6 @@ export interface Target {
   mode: Mode;
   path: string;
   subId?: string;
-}
-
-export interface FocusSelection {
-  text: string;
-  paragraphStart?: number;
-  paragraphEnd?: number;
-}
-
-export interface ContextMention {
-  kind: "chapter" | "entity" | "card" | "source";
-  id: string;
-  label: string;
-}
-
-/** 作者当前关注的位置（随用户消息尾部注入 Tier 3，不破坏 System KV-Cache 前缀）。 */
-export interface Focus {
-  chapter?: string;
-  candidate?: string;
-  article?: string;
-  title?: string;
-  workTitle?: string;
-  source?: "chapter" | "candidate" | "article" | "split";
-  dirty?: boolean;
-  selection?: FocusSelection;
-  mentions?: ContextMention[];
 }
 
 export interface WorkspaceRoots {
@@ -108,130 +102,7 @@ export interface AppStateView {
   recent: TargetItem[];
 }
 
-export interface RunningRow {
-  target: Target;
-  conversationId?: string;
-  source: "agent";
-  since: string;
-  subagents?: number;
-}
-
-export type ConversationKind =
-  "general" | "plan" | "write" | "review" | "ledger" | "health" | "dissect";
-
-export interface ConversationScopeRef {
-  volume?: number;
-  actId?: string;
-  chapterId?: string;
-  articleId?: string;
-}
-
-export interface ConversationHandoff {
-  fromConversationId: string;
-  summary: string;
-  at: string;
-}
-
-export interface SessionNewOptions {
-  title?: string;
-  kind?: ConversationKind;
-  scopeRef?: ConversationScopeRef;
-  handoffFrom?: ConversationHandoff;
-}
-
-export type ConversationManageAction =
-  | { action: "rename"; conversationId: string; title: string }
-  | { action: "archive"; conversationId: string; archived: boolean }
-  | { action: "delete"; conversationId: string }
-  | {
-      action: "decide_proposal";
-      conversationId: string;
-      proposalId: string;
-      decision: "pending" | "applied" | "dismissed";
-    };
-
-export interface SessionHandoffOptions {
-  conversationId?: string;
-  title?: string;
-  kind?: ConversationKind;
-  scopeRef?: ConversationScopeRef;
-  instructions?: string;
-}
-
-export interface SessionHandoffResult {
-  conversation: ConversationItem;
-  summary: string;
-}
-
-export interface SessionSend {
-  text: string;
-  conversationId?: string;
-  focus?: Focus;
-  /** 可选：通过 `/` 菜单显式触发的 Skill id（如 "write-chapter"）。 */
-  skillCommand?: string;
-}
-
-export interface ConversationItem {
-  id: string;
-  title: string;
-  updated: string;
-  messages: number;
-  current: boolean;
-  kind?: ConversationKind;
-  scopeRef?: ConversationScopeRef;
-  archived?: boolean;
-  busy?: boolean;
-}
-
-export interface ConversationBranchItem {
-  id: string;
-  leafId: string;
-  label: string;
-  at: number;
-  active: boolean;
-}
-
-export interface SessionView {
-  conversationId: string;
-  title?: string;
-  kind?: ConversationKind;
-  scopeRef?: ConversationScopeRef;
-  archived?: boolean;
-  loadedSkills?: string[];
-  proposalDecisions?: Record<string, "applied" | "dismissed">;
-  handoffFrom?: ConversationHandoff;
-  compactionEpoch?: number;
-  activeLeafId: string;
-  activeBranchId?: string;
-  branches: ConversationBranchItem[];
-  messages: ChatMessage[];
-  total: number;
-  busy: boolean;
-  /** 进行中的主 Agent 正文流式增量。 */
-  stream: string;
-  /** 进行中的主 Agent 思考链增量。 */
-  thinkingStream?: string;
-  task?: TaskState;
-  cacheTelemetry: CacheTelemetry;
-  activeSubagents: SubagentTraceView[];
-  /** 解析磁盘会话时检测到的局部损坏告警（供界面提醒，不静默截短）。 */
-  parseWarnings?: string[];
-}
-
-export interface ContextUsageView {
-  tokens: number;
-  window: number;
-  percent: number;
-  messages: number;
-  compactAt: number;
-  cacheTelemetry: CacheTelemetry;
-}
-
-export interface CompactResult {
-  tokensBefore: number;
-  tokensAfter: number;
-  summary: string;
-}
+export type RunningRow = AgentRunningRow<Target>;
 
 export interface ModelTestInput {
   connectionId: string;

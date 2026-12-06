@@ -24,7 +24,7 @@ export const DESKTOP_SETTINGS_COPY = {
     roles: "模型档位",
     tier: {
       primary: "主模型（主对话 / 写手 / 审读 / 规划）",
-      fast: "轻快模型（可选：检索 / 台账提取 / 上下文压缩）",
+      fast: "轻快模型（可选：资料查找、设定整理与长对话摘要）",
     },
     tierHint: {
       primary: "负责主对话、起草、审读与长程规划，建议选用长文写作质量稳定的主力模型。",
@@ -65,14 +65,15 @@ export const DESKTOP_SETTINGS_COPY = {
       "当前非本机接口使用明文 HTTP 协议且携带 API Key，密钥与正文将在网络中明文传输，强烈建议改为 HTTPS。",
   },
   engine: {
-    title: "协作偏好与引擎",
+    title: "写作协作",
     collaborationMode: "协作模式",
     collaborationModes: {
       standard: "标准审慎（关键规划与结构先确认）",
-      flow: "心流流畅（低摩擦自动流转暂存，仍由作者终审）",
+      flow: "流畅推进（自动起草候选稿，仍由你确认采纳）",
     },
-    cacheRetention: "上下文缓存保活策略",
-    showTelemetry: "在指挥舱顶栏常驻显示模型与缓存遥测",
+    advancedOptions: "高级选项",
+    cacheRetention: "长对话缓存保活",
+    showTelemetry: "显示模型与缓存信息（调试用）",
     cacheRetentions: {
       long: "长驻 1 小时（推荐，跨章连续写作更省费）",
       short: "短驻 5 分钟（轻量对话）",
@@ -80,10 +81,10 @@ export const DESKTOP_SETTINGS_COPY = {
     },
     concurrencyGlobal: "全局并发上限",
     concurrencyRun: "单会话协作并发",
-    assistant: "会话上下文",
-    autoCompact: "自动整理上下文",
-    triggerPercent: "触发比例（50–95%）",
-    keepRecent: "整理时保留近期字数容量（tokens）",
+    assistant: "长对话管理",
+    autoCompact: "自动整理长对话",
+    triggerPercent: "整理触发比例（50–95%）",
+    keepRecent: "整理时保留近期对话长度",
     preferences: "长期写作偏好",
     preferencesHint: "例如：第一人称、节奏偏快、避免说教腔与固定禁忌词。",
   },
@@ -153,7 +154,7 @@ export const DESKTOP_SETTINGS_COPY = {
   settings: {
     tabs: {
       models: "模型",
-      engine: "协作与引擎",
+      engine: "写作协作",
       appearance: "外观",
       workspace: "写作文件夹",
       about: "关于",

@@ -166,7 +166,7 @@ export function OutlineBoard({
     dispatchActPrompt(
       `accept-${act.id}`,
       C.outlineBoard.actAcceptPrompt(volume, act.id, act.title, act.startChapter, act.endChapter),
-      "review-chapter",
+      "review",
       C.outlineBoard.actAcceptStarted,
     );
 

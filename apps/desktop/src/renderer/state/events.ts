@@ -306,12 +306,14 @@ export function subscribeDesktopEvents(): () => void {
                 Boolean(event.focus?.candidate));
             if (openCompareView && event.focus?.chapter) {
               set({
-                compare: {
-                  target: navTarget,
-                  chapter: event.focus.chapter,
-                  ...(event.focus.candidate ? { candidateId: event.focus.candidate } : {}),
+                route: {
+                  kind: "compare",
+                  request: {
+                    target: navTarget,
+                    chapter: event.focus.chapter,
+                    ...(event.focus.candidate ? { candidateId: event.focus.candidate } : {}),
+                  },
                 },
-                view: "writing",
               });
             }
           })

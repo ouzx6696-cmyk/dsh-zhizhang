@@ -27,6 +27,8 @@ export interface SkillRoots {
   extraDirs?: readonly string[];
   /** 已停用的技能 ID 集合（热插拔屏蔽） */
   disabledIds?: ReadonlySet<string>;
+  /** 当前模式原生原子工具名列表（由 ModeAgentSpec 注入，供外部技能兼容性识别） */
+  nativeToolNames?: readonly string[];
 }
 
 export interface SkillSummary {
@@ -148,6 +150,7 @@ async function scanSkillRoot(
   source: SkillSource,
   allowAnyMode: boolean,
   diagnostics: SkillDiagnostic[],
+  nativeTools?: ReadonlySet<string>,
 ): Promise<SkillSummary[]> {
   const entries = await fs.readdir(rootDir, { withFileTypes: true }).catch(() => []);
   const out: SkillSummary[] = [];
@@ -175,7 +178,7 @@ async function scanSkillRoot(
         references: refs,
         source,
         enabled: true,
-        compat: detectSkillCompatibility(source, parsed.body),
+        compat: detectSkillCompatibility(source, parsed.body, nativeTools),
         dir: skillDir,
       });
     } catch (err) {
@@ -205,14 +208,16 @@ export async function listSkillsWithDiagnostics(
   if (roots.workspaceDir) sigDirs.push(roots.workspaceDir, path.join(roots.workspaceDir, mode));
   if (roots.userDir) sigDirs.push(roots.userDir, path.join(roots.userDir, mode));
 
-  const cacheKey = `${mode}\0${sigDirs.map((d) => normalizePathKey(d)).join("\0")}`;
+  const nativeKey = (roots.nativeToolNames ?? []).join(",");
+  const cacheKey = `${mode}\0${nativeKey}\0${sigDirs.map((d) => normalizePathKey(d)).join("\0")}`;
   const sig = (await Promise.all(sigDirs.map((d) => dirSignature(d)))).join("||");
   let base = skillListCache.get(cacheKey);
   if (!base || base.sig !== sig) {
     const diagnostics: SkillDiagnostic[] = [];
     const byId = new Map<string, SkillSummary>();
+    const nativeTools = roots.nativeToolNames?.length ? new Set(roots.nativeToolNames) : undefined;
     const absorb = async (dir: string, source: SkillSource, anyMode: boolean) => {
-      const items = await scanSkillRoot(dir, mode, source, anyMode, diagnostics);
+      const items = await scanSkillRoot(dir, mode, source, anyMode, diagnostics, nativeTools);
       for (const s of items) byId.set(s.id, s);
     };
     await absorb(roots.builtinDir, "builtin", false);
@@ -253,6 +258,46 @@ function normalizeLookupKey(raw: string): string {
   return raw.trim().replace(/^\/+/, "").toLowerCase();
 }
 
+const SOURCE_PRIORITY: Readonly<Record<SkillSource, number>> = {
+  user: 3,
+  workspace: 2,
+  external: 1,
+  builtin: 0,
+};
+
+function compareSlotPriority(needle: string, a: SkillSummary, b: SkillSummary): number {
+  const rankDiff = SOURCE_PRIORITY[b.source] - SOURCE_PRIORITY[a.source];
+  if (rankDiff !== 0) return rankDiff;
+  const aExact = a.id.toLowerCase() === needle ? 1 : 0;
+  const bExact = b.id.toLowerCase() === needle ? 1 : 0;
+  if (bExact !== aExact) return bExact - aExact;
+  return cmpAscii(a.id, b.id);
+}
+
+/** 按能力槽位优先级解析 Skill：遵循 user > workspace > external > builtin，同层级下精准 id 优先于 command。 */
+export function pickSkillFromSlot(
+  skills: readonly SkillSummary[],
+  idOrCommand: string,
+): SkillSummary | undefined {
+  const needle = normalizeLookupKey(idOrCommand);
+  if (!needle) return undefined;
+  const matches = skills.filter(
+    (s) => s.id.toLowerCase() === needle || normalizeLookupKey(s.command) === needle,
+  );
+  if (matches.length === 0) return undefined;
+  matches.sort((a, b) => compareSlotPriority(needle, a, b));
+  return matches[0];
+}
+
+export async function resolveSkillSlot(
+  mode: string,
+  idOrCommand: string,
+  roots: SkillRoots,
+): Promise<SkillSummary | undefined> {
+  const all = await listSkills(mode, roots);
+  return pickSkillFromSlot(all, idOrCommand);
+}
+
 /**
  * 按需加载 Skill 正文（Level 2 渐进披露）：
  * 若 Skill 声明 styleOverlay: true 且作品绑定风格包，自动追加风格包文风规范。
@@ -263,11 +308,7 @@ export async function loadSkill(
   roots: SkillRoots,
   opts: { stylePack?: string; sections?: readonly string[]; maxChars?: number } = {},
 ): Promise<LoadedSkill> {
-  const needle = normalizeLookupKey(idOrCommand);
-  const all = await listSkills(mode, roots);
-  const target = all.find(
-    (s) => s.id.toLowerCase() === needle || s.command.toLowerCase() === needle,
-  );
+  const target = await resolveSkillSlot(mode, idOrCommand, roots);
   if (!target) {
     throw new AppError("input.not_found", `未找到技能：${idOrCommand}`, {
       mode,
@@ -333,11 +374,7 @@ export async function readSkillReference(
   roots: SkillRoots,
   opts: { sections?: readonly string[]; maxChars?: number } = {},
 ): Promise<{ skillId: string; reference: string; text: string; hash: string; omitted: string[] }> {
-  const needle = normalizeLookupKey(idOrCommand);
-  const all = await listSkills(mode, roots);
-  const target = all.find(
-    (s) => s.id.toLowerCase() === needle || s.command.toLowerCase() === needle,
-  );
+  const target = await resolveSkillSlot(mode, idOrCommand, roots);
   if (!target) {
     throw new AppError("input.not_found", `未找到技能：${idOrCommand}`, { skill: idOrCommand });
   }

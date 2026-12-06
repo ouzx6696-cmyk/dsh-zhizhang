@@ -64,6 +64,7 @@ export async function saveUserSkill(
   skillId: string,
   content: string,
   references: readonly SkillReferenceInput[] = [],
+  nativeToolNames?: readonly string[],
 ): Promise<SkillSummary> {
   const safeMode = assertSafeMode(mode);
   const safeId = assertSafeId(skillId, "skillId");
@@ -92,7 +93,7 @@ export async function saveUserSkill(
     references: refs,
     source: "user",
     enabled: true,
-    compat: detectSkillCompatibility("user", parsed.body),
+    compat: detectSkillCompatibility("user", parsed.body, nativeToolNames),
     dir: skillDir,
   };
 }
@@ -115,16 +116,16 @@ export async function deleteUserSkill(
   }
 }
 
-function rewriteFrontmatterIds(raw: string, targetId: string): string {
+function rewriteFrontmatterIds(raw: string, targetId: string, sourceCommand: string): string {
   const fmMatch = /^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n?[\s\S]*)$/.exec(raw.replace(/^\uFEFF/, ""));
   if (!fmMatch) return raw;
   let header = fmMatch[2];
   header = /^id\s*:/m.test(header)
     ? header.replace(/^id\s*:.*$/m, `id: ${targetId}`)
     : `id: ${targetId}\n${header}`;
-  header = /^command\s*:/m.test(header)
-    ? header.replace(/^command\s*:.*$/m, `command: ${targetId}`)
-    : `${header}\ncommand: ${targetId}`;
+  if (!/^command\s*:/m.test(header)) {
+    header = `${header}\ncommand: ${sourceCommand}`;
+  }
   return `${fmMatch[1]}${header}${fmMatch[3]}`;
 }
 
@@ -174,7 +175,7 @@ export async function forkBuiltinSkill(
       targetId: safeTarget,
     });
   }
-  const patched = rewriteFrontmatterIds(raw, safeTarget);
+  const patched = rewriteFrontmatterIds(raw, safeTarget, safeSource);
   await atomicWrite(path.join(destDir, "SKILL.md"), patched);
   const refFiles = await copyRefsRecursive(
     path.join(srcDir, "references"),
@@ -202,7 +203,7 @@ export async function forkBuiltinSkill(
     references: refFiles.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     source: "user",
     enabled: true,
-    compat: detectSkillCompatibility("user", parsed.body),
+    compat: detectSkillCompatibility("user", parsed.body, roots.nativeToolNames),
     dir: destDir,
   };
 }

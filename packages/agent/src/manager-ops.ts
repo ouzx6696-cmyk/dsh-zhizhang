@@ -1,18 +1,16 @@
 /** SessionManager 辅助操作：视图构建、类型推断、实时列表合并、会话治理与跨会话交接。 */
-import { computeCacheTelemetry } from "@zhizhang/core/agent";
+import { computeCacheTelemetry, type ModeTarget } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import type {
   ContextUsageView,
   ConversationItem,
-  ConversationKind,
   ConversationManageAction,
   RunningRow,
   SessionHandoffOptions,
   SessionHandoffResult,
   SessionSend,
   SessionView,
-  Target,
-} from "../shared/views.js";
+} from "./contracts.js";
 import { buildHandoffSummary, type CompactCtx } from "./compact.js";
 import {
   activeMessages,
@@ -23,40 +21,19 @@ import {
   selectBranch,
   selectLeaf,
 } from "./history.js";
+import { parseKind } from "./history-parse.js";
 import { toChatMessages } from "./projection.js";
-import { buildUserTurnText } from "./prompt.js";
+import { buildUserTurnText, type HostInjectedSkill } from "./prompt.js";
 import type { SessionDeps, TargetState } from "./turn-runner.js";
 import type { ConversationFile } from "./types.js";
 
-export function inferKindFromSkill(skillCommand?: string): ConversationKind | undefined {
-  switch (skillCommand) {
-    case "write-chapter":
-    case "tt-write":
-      return "write";
-    case "review-chapter":
-    case "revise-chapter":
-    case "tt-polish":
-      return "review";
-    case "plan-book":
-    case "plan-outline":
-    case "takeover-book":
-    case "tt-plan":
-      return "plan";
-    case "extract-ledger":
-    case "tt-deliver":
-      return "ledger";
-    case "book-health":
-      return "health";
-    case "dissect-source":
-      return "dissect";
-    default:
-      return undefined;
-  }
-}
-
-export function buildSessionViewFromSlot(state: TargetState, limit = 80): SessionView {
+export function buildSessionViewFromSlot<TTarget extends ModeTarget = ModeTarget>(
+  state: TargetState<TTarget>,
+  limit = 80,
+  proposalKinds?: readonly string[],
+): SessionView {
   const conv = state.conversation;
-  const all = toChatMessages(activeMessages(conv));
+  const all = toChatMessages(activeMessages(conv), proposalKinds ? { proposalKinds } : undefined);
   const activeBranch = resolveActiveBranch(conv);
   const branchCompaction = resolveBranchCompactionState(conv);
   return {
@@ -84,12 +61,12 @@ export function buildSessionViewFromSlot(state: TargetState, limit = 80): Sessio
   };
 }
 
-export async function listSlotsWithRuntime(
-  deps: SessionDeps,
-  states: ReadonlyMap<string, TargetState>,
+export async function listSlotsWithRuntime<TTarget extends ModeTarget = ModeTarget>(
+  deps: SessionDeps<TTarget>,
+  states: ReadonlyMap<string, TargetState<TTarget>>,
   activeByTarget: ReadonlyMap<string, string>,
-  keyOf: (target: Target) => string,
-  target: Target,
+  keyOf: (target: TTarget) => string,
+  target: TTarget,
 ): Promise<ConversationItem[]> {
   const tKey = keyOf(target);
   const items = await deps.store.list(target);
@@ -122,28 +99,31 @@ export async function listSlotsWithRuntime(
   return merged;
 }
 
-export interface ManagerOpsHost {
-  deps: SessionDeps;
-  states: Map<string, TargetState>;
+export interface ManagerOpsHost<TTarget extends ModeTarget = ModeTarget> {
+  deps: SessionDeps<TTarget>;
+  states: Map<string, TargetState<TTarget>>;
   activeByTarget: Map<string, string>;
-  keyOf(target: Target): string;
-  slotKeyOf(target: Target, conversationId: string): string;
+  keyOf(target: TTarget): string;
+  slotKeyOf(target: TTarget, conversationId: string): string;
   nextId(prefix: string): string;
-  createSlot(target: Target, conv: ConversationFile): TargetState;
-  resolveSlot(target: Target, explicitId?: string): Promise<TargetState>;
-  compactCtxFor(state: TargetState): CompactCtx;
-  listWithRuntime(target: Target): Promise<ConversationItem[]>;
+  createSlot(target: TTarget, conv: ConversationFile): TargetState<TTarget>;
+  resolveSlot(target: TTarget, explicitId?: string): Promise<TargetState<TTarget>>;
+  compactCtxFor(state: TargetState<TTarget>): CompactCtx;
+  listWithRuntime(target: TTarget): Promise<ConversationItem[]>;
 }
 
-export function assertSlotIdle(state: TargetState | undefined, actionLabel: string): void {
+export function assertSlotIdle<TTarget extends ModeTarget = ModeTarget>(
+  state: TargetState<TTarget> | undefined,
+  actionLabel: string,
+): void {
   if (state?.busy) {
     throw new AppError("gate.denied", `当前会话正在运行，请先停止再${actionLabel}`, { busy: true });
   }
 }
 
-export async function executeManageAction(
-  host: ManagerOpsHost,
-  target: Target,
+export async function executeManageAction<TTarget extends ModeTarget = ModeTarget>(
+  host: ManagerOpsHost<TTarget>,
+  target: TTarget,
   action: ConversationManageAction,
 ): Promise<ConversationItem[]> {
   const sKey = host.slotKeyOf(target, action.conversationId);
@@ -184,10 +164,10 @@ export async function executeManageAction(
   return host.listWithRuntime(target);
 }
 
-export async function executeHandoff(
-  host: ManagerOpsHost,
-  target: Target,
-  source: TargetState,
+export async function executeHandoff<TTarget extends ModeTarget = ModeTarget>(
+  host: ManagerOpsHost<TTarget>,
+  target: TTarget,
+  source: TargetState<TTarget>,
   options: SessionHandoffOptions,
 ): Promise<SessionHandoffResult> {
   assertSlotIdle(source, "交接");
@@ -226,10 +206,10 @@ export async function executeHandoff(
   };
 }
 
-export async function applyViewSelection(
-  deps: SessionDeps,
-  state: TargetState,
-  target: Target,
+export async function applyViewSelection<TTarget extends ModeTarget = ModeTarget>(
+  deps: SessionDeps<TTarget>,
+  state: TargetState<TTarget>,
+  target: TTarget,
   options: { conversationId?: string; leafId?: string; branchId?: string; limit?: number },
 ): Promise<SessionView> {
   if (options.conversationId) {
@@ -244,7 +224,7 @@ export async function applyViewSelection(
     selectLeaf(state.conversation, options.leafId);
     await deps.store.save(state.conversation);
   }
-  return buildSessionViewFromSlot(state, options.limit);
+  return buildSessionViewFromSlot(state, options.limit, deps.modeSpec(target.mode).proposalKinds);
 }
 
 export function stampConversationTurnMeta(
@@ -254,13 +234,19 @@ export function stampConversationTurnMeta(
   workspaceDelta: string | undefined,
   nextId: (prefix: string) => string,
   clock: SessionDeps["clock"],
+  inferKind?: (skillCommand: string) => string | undefined,
+  injectedSkill?: HostInjectedSkill,
 ): void {
   if (!conv.title) {
     conv.title = (send.skillCommand ? `/${send.skillCommand} ` : "") + text.slice(0, 22);
   }
-  if (!conv.kind) {
-    const inferred = inferKindFromSkill(send.skillCommand);
+  if (!conv.kind && send.skillCommand) {
+    const inferred = parseKind(inferKind?.(send.skillCommand));
     if (inferred) conv.kind = inferred;
+  }
+  if (injectedSkill) {
+    const existing = conv.loadedSkills ?? [];
+    conv.loadedSkills = [...existing.filter((id) => id !== injectedSkill.id), injectedSkill.id];
   }
   if (!conv.scopeRef && send.focus && (send.focus.chapter || send.focus.article)) {
     conv.scopeRef = {
@@ -274,6 +260,7 @@ export function stampConversationTurnMeta(
     text: buildUserTurnText({
       text,
       ...(send.skillCommand ? { skillCommand: send.skillCommand } : {}),
+      ...(injectedSkill ? { injectedSkill } : {}),
       ...(send.focus ? { focus: send.focus } : {}),
       ...(workspaceDelta ? { workspaceDelta } : {}),
     }),
@@ -311,7 +298,9 @@ export function buildUsageView(
   };
 }
 
-export function collectRunningRows(states: ReadonlyMap<string, TargetState>): RunningRow[] {
+export function collectRunningRows<TTarget extends ModeTarget = ModeTarget>(
+  states: ReadonlyMap<string, TargetState<TTarget>>,
+): RunningRow<TTarget>[] {
   return [...states.values()]
     .filter((s) => s.busy)
     .map((s) => ({
@@ -323,13 +312,13 @@ export function collectRunningRows(states: ReadonlyMap<string, TargetState>): Ru
     }));
 }
 
-export function collectStopKeys(
-  target: Target,
+export function collectStopKeys<TTarget extends ModeTarget = ModeTarget>(
+  target: TTarget,
   conversationId: string | undefined,
-  states: ReadonlyMap<string, TargetState>,
+  states: ReadonlyMap<string, TargetState<TTarget>>,
   pendingSetups: ReadonlyMap<string, Promise<unknown>>,
-  keyOf: (t: Target) => string,
-  slotKeyOf: (t: Target, id: string) => string,
+  keyOf: (t: TTarget) => string,
+  slotKeyOf: (t: TTarget, id: string) => string,
 ): string[] {
   if (conversationId) return [slotKeyOf(target, conversationId)];
   const tKey = keyOf(target);
@@ -344,8 +333,8 @@ export function collectStopKeys(
   return [...keys];
 }
 
-export async function disposeAllSlots(
-  states: Map<string, TargetState>,
+export async function disposeAllSlots<TTarget extends ModeTarget = ModeTarget>(
+  states: Map<string, TargetState<TTarget>>,
   activeByTarget: Map<string, string>,
   pendingSetups: ReadonlyMap<string, Promise<unknown>>,
   pendingStops: Set<string>,

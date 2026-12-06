@@ -5,7 +5,7 @@ import type { ChatMessage, ToolCallView } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
 import { useChat } from "../../state/chatStore";
-import { forkConversation, switchView } from "../../state/controller";
+import { forkConversation, navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { run } from "../../format";
@@ -160,7 +160,7 @@ function CitationCard({
         <button
           type="button"
           className="zz-cite-card__link"
-          onClick={() => run(() => switchView("writing", { jumpChapterId: match.chapter.id }))}
+          onClick={() => run(() => navigate({ kind: "writing", chapterId: match.chapter.id }))}
         >
           {C.rail.locateSource}
           <ArrowRight size={12} aria-hidden="true" />

@@ -18,6 +18,7 @@ import { articleDraftKey } from "@zhizhang/workbench/editor";
 import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
+import type { EditorGuardSnapshot } from "../writing/guard";
 import { countNonWhitespaceChars, ManuscriptPane } from "../writing/ManuscriptPane";
 import { useReadingPosition } from "../writing/reading-position";
 import { SourceEditor } from "../writing/SourceEditor";
@@ -76,15 +77,27 @@ export function ToutiaoDraftPanel({
   const splitRefOpen = useDesktop((s) => s.splitRefOpen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(true);
   const [title, setTitle] = useState("");
   const [savedTitle, setSavedTitle] = useState("");
-  const editingRef = useRef(false);
-  editingRef.current = editing;
+  const [editorDirty, setEditorDirty] = useState(false);
+  const editorDirtyRef = useRef(false);
+  const [explicitEnter, setExplicitEnter] = useState(false);
+  const lastTitleKeyRef = useRef("");
   const guard = useRequestGuard(articleDir);
   const draftWrapRef = useRef<HTMLDivElement | null>(null);
-  const readyText = draft.status === "ready" && !editing ? draft.body : null;
+  const status = row.status;
+  const isEditing =
+    editing && !readonly && status !== TOUTIAO_DELIVERED && draft.status === "ready";
+  const readyText = draft.status === "ready" && !isEditing ? draft.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
+
+  const handleEditState = useCallback((snapshot: EditorGuardSnapshot | null) => {
+    const nextDirty = Boolean(snapshot?.dirty);
+    editorDirtyRef.current = nextDirty;
+    setEditorDirty(nextDirty);
+    trackEditor(snapshot);
+  }, []);
 
   const load = useCallback(async () => {
     const isCurrent = guard();
@@ -104,9 +117,33 @@ export function ToutiaoDraftPanel({
 
   useEffect(() => {
     setDraft(EMPTY_DRAFT);
-    setEditing(false);
+    setEditing(true);
+    lastTitleKeyRef.current = "";
     void load();
   }, [articleDir, load]);
+
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const savedTitleRef = useRef(savedTitle);
+  savedTitleRef.current = savedTitle;
+
+  useEffect(() => {
+    if (draft.status !== "ready") return;
+    const nextInitial = draft.title || row.title;
+    if (lastTitleKeyRef.current !== articleDir) {
+      lastTitleKeyRef.current = articleDir;
+      setTitle(nextInitial);
+      setSavedTitle(nextInitial);
+      return;
+    }
+    if (
+      nextInitial !== savedTitleRef.current &&
+      titleRef.current.trim() === savedTitleRef.current.trim()
+    ) {
+      setTitle(nextInitial);
+      setSavedTitle(nextInitial);
+    }
+  }, [draft.status, draft.title, row.title, articleDir]);
 
   const firstRev = useRef(true);
   useEffect(() => {
@@ -114,7 +151,7 @@ export function ToutiaoDraftPanel({
       firstRev.current = false;
       return;
     }
-    if (!editingRef.current) void load();
+    if (!editorDirtyRef.current) void load();
   }, [revision, load]);
 
   const save = async (text: string, base: string, opts?: { stayEditing?: boolean }) => {
@@ -135,7 +172,6 @@ export function ToutiaoDraftPanel({
     if (!opts?.stayEditing) setEditing(false);
   };
 
-  const status = row.status;
   const transitions = nextStatuses(status);
   const canDeliver = ARTICLE_TRANSITIONS[status].includes(TOUTIAO_DELIVERED);
   const primaryTransition = !canDeliver ? transitions[0] : undefined;
@@ -148,6 +184,7 @@ export function ToutiaoDraftPanel({
     const initialTitle = draft.title || row.title;
     setTitle(initialTitle);
     setSavedTitle(initialTitle);
+    setExplicitEnter(true);
     setEditing(true);
   };
   const moreItems: MenuItem[] = overflowTransitions.map((to) => ({
@@ -227,10 +264,35 @@ export function ToutiaoDraftPanel({
             </div>
           ) : draft.status === "error" ? (
             <Empty title={C.toutiao.draftFailed} description={draft.error} />
-          ) : editing ? (
+          ) : isEditing ? (
             <div className="zz-draft__editor zz-sheet--article" data-testid="draft-editor">
+              {progress}
+              <InlinePatchBanner
+                target={{ mode: "toutiao", path: articleDir }}
+                docId={row.id}
+                docTitle={shownTitle}
+                docBody={draft.body}
+                docRevision={draft.revision}
+                docReady={draft.status === "ready"}
+                dirty={editorDirty}
+                readonly={readonly}
+                onSaveDoc={async (nextBody, base) => {
+                  const saved = await desktop.workbench("toutiao.draft.save", {
+                    articleDir,
+                    title: shownTitle || undefined,
+                    body: nextBody,
+                    ...(base ? { revision: base } : {}),
+                  });
+                  setDraft((cur) => ({
+                    ...cur,
+                    body: nextBody,
+                    revision: saved.revision,
+                  }));
+                }}
+              />
               <SourceEditor
                 key={articleDraftKey({ root: articleDir, id: row.id })}
+                autoFocus={explicitEnter}
                 extra={
                   <div className="zz-draft__title-field">
                     <TextField
@@ -244,6 +306,7 @@ export function ToutiaoDraftPanel({
                 }
                 initial={draft.body}
                 extraDirty={title.trim() !== savedTitle.trim()}
+                editActions={actions}
                 title={C.toutiao.draft}
                 lead={lead}
                 draftKey={articleDraftKey({ root: articleDir, id: row.id })}
@@ -252,9 +315,10 @@ export function ToutiaoDraftPanel({
                 onSave={save}
                 onCancel={() => {
                   reading.leave();
+                  setExplicitEnter(false);
                   setEditing(false);
                 }}
-                onStateChange={trackEditor}
+                onStateChange={handleEditState}
               />
             </div>
           ) : (
@@ -287,7 +351,7 @@ export function ToutiaoDraftPanel({
                     docBody={draft.body}
                     docRevision={draft.revision}
                     docReady={draft.status === "ready"}
-                    editing={editing}
+                    dirty={editorDirty}
                     readonly={readonly || status === TOUTIAO_DELIVERED}
                     onSaveDoc={async (nextBody, base) => {
                       const saved = await desktop.workbench("toutiao.draft.save", {
@@ -306,7 +370,7 @@ export function ToutiaoDraftPanel({
                 </>
               }
               reading={reading}
-              ready={!editing && draft.status === "ready"}
+              ready={!isEditing && draft.status === "ready"}
               text={draft.body}
               title={shownTitle}
               emptyText={C.toutiao.draftEmpty}

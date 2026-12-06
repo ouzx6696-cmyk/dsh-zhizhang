@@ -81,12 +81,10 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
       return import("@earendil-works/pi-ai");
     }
     import reqBypass = require("@zhizhang/core/src/fs/sandbox.js");
-    export const py = "writer_bridge.py";
     `,
   );
   assert.equal(dynamicAst.specifiers.length, 7);
   assert.equal(dynamicAst.runtimeSpecifiers.length, 5);
-  assert.equal(dynamicAst.hasWriterBridge, true);
 
   const violations = dynamicAst.specifiers.flatMap((spec) =>
     checkModuleSpecifier("packages/fanqie/src/bad.ts", spec, PKG_EXPORTS),
@@ -117,4 +115,20 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
   ];
   assert.ok(coreErrs.some((m) => m.includes("[G-core]") && m.includes("esbuild")));
   assert.ok(coreErrs.some((m) => m.includes("[G-core]") && m.includes("escapes")));
+
+  // [G-agent] packages/agent/src 仅允许 node: 与 @zhizhang/core，禁止第三方依赖与跨包逃逸
+  const agentErrs = [
+    ...checkModuleSpecifier("packages/agent/src/a.ts", "@earendil-works/pi-ai", PKG_EXPORTS),
+    ...checkModuleSpecifier("packages/agent/src/a.ts", "../../fanqie/src/index.ts", PKG_EXPORTS),
+  ];
+  assert.ok(agentErrs.some((m) => m.includes("[G-agent]") && m.includes("pi-ai")));
+  assert.ok(agentErrs.some((m) => m.includes("[G-agent]") && m.includes("escapes")));
+  assert.deepEqual(
+    checkModuleSpecifier("packages/agent/src/ok.ts", "@zhizhang/core/fs", PKG_EXPORTS),
+    [],
+  );
+  assert.deepEqual(
+    checkModuleSpecifier("packages/agent/src/ok.ts", "node:crypto", PKG_EXPORTS),
+    [],
+  );
 });

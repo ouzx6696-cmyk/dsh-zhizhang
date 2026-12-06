@@ -72,44 +72,6 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
             }
           }}
         />
-        <Select
-          label={C.engine.cacheRetention}
-          testId="engine-cache-retention"
-          value={engine.cacheRetention ?? "long"}
-          options={(["long", "short", "none"] as const).map((r: CacheRetention) => ({
-            value: r,
-            label: C.engine.cacheRetentions[r],
-          }))}
-          onChange={(value) => {
-            if (value === "long" || value === "short" || value === "none") {
-              setEngine({ ...engine, cacheRetention: value });
-            }
-          }}
-        />
-        <div className="zz-row">
-          <NumberField
-            label={C.engine.concurrencyGlobal}
-            value={engine.concurrency.global}
-            testId="engine-concurrency-global"
-            onChange={(global) =>
-              setEngine({ ...engine, concurrency: { ...engine.concurrency, global } })
-            }
-          />
-          <NumberField
-            label={C.engine.concurrencyRun}
-            value={engine.concurrency.perRun}
-            testId="engine-concurrency-run"
-            onChange={(perRun) =>
-              setEngine({ ...engine, concurrency: { ...engine.concurrency, perRun } })
-            }
-          />
-        </div>
-        <Toggle
-          label={C.engine.showTelemetry}
-          checked={Boolean(writer.showTelemetry)}
-          testId="engine-show-telemetry"
-          onChange={(showTelemetry) => setWriter({ ...writer, showTelemetry })}
-        />
       </Section>
       <Section title={C.engine.assistant}>
         <Toggle
@@ -117,18 +79,6 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
           checked={context.enabled}
           testId="context-enabled"
           onChange={(enabled) => setContext({ ...context, enabled })}
-        />
-        <NumberField
-          label={C.engine.triggerPercent}
-          value={context.triggerPercent}
-          testId="context-trigger"
-          onChange={(triggerPercent) => setContext({ ...context, triggerPercent })}
-        />
-        <NumberField
-          label={C.engine.keepRecent}
-          value={context.keepRecentTokens}
-          testId="context-keep"
-          onChange={(keepRecentTokens) => setContext({ ...context, keepRecentTokens })}
         />
         <TextField
           label={C.engine.preferences}
@@ -139,6 +89,63 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
           hint={C.engine.preferencesHint}
         />
       </Section>
+      <details className="zz-settings__advanced">
+        <summary>{C.engine.advancedOptions}</summary>
+        <div className="zz-stack">
+          <Select
+            label={C.engine.cacheRetention}
+            testId="engine-cache-retention"
+            value={engine.cacheRetention ?? "long"}
+            options={(["long", "short", "none"] as const).map((r: CacheRetention) => ({
+              value: r,
+              label: C.engine.cacheRetentions[r],
+            }))}
+            onChange={(value) => {
+              if (value === "long" || value === "short" || value === "none") {
+                setEngine({ ...engine, cacheRetention: value });
+              }
+            }}
+          />
+          <div className="zz-row">
+            <NumberField
+              label={C.engine.concurrencyGlobal}
+              value={engine.concurrency.global}
+              testId="engine-concurrency-global"
+              onChange={(global) =>
+                setEngine({ ...engine, concurrency: { ...engine.concurrency, global } })
+              }
+            />
+            <NumberField
+              label={C.engine.concurrencyRun}
+              value={engine.concurrency.perRun}
+              testId="engine-concurrency-run"
+              onChange={(perRun) =>
+                setEngine({ ...engine, concurrency: { ...engine.concurrency, perRun } })
+              }
+            />
+          </div>
+          <div className="zz-row">
+            <NumberField
+              label={C.engine.triggerPercent}
+              value={context.triggerPercent}
+              testId="context-trigger"
+              onChange={(triggerPercent) => setContext({ ...context, triggerPercent })}
+            />
+            <NumberField
+              label={C.engine.keepRecent}
+              value={context.keepRecentTokens}
+              testId="context-keep"
+              onChange={(keepRecentTokens) => setContext({ ...context, keepRecentTokens })}
+            />
+          </div>
+          <Toggle
+            label={C.engine.showTelemetry}
+            checked={Boolean(writer.showTelemetry)}
+            testId="engine-show-telemetry"
+            onChange={(showTelemetry) => setWriter({ ...writer, showTelemetry })}
+          />
+        </div>
+      </details>
       <Button
         variant="primary"
         data-testid="engine-save"

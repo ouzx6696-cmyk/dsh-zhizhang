@@ -89,7 +89,7 @@ test("format tag supports zhizhang/5.0 and backward-compatible zhizhang/4.0 whil
   assert.equal(isReadableFormat("zhizhang/9.9"), false);
 });
 
-test("v4.0 recent targets, toutiao meta, and legacy 9-file bible auto-migrate seamlessly", async () => {
+test("zhizhang/4.0 recent targets, toutiao meta, and legacy 9-file bible auto-migrate seamlessly", async () => {
   await withTempDir("zz-v4-format-", async (dir) => {
     await fs.writeFile(
       path.join(dir, "recent.json"),
@@ -1443,7 +1443,7 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
     });
   });
 
-  it("V4.1 热态真相源、品味样段上限(4)、跨章接缝/面板/风格指纹/参考超载纯TS诊断", async () => {
+  it("热态真相源、品味样段上限(4)、跨章接缝/面板/风格指纹/参考超载纯TS诊断", async () => {
     const fanqieMod = await importTs("packages/fanqie/src/index.ts");
     const { commands, inspectSeam, tracePanels, compareStyleProfile, auditBookRefs } = fanqieMod;
     await withTempDir("zz-v41-domain-", async (tmp) => {
@@ -1604,7 +1604,7 @@ describe("拆书测绘、引文核验与技法填充内核", () => {
     });
   });
 
-  it("V4.2：自然呼吸意图门禁、四层信息墙、被动不变量、60 行热态账健康与生命周期脉搏", async () => {
+  it("自然呼吸意图门禁、四层信息墙、被动不变量、60 行热态账健康与生命周期脉搏", async () => {
     const { parseCommandInput } = await importTs("packages/workbench/src/contract/index.ts");
     const parsedPlan = parseCommandInput("fanqie.plan.save", {
       work: "/tmp/book",

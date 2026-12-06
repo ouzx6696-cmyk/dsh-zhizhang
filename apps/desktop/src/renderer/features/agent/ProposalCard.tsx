@@ -15,7 +15,7 @@ import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
 import { useChat } from "../../state/chatStore";
 import { askConfirm } from "../../state/confirm";
-import { recordProposalDecision, switchView } from "../../state/controller";
+import { recordProposalDecision, navigate } from "../../state/controller";
 import { scopeKey, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { applyProposal, readString } from "./proposal-apply";
@@ -171,14 +171,14 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
 
   const openAfterApply = () => {
     if (proposal.kind === "fanqie.bible") {
-      run(() => switchView("bible", jumpPending ? { jumpBibleTab: "pending" } : undefined));
+      run(() => navigate({ kind: "bible", ...(jumpPending ? { tab: "pending" } : {}) }));
     } else if (
       proposal.kind === "fanqie.outline" ||
       proposal.kind === "fanqie.plan.promote" ||
       proposal.kind === "fanqie.chapter.merge" ||
       proposal.kind === "fanqie.work.settings"
     ) {
-      run(() => switchView("board"));
+      run(() => navigate({ kind: "board" }));
     } else if (
       proposal.kind === "fanqie.chapter" ||
       proposal.kind === "fanqie.chapter.review" ||
@@ -186,15 +186,15 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
     ) {
       const chapter =
         readString(proposal.payload, "chapter") || readString(proposal.payload, "chapterId");
-      run(() => switchView("writing", chapter ? { jumpChapterId: chapter } : undefined));
+      run(() => navigate(chapter ? { kind: "writing", chapterId: chapter } : { kind: "writing" }));
     } else if (proposal.kind === "fanqie.library.bind" || proposal.kind === "fanqie.library.save") {
-      run(() => switchView("warehouse"));
+      run(() => navigate({ kind: "library" }));
     } else if (
       proposal.kind === "toutiao.source" ||
       proposal.kind === "toutiao.transition" ||
       proposal.kind === "toutiao.deliver"
     ) {
-      run(() => switchView("writing"));
+      run(() => navigate({ kind: "writing" }));
     }
   };
 
@@ -224,6 +224,7 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
     <aside
       className="zz-proposal-card"
       data-testid="agent-proposal"
+      data-proposal-id={proposal.id}
       data-kind={proposal.kind}
       data-status={status}
     >

@@ -3,7 +3,7 @@ import { ArrowRight, FileDiff, FileText, Map } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { StagedArtifactView } from "../../../shared/types";
-import { openCompare, switchView } from "../../state/controller";
+import { openCompare, navigate } from "../../state/controller";
 import { useDesktop } from "../../state/store";
 import { run } from "../../format";
 
@@ -18,10 +18,10 @@ export function ArtifactCard({ artifact }: { artifact: StagedArtifactView }) {
       return;
     }
     if (artifact.kind === "plan") {
-      void run(() => switchView("board"));
+      void run(() => navigate({ kind: "board" }));
       return;
     }
-    void run(() => switchView("writing"));
+    void run(() => navigate({ kind: "writing" }));
   };
 
   const actionLabel =

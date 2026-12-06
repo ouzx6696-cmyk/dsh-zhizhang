@@ -65,7 +65,7 @@ async function fanqieWork() {
   return { base, workPath, clock, locks: ctx.locks };
 }
 
-test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂存不碰正式稿、高权操作仅产提案", async () => {
+test("番茄 10 个正交原子工具：只读工具零改动、沙箱暂存不碰正式稿、高权操作仅产提案", async () => {
   const { base, workPath, clock, locks } = await fanqieWork();
   try {
     const tools = desk.fanqieModule.tools("lead", { mode: "fanqie", path: workPath });
@@ -406,7 +406,7 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
   }
 });
 
-test("V4.0 头条 7 个正交原子工具：读状态/草稿/来源（忽略 -alt-）、质检与提案零直改正式稿", async () => {
+test("头条 7 个正交原子工具：读状态/草稿/来源（忽略 -alt-）、质检与提案零直改正式稿", async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "zz-tt-tools-"));
   try {
     const toutiaoRoot = path.join(base, "头条");
@@ -487,7 +487,7 @@ test("V4.0 头条 7 个正交原子工具：读状态/草稿/来源（忽略 -al
   }
 });
 
-test("V4.0 Agent 会话闭环：不存在的工具返回错误回执、工具调用折叠进回复并在重启后完整恢复", async () => {
+test("Agent 会话闭环：不存在的工具返回错误回执、工具调用折叠进回复并在重启后完整恢复", async () => {
   const { base, workPath, clock, locks } = await fanqieWork();
   try {
     const chapterFile = path.join(workPath, "chapters", "ch-001.md");
@@ -589,7 +589,10 @@ test("V4.0 Agent 会话闭环：不存在的工具返回错误回执、工具调
 
     assert.equal(await fs.readFile(chapterFile, "utf8"), before);
     assert.match(requests[0].system, /对白少用“说道”/);
-    assert.match(requests[0].messages[0].text, /\/revise/);
+    assert.match(
+      requests[0].messages[0].text,
+      /<injected_skill id="revise-chapter" command="revise"/,
+    );
     const toolEnds = events.filter(
       (e) => e.kind === "session" && e.event.type === "tool" && e.event.phase === "end",
     );

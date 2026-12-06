@@ -8,6 +8,7 @@ import {
   computeCacheTelemetry,
   type AgentUsage,
   type ModeAgentSpec,
+  type ModeTarget,
   type StagedArtifactNotice,
 } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
@@ -15,22 +16,24 @@ import { classify, isAppError } from "@zhizhang/core/errors";
 import { estimateTokensRaw, type ConcurrencyLimiter, type ModelPrice } from "@zhizhang/core/model";
 import type { SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
-import type { DesktopEvent, SessionEvent } from "../shared/events.js";
-import type { CollaborationMode, ContextSettings, ThinkingLevel } from "../shared/settings.js";
-import type { SubagentTraceView, TaskState } from "../shared/types.js";
-import type { CompactResult, SessionSend, Target } from "../shared/views.js";
+import type {
+  AgentEvent,
+  CollaborationMode,
+  CompactResult,
+  ContextSettings,
+  SessionEvent,
+  SessionSend,
+  SubagentTraceView,
+  TaskState,
+  ThinkingLevel,
+} from "./contracts.js";
 import type { CompactOptions } from "./compact.js";
 import { activeMessages, appendMessage, type ConversationStore } from "./history.js";
+import { runAgentLoop } from "./loop.js";
 import { contextTokens, toChatMessages } from "./projection.js";
 import { resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
 import type { SubagentRunner } from "./subagent-runner.js";
-import {
-  advanceLoopGuard,
-  createLoopGuardState,
-  executeToolBatch,
-  toAssistantRecord,
-  toolSpecs,
-} from "./tools.js";
+import { toAssistantRecord, toolSpecs } from "./tools.js";
 import type { AssistantPort, AssistantTurnAnswer, ConversationFile } from "./types.js";
 import { createUniversalTools } from "./universal-tools.js";
 
@@ -47,26 +50,26 @@ export interface AgentBinding {
   price?: ModelPrice;
 }
 
-export interface SessionDeps {
+export interface SessionDeps<TTarget extends ModeTarget = ModeTarget> {
   clock: Clock;
-  store: ConversationStore;
+  store: ConversationStore<TTarget>;
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   bindingForTier(tier: ModelTier): AgentBinding;
-  modeSpec(mode: Target["mode"]): ModeAgentSpec;
-  skillRoots(mode: Target["mode"]): SkillRoots;
-  toolCtx(target: Target): ToolCtx;
+  modeSpec(mode: string): ModeAgentSpec;
+  skillRoots(mode: string): SkillRoots;
+  toolCtx(target: TTarget): ToolCtx;
   context(): ContextSettings;
   preferences(): string;
   readonly(): boolean;
   collaborationMode(): CollaborationMode;
-  emit(event: DesktopEvent): void;
+  emit(event: AgentEvent<TTarget>): void;
   onBusyChange?(): void;
   fanOutStaggerMs?: number;
 }
 
-export interface TargetState {
-  target: Target;
+export interface TargetState<TTarget extends ModeTarget = ModeTarget> {
+  target: TTarget;
   conversation: ConversationFile;
   busy: boolean;
   stream: string;
@@ -79,15 +82,19 @@ export interface TargetState {
   pending?: Promise<void>;
 }
 
-export interface TurnRunnerHost {
-  deps: SessionDeps;
-  subagents: SubagentRunner;
-  keyOf(target: Target): string;
+export interface TurnRunnerHost<TTarget extends ModeTarget = ModeTarget> {
+  deps: SessionDeps<TTarget>;
+  subagents: SubagentRunner<TTarget>;
+  keyOf(target: TTarget): string;
   nextId(prefix: string): string;
-  emit(state: TargetState, event: SessionEvent): void;
-  setBusy(state: TargetState, busy: boolean): void;
+  emit(state: TargetState<TTarget>, event: SessionEvent): void;
+  setBusy(state: TargetState<TTarget>, busy: boolean): void;
   compactThreshold(window: number): number;
-  runCompact(state: TargetState, system: string, options?: CompactOptions): Promise<CompactResult>;
+  runCompact(
+    state: TargetState<TTarget>,
+    system: string,
+    options?: CompactOptions,
+  ): Promise<CompactResult>;
 }
 
 const toArtifactView = (n: StagedArtifactNotice) => ({
@@ -99,9 +106,9 @@ const toArtifactView = (n: StagedArtifactNotice) => ({
   ...(n.summary ? { summary: n.summary } : {}),
 });
 
-async function invokeRound(
-  host: TurnRunnerHost,
-  state: TargetState,
+async function invokeRound<TTarget extends ModeTarget>(
+  host: TurnRunnerHost<TTarget>,
+  state: TargetState<TTarget>,
   binding: AgentBinding,
   system: string,
   specs: ReturnType<typeof toolSpecs>,
@@ -167,9 +174,9 @@ async function invokeRound(
   }
 }
 
-export async function runSessionTurn(
-  host: TurnRunnerHost,
-  state: TargetState,
+export async function runSessionTurn<TTarget extends ModeTarget>(
+  host: TurnRunnerHost<TTarget>,
+  state: TargetState<TTarget>,
   send: SessionSend,
   system: string,
   signal: AbortSignal,
@@ -177,13 +184,14 @@ export async function runSessionTurn(
   const { deps } = host;
   const conv = state.conversation;
   const modeSpec = deps.modeSpec(state.target.mode);
+  const stagingTools = new Set(modeSpec.stagingToolNames ?? []);
   const resolvedStylePack = await modeSpec.resolveStylePack?.(state.target).catch(() => undefined);
   const tools: ToolDefinition[] = [
     ...modeSpec.tools("lead", state.target),
-    ...createUniversalTools(state.target.mode, {
+    ...createUniversalTools(modeSpec, {
       onSkillLoaded(skillId, title) {
         const list = conv.loadedSkills ?? [];
-        if (!list.includes(skillId)) conv.loadedSkills = [...list, skillId];
+        conv.loadedSkills = [...list.filter((id) => id !== skillId), skillId];
         host.emit(state, { type: "skill_loaded", skillId, title });
       },
     }),
@@ -303,126 +311,124 @@ export async function runSessionTurn(
     };
     await maybeCompact();
 
-    let completedNormally = false;
-    let loopBroken = false;
-    let loopGuard = createLoopGuardState();
     const stagedThisTurn: string[] = [];
-    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      if (round > 0) await maybeCompact();
-      const answer = await invokeRound(host, state, binding, system, specs, signal);
-      recordAnswerUsage(answer, binding);
-      lastKnownTokens = totalUsageTokens(answer.usage);
-      deltaTokensSinceReport = 0;
-      const origin = { connection: binding.connection, model: binding.model };
-      appendMessage(conv, toAssistantRecord(host.nextId("a"), answer, deps.clock.now(), origin));
-      state.stream = "";
-      state.thinkingStream = "";
-      if (answer.toolCalls.length === 0) {
-        if (drainSteering(binding.model)) {
-          loopGuard = createLoopGuardState();
-          conv.updated = deps.clock.iso();
-          await deps.store.save(conv);
-          signal.throwIfAborted();
-          continue;
-        }
-        completedNormally = true;
-        break;
-      }
-      const roundErrors: boolean[] = [];
-      await executeToolBatch(tools, answer.toolCalls, ctx, {
-        onBatchStart(names) {
-          task.current = names.join(" / ");
-          host.emit(state, { type: "task", task: { ...task } });
-        },
-        onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
-        onToolEnd(call, outcome) {
-          roundErrors.push(outcome.isError);
-          deltaTokensSinceReport += estimateTokensRaw(outcome.text, binding.model);
-          appendMessage(conv, {
-            role: "tool",
-            id: host.nextId("r"),
-            callId: call.id,
-            name: call.name,
-            text: outcome.text,
-            isError: outcome.isError,
-            at: deps.clock.now(),
-          });
-          if (!outcome.isError) {
-            task.completed.push(call.name);
-            if (
-              call.name === "draft_stage" ||
-              call.name === "plan_stage" ||
-              call.name === "tt_draft_stage"
-            ) {
-              stagedThisTurn.push(call.name);
-            }
+    const origin = { connection: binding.connection, model: binding.model };
+    await runAgentLoop({
+      maxRounds: MAX_TOOL_ROUNDS,
+      signal,
+      tools,
+      toolCtx: ctx,
+      async beforeRound(round) {
+        if (round > 0) await maybeCompact();
+      },
+      invokeRound: () => invokeRound(host, state, binding, system, specs, signal),
+      onAnswer(answer) {
+        recordAnswerUsage(answer, binding);
+        lastKnownTokens = totalUsageTokens(answer.usage);
+        deltaTokensSinceReport = 0;
+        const finalAnswerRecord =
+          answer.toolCalls.length === 0 && answer.stopReason === "length"
+            ? {
+                ...answer,
+                text: answer.text.trim()
+                  ? `${answer.text}\n\n> 本轮输出已达模型单次回复长度上限，发送「继续」即可顺接后文。`
+                  : "> 本轮输出（含思考过程）已达模型单次回复长度上限，正文未能输出，发送「继续」或调大输出上限后重试。",
+              }
+            : answer;
+        appendMessage(
+          conv,
+          toAssistantRecord(host.nextId("a"), finalAnswerRecord, deps.clock.now(), origin),
+        );
+        state.stream = "";
+        state.thinkingStream = "";
+      },
+      async shouldContinueWithoutTools() {
+        if (!drainSteering(binding.model)) return false;
+        conv.updated = deps.clock.iso();
+        await deps.store.save(conv);
+        return true;
+      },
+      onBatchStart(names) {
+        task.current = names.join(" / ");
+        host.emit(state, { type: "task", task: { ...task } });
+      },
+      onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
+      onToolEnd(call, outcome) {
+        deltaTokensSinceReport += estimateTokensRaw(outcome.text, binding.model);
+        appendMessage(conv, {
+          role: "tool",
+          id: host.nextId("r"),
+          callId: call.id,
+          name: call.name,
+          text: outcome.text,
+          isError: outcome.isError,
+          at: deps.clock.now(),
+        });
+        if (!outcome.isError) {
+          task.completed.push(call.name);
+          if (stagingTools.has(call.name)) {
+            stagedThisTurn.push(call.name);
           }
-          host.emit(state, {
-            type: "tool",
-            name: call.name,
-            phase: "end",
-            isError: outcome.isError,
-          });
-        },
-      });
-      task.current = "";
-      const steered = drainSteering(binding.model);
-      conv.updated = deps.clock.iso();
-      await deps.store.save(conv);
-      signal.throwIfAborted();
-      if (steered) {
-        loopGuard = createLoopGuardState();
-      } else {
-        const nextGuard = advanceLoopGuard(loopGuard, answer.toolCalls, roundErrors);
-        loopGuard = nextGuard;
-        if (nextGuard.tripped) {
-          loopBroken = true;
-          break;
         }
-      }
-    }
-
-    if (!completedNormally && !signal.aborted) {
-      appendMessage(conv, {
-        role: "user",
-        id: host.nextId("u"),
-        text: loopBroken
-          ? "检测到连续重复调用同一工具或交替震荡未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
-          : "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
-        at: deps.clock.now(),
-      });
-      const finalAnswer = await invokeRound(host, state, binding, system, specs, signal);
-      recordAnswerUsage(finalAnswer, binding);
-      const origin = { connection: binding.connection, model: binding.model };
-      const safeFinal = finalAnswer.text.trim()
-        ? finalAnswer
-        : {
-            ...finalAnswer,
-            text: [
-              loopBroken
-                ? "已触发防打转保护并自动停止继续调用工具。"
-                : "本轮工具调用已达上限，已自动收束。",
-              task.completed.length > 0
-                ? `本轮已完成工具：${[...new Set(task.completed)].join("、")}。`
-                : "",
-              stagedThisTurn.length > 0
-                ? `已产出暂存操作：${stagedThisTurn.join("、")}，请在右侧卡片或对应工作区查看确认。`
-                : "",
-              "请告诉我希望继续推进的具体方向或补充条件。",
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          };
-      appendMessage(
-        conv,
-        toAssistantRecord(host.nextId("a"), safeFinal, deps.clock.now(), origin, false),
-      );
-    }
+        host.emit(state, {
+          type: "tool",
+          name: call.name,
+          phase: "end",
+          isError: outcome.isError,
+        });
+      },
+      async afterToolBatch() {
+        task.current = "";
+        const steered = drainSteering(binding.model);
+        conv.updated = deps.clock.iso();
+        await deps.store.save(conv);
+        return { resetLoopGuard: steered };
+      },
+      appendWrapUpMessage(loopBroken) {
+        appendMessage(conv, {
+          role: "user",
+          id: host.nextId("u"),
+          text: loopBroken
+            ? "检测到连续重复调用同一工具或交替震荡未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
+            : "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
+          at: deps.clock.now(),
+        });
+      },
+      invokeWrapUpRound: () => invokeRound(host, state, binding, system, specs, signal),
+      onWrapUpAnswer(finalAnswer, loopBroken) {
+        recordAnswerUsage(finalAnswer, binding);
+        const safeFinal = finalAnswer.text.trim()
+          ? finalAnswer
+          : {
+              ...finalAnswer,
+              text: [
+                loopBroken
+                  ? "已触发防打转保护并自动停止继续调用工具。"
+                  : "本轮工具调用已达上限，已自动收束。",
+                task.completed.length > 0
+                  ? `本轮已完成工具：${[...new Set(task.completed)].join("、")}。`
+                  : "",
+                stagedThisTurn.length > 0
+                  ? `已产出暂存操作：${stagedThisTurn.join("、")}，请在右侧卡片或对应工作区查看确认。`
+                  : "",
+                "请告诉我希望继续推进的具体方向或补充条件。",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            };
+        appendMessage(
+          conv,
+          toAssistantRecord(host.nextId("a"), safeFinal, deps.clock.now(), origin, false),
+        );
+      },
+    });
 
     task.endedAt = deps.clock.now();
     conv.updated = deps.clock.iso();
     await deps.store.save(conv);
-    const view = toChatMessages(activeMessages(conv));
+    const view = toChatMessages(activeMessages(conv), {
+      proposalKinds: modeSpec.proposalKinds,
+    });
     const last = view[view.length - 1];
     if (last && last.role === "assistant") {
       host.emit(state, {

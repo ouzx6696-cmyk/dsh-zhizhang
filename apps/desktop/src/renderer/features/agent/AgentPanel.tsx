@@ -1,17 +1,8 @@
-import React, { useCallback, useEffect, useRef } from "react";
-import {
-  ArrowRightLeft,
-  Cpu,
-  GitBranch,
-  PenTool,
-  Plus,
-  RotateCcw,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Cpu, MoreHorizontal, PenTool, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, IconButton, Select, Spinner } from "@zhizhang/ui/primitives";
+import { Button, IconButton, Menu, Select, Spinner, type MenuItem } from "@zhizhang/ui/primitives";
 import { bindingFor } from "../../../shared/roles";
 import type { Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
@@ -33,7 +24,7 @@ import { AgentComposer } from "./AgentComposer";
 import { AgentContextBar } from "./AgentContextBar";
 import { AgentMessages } from "./AgentMessages";
 
-/** V4.0 统一 Agent 指挥舱：展示 KV-Cache 命中率胶囊、树状分支切换、技能入口与实时子代理追踪。 */
+/** 统一创作搭档栏：对话流、技能与上下文状态（遥测默认隐藏，分支与会话管理收进更多菜单）。 */
 export function AgentPanel({
   target,
   closeButton,
@@ -72,6 +63,7 @@ export function AgentPanel({
     focus: s.focus,
     chapters: s.chapters,
   }));
+  const [moreOpen, setMoreOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const lastSentRef = useRef<{ text: string; skillCommand?: string } | null>(null);
@@ -131,7 +123,7 @@ export function AgentPanel({
   const handleAudit = useCallback(() => {
     const prompt =
       target.mode === "fanqie" ? C.agent.quickFanqie[1].text : C.agent.quickToutiao[2].text;
-    const skill = target.mode === "fanqie" ? "review-chapter" : "tt-polish";
+    const skill = target.mode === "fanqie" ? "review" : "tt-polish";
     void send(prompt, skill);
   }, [target.mode, send]);
 
@@ -161,6 +153,52 @@ export function AgentPanel({
   const quick = target.mode === "fanqie" ? C.agent.quickFanqie : C.agent.quickToutiao;
   const branchValue = activeBranchId || branches.find((b) => b.active)?.id || "";
   const visibleConversations = conversations.filter((c) => !c.archived || c.id === conversationId);
+  const moreItems = useMemo<MenuItem[]>(() => {
+    const items: MenuItem[] = [];
+    if (branches.length > 1) {
+      items.push({ id: "h-branches", label: C.agent.branchesLabel, heading: true });
+      for (const b of branches) {
+        items.push({
+          id: `branch-${b.id}`,
+          label: b.id === branchValue ? `${b.label} ✓` : b.label,
+          disabled: busy,
+          onSelect: () => void run(() => switchBranch(b.id)),
+        });
+      }
+      if (messages.length > 0 || (visibleConversations.length > 1 && conversationId && !readonly)) {
+        items.push({ id: "sep-branches", label: "", separator: true });
+      }
+    }
+    if (messages.length > 0) {
+      items.push({
+        id: "handoff",
+        label: C.agent.handoffConversation,
+        disabled: busy || actionPending !== null,
+        onSelect: () => void run(handleHandoff),
+      });
+    }
+    if (visibleConversations.length > 1 && conversationId && !readonly) {
+      items.push({
+        id: "delete",
+        label: C.agent.deleteSession,
+        danger: true,
+        disabled: busy,
+        onSelect: () => void run(handleDeleteCurrent),
+      });
+    }
+    return items;
+  }, [
+    branches,
+    branchValue,
+    busy,
+    messages.length,
+    visibleConversations.length,
+    conversationId,
+    readonly,
+    actionPending,
+    handleHandoff,
+    handleDeleteCurrent,
+  ]);
 
   return (
     <div className="zz-agent" data-testid="agent-panel">
@@ -173,7 +211,7 @@ export function AgentPanel({
                 {activeModel}
               </span>
             ) : null}
-            {cache.inputTokens > 0 ? (
+            {showTelemetry && cache.inputTokens > 0 ? (
               <span
                 className="zz-cache-pill"
                 data-testid="agent-cache-pill"
@@ -189,22 +227,11 @@ export function AgentPanel({
                   .join(" · ")}
               >
                 <Cpu size={11} aria-hidden="true" />
-                {showTelemetry ? C.agent.cachePill(cache.hitRate) : null}
+                {C.agent.cachePill(cache.hitRate)}
               </span>
             ) : null}
           </div>
           <div className="zz-agent__head-actions">
-            {messages.length > 0 ? (
-              <IconButton
-                label={C.agent.handoffConversation}
-                size="xs"
-                variant="ghost"
-                data-testid="agent-handoff-conversation"
-                disabled={busy || actionPending !== null}
-                icon={<ArrowRightLeft size={13} />}
-                onClick={() => run(handleHandoff)}
-              />
-            ) : null}
             <IconButton
               label={C.agent.newConversation}
               size="xs"
@@ -213,53 +240,49 @@ export function AgentPanel({
               icon={<Plus size={14} />}
               onClick={() => run(() => newConversation())}
             />
-            {visibleConversations.length > 1 && conversationId && !readonly ? (
-              <IconButton
-                label={C.agent.deleteSession}
-                size="xs"
-                variant="ghost"
-                data-testid="agent-delete-conversation"
-                disabled={busy}
-                icon={<Trash2 size={13} />}
-                onClick={() => run(handleDeleteCurrent)}
-              />
+            {moreItems.length > 0 ? (
+              <div className="zz-menu-root zz-agent__more-menu">
+                <IconButton
+                  label={C.agent.moreActions}
+                  size="xs"
+                  variant="ghost"
+                  data-testid="agent-more-actions"
+                  aria-haspopup="menu"
+                  aria-expanded={moreOpen}
+                  icon={<MoreHorizontal size={14} />}
+                  onClick={() => setMoreOpen((v) => !v)}
+                />
+                {moreOpen ? (
+                  <Menu
+                    label={C.agent.moreActions}
+                    className="zz-menu--end"
+                    items={moreItems}
+                    onClose={() => setMoreOpen(false)}
+                  />
+                ) : null}
+              </div>
             ) : null}
             {closeButton}
           </div>
         </div>
-        {visibleConversations.length > 1 || branches.length > 1 ? (
+        {visibleConversations.length > 1 ? (
           <div className="zz-agent__head-row">
-            {visibleConversations.length > 1 ? (
-              <Select
-                label={C.agent.conversations}
-                testId="agent-conversations"
-                className="zz-agent__conversations"
-                value={conversationId}
-                options={visibleConversations.map((c) => {
-                  const tag = C.agent.sessionKindTag(c.kind);
-                  const base = c.title || C.agent.untitled;
-                  const prefixed = tag ? `[${tag}] ${base}` : base;
-                  return {
-                    value: c.id,
-                    label: c.busy ? `${prefixed}${C.agent.sessionBusySuffix}` : prefixed,
-                  };
-                })}
-                onChange={(id) => run(() => openConversation(id))}
-              />
-            ) : null}
-            {branches.length > 1 ? (
-              <div className="zz-branch-switch" data-testid="agent-branch-switch">
-                <GitBranch size={12} aria-hidden="true" />
-                <Select
-                  label={C.agent.branchesLabel}
-                  testId="agent-branches"
-                  value={branchValue}
-                  disabled={busy}
-                  options={branches.map((b) => ({ value: b.id, label: b.label }))}
-                  onChange={(branchId) => run(() => switchBranch(branchId))}
-                />
-              </div>
-            ) : null}
+            <Select
+              label={C.agent.conversations}
+              testId="agent-conversations"
+              className="zz-agent__conversations"
+              value={conversationId}
+              options={visibleConversations.map((c) => {
+                const tag = C.agent.sessionKindTag(c.kind);
+                const base = c.title || C.agent.untitled;
+                const prefixed = tag ? `[${tag}] ${base}` : base;
+                return {
+                  value: c.id,
+                  label: c.busy ? `${prefixed}${C.agent.sessionBusySuffix}` : prefixed,
+                };
+              })}
+              onChange={(id) => run(() => openConversation(id))}
+            />
           </div>
         ) : null}
         <AgentContextBar />

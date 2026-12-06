@@ -233,7 +233,7 @@ test("FakeClock and FakeModelPort drive deterministic streaming and AbortSignal 
   );
 });
 
-test("BibleStore atomic decide and V4.0 createRpcHandlers enforce readonly/sandbox/URL boundaries", async () => {
+test("BibleStore atomic decide and createRpcHandlers enforce readonly/sandbox/URL boundaries", async () => {
   await withTempDir("zhizhang-bible-commit-", async (dir) => {
     const clock = createFakeClock();
     const store = createBibleStore(createLockService(clock), clock);

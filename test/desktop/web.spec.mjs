@@ -59,6 +59,28 @@ let browser, context, page, model, webServer, baseUrl, stateDir, rootDir;
 const pageErrors = [];
 const tid = (id) => page.getByTestId(id);
 
+async function ensureShelfOpen() {
+  if (
+    !(await tid("rail-shelf")
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await tid("shelf-toggle").click();
+  }
+  await expect(tid("rail-shelf")).toBeVisible();
+}
+
+async function ensureDockOpen() {
+  if (
+    !(await tid("agent-panel")
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await tid("dock-toggle").click();
+  }
+  await expect(tid("agent-panel")).toBeVisible();
+}
+
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
@@ -146,6 +168,7 @@ test("(2) Web 模式连接模型并进入已就绪工作台", async () => {
 });
 
 test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
+  await ensureShelfOpen();
   await tid("target-switch").click();
   await page.getByTestId("target-menu").getByRole("menuitem", { name: "新建长篇" }).click();
   await tid("new-work-title").fill("雾港档案");
@@ -158,12 +181,21 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   await tid("new-chapter-submit").click();
   await expect(tid("chapter-item")).toHaveCount(1);
 
-  await tid("chapter-edit").click();
+  await expect(tid("source-editor-input")).toBeVisible();
   await tid("source-editor-input").fill(`# 第一章 雾起\n\n${BODY}`);
   await tid("source-editor-save").click();
+  await expect(tid("source-editor-input")).toHaveValue(/青石台阶/);
+  await tid("source-editor-cancel").click();
   await expect(tid("chapter-body")).toContainText("青石台阶");
+  await tid("chapter-edit").click();
+  await expect(tid("source-editor-input")).toBeVisible();
 
+  await ensureDockOpen();
   await expect(tid("agent-panel")).toBeVisible();
+  await expect(tid("rail-shelf")).toHaveCount(0);
+  await tid("dock-close").click();
+  await expect(tid("rail-shelf")).toBeVisible();
+  await ensureDockOpen();
   await tid("agent-input").fill("WEB-PROPOSE 新增人物顾青");
   await tid("agent-send").click();
   const card = tid("agent-proposal").first();

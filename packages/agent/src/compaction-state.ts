@@ -150,6 +150,12 @@ export function extractDeterministicFacts(
     : undefined;
 
   for (const msg of messages) {
+    if (msg.role === "user") {
+      for (const match of msg.text.matchAll(/<injected_skill\b[^>]*\bid="([^"]+)"/g)) {
+        if (match[1]) upsertSkill(skills, match[1]);
+      }
+      continue;
+    }
     if (msg.role !== "tool" || msg.isError) continue;
     const data = tryJson(msg.text);
     if (!data) continue;
@@ -190,14 +196,20 @@ export function extractDeterministicFacts(
         title: strVal(data.title) || id,
         ...(status ? { status } : {}),
       });
-    } else if (strVal(data.proposalId) && msg.name === "plan_stage") {
+    } else if (
+      strVal(data.proposalId) &&
+      (Array.isArray(data.files) || data.staged === true || Boolean(strVal(data.summary)))
+    ) {
       const id = strVal(data.proposalId);
       artifacts.set(`plan:${id}`, {
         kind: "plan",
         id,
         title: strVal(data.summary) || id,
       });
-    } else if (msg.name === "tt_draft_stage") {
+    } else if (
+      (strVal(data.file) || strVal(data.draftFile)) &&
+      (data.staged === true || (Boolean(strVal(data.title)) && isRecord(data.qa)))
+    ) {
       const id = strVal(data.file) || strVal(data.draftFile);
       if (id) {
         const qa = isRecord(data.qa) ? data.qa : undefined;

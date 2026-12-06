@@ -185,7 +185,7 @@ export function ActContinuousReader({
                     request.startChapter,
                     request.endChapter,
                   ),
-                  "review-chapter",
+                  "review",
                 )
               }
             >
@@ -262,7 +262,7 @@ export function ActContinuousReader({
                                       item.row.id,
                                       seam.issues.map((x) => x.detail).join("；"),
                                     ),
-                                    "revise-chapter",
+                                    "revise",
                                   )
                                 }
                               >

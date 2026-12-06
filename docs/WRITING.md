@@ -23,9 +23,9 @@
 
 系统采用行业标准的三级按需披露（Progressive Disclosure），兼顾方法深度与 KV-Cache 字节稳定：
 
-1. **Level 1（常驻轻量索引 · Tier 0）**：启动时按内置（`packages/<mode>/skills/`）→ 外部挂载目录（`extraDirs`）→ 随书技能（`.zhizhang/skills/`）→ 用户目录（`~/.zhizhang/skills/`）四层顺序发现并遵循单技能启停开关，生成严格按 `id` 字典序排列的目录（每条约 30 tokens），常驻系统提示词永不扰动缓存。
-2. **Level 2（按需操作手册 · Tier 2）**：触发 `/command` 或自主判断需要时，经 `skill_load({ skillId })` 将完整 `SKILL.md` 正文追加进对话流；支持 `styleOverlay: true` 自动叠加当前作品绑定的垂直风格包；通过 `compat.ts` 通用兼容层支持 YAML 块标量、无头 Markdown 自动推断及外部技能的织章沙箱原子工具映射桥。
-3. **Level 3（按需参考切片 · Tier 2）**：细分参考文档支持 `references/*.md` 及技能根目录任意相对 `.md`（兼容正文 Markdown 链接），仅按需经 `skill_load({ skillId, reference, sections })` 精准加载。
+1. **Level 1（常驻轻量索引 · Tier 0）**：启动时按用户目录（`~/.zhizhang/skills/`，优先级 3）→ 随书技能（`.zhizhang/skills/`，优先级 2）→ 外部挂载目录（`extraDirs`，优先级 1）→ 内置（`packages/<mode>/skills/`，优先级 0）四层发现与能力槽覆盖解析，遵循单技能启停开关，生成严格按 `id` 字典序排列的目录（每条约 30 tokens），常驻系统提示词永不扰动缓存。
+2. **Level 2（宿主预加载与按需操作手册 · Tier 2 / Tier 3）**：触发 `/command` 时由宿主直接预加载激活技能正文注入当前用户轮尾注（`<injected_skill>`），并在纪元压缩时以限额形式保留核心技能指引；子代理未显式传 `skillIds` 时按 `defaultSubagent` 自动挂载默认技能；自主判断需要扩展技能时经 `skill_load({ skillId })` 按需追加；通过 `compat.ts` 兼容层映射 `SkillRoots.nativeToolNames`。
+3. **Level 3（按需参考切片 · Tier 2）**：细分参考文档支持 `references/*.md` 及技能根目录任意相对 `.md`（兼容正文 Markdown 链接），内置核心 `SKILL.md` 均声明显式参考加载触发时机与正态工艺规则（受 `[G-assets-trigger]` 门禁保护），按需经 `skill_load({ skillId, reference, sections })` 精准加载。
 
 ### 内置技能与风格包清单
 
@@ -73,7 +73,7 @@
 
 ## 5. 质量底线真源指针
 
-规则常量与状态流转由 TypeScript 真源与 [guard.mjs](../scripts/guard.mjs)（`[G-rules]`）及契约测试强制，修改后依次运行 `npm run maintain:changed`（或全量 `npm run check` 与 `npm test`）校验：
+规则常量与状态流转由 TypeScript 单源导入与契约测试强制，修改后依次运行 `npm run maintain:changed`（或全量 `npm run check` 与 `npm test`）校验：
 
 | 规则域 | 真源位置 |
 | --- | --- |
@@ -85,7 +85,7 @@
 
 ## 6. 内置技能资产维护规范
 
-- **唯一真源目录**：`packages/fanqie/skills/`（9 套 Skill + `references/` + `_shared/` 共享参考 + 3 套 `styles/`）与 `packages/toutiao/skills/`（4 套 Skill + `references/`）；`[G-assets]` 禁止旧 `skill/` 目录与 `.py` 文件，`[G-assets-dedupe]` 禁止跨技能重复文件内容，`[G-assets-orphan]` 禁止未被 `SKILL.md` 引用的孤儿参考。
+- **唯一真源目录**：`packages/fanqie/skills/`（9 套 Skill + `references/` + `_shared/` 共享参考 + 3 套 `styles/`）与 `packages/toutiao/skills/`（4 套 Skill + `references/`），由 [assets.mjs](../scripts/assets.mjs) 校验哈希、`[G-assets-dedupe]`（禁重复）、`[G-assets-orphan]`（禁孤儿参考）与 `[G-assets-trigger]`（显式参考加载触发与正向规则）；`DEFAULT_TARGET_WORDS`（番茄）与 `TITLE_MAX`/`PASS_SCORE`（头条）均从单源导出插值。
 - **清单校验**：修改任意内置 `SKILL.md`、`references/`、`_shared/` 或 `styles/` 文件后，依次运行：
   1. `npm run assets -- manifest`（刷新 [assets/manifest.json](../assets/manifest.json) 与 SHA-256 哈希）
-  2. `npm run assets -- check`（校验哈希、Frontmatter 合法性、正文非空、零重复/零孤儿与全部引用完整性）
+  2. `npm run assets -- check`（校验哈希、Frontmatter 合法性、正文非空、触发规范、零重复/零孤儿与全部引用完整性）

@@ -53,8 +53,8 @@ export const DESKTOP_WORKSPACE_COPY = {
       applied > 0
         ? `已写入 ${applied} 条无冲突设定；另有 ${skipped} 条与现有设定冲突，已留在设定集待决`
         : `全部 ${skipped} 条均与现有设定冲突，已留在设定集待决，请逐条裁决`,
-    showRawPayload: "展开完整载荷",
-    hideRawPayload: "收起完整载荷",
+    showRawPayload: "查看完整内容",
+    hideRawPayload: "收起完整内容",
     payloadTruncated: (preview: string, total: number) => `${preview}…（共 ${total} 字符）`,
     openBible: "查看设定集",
     openBiblePending: "前往设定集待决",
@@ -124,11 +124,12 @@ export const DESKTOP_WORKSPACE_COPY = {
         dissect: "拆书",
       })[kind ?? ""] ?? "",
     compactionEpochBadge: (epoch: number) => `已整理 ×${epoch}`,
-    context: "上下文占用",
-    contextUsage: (percent: number) => `上下文 ${Math.round(percent)}%`,
-    compact: "整理上下文",
+    context: "对话空间",
+    contextUsage: (percent: number) => `对话容量 ${Math.round(percent)}%`,
+    compact: "整理对话",
     compactConfirm: "整理会调用模型把较早的对话压成摘要，可能产生费用。继续吗？",
-    compacted: (before: number, after: number) => `上下文已整理：${before} → ${after} tokens`,
+    compacted: (_before: number, _after: number) => "已整理较早对话，腾出更多创作空间",
+    moreActions: "更多对话操作",
     corruptHistoryWarning: (count: number) =>
       `当前对话记录检测到 ${count} 处局部损坏，已安全回退并跳过损坏节点`,
     emptyTitle: "输入想法，或键入 / 唤起专业写作技能",
@@ -191,17 +192,17 @@ export const DESKTOP_WORKSPACE_COPY = {
     quickFanqie: [
       {
         label: "写本章",
-        skill: "write-chapter",
+        skill: "write",
         text: "按当前章纲与设定集起草本章候选稿，完成基础体检后交给我对照。",
       },
       {
         label: "独立审读",
-        skill: "review-chapter",
+        skill: "review",
         text: "派独立审读编辑审查当前章节，给出带原文引用的问题清单。",
       },
       {
         label: "精修去AI味",
-        skill: "revise-chapter",
+        skill: "revise",
         text: "针对当前章节做去 AI 腔与节奏精修，生成候选稿供我对照。",
       },
       {

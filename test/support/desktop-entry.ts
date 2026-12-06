@@ -10,25 +10,38 @@ export { createConfigService } from "../../apps/desktop/src/main/services/config
 export { createWorkspaceService } from "../../apps/desktop/src/main/services/workspace.js";
 export { createDiagnostics } from "../../apps/desktop/src/main/services/diagnostics.js";
 export { createStorageHealth } from "../../apps/desktop/src/main/services/storage-health.js";
-export { createSessionManager, toChatMessages } from "../../apps/desktop/src/session/manager.js";
-export { contextTokens } from "../../apps/desktop/src/session/projection.js";
-export {
-  buildUserTurnText,
-  LEAD_AGENT_CONSTITUTION,
-} from "../../apps/desktop/src/session/prompt.js";
-export {
-  buildStableSystemPrompt,
-  computeWorkspaceDelta,
-} from "../../apps/desktop/src/session/prefix-engine.js";
 export {
   activeMessages,
+  advanceLoopGuard,
   appendMessage,
+  buildStableSystemPrompt,
+  buildUserTurnText,
+  compactConversation,
+  computeWorkspaceDelta,
+  contextTokens,
   createConversationStore,
+  createLoopGuardState,
+  createSessionManager,
+  createUniversalTools,
   forkAtMessage,
+  LEAD_AGENT_CONSTITUTION,
   listBranches,
-} from "../../apps/desktop/src/session/history.js";
+  mergeCompactionState,
+  parseConversation,
+  repairOrphanedToolCalls,
+  resolvePiProviderId,
+  runTool,
+  stripInjectedSkillTags,
+  toChatMessages,
+  toolSpecs,
+} from "@zhizhang/agent";
+export { isMode, ModeRegistry } from "../../apps/desktop/src/main/modes.js";
+export { describeTarget } from "../../apps/desktop/src/main/services/targets.js";
 export { piModelCatalog } from "../../apps/desktop/src/session/pi-adapter.js";
-export { shouldEnableReasoning } from "../../apps/desktop/src/session/pi-helpers.js";
+export {
+  isLengthContextOverflow,
+  shouldEnableReasoning,
+} from "../../apps/desktop/src/session/pi-helpers.js";
 export { createLoginRateLimiter, createWebAuth } from "../../apps/desktop/src/server/auth.js";
 export { createSseHub } from "../../apps/desktop/src/server/sse.js";
 export {
@@ -36,19 +49,6 @@ export {
   isSameOriginRequest,
   normalizeHostname,
 } from "../../apps/desktop/src/server/http-io.js";
-export { compactConversation } from "../../apps/desktop/src/session/compact.js";
-export { mergeCompactionState } from "../../apps/desktop/src/session/compaction-state.js";
-export {
-  repairOrphanedToolCalls,
-  resolvePiProviderId,
-} from "../../apps/desktop/src/session/transcript.js";
-export {
-  advanceLoopGuard,
-  createLoopGuardState,
-  runTool,
-  toolSpecs,
-} from "../../apps/desktop/src/session/tools.js";
-export { createUniversalTools } from "../../apps/desktop/src/session/universal-tools.js";
 export {
   assertPublicEndpoint,
   decodeSourceBytes,
@@ -79,6 +79,7 @@ export {
 } from "@zhizhang/core/agent";
 export {
   deleteUserSkill,
+  detectSkillCompatibility,
   forkBuiltinSkill,
   listSkills,
   listStylePacks,

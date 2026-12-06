@@ -1,5 +1,24 @@
 # 更新日志
 
+## 5.2.0
+
+### `@zhizhang/agent` 独立内核拆出、`ModeAgentSpec` 插件化、技能与 UX 统一与工程瘦身
+- **Studio UI/IA 与提示文案统一**（`apps/desktop/src/renderer/`、`packages/ui/src/copy/`）：
+  - 统一工作台视觉系统、错误与状态反馈文案边界，消除重复状态切换与视图间硬编码文字分歧。
+- **独立 Agent 内核与业务模式完全插件化**（`packages/{agent,core,fanqie,toutiao}`、`apps/desktop/src/{main,session}/`）：
+  - 拆出零第三方依赖独立包 `@zhizhang/agent`（`packages/agent`），`apps/desktop/src/session/` 仅保留 3 份 PI 适配器文件（`pi-{adapter,messages,helpers}.ts`）；`SessionManager`、`ConversationStore` 等支持泛型 `TTarget extends ModeTarget`，通过 `[G-agent]` 严禁任何业务模式词；
+  - 扩展 `ModeAgentSpec` 插件契约并完整由 `fanqieModule` / `toutiaoModule` 注入，清除 `session/`、`main/` 与 `compat.ts` 中散落的 `fanqie`/`toutiao` 硬编码、工具前缀猜测及未知模式静默回退；
+  - 主循环与子代理分支统一收敛至 `runAgentLoop`（`packages/agent/src/loop.ts`），对齐 `MAX_TOOL_ROUNDS = 24`、周期-1/2 死循环守卫、收尾轮 tools 保留与 TTFT Fan-Out；
+  - 新增 `isLengthContextOverflow` 严格区分上下文窗口超限与普通 `stopReason === "length"` 输出截断，普通截断完整保留已生成正文并追加续写提示而非触发错误恢复丢弃文本。
+- **技能四层优先级、预加载、子代理默认挂载与资产单源化**（`packages/{core,agent,fanqie,toutiao}`、`scripts/assets.mjs`）：
+  - 实现 4 层技能发现与能力槽解析（`user: 3 > workspace: 2 > external: 1 > builtin: 0`），`forkBuiltinSkill` 自动继承原 `command:` 接管能力槽，UI 命令入口统一切至能力槽命令；
+  - 宿主直接将 `/skill` 预加载为 `<injected_skill>` 注入用户轮尾部并在 UI 投影与压缩摘要文本中透明剥离；压缩状态抽提识别预加载技能并通过 `<reinjected_skills>`（`≤ 3` 项、`≤ 12,000` 字符）保活；子代理省略 `skillIds` 时按 `defaultSubagent` 自动挂载默认技能；
+  - 为 8 个内置 `SKILL.md` 补全显式 `references` 按需加载时机与正态工艺表述并启用 `[G-assets-trigger]` 门禁；`DEFAULT_TARGET_WORDS` 与 `TITLE_MAX`/`PASS_SCORE` 全量单源化。
+- **守卫、测试与 `docx-worker` 构建收敛**（`scripts/`、`apps/desktop/`、`test/`、`docs/`）：
+  - 清理过时守卫 `[G-runtime]` / `[G-brand]` / `[G-rules]` / `[G-assets]` 与 dead key `unusedExports`，同步升级 `.github/workflows/ci.yml` 基线比对，扩展 `[G-browser-safe]` 覆盖至 `@zhizhang/core/text` 与 `@zhizhang/workbench/contract`；
+  - 清理过时 `V4.x` 测试标题与脆性源码字符串/历史键断言；
+  - 统一 `buildDocxWorker()` 内联打包 `docx` 至单一 `apps/desktop/out/worker/docx-worker.js`（Web 与 Desktop 共用，Electron via `asarUnpack`），移除重复 worker 构建路径。
+
 ## 5.1.1
 
 ### 紧凑视口右栏抽屉体验修复与小屏桌面端全流程回归通过

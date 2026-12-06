@@ -7,7 +7,7 @@ import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { WorkPlanView } from "@zhizhang/fanqie";
 import type { Bible } from "@zhizhang/fanqie/bible";
 import { RHYTHM_INTENT_LABELS, hotStateAsOf } from "@zhizhang/fanqie/studio";
-import { addFocusMention, switchView, toggleCompanionDrawer } from "../../state/controller";
+import { addFocusMention, navigate, toggleCompanionDrawer } from "../../state/controller";
 import { getCachedBible, getCachedPlan } from "../../state/resourceCache";
 import { desktopStore, useDesktop, type CompanionTab } from "../../state/store";
 import { run } from "../../format";
@@ -144,7 +144,11 @@ export function CompanionDrawer({
             <section className="zz-split-ref__section">
               <div className="zz-companion__sec-head">
                 <h4>{C.companion.outlineTitle}</h4>
-                <Button size="xs" variant="ghost" onClick={() => run(() => switchView("board"))}>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => run(() => navigate({ kind: "board" }))}
+                >
                   <BookOpen size={12} aria-hidden="true" />
                   {C.companion.openBoard}
                 </Button>
@@ -302,7 +306,7 @@ export function CompanionDrawer({
 
       <footer className="zz-companion__foot">
         {tab === "bible" ? (
-          <Button size="xs" variant="ghost" onClick={() => run(() => switchView("bible"))}>
+          <Button size="xs" variant="ghost" onClick={() => run(() => navigate({ kind: "bible" }))}>
             <BookOpen size={12} aria-hidden="true" />
             {C.split.openBibleCenter}
           </Button>
@@ -319,7 +323,7 @@ export function CompanionDrawer({
             <Check size={12} aria-hidden="true" /> {COPY["app.name"]}
           </span>
         )}
-        <Button size="xs" variant="ghost" onClick={() => run(() => switchView("warehouse"))}>
+        <Button size="xs" variant="ghost" onClick={() => run(() => navigate({ kind: "library" }))}>
           <Copy size={12} aria-hidden="true" />
           {C.split.openWarehouse}
         </Button>

@@ -13,6 +13,8 @@ import {
   type ReviewIssue,
 } from "./draft-schemas.js";
 
+export const DEFAULT_TARGET_WORDS = 3000;
+
 const PLACEHOLDER_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: "TODO", pattern: /\bTODO\b/i },
   { label: "TBD", pattern: /\bTBD\b/i },
@@ -95,7 +97,7 @@ export function gateDraft(
     rhythmIntent?: ChapterRhythmIntent;
   } = {},
 ): GateReport {
-  const target = opts.targetWords ?? 3000;
+  const target = opts.targetWords ?? DEFAULT_TARGET_WORDS;
   const breath = resolveBreathingRatios(opts.rhythmIntent);
   const ratioMin = Math.floor(target * breath.minRatio);
   const floor = target >= breath.floorWords * 2 ? breath.floorWords : ratioMin;

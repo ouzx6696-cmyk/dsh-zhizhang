@@ -17,7 +17,7 @@ export const DESKTOP_PLAN_COPY = {
     acceptAct: "按幕验收",
     actAcceptStarted: "已向创作搭档发起按幕整体验收与幕末归档",
     actAcceptPrompt: (vol: number, actId: string, title: string, start: number, end: number) =>
-      `请执行 /review-chapter 对第 ${vol} 卷幕「${title}」（actId=${actId}，第 ${start}-${end} 章）进行按幕整体验收：先运行 quality_gate(scope="act", actId="${actId}") 核查机械硬伤、接缝直连与面板单调性，再逐项回答按幕验收四问，过关后给出幕末热态三向沉降提案。`,
+      `请执行 /review 对第 ${vol} 卷幕「${title}」（actId=${actId}，第 ${start}-${end} 章）进行按幕整体验收：先运行 quality_gate(scope="act", actId="${actId}") 核查机械硬伤、接缝直连与面板单调性，再逐项回答按幕验收四问，过关后给出幕末热态三向沉降提案。`,
     actHookTrigger: "入局诱因",
     actAntagonist: "对手算盘",
     actLocks: "双端状态锁",
@@ -67,7 +67,7 @@ export const DESKTOP_PLAN_COPY = {
     actReaderOpenChapter: "精修本章",
     actReaderFixSeam: "微创缝合",
     actReaderFixSeamPrompt: (prev: string, curr: string, detail: string) =>
-      `请执行 /revise-chapter 对 ${curr}（衔接 ${prev}）做 Ⅰ 级局部微创缝合，清除接缝隐患：${detail}。严禁整章重写。`,
+      `请执行 /revise 对 ${curr}（衔接 ${prev}）做 Ⅰ 级局部微创缝合，清除接缝隐患：${detail}。严禁整章重写。`,
     editVolume: "编辑分卷",
     editAct: "编辑分幕",
     editChapterOutline: "编辑章纲",

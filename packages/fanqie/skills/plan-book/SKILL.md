@@ -21,7 +21,10 @@ references:
 
 ## 执行原则
 1. **先读现状再规划**：先用 `work_read` 读取当前书名、体量（`short`/`medium`/`long`）、节奏档位（`fast`/`steady`/`slow`/`layered`）及已有设定。
-2. **按需查阅参考**：核对番茄 35 类细分题材读者契约时调用 `skill_load(skillId: "plan-book", reference: "genres-35.md")`；需要跨题材机制迁移防道具污染时查阅 `examples-guide.md`；核对基础模板时按需加载 `plan-foundation.md` / `plan-structure.md`。
+2. **按需查阅参考**（调用 `skill_load(skillId: "plan-book", reference: "<文件名>")`）：
+   - 初次立项梳理工序时加载 `overview.md`；对照番茄平台推荐周期与字数节点时加载 `platform.md`；
+   - 核对番茄 35 类细分题材读者契约时加载 `genres-35.md`；跨题材机制迁移与防同质化时加载 `examples-guide.md`；
+   - 搭建书卡/基石/卷幕架构与对照实例时按需加载 `plan-foundation.md`、`plan-structure.md`、`examples-plan.md` 与 `templates-plan.md`。
 3. **三层承重输出一次成型**：
    - **立项书卡（`card`）**：题材、节奏档位 `pace`、一句话核心钩子、读者承诺 `readerPromise`、核心爽点机制。
    - **创作基石（`foundation`）**：主线冲突 `coreConflict`、核心反派/阻滞力量、3–5 条全局不可违背铁律 `locks`（含唯一数值/换算锁）。

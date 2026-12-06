@@ -7,7 +7,7 @@ import { fakeModel } from "./fake-model.mjs";
 import { assertNoDuplicateTestIds } from "./invariants.mjs";
 
 /**
- * V4.0 桌面端核心旅程（串行共享一个应用实例，状态逐步累积）：
+ * 桌面端核心旅程（串行共享一个应用实例，状态逐步累积）：
  * (a) 首启引导 → 写作文件夹 → 2-Tier 模型连接；
  * (b) 番茄建书、新建章节、编辑保存、看板；
  * (c) 统一 Agent 指挥舱：写章暂存（draft_stage）→ 产物卡一键对照 → 采纳落盘；
@@ -77,6 +77,17 @@ async function ensureDockOpen() {
     await tid("dock-toggle").click();
   }
   await expect(tid("agent-panel")).toBeVisible();
+}
+
+async function ensureShelfOpen() {
+  if (
+    !(await tid("rail-shelf")
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await tid("shelf-toggle").click();
+  }
+  await expect(tid("rail-shelf")).toBeVisible();
 }
 
 async function dismissCompactDockOverlay() {
@@ -172,10 +183,14 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
   await expect(tid("chapter-item")).toHaveCount(1);
   const chapterId = await tid("chapter-item").first().getAttribute("data-chapter-id");
 
-  await tid("chapter-edit").click();
+  await expect(tid("source-editor-input")).toBeVisible();
   await tid("source-editor-input").fill(`# 第一章 雨夜\n\n${BODY}`);
   await tid("source-editor-save").click();
+  await expect(tid("source-editor-input")).toHaveValue(/旧码头/);
+  await tid("source-editor-cancel").click();
   await expect(tid("chapter-body")).toContainText("旧码头");
+  await tid("chapter-edit").click();
+  await expect(tid("source-editor-input")).toBeVisible();
 
   const works = await readdir(path.join(root, "长篇"));
   expect(works.length).toBe(1);
@@ -192,7 +207,7 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
   await tid("view-writing").click();
 });
 
-test("(c) V4.0 Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳落盘", async () => {
+test("(c) Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳落盘", async () => {
   await ensureDockOpen();
   await tid("agent-input").fill("E2E-WRITE 请帮我重写第一章");
   await tid("agent-send").click();
@@ -208,10 +223,10 @@ test("(c) V4.0 Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳
   await tid("compare-adopt").click();
   await expect(tid("canvas-compare-view")).toHaveCount(0, { timeout: 10_000 });
 
-  // 采纳后候选稿正式写入章节正文，且 KV-Cache 遥测胶囊已展示
-  await expect(tid("chapter-body")).toContainText("夜码头风急雨骤");
+  // 采纳后候选稿正式写入章节正文并同步编辑器，且对话面板默认保持作者视图（隐藏底层遥测）
+  await expect(tid("source-editor-input")).toHaveValue(/夜码头风急雨骤/);
   await ensureDockOpen();
-  await expect(tid("agent-cache-pill")).toBeVisible();
+  await expect(tid("agent-cache-pill")).toHaveCount(0);
   const works = await readdir(path.join(root, "长篇"));
   const chapters = path.join(root, "长篇", works[0], "chapters");
   const files = await readdir(chapters);
@@ -256,6 +271,7 @@ test("(d) 统一 Agent 指挥舱：对话、停止、/技能面板与提案卡�
 
 test("(e) 头条：新建文章、编辑草稿、状态流转", async () => {
   await dismissCompactDockOverlay();
+  await ensureShelfOpen();
   await tid("target-switch").click();
   await page.getByTestId("target-menu").getByRole("menuitem", { name: "新建头条" }).click();
   await expect(tid("new-article-dialog")).toBeVisible();
@@ -264,12 +280,12 @@ test("(e) 头条：新建文章、编辑草稿、状态流转", async () => {
   await expect(tid("article-list")).toBeVisible();
   await expect(tid("article-item")).toHaveCount(1);
 
-  await tid("draft-edit").click();
+  await expect(tid("source-editor-input")).toBeVisible();
   await tid("source-editor-input").fill(
     "交了二十年社保，退休才发现少算了一笔\n\n## 先说结论\n\n" + "这笔钱要自己去申请。".repeat(30),
   );
   await tid("source-editor-save").click();
-  await expect(tid("draft-body")).toContainText("自己去申请");
+  await expect(tid("source-editor-input")).toHaveValue(/自己去申请/);
 
   const before = await tid("article-status").innerText();
   const transition = tid("article-transition").first();

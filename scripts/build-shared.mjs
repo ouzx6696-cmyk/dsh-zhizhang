@@ -45,7 +45,7 @@ export function buildServerBundle(
 }
 
 export function buildDocxWorker(
-  outfile = path.join(repoRoot, "apps/desktop/out/server/docx-worker.js"),
+  outfile = path.join(repoRoot, "apps/desktop/out/worker/docx-worker.js"),
 ) {
   return esbuild({
     entryPoints: [path.join(repoRoot, "apps/desktop/src/docx-worker.ts")],
@@ -55,7 +55,6 @@ export function buildDocxWorker(
     platform: "node",
     target: "node22",
     nodePaths: [desktopNodeModules],
-    external: ["docx"],
   });
 }
 

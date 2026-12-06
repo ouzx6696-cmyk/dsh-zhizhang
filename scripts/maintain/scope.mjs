@@ -77,6 +77,10 @@ const PACKAGE_RULES = [
     tests: () => ["core", "guard", "index-db", "core-storage-and-locks", "desktop-app"],
   },
   {
+    match: (f) => f.startsWith("packages/agent/"),
+    tests: () => ["agent-and-pi", "assistant-tools", "desktop-app", "guard"],
+  },
+  {
     match: (f) => f.startsWith("packages/fanqie/"),
     tests: () => ["fanqie", "index-db", "fanqie-engine", "assistant-tools", "desktop-app"],
   },

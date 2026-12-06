@@ -8,51 +8,69 @@
 
 ## 1. Monorepo 分层与依赖边界
 
-所有跨包引用必须通过 `package.json` `exports` 门面（由 `[G-facade]` / `[G-layer]` / `[G-core]` / `[G-app]` / `[G-pi]` AST 守卫强制）：
+所有跨包引用必须通过 `package.json` `exports` 门面（由 `[G-facade]` / `[G-layer]` / `[G-core]` / `[G-agent]` / `[G-app]` / `[G-pi]` AST 守卫强制）：
 
 ```text
 L3   apps/desktop (@zhizhang/desktop)
-       ├── main/       宿主无关组合根（app-runtime）、宿主抽象、51 条命令实现、作品简介聚合（targets.ts）、单一复用 zhizhang:rpc 通道与 diagnostics.report 闭环
+       ├── main/       宿主无关组合根（app-runtime）、宿主抽象、51 条命令实现、模式插件分发（ModeRegistry，无模式字面量硬编码）、单一复用 zhizhang:rpc 通道与 diagnostics.report 闭环
        ├── server/     Web 预览宿主（127.0.0.1 HTTP RPC + SSE 单调重放/撤销/背压 + Cookie 鉴权）
-       ├── session/    PI Agent 内核（多会话运行槽、4 层前缀引擎、分支纪元压缩与 Handoff、PI Tree、周期-1/2 死循环熔断与 TTFT Fan-Out）
-       └── renderer/   浮岛工坊 5.0 React 渲染层（56px 图标轨 + 236px 纯净书架、共享 ManuscriptPane、浅对比 Store 订阅、分段流式 Markdown、CSS @layer 三层治理）
+       ├── session/    PI 模型适配薄壳（仅保留 pi-{adapter,messages,helpers}.ts 适配 @earendil-works/pi-*）
+       └── renderer/   浮岛工坊 5.0 React 渲染层（56px 图标轨 + 236px 纯净书架、Studio 五视图与全局 Hub/Library 抽屉、浅对比 Store 订阅、CSS @layer 三层治理）
           │
 L2.5 packages/workbench (@zhizhang/workbench)
        └── 纯无头契约与编辑内核：51 条单源命令契约（COMMAND_SPECS 含 idField 防穿越）、稿纸编辑器内核与原子草稿暂存（零 React/CSS 依赖）
           │
 L2   packages/fanqie (@zhizhang/fanqie)            packages/toutiao (@zhizhang/toutiao)
-       （两业务模式严格隔离；内置技能真源位于各自 skills/，跨技能公共切片位于 _shared/）
+       （两业务模式严格隔离；各自导出 ModeAgentSpec + 内置技能真源 skills/ 与命令映射表）
           │                                               │
+L1.5 packages/agent (@zhizhang/agent)
+       └── 零第三方依赖 Agent 会话核心：SessionManager（泛型 target）、统一 runAgentLoop、4 层前缀引擎、分支纪元压缩（<reinjected_skills>）、PI Tree、子代理扇出与规则调度（[G-agent] 严禁模式业务词硬编码）
+          │
 L1   packages/ui (@zhizhang/ui)
        └── 浮岛工坊 5.0 三层 CSS 令牌（全表面 WCAG AA 对比度单测门禁）、几何品牌 SVG 与无障碍原语、唯一中文文案门面（@zhizhang/ui/copy）
           │
 L0   packages/core (@zhizhang/core)
-       └── 零外部依赖纯机制层（skills/、agent/、tool/、schema/、fs/ 含 isPathInside、text/ 含浏览器安全 safety.ts、index-db/、lock/、journal/、model/）
+       └── 零外部依赖纯机制层（skills/ 含 4 层发现与能力槽解析、agent/ 含 ModeAgentSpec 契约、tool/、schema/、fs/ 含 isPathInside、text/ 含浏览器安全 safety.ts、index-db/、lock/、journal/、model/）
 ```
+
+---
+
+## 1b. 领域术语表
+
+| 术语 | 定义与代码锚点 |
+| --- | --- |
+| **Mode（创作模式）** | 由 `packages/{fanqie,toutiao}` 插件化注入的创作领域（如 `fanqie` 长篇 / `toutiao` 头条），通过 `ModeAgentSpec` 向 `@zhizhang/agent` 与宿主提供工具、上下文锚点、能力槽映射与提案校验，禁止在基础层硬编码或静默回退 |
+| **View（工作台视图）** | Studio 主区五视图（`writing` 正文、`act-read` 按幕连读、`compare` 双稿纸对照、`board` 大纲看板、`bible` 设定集）与跨模式全屏浮层（`hub` 项目工作台、`library` 技能与技法库） |
+| **Conversation（会话与运行槽）** | 保存在 `state.sqlite` 的 PI 树状对话记录，支持按 `(target, conversationId)` 隔离并发运行槽、同树多分支（Fork）、纪元压缩（Compact）与跨会话交接（Handoff） |
+| **Skill / Slot（技能与能力槽）** | 标准 `SKILL.md` 三级渐进披露单元；内置高优先级入口绑定能力槽位（如 `/write`、`/revise`），支持 `user > workspace > external > builtin` 4 层覆盖、`/` 首轮宿主直接预加载（`<injected_skill>`）与子代理 `defaultSubagent` 默认挂载 |
+| **Artifact（沙箱产物卡）** | 暂存工具（如 `draft_stage`、`tt_draft_stage`、`plan_stage`）写入 `candidates/` 或 `plan/proposals/` 的可对照结果；不修改正式真源 |
+| **Proposal（高权提案卡）** | `propose_mutation` / `tt_propose_mutation` 生成的待作者显式确认操作卡（设定写入、建章、定稿、合章、交稿等），决定持久化于会话节点 |
+| **Candidate（沙箱候选稿）** | 存于 `candidates/<chapterId>/` 或备选稿文件里的 AI 起草版本，携带来源分支与谱系（`derivedFrom`），经双稿纸对照后由作者采纳或逐段合并落盘 |
+| **Bible（设定集）** | 番茄长篇的单文件原子真相源 `bible/bible.json`（含角色、世界观、伏笔与 `<= 60` 行动态热态账，自动无损迁移归档旧版 `v4` 9 文件） |
 
 ---
 
 ## 2. PI Agent-Native 核心运行时不变量
 
-### 2.1 4 层字节稳定 KV-Cache 前缀引擎（`session/prefix-engine.ts`）
+### 2.1 4 层字节稳定 KV-Cache 前缀引擎（`packages/agent/src/prefix-engine.ts`）
 
 | 层级 | 位置 | 变更频率 | 核心不变量 |
 | --- | --- | --- | --- |
-| **Tier 0（全局静态）** | `system` 首部 + `tools[]` | 永不变更 | `toolSpecs()` 严格按工具名排序；Lead Agent 宪法 + 模式静态规则 + Level-1 轻量 Skill 目录索引 |
+| **Tier 0（全局静态）** | `system` 首部 + `tools[]` | 永不变更 | `toolSpecs()` 严格按工具名排序；Lead Agent 宪法 + `modeSpec` 静态规则 + Level-1 轻量 Skill 目录索引 |
 | **Tier 1（会话冻结锚点）** | `system` 尾部 | 单会话永不变更 | 首次发消息由 `modeSpec.buildWorkAnchor()` 冻结至 `conversation.frozenAnchor`，中途绝不原地重写 |
 | **Tier 2（增量追加）** | `messages[]` 历史流 | 按轮追加 | `skill_load` 正文、子代理回执与按活跃分支追踪的 `<workspace_delta>` 增量块 |
-| **Tier 3（易变尾注）** | 最新 `user` 消息尾部 | 每轮变化 | `/skill` 指令、当前章节焦点、划词选区与 `@` 引用列表，永不污染 `system` 前缀 |
+| **Tier 3（易变尾注）** | 最新 `user` 消息尾部 | 每轮变化 | 宿主直接预加载的 `<injected_skill>` 指令正文、当前章节焦点、划词选区与 `@` 引用列表，永不污染 `system` 前缀；UI 投影与二次压缩文本自动剥离注入标签 |
 
-- **收尾轮保护**：工具轮达上限或熔断收束时**严禁清空 `tools`**（必须继续传入同一份排序 `ToolSpec[]`，仅在消息尾部指示停止调用工具），默认启用 `cacheRetention: "long"`。
+- **收尾轮与溢出分流**：`main` 与 `subagent` 共用 `runAgentLoop`（`packages/agent/src/loop.ts`），工具轮达上限（`MAX_TOOL_ROUNDS = 24`）或死循环熔断收束时**严禁清空 `tools`**（继续传入同一份排序 `ToolSpec[]`，仅提示停止调用工具），默认 `cacheRetention: "long"`；`pi-helpers.ts` 严格区分 `stopReason === "length"`（`isLengthContextOverflow` 仅对显式上下文超限错误触发紧凑恢复，普通输出长度截断保留已生成正文并追加续写提示）。
 
-### 2.2 多会话隔离、分支纪元压缩与 Fan-Out（`session/{manager,compact,subagent-runner,tree}.ts`）
-- **运行槽隔离**：按 `(target, conversationId)` 隔离执行槽与网关键（`${targetKey}#${conv.id}`），前端流缓冲键控 `${scope}#${conversationId}` 防串台。
-- **结构化纪元压缩 + CoW**：先确定性抽取 `loadedSkills`（并集保活）、沙箱产物 ID、提案 ID 与 `session_checkpoint`，按 `fast` 档位合并至分支元数据（`ConversationBranchMeta`），`replaceActiveBranchWithSummary` 保留未共享尾部原节点 ID 且严守 Tool Pair 边界；`session.handoff` 纯只读提炼 `≤ 400` 字胶囊。
-- **Shared-Prefix Fan-Out & 并发规则**：多路线起稿使用 `buildSharedPrefixSystem()` 共享逐字节一致的 `system + tools` 前缀，分支 0 在首包到达（TTFT，`onFirstActivity`）即释放兄弟分支并发；主循环与子代理统一启用周期-1/周期-2 工具死循环检测与并发限流器（`ConcurrencyLimiter`）；`executeToolBatch()` 并发 `readonly: true` 工具并严格串行写/暂存工具。
+### 2.2 多会话隔离、分支纪元压缩与 Fan-Out（`packages/agent/src/{manager,compact,subagent-runner,tree}.ts`）
+- **运行槽隔离与技能能力槽**：按 `(target, conversationId)` 隔离执行槽与网关键（`${targetKey}#${conv.id}`）；`SkillRoots` 支持 `user > workspace > external > builtin` 4 层发现与 `pickSkillFromSlot` 能力槽优先解析；子代理未显式指定 `skillIds` 时按 `defaultSubagent` 自动挂载默认技能（遵循四层优先级并去重）。
+- **结构化纪元压缩 + `<reinjected_skills>` + CoW**：先确定性抽取 `loadedSkills`（含宿主预加载 `<injected_skill>` ID）、沙箱产物 ID、提案 ID 与 `session_checkpoint`；压缩摘要后附带受上限保护的 `<reinjected_skills>`（`≤ 3` 项且总计 `≤ 12,000` 字符，跳过保留尾部已有技能）并严格保护 Tool Pair 边界；`session.handoff` 纯只读提炼 `≤ 400` 字胶囊。
+- **Shared-Prefix Fan-Out & 并发规则**：多路线起稿使用 `buildSharedPrefixSystem()` 共享逐字节一致的 `system + tools` 前缀，分支 0 在 TTFT（`onFirstActivity`）即释放兄弟分支并发；`executeToolBatch()` 并发 `readonly: true` 工具并严格串行写/暂存工具。
 
 ### 2.3 浏览器安全边界与 `zhizhang/5.0` 存储侧车
-- **零 `node:*` 浏览器入口**：`@zhizhang/core/text`、`@zhizhang/fanqie/schemas`、`@zhizhang/fanqie/studio` 与 `@zhizhang/workbench/editor` 的传递依赖图由 `[G-browser-safe]` 守卫禁止出现任何 `node:*` 运行时导入；Node 草稿后端物理隔离在 `@zhizhang/workbench/editor/node`。
-- **2-Tier 路由与原生 SQLite 存储**：`MODEL_TIERS = ["primary", "fast"]`（`fast` 缺省回落 `primary`）；基于 `node:sqlite` 温连接池（5s 空闲回收）与 CJK 2-gram FTS5 提供可重建章节侧车（`.zhizhang/index.sqlite`）与 SQLite-first Schema v5 会话库（`state.sqlite`，自动无损迁移 v4 `sessions/` JSON）；番茄设定集收敛为单文件原子 `bible/bible.json`（自动迁移并归档旧版 9 文件至 `bible/.legacy-v4/`）；Electron 经 `asarUnpack` 解包 `docx-worker.js` 支持真多线程 `.docx` 导出且失败不再回退阻塞主线程。
+- **零 `node:*` 浏览器入口**：`@zhizhang/core/text`、`@zhizhang/fanqie/schemas`、`@zhizhang/fanqie/studio`、`@zhizhang/workbench/contract` 与 `@zhizhang/workbench/editor` 的传递依赖图由 `[G-browser-safe]` 守卫禁止出现任何 `node:*` 运行时导入；Node 草稿后端物理隔离在 `@zhizhang/workbench/editor/node`。
+- **2-Tier 路由、SQLite 与统一 `docx-worker`**：`MODEL_TIERS = ["primary", "fast"]`（`fast` 缺省回落 `primary`）；基于 `node:sqlite` 温连接池（5s 空闲回收）与 CJK 2-gram FTS5 提供章节侧车（`.zhizhang/index.sqlite`）与 SQLite-first Schema v5 会话库（`state.sqlite`）；番茄设定集使用单文件原子 `bible/bible.json`；Web 与 Desktop 共用 `scripts/build-shared.mjs` 中的 `buildDocxWorker()`，内联打包 `docx` 至单一 `apps/desktop/out/worker/docx-worker.js`（Electron 经 `asarUnpack` 解包）实现多线程 `.docx` 导出。
 
 ---
 

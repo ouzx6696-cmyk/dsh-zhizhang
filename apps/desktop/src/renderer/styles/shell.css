@@ -1,4 +1,4 @@
-/* 纸感极简 4.0 外壳：左栏 + 舞台区 + 统合动效。只用 --zz-* 令牌。 */
+/* 应用外壳：左栏 + 舞台区 + 统合动效。只用 --zz-* 令牌。 */
 html,
 body,
 #root {
@@ -12,6 +12,10 @@ body,
   overflow: hidden;
   background-color: var(--zz-bg);
   background-image: var(--zz-paper-grain);
+}
+
+.zz-desktop[data-shelf="collapsed"] {
+  grid-template-columns: var(--zz-dock-rail-width) minmax(0, 1fr);
 }
 
 .zz-desktop[data-zen="on"] {
@@ -371,6 +375,10 @@ body,
     grid-template-columns: var(--zz-nav-width-compact) minmax(0, 1fr);
   }
 
+  .zz-desktop[data-shelf="collapsed"] {
+    grid-template-columns: var(--zz-dock-rail-width) minmax(0, 1fr);
+  }
+
   .zz-desktop[data-zen="on"] {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -379,6 +387,10 @@ body,
 @media (max-width: 959px) {
   .zz-desktop {
     grid-template-columns: 228px minmax(0, 1fr);
+  }
+
+  .zz-desktop[data-shelf="collapsed"] {
+    grid-template-columns: 48px minmax(0, 1fr);
   }
 
   .zz-desktop[data-zen="on"] {

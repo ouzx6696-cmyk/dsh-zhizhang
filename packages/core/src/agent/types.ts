@@ -122,8 +122,27 @@ export interface WorkspaceDeltaSnapshot {
  * - 静态模式规则与会话级冻结锚点（Tier 1）
  * - 增量变化检测（以尾部 Delta 注入，永不破坏前缀缓存）
  */
+export interface CanvasFocusField {
+  readonly key: string;
+  readonly description: string;
+}
+
 export interface ModeAgentSpec<M extends string = string> {
   mode: M;
+  /** 模式显示名称（如 "番茄长篇" / "头条号"）。 */
+  label?: string;
+  /** 工作区模式目录名（如 "长篇" / "头条"）。 */
+  workspaceDirName?: string;
+  /** 兼容态外部技能映射提示条（按工具职责映射）。 */
+  compatToolMap?: readonly string[];
+  /** 触发产物暂存回执与收束汇总的暂存工具名。 */
+  stagingToolNames?: readonly string[];
+  /** 该模式会产出的提案 kind 白名单。 */
+  proposalKinds?: readonly string[];
+  /** 画布聚焦（canvas_focus）支持的参数定义。 */
+  canvasFocusParams?: readonly CanvasFocusField[];
+  /** 根据技能命令推断默认会话类别。 */
+  inferConversationKind?(skillCommand: string): string | undefined;
   tools(role: Role, target: ModeTarget): ToolDefinition[];
   subagents(target: ModeTarget): Record<SubagentKind, SubagentRoleConfig>;
   systemRules: readonly string[];

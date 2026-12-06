@@ -54,12 +54,23 @@ function packInWorker(workerPath: string, title: string, text: string): Promise<
   });
 }
 
+function resolveDocxWorkerPath(): string | undefined {
+  const candidates = [
+    path.resolve(here, "../worker/docx-worker.js"),
+    path.resolve(here, "../../worker/docx-worker.js"),
+  ];
+  for (const candidate of candidates) {
+    const resolved = candidate.includes(".asar")
+      ? candidate.replace(/\.asar([\\/])/, ".asar.unpacked$1")
+      : candidate;
+    if (fs.existsSync(resolved)) return resolved;
+  }
+  return undefined;
+}
+
 export async function wordDocument(title: string, text: string): Promise<Buffer> {
-  const rawWorkerPath = path.join(here, "docx-worker.js");
-  const workerPath = rawWorkerPath.includes(".asar")
-    ? rawWorkerPath.replace(/\.asar([\\/])/, ".asar.unpacked$1")
-    : rawWorkerPath;
-  if (fs.existsSync(workerPath)) {
+  const workerPath = resolveDocxWorkerPath();
+  if (workerPath) {
     return packInWorker(workerPath, title, text);
   }
   // 仅在无 worker 产物的源码单测环境中按需懒加载主线程构建器

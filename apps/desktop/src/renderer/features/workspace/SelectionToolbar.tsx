@@ -84,7 +84,7 @@ export function SelectionToolbar({
 
   if (!box) return null;
 
-  const reviseSkill = mode === "toutiao" ? "tt-polish" : "revise-chapter";
+  const reviseSkill = mode === "toutiao" ? "tt-polish" : "revise";
 
   const dispatchAction = async (prompt: string, skillCommand?: string, onlyAttach = false) => {
     const prev = desktopStore.get().focus;

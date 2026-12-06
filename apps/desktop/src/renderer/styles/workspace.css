@@ -96,7 +96,7 @@
   background: transparent;
 }
 
-/* —— 写作工作区（章节列表已 Portal 至 LeftRail，中栏独享空间） —— */
+/* —— 写作工作区（章节列表位于 LeftRail 书架，中栏独享稿纸空间） —— */
 .zz-workspace {
   display: flex;
   flex: 1;

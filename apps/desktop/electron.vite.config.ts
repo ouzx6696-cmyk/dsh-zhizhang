@@ -7,12 +7,12 @@ export default defineConfig({
     plugins: [
       externalizeDepsPlugin({
         exclude: [
+          "@zhizhang/agent",
           "@zhizhang/core",
           "@zhizhang/ui",
           "@zhizhang/fanqie",
           "@zhizhang/toutiao",
           "@zhizhang/workbench",
-          "docx",
         ],
       }),
     ],
@@ -20,7 +20,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           main: path.resolve("src/main/index.ts"),
-          "docx-worker": path.resolve("src/docx-worker.ts"),
         },
         output: { entryFileNames: "[name].js" },
       },

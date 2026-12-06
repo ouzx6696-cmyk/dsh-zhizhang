@@ -14,24 +14,11 @@ import type {
   SubagentBranchView,
   SubagentTraceView,
   ToolCallView,
-} from "../shared/types.js";
+} from "./contracts.js";
 import type { AgentMessage, AssistantToolSpec } from "./types.js";
+import { stripInjectedSkillTags } from "./prompt.js";
 
-const PROPOSAL_KINDS = new Set<string>([
-  "fanqie.bible",
-  "fanqie.outline",
-  "fanqie.chapter",
-  "fanqie.work.settings",
-  "fanqie.plan.promote",
-  "fanqie.chapter.review",
-  "fanqie.chapter.finalize",
-  "fanqie.chapter.merge",
-  "fanqie.library.bind",
-  "fanqie.library.save",
-  "toutiao.source",
-  "toutiao.transition",
-  "toutiao.deliver",
-]);
+const PROPOSAL_KIND_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 
 const SUBAGENT_KIND_SET = new Set<string>([
   "researcher",
@@ -41,17 +28,17 @@ const SUBAGENT_KIND_SET = new Set<string>([
   "planner",
 ]);
 
-const isProposalKind = (v: unknown): v is ProposalKind =>
-  typeof v === "string" && PROPOSAL_KINDS.has(v);
+const isProposalKind = (v: unknown, allowedKinds?: ReadonlySet<string>): v is ProposalKind =>
+  typeof v === "string" && (allowedKinds ? allowedKinds.has(v) : PROPOSAL_KIND_PATTERN.test(v));
 const isSubagentKind = (v: unknown): v is SubagentKind =>
   typeof v === "string" && SUBAGENT_KIND_SET.has(v);
 
-function parseRawProposal(raw: unknown): ActionProposal | null {
+function parseRawProposal(raw: unknown, allowedKinds?: ReadonlySet<string>): ActionProposal | null {
   if (!isRecord(raw)) return null;
   if (
     typeof raw.id !== "string" ||
     !raw.id ||
-    !isProposalKind(raw.kind) ||
+    !isProposalKind(raw.kind, allowedKinds) ||
     typeof raw.title !== "string" ||
     !raw.title ||
     !Array.isArray(raw.fields) ||
@@ -75,8 +62,10 @@ function parseRawProposal(raw: unknown): ActionProposal | null {
   };
 }
 
-function parseProposal(value: unknown): ActionProposal | null {
-  return isRecord(value) && "proposal" in value ? parseRawProposal(value.proposal) : null;
+function parseProposal(value: unknown, allowedKinds?: ReadonlySet<string>): ActionProposal | null {
+  return isRecord(value) && "proposal" in value
+    ? parseRawProposal(value.proposal, allowedKinds)
+    : null;
 }
 
 function parseStagedNotice(raw: unknown): StagedArtifactView | null {
@@ -145,6 +134,7 @@ function parseArtifact(value: unknown): StagedArtifactView | null {
 function parseSubagentResult(
   value: unknown,
   msgId: string,
+  allowedKinds?: ReadonlySet<string>,
 ): {
   trace: SubagentTraceView;
   artifacts: StagedArtifactView[];
@@ -200,7 +190,7 @@ function parseSubagentResult(
   const proposals: ActionProposal[] = [];
   if (Array.isArray(raw.proposals)) {
     for (const item of raw.proposals) {
-      const parsed = parseRawProposal(item);
+      const parsed = parseRawProposal(item, allowedKinds);
       if (parsed) proposals.push(parsed);
     }
   }
@@ -266,7 +256,13 @@ function summarizeToolOutput(raw: string, parsed?: unknown): string {
 }
 
 /** 把落盘活跃分支消息折叠成界面消息：一轮里的工具/技能/子代理/暂存产物/提案并入该轮助手回复。 */
-export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
+export function toChatMessages(
+  messages: AgentMessage[],
+  opts?: { proposalKinds?: readonly string[] },
+): ChatMessage[] {
+  const allowedProposalKinds = opts?.proposalKinds?.length
+    ? new Set(opts.proposalKinds)
+    : undefined;
   const out: ChatMessage[] = [];
   let texts: string[] = [];
   let thinkings: string[] = [];
@@ -327,7 +323,7 @@ export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
         id: msg.id,
         ...(msg.parentId ? { parentId: msg.parentId } : {}),
         role: "user",
-        text: msg.text,
+        text: stripInjectedSkillTags(msg.text),
         at: msg.at,
       });
     } else if (msg.role === "summary") {
@@ -336,7 +332,7 @@ export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
         id: msg.id,
         ...(msg.parentId ? { parentId: msg.parentId } : {}),
         role: "system",
-        text: msg.text,
+        text: stripInjectedSkillTags(msg.text),
         at: msg.at,
       });
     } else if (msg.role === "assistant") {
@@ -376,7 +372,7 @@ export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
         ) {
           skillsLoaded.push(parsed.skillId);
         }
-        const sub = parseSubagentResult(parsed, msg.id);
+        const sub = parseSubagentResult(parsed, msg.id, allowedProposalKinds);
         if (sub) {
           subagents.push(sub.trace);
           artifacts.push(...sub.artifacts);
@@ -384,7 +380,7 @@ export function toChatMessages(messages: AgentMessage[]): ChatMessage[] {
         }
         const artifact = parseArtifact(parsed);
         if (artifact) artifacts.push(artifact);
-        const proposal = parseProposal(parsed);
+        const proposal = parseProposal(parsed, allowedProposalKinds);
         if (proposal) proposals.push(proposal);
       }
     }

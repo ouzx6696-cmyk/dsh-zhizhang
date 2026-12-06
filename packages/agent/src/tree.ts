@@ -6,7 +6,7 @@
  *  - selectBranch / selectLeaf / listBranches / replaceActiveBranchWithSummary（含孤儿节点回收）。
  */
 import { AppError } from "@zhizhang/core/errors";
-import type { ConversationBranchItem } from "../shared/views.js";
+import type { ConversationBranchItem } from "./contracts.js";
 import type { StructuredCompactionState } from "./compaction-state.js";
 import type { AgentMessage, ConversationBranchMeta, ConversationFile } from "./types.js";
 

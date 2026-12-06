@@ -21,4 +21,7 @@ export const ModeRegistry = {
     }
     return MODULES[mode];
   },
+  list(): readonly ModeAgentSpec[] {
+    return Object.values(MODULES);
+  },
 };

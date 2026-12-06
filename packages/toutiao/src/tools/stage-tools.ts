@@ -24,7 +24,7 @@ import {
 import { validateTitleMatrix } from "../domain/article-rules.js";
 import { ARTICLE_STATUSES } from "../domain/status.js";
 import { createRulesBridge } from "../rules/bridge.js";
-import { GENRE_MODE, TITLE_MAX } from "../rules/constants.js";
+import { GENRE_MODE, PASS_SCORE, TITLE_MAX } from "../rules/constants.js";
 import {
   ArticleMetaSchema,
   listDraftFiles,
@@ -39,13 +39,13 @@ const TtPlanStageArgs = obj({
   ),
   titles: desc(
     opt(arr(obj({ text: str({ min: 1 }), motif: str({ min: 1 }) }), { max: 20 })),
-    "候选标题矩阵（≥5 条且 ≤34 字）",
+    `候选标题矩阵（≥5 条且 ≤${TITLE_MAX} 字）`,
   ),
   chosenTitle: desc(opt(str({ min: 1, max: 60 })), "推荐主标题"),
 });
 
 const TtDraftStageArgs = obj({
-  title: desc(str({ min: 1, max: 60 }), "文章标题（≤34 字）"),
+  title: desc(str({ min: 1, max: 60 }), `文章标题（≤${TITLE_MAX} 字）`),
   body: desc(str({ min: 50, max: 60_000 }), "完整文章草稿正文"),
   alternateLabel: desc(opt(str({ min: 1, max: 40 })), "若为双切角备选稿，传入切角标签"),
   setAwaitingAccept: desc(opt(bool), "写完达标后是否自动流转到待验收，默认 true"),
@@ -155,8 +155,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
 
   const ttDraftStageTool = defineTool({
     name: "tt_draft_stage",
-    description:
-      "将起草或精修后的头条正文写入版本化草稿文件（drafts/），自动运行纯内存规则质检（≥84分/零硬闸）并保存 qa-report.json。",
+    description: `将起草或精修后的头条正文写入版本化草稿文件（drafts/），自动运行纯内存规则质检（≥${PASS_SCORE}分/零硬闸）并保存 qa-report.json。`,
     params: TtDraftStageArgs,
     roles: ["lead", "drafter"],
     async run(args: Infer<typeof TtDraftStageArgs>, ctx: ToolCtx) {

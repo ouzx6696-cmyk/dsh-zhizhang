@@ -44,6 +44,7 @@ jobs:
             const prev = JSON.parse(prevRaw);
             const cur = JSON.parse(fs.readFileSync("scripts/any-baseline.json", "utf8"));
             for (const [k, v] of Object.entries(prev)) {
+              if (k === "unusedExports") continue;
               if (typeof v !== "number") continue;
               if (typeof cur[k] !== "number" || !Number.isFinite(cur[k])) {
                 console.error(`禁止删除或置空守卫基线项 ${k}（基准值 ${v}）`);

@@ -1,20 +1,20 @@
 import React, { useMemo } from "react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Notice, Skeleton } from "@zhizhang/ui/primitives";
+import { Notice, Segmented, Skeleton } from "@zhizhang/ui/primitives";
 import { asOfBible } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
-import {
-  BibleKnowledgeTab,
-  BibleLearningTab,
-  BiblePendingTab,
-  BibleTraceTab,
-} from "./BibleCenterTabs";
+import { BibleKnowledgeTab, BiblePendingTab, BibleTraceTab } from "./BibleCenterTabs";
 import { BibleEntitiesTab } from "./BibleEntitiesTab";
 import { BibleEntityDialog } from "./BibleEntityDialog";
 import { BibleHotStateCard } from "./BibleHotStateCard";
 import { BibleRollupsTab } from "./BibleRollupsTab";
 import { BibleThreadsTab } from "./BibleThreadsTab";
-import { useBibleCenter, type BibleTab } from "./useBibleCenter";
+import {
+  useBibleCenter,
+  type BibleTab,
+  type EntitiesSubView,
+  type MemorySubView,
+} from "./useBibleCenter";
 
 const C = DESKTOP_COPY;
 
@@ -22,12 +22,15 @@ export function BibleCenter({ target }: { target: Target }) {
   const {
     tab,
     setTab,
+    entitiesSub,
+    setEntitiesSub,
+    memorySub,
+    setMemorySub,
     bible,
     asOf,
     setAsOf,
     findings,
     traceResult,
-    learning,
     error,
     busy,
     editingEntity,
@@ -84,12 +87,16 @@ export function BibleCenter({ target }: { target: Target }) {
   const tabs: { id: BibleTab; label: string; count?: number }[] = [
     { id: "entities", label: C.bibleCenter.tabEntities, count: activeEntities.length },
     { id: "threads", label: C.bibleCenter.tabThreads, count: openThreadsCount },
-    { id: "knowledge", label: C.bibleCenter.tabKnowledge, count: activeKnowledge.length },
-    { id: "rollups", label: C.memoryCenter.tabRollups, count: activeRollups.length },
+    {
+      id: "memory",
+      label: C.bibleCenter.tabMemory,
+      count: activeRollups.length + activeKnowledge.length,
+    },
     { id: "pending", label: C.bibleCenter.tabPending, count: bible.pending.length },
-    { id: "learning", label: C.bibleCenter.tabLearning, count: learning?.rules.length ?? 0 },
-    { id: "trace", label: C.bibleCenter.tabTrace, count: traceResult?.events.length },
   ];
+  const showScrubber =
+    maxChapter > 0 &&
+    ((tab === "entities" && entitiesSub === "cards") || tab === "threads" || tab === "memory");
 
   return (
     <section
@@ -104,8 +111,7 @@ export function BibleCenter({ target }: { target: Target }) {
             {C.bible.stats(bible.entities.length, openThreadsCount, bible.knowledge.length)}
           </p>
         </div>
-        {maxChapter > 0 &&
-        (tab === "entities" || tab === "threads" || tab === "knowledge" || tab === "rollups") ? (
+        {showScrubber ? (
           <label className="zz-timeline-scrub">
             <span>{asOf > 0 ? C.bibleCenter.asOfLabel(asOf) : C.bibleCenter.allChapters}</span>
             <input
@@ -146,24 +152,39 @@ export function BibleCenter({ target }: { target: Target }) {
       </nav>
 
       {tab === "entities" ? (
-        <BibleEntitiesTab
-          entities={activeEntities}
-          states={activeStates}
-          readonly={viewReadonly}
-          busy={busy}
-          onUpdateLocks={updateLocks}
-          onCreateEntity={() => setEditingEntity({ open: true, value: null })}
-          onEditEntity={(entity) => setEditingEntity({ open: true, value: entity })}
-        />
-      ) : null}
-
-      {tab === "rollups" ? (
-        <BibleRollupsTab
-          rollups={activeRollups}
-          readonly={viewReadonly}
-          busy={busy === "rollup"}
-          onUpsert={upsertRollup}
-        />
+        <div className="zz-stack">
+          <div className="zz-row">
+            <Segmented<EntitiesSubView>
+              size="sm"
+              label={C.bibleCenter.tabEntities}
+              testId="bible-entities-sub"
+              value={entitiesSub}
+              options={[
+                { value: "cards", label: C.bibleCenter.subEntitiesCards },
+                { value: "trace", label: C.bibleCenter.subEntitiesTrace },
+              ]}
+              onChange={setEntitiesSub}
+            />
+          </div>
+          {entitiesSub === "cards" ? (
+            <BibleEntitiesTab
+              entities={activeEntities}
+              states={activeStates}
+              readonly={viewReadonly}
+              busy={busy}
+              onUpdateLocks={updateLocks}
+              onCreateEntity={() => setEditingEntity({ open: true, value: null })}
+              onEditEntity={(entity) => setEditingEntity({ open: true, value: entity })}
+            />
+          ) : (
+            <BibleTraceTab
+              result={traceResult}
+              busy={busy === "trace"}
+              onTrace={(q, body) => void runTrace(q, body)}
+              onJumpChapter={(pos, cid) => jumpChapter(pos, cid)}
+            />
+          )}
+        </div>
       ) : null}
 
       {tab === "threads" ? (
@@ -178,7 +199,33 @@ export function BibleCenter({ target }: { target: Target }) {
         />
       ) : null}
 
-      {tab === "knowledge" ? <BibleKnowledgeTab items={activeKnowledge} /> : null}
+      {tab === "memory" ? (
+        <div className="zz-stack">
+          <div className="zz-row">
+            <Segmented<MemorySubView>
+              size="sm"
+              label={C.bibleCenter.tabMemory}
+              testId="bible-memory-sub"
+              value={memorySub}
+              options={[
+                { value: "rollups", label: C.bibleCenter.subMemoryRollups },
+                { value: "knowledge", label: C.bibleCenter.subMemoryKnowledge },
+              ]}
+              onChange={setMemorySub}
+            />
+          </div>
+          {memorySub === "rollups" ? (
+            <BibleRollupsTab
+              rollups={activeRollups}
+              readonly={viewReadonly}
+              busy={busy === "rollup"}
+              onUpsert={upsertRollup}
+            />
+          ) : (
+            <BibleKnowledgeTab items={activeKnowledge} />
+          )}
+        </div>
+      ) : null}
 
       {tab === "pending" ? (
         <BiblePendingTab
@@ -191,17 +238,6 @@ export function BibleCenter({ target }: { target: Target }) {
           onAskAssistantAudit={() => void askAssistantAudit()}
           onDecide={(id, decision) => void decide(id, decision)}
           onAcceptAllLocated={() => void acceptAllLocated()}
-        />
-      ) : null}
-
-      {tab === "learning" ? <BibleLearningTab learning={learning} /> : null}
-
-      {tab === "trace" ? (
-        <BibleTraceTab
-          result={traceResult}
-          busy={busy === "trace"}
-          onTrace={(q, body) => void runTrace(q, body)}
-          onJumpChapter={(pos, cid) => jumpChapter(pos, cid)}
         />
       ) : null}
 

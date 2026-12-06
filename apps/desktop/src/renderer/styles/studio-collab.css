@@ -304,3 +304,76 @@
   color: var(--zz-warn);
   font-size: var(--zz-text-caption);
 }
+
+/* —— 中栏顶条统一待审收件箱浮层 —— */
+.zz-inbox-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--zz-z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  width: min(320px, 84vw);
+  max-height: 360px;
+  padding: var(--zz-space-3);
+  overflow-y: auto;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-paper);
+  box-shadow: var(--zz-shadow-2);
+  animation: zz-pop-in var(--zz-dur-2) var(--zz-ease);
+}
+
+.zz-inbox-popover__group h3 {
+  margin: 0 0 4px;
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-caption);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-inbox-popover__group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zz-inbox-popover__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--zz-radius-sm);
+  background: transparent;
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-meta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.zz-inbox-popover__item:hover {
+  background: var(--zz-hover);
+}
+
+.zz-inbox-popover__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zz-inbox-popover__cta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--zz-decide);
+  font-size: var(--zz-text-caption);
+}

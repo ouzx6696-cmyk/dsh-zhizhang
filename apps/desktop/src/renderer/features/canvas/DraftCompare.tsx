@@ -57,7 +57,7 @@ function clearStagedChapter(chapter: string): void {
 }
 
 /**
- * V4.0 解耦双稿纸对照视图（不再依赖旧 RunRecord）：
+ * 解耦双稿纸对照视图：
  * 直接读取本章沙箱候选稿列表（支持多路线切换），经 fanqie.candidate.accept / reject / chapter.save 裁决。
  */
 export function CompareView({ request }: { request: CompareRequest }) {
@@ -71,7 +71,7 @@ export function CompareView({ request }: { request: CompareRequest }) {
   const [cursor, setCursor] = useState(0);
   const hunkRefs = useRef<Record<number, HTMLElement | null>>({});
   const pendingBible = useDesktop((s) => s.selected?.pendingBible ?? 0);
-  const close = () => desktopStore.set({ compare: null });
+  const close = () => desktopStore.set({ route: { kind: "writing" } });
 
   useEffect(() => {
     let alive = true;

@@ -24,9 +24,10 @@ import type {
   WorkspaceStatus,
 } from "../../shared/views.js";
 import { readSource } from "../../network.js";
-import type { SessionManager } from "../../session/manager.js";
+import type { SessionManager } from "@zhizhang/agent";
 import { dispatchWorkbenchCommand, type CommandCtx } from "../commands.js";
 import type { ModelServices } from "../models.js";
+import { isMode } from "../modes.js";
 import type { HostPlatform } from "../platform.js";
 import type { ConfigService } from "../services/config.js";
 import { exportTarget } from "../services/export.js";
@@ -44,7 +45,7 @@ export interface MainServices {
   config: ConfigService;
   workspace: WorkspaceService;
   openWorkspace(root: string): Promise<WorkspaceStatus>;
-  sessions: SessionManager;
+  sessions: SessionManager<Target>;
   models: ModelServices;
   storage: ReturnType<typeof createStorageHealth>;
   commands: CommandCtx;
@@ -107,16 +108,26 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
         const pathOf = (key: string) => (input && typeof input[key] === "string" ? input[key] : "");
         const targetPath =
           pathOf("work") || pathOf("articleDir") || pathOf("root") || pathOf("libraryRoot");
-        const mode =
-          call.command.startsWith("toutiao.") || pathOf("mode") === "toutiao"
+        const explicitMode = pathOf("mode");
+        const rawMode = explicitMode
+          ? explicitMode
+          : call.command.startsWith("toutiao.")
             ? "toutiao"
-            : "fanqie";
+            : call.command.startsWith("fanqie.") || call.command.startsWith("library.")
+              ? "fanqie"
+              : "";
+        if (!isMode(rawMode)) {
+          throw new AppError("input.invalid", `不支持的写作模式：${rawMode || call.command}`, {
+            command: call.command,
+            mode: rawMode,
+          });
+        }
         const revision = `${call.command}:${s.clock.now()}`;
         const scopes = [policy.refresh, ...(policy.extraRefresh ?? [])];
         for (const scope of scopes) {
           s.emit({
             kind: "workspace.changed",
-            target: { mode, path: targetPath },
+            target: { mode: rawMode, path: targetPath },
             revision,
             scope,
           });

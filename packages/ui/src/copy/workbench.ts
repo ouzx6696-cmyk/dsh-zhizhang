@@ -29,7 +29,7 @@ export const WORKBENCH_COPY = {
     find: "查找",
     findHint: "Ctrl+F 查找",
     doubleClickHint: "双击正文即可编辑 · Ctrl+F 查找",
-    emptyClickHint: "双击此处开始写作，或在右侧创作搭档输入 /write-chapter 起稿",
+    emptyClickHint: "双击此处开始写作，或在右侧创作搭档输入 /write 起稿",
     loadFailed: "章节加载失败",
   },
   editor: {
@@ -37,6 +37,7 @@ export const WORKBENCH_COPY = {
     save: "保存",
     saving: "保存中…",
     cancel: "取消",
+    readMode: "只读阅读",
     discard: "再按一次放弃修改",
     hint: "Ctrl+S 原地保存 · Esc 退出",
     statusSaved: "已保存",

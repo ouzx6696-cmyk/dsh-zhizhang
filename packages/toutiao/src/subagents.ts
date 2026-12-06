@@ -1,5 +1,6 @@
 import type { SubagentRoleConfig } from "@zhizhang/core/agent";
 import type { SubagentKind } from "@zhizhang/core/tool";
+import { TITLE_MAX } from "./rules/constants.js";
 
 export function toutiaoSubagentConfigs(): Record<SubagentKind, SubagentRoleConfig> {
   return {
@@ -44,8 +45,7 @@ export function toutiaoSubagentConfigs(): Record<SubagentKind, SubagentRoleConfi
       tier: "primary",
       title: "立项与标题策划师",
       thinking: "high",
-      systemPrompt:
-        "你是今日头条立项与标题策划师。先查来源与台账轮换，再生成完整立项卡与 ≥5 条 ≤34 字多母体标题矩阵，调 tt_plan_stage 校验落盘。",
+      systemPrompt: `你是今日头条立项与标题策划师。先查来源与台账轮换，再生成完整立项卡与 ≥5 条 ≤${TITLE_MAX} 字多母体标题矩阵，调 tt_plan_stage 校验落盘。`,
       allowedTools: [
         "tt_read",
         "tt_search_ledger",

@@ -9,7 +9,7 @@ import { readCandidate } from "../commands/candidate.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
 import { readWorkPlan } from "../commands/plan.js";
 import { chapterPositionFromId, parseChapterMarkdown } from "../domain/chapter.js";
-import { resolvePreviousTextMode } from "../domain/draft-rules.js";
+import { DEFAULT_TARGET_WORDS, resolvePreviousTextMode } from "../domain/draft-rules.js";
 import type { DerivedFrom, WritingBrief } from "../domain/draft-schemas.js";
 import type { BookPace } from "../domain/pace.js";
 import { resolveChapterPlan, type ResolvedChapterPlan } from "../domain/plan.js";
@@ -235,7 +235,7 @@ export async function assembleChapterContext(
   const directHits = bibleStore.match(view, scanCorpus);
   const hits = bibleStore.expandRelated(view, directHits, 4);
 
-  const targetWords = req.targetWords ?? workMeta?.settings.targetWords ?? 3000;
+  const targetWords = req.targetWords ?? workMeta?.settings.targetWords ?? DEFAULT_TARGET_WORDS;
   const grade = req.grade ?? workMeta?.grade ?? "standard";
   const prevModeSetting = workMeta?.settings.previousTextMode ?? "auto";
   const contextTokens = options.contextTokens ?? DEFAULT_CONTEXT_TOKENS;

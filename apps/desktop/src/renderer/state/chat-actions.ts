@@ -10,9 +10,8 @@ import type {
 import { askConfirm } from "./confirm";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
+import { setDock } from "./layout";
 import { desktopStore, scopeKey } from "./store";
-
-const set = desktopStore.set;
 
 function selectedTarget(): Target | null {
   return desktopStore.get().selected?.target ?? null;
@@ -119,7 +118,7 @@ export async function sendMessage(text: string, skillCommand?: string): Promise<
   const cursor = captureCursor(target);
   const currentConvId = cursor.conversationId || undefined;
   const optimisticId = `local-${++localId}`;
-  set({ dockOpen: true });
+  setDock(true);
   chatStore.set((chat) => ({
     busy: true,
     ended: null,

@@ -8,7 +8,7 @@ import type { TechniqueCard } from "@zhizhang/fanqie/domain";
 import { BIBLE_OP_TYPES } from "@zhizhang/fanqie/schemas";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
-import { switchView } from "../../state/controller";
+import { navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore } from "../../state/store";
 
@@ -158,7 +158,7 @@ export async function applyProposal(
           title: title || undefined,
           createOnly: true,
         });
-        await switchView("writing", { jumpChapterId: chapter });
+        await navigate({ kind: "writing", chapterId: chapter });
         return;
       }
       const base = readString(payload, "base").trim();
@@ -181,7 +181,7 @@ export async function applyProposal(
         title: title || undefined,
       });
       desktopStore.set({ adoptedUndo: undoSnapshot });
-      await switchView("writing", { jumpChapterId: chapter });
+      await navigate({ kind: "writing", chapterId: chapter });
       return;
     }
     case "fanqie.chapter.review": {

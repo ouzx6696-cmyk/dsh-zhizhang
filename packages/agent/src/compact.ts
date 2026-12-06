@@ -5,12 +5,13 @@
  *    彻底杜绝 400 字截断失忆与多次压缩递归漂移；
  *  - 严格守卫 Tool Pair 不拆散，配合 tree.ts CoW 重挂保留尾部原 ID，并维持 Tier 0+1 字节稳定。
  */
-import { addAgentUsage } from "@zhizhang/core/agent";
+import { addAgentUsage, type ModeAgentSpec } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
-import type { SessionEvent } from "../shared/events.js";
-import type { ContextSettings } from "../shared/settings.js";
-import type { CompactResult } from "../shared/views.js";
+import { isRecord } from "@zhizhang/core/schema";
+import { loadSkill, truncateAtBoundary, type SkillRoots } from "@zhizhang/core/skills";
+import type { CompactResult, ContextSettings, SessionEvent } from "./contracts.js";
+import { renderAdaptedSkillBody } from "./universal-tools.js";
 import {
   extractDeterministicFacts,
   mergeCompactionState,
@@ -26,7 +27,7 @@ import {
   type ConversationStore,
 } from "./history.js";
 import { contextTokens, messageTokens } from "./projection.js";
-import { COMPACT_SYSTEM } from "./prompt.js";
+import { COMPACT_SYSTEM, stripInjectedSkillTags } from "./prompt.js";
 import { resolveTurnCost, runAssistantRound } from "./round.js";
 import type { AgentMessage, AssistantPort, AssistantToolSpec, ConversationFile } from "./types.js";
 
@@ -45,6 +46,8 @@ export interface CompactCtx {
   port(): AssistantPort;
   binding(): CompactBinding;
   context(): ContextSettings;
+  modeSpec?(mode: string): ModeAgentSpec;
+  skillRoots?(mode: string): SkillRoots;
   nextId(prefix: string): string;
   emit(event: SessionEvent): void;
 }
@@ -116,8 +119,9 @@ function findSafeSplitIndex(
 }
 
 function formatMessageForTranscript(msg: AgentMessage): string {
-  if (msg.role === "user") return `作者：${msg.text}`;
-  if (msg.role === "summary") return `此前结构化摘要：${msg.text.slice(0, 2400)}`;
+  if (msg.role === "user") return `作者：${stripInjectedSkillTags(msg.text)}`;
+  if (msg.role === "summary")
+    return `此前结构化摘要：${stripInjectedSkillTags(msg.text).slice(0, 2400)}`;
   if (msg.role === "assistant") {
     const text = msg.text.trim();
     if (text) return `代理：${text}`;
@@ -224,6 +228,83 @@ async function synthesizeCompaction(
   return { state: merged.state, markdown };
 }
 
+const MAX_REINJECT_SKILLS = 3;
+const MAX_REINJECT_CHARS = 12_000;
+
+function collectKeptSkillIds(keptSuffix: readonly AgentMessage[]): Set<string> {
+  const present = new Set<string>();
+  for (const msg of keptSuffix) {
+    if (msg.role === "user") {
+      for (const m of msg.text.matchAll(/<injected_skill\b[^>]*\bid="([^"]+)"/g)) {
+        if (m[1]) present.add(m[1]);
+      }
+    } else if (msg.role === "tool" && !msg.isError && msg.name === "skill_load") {
+      try {
+        const parsed: unknown = JSON.parse(msg.text);
+        if (isRecord(parsed) && typeof parsed.skillId === "string" && parsed.skillId) {
+          present.add(parsed.skillId);
+        }
+      } catch {
+        // ignore non-JSON tool result
+      }
+    }
+  }
+  return present;
+}
+
+async function buildReinjectedSkillsBlock(
+  ctx: CompactCtx,
+  conversation: ConversationFile,
+  keptSuffix: readonly AgentMessage[],
+  orderedSkillIds: readonly string[],
+  maxChars = MAX_REINJECT_CHARS,
+): Promise<string | undefined> {
+  if (!ctx.skillRoots || orderedSkillIds.length === 0 || maxChars < 160) return undefined;
+  const present = collectKeptSkillIds(keptSuffix);
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  for (let i = orderedSkillIds.length - 1; i >= 0; i--) {
+    const id = orderedSkillIds[i];
+    if (!id || seen.has(id) || present.has(id)) continue;
+    seen.add(id);
+    candidates.push(id);
+    if (candidates.length >= MAX_REINJECT_SKILLS) break;
+  }
+  if (candidates.length === 0) return undefined;
+
+  const spec = ctx.modeSpec?.(conversation.target.mode);
+  const roots = ctx.skillRoots(conversation.target.mode);
+  const stylePack = await spec?.resolveStylePack?.(conversation.target).catch(() => undefined);
+
+  const wrapperOverhead = "<reinjected_skills>\n\n</reinjected_skills>".length;
+  let remaining = Math.min(MAX_REINJECT_CHARS, maxChars) - wrapperOverhead;
+  const sections: string[] = [];
+  for (const skillId of candidates) {
+    if (remaining < 160) break;
+    const loaded = await loadSkill(conversation.target.mode, skillId, roots, {
+      ...(stylePack ? { stylePack } : {}),
+    }).catch(() => undefined);
+    if (!loaded) continue;
+    const header = `### 已保活技能：${loaded.name} (${loaded.id})\n`;
+    const adapted = renderAdaptedSkillBody(spec?.compatToolMap, loaded);
+    const fullSection = `${header}${adapted}`;
+    const sepCost = sections.length > 0 ? 2 : 0;
+    if (fullSection.length + sepCost <= remaining) {
+      sections.push(fullSection);
+      remaining -= fullSection.length + sepCost;
+    } else {
+      const sliceBudget = remaining - sepCost - header.length;
+      if (sliceBudget >= 80) {
+        sections.push(`${header}${truncateAtBoundary(adapted, sliceBudget)}`);
+      }
+      break;
+    }
+  }
+  if (sections.length === 0) return undefined;
+  sections.reverse();
+  return `<reinjected_skills>\n${sections.join("\n\n")}\n</reinjected_skills>`;
+}
+
 export async function compactConversation(
   ctx: CompactCtx,
   conversation: ConversationFile,
@@ -242,21 +323,84 @@ export async function compactConversation(
     return { tokensBefore, tokensAfter: tokensBefore, summary: "" };
   }
 
+  const keptSuffix = messages.slice(keepFrom);
   const { state, markdown } = await synthesizeCompaction(ctx, conversation, scope, older, options);
-  conversation.loadedSkills = [
+  const orderedLoadedSkills = [
     ...new Set([...(conversation.loadedSkills ?? []), ...state.loadedSkills.map((s) => s.skillId)]),
   ];
+  conversation.loadedSkills = orderedLoadedSkills;
+  const summaryAt = ctx.clock.now();
+  const baseSummaryMsg: AgentMessage = {
+    role: "summary",
+    id: "s-budget-est",
+    text: markdown,
+    at: summaryAt,
+    replaced: older.length,
+  };
+  const baseTokensAfter = contextTokens(
+    system,
+    [baseSummaryMsg, ...keptSuffix],
+    options.tools,
+    estimateModel,
+  );
+  const headroomTokens = tokensBefore - baseTokensAfter;
+  let reinjectedBlock: string | undefined;
+  if (headroomTokens > 16) {
+    let candidateBlock = await buildReinjectedSkillsBlock(
+      ctx,
+      conversation,
+      keptSuffix,
+      orderedLoadedSkills,
+      MAX_REINJECT_CHARS,
+    );
+    if (candidateBlock) {
+      let candidateTokens = contextTokens(
+        system,
+        [{ ...baseSummaryMsg, text: `${markdown}\n\n${candidateBlock}` }, ...keptSuffix],
+        options.tools,
+        estimateModel,
+      );
+      if (candidateTokens >= tokensBefore) {
+        const blockTokens = Math.max(1, candidateTokens - baseTokensAfter);
+        const fittedChars = Math.floor(
+          ((headroomTokens - 4) * candidateBlock.length * 0.9) / blockTokens,
+        );
+        candidateBlock =
+          fittedChars >= 160
+            ? await buildReinjectedSkillsBlock(
+                ctx,
+                conversation,
+                keptSuffix,
+                orderedLoadedSkills,
+                fittedChars,
+              )
+            : undefined;
+        if (candidateBlock) {
+          candidateTokens = contextTokens(
+            system,
+            [{ ...baseSummaryMsg, text: `${markdown}\n\n${candidateBlock}` }, ...keptSuffix],
+            options.tools,
+            estimateModel,
+          );
+        }
+      }
+      if (candidateBlock && candidateTokens < tokensBefore) {
+        reinjectedBlock = candidateBlock;
+      }
+    }
+  }
+  const summaryText = reinjectedBlock ? `${markdown}\n\n${reinjectedBlock}` : markdown;
 
   replaceActiveBranchWithSummary(
     conversation,
     {
       role: "summary",
       id: ctx.nextId("s"),
-      text: markdown,
-      at: ctx.clock.now(),
+      text: summaryText,
+      at: summaryAt,
       replaced: older.length,
     },
-    messages.slice(keepFrom),
+    keptSuffix,
     ctx.nextId,
   );
   setBranchCompactionState(conversation, state);

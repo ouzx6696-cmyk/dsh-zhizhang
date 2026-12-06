@@ -2,15 +2,10 @@
  * 会话层自己的类型：PI Tree Session 持久化格式与“可调用工具的模型端口”。
  * PI SDK 的类型不出 pi-adapter.ts；这里的接口由 pi-adapter 实现，测试用假端口实现。
  */
-import type { AgentUsage } from "@zhizhang/core/agent";
+import type { AgentUsage, ModeTarget } from "@zhizhang/core/agent";
 import type { TokenUsage } from "@zhizhang/core/model";
 import type { FormatVersion } from "@zhizhang/core/paths";
-import type {
-  ConversationHandoff,
-  ConversationKind,
-  ConversationScopeRef,
-  Mode,
-} from "../shared/views.js";
+import type { ConversationHandoff, ConversationKind, ConversationScopeRef } from "./contracts.js";
 import type { StructuredCompactionState } from "./compaction-state.js";
 
 export type JsonArgs = Record<string, unknown>;
@@ -78,9 +73,12 @@ export interface TurnUsage extends TokenUsage {
   cachedInput: number;
 }
 
+export type AssistantStopReason = "stop" | "length" | "toolUse" | "error" | "aborted";
+
 export interface AssistantTurnAnswer {
   text: string;
   thinking?: string;
+  stopReason?: AssistantStopReason;
   toolCalls: AgentToolCall[];
   usage: TurnUsage;
   cost: number | null;
@@ -111,7 +109,7 @@ export interface ConversationBranchMeta {
 export interface ConversationFile {
   format: FormatVersion;
   id: string;
-  target: { mode: Mode; path: string };
+  target: ModeTarget;
   title: string;
   kind?: ConversationKind;
   scopeRef?: ConversationScopeRef;

@@ -15,7 +15,7 @@ import {
 } from "../shared/settings.js";
 import type { ModelCatalogView, ModelTestInput, ModelTestResult } from "../shared/views.js";
 import type { ModelCatalogRequest } from "../shared/ipc.js";
-import type { AgentBinding } from "../session/manager.js";
+import type { AgentBinding, AssistantPort } from "@zhizhang/agent";
 import {
   createPiPorts,
   invalidatePiRuntime,
@@ -23,7 +23,6 @@ import {
   testPiConnection,
   type ResolvedConnection,
 } from "../session/pi-adapter.js";
-import type { AssistantPort } from "../session/types.js";
 import { assertPublicEndpoint, createPinnedPublicFetch } from "../network.js";
 import type { LookupAddress } from "node:dns";
 import type { ConfigService } from "./services/config.js";

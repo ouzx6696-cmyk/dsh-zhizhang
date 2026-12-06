@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Empty } from "@zhizhang/ui/primitives";
@@ -9,6 +9,7 @@ import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { ChapterReader } from "../writing/ChapterReader";
+import type { EditorGuardSnapshot } from "../writing/guard";
 import { useFanqie } from "../writing/useFanqie";
 import { InlinePatchBanner } from "./InlinePatchBanner";
 import { NewChapterDialog } from "./NewChapterDialog";
@@ -57,18 +58,27 @@ function sameChapterSummary(
 export function FanqieWorkspace({ target, readonly }: { target: Target; readonly: boolean }) {
   const fanqie = useFanqie(target.path);
   const { state, view, dispatch, refresh } = fanqie;
-  const mainView = useDesktop((s) => s.view);
+  const route = useDesktop((s) => s.route);
   const rowsRev = useDesktop((s) => s.revisions.rows);
   const chapterRev = useDesktop((s) => s.revisions.chapter);
   const workTitle = useDesktop((s) => s.selected?.label ?? "");
   const zenMode = useDesktop((s) => s.zenMode);
   const splitRefOpen = useDesktop((s) => s.splitRefOpen);
-  const actRead = useDesktop((s) => s.actRead);
-  const jumpChapterId = useDesktop((s) => s.jumpChapterId);
+  const actRead = route.kind === "act-read" ? route.request : null;
+  const jumpChapterId = route.kind === "writing" ? (route.chapterId ?? "") : "";
   const creating = useDesktop((s) => s.newChapterOpen);
   const pendingSelect = useRef("");
   const centerRef = useRef<HTMLElement | null>(null);
   const aliveRef = useRef(true);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const editorDirtyRef = useRef(false);
+
+  const handleEditState = useCallback((snapshot: EditorGuardSnapshot | null) => {
+    const nextDirty = Boolean(snapshot?.dirty);
+    editorDirtyRef.current = nextDirty;
+    setEditorDirty(nextDirty);
+    trackEditor(snapshot);
+  }, []);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -77,22 +87,21 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     };
   }, []);
 
-  useEffect(() => {
-    set({ actRead: null });
-  }, [target.path]);
-
-  useEffect(() => {
-    if (mainView !== "writing") set({ actRead: null });
-  }, [mainView]);
-
   const firstRevision = useRef(true);
+  const prevChapterRev = useRef(chapterRev);
   useEffect(() => {
     if (firstRevision.current) {
       firstRevision.current = false;
+      prevChapterRev.current = chapterRev;
       return;
     }
+    const chapterChanged = chapterRev !== prevChapterRev.current;
+    prevChapterRev.current = chapterRev;
+    if (chapterChanged && !editorDirtyRef.current) {
+      dispatch({ type: "reloadBodies", force: true });
+    }
     void refresh();
-  }, [rowsRev, chapterRev, refresh]);
+  }, [rowsRev, chapterRev, refresh, dispatch]);
 
   useEffect(() => {
     const id = pendingSelect.current;
@@ -102,24 +111,24 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     }
   }, [view.chapters, dispatch]);
 
+  // 路由里的 chapterId 是一次性跳转意图：选中对应章节后收敛为普通正文路由
   useEffect(() => {
     if (!jumpChapterId) return;
     if (jumpChapterId === state.chapterId) {
-      set({ actRead: null, jumpChapterId: "", compare: null });
+      set({ route: { kind: "writing" } });
       return;
     }
     if (view.chapters.some((c) => c.id === jumpChapterId)) {
       const targetId = jumpChapterId;
-      set({ jumpChapterId: "" });
+      set({ route: { kind: "writing" } });
       void canLeave().then((ok) => {
         if (!aliveRef.current || !ok) return;
         dispatch({ type: "selectChapter", id: targetId });
-        set({ actRead: null, compare: null });
       });
       return;
     }
     if (state.phase === "ready" && !state.busyAction) {
-      set({ jumpChapterId: "" });
+      set({ route: { kind: "writing" } });
     }
   }, [jumpChapterId, state.chapterId, state.phase, state.busyAction, view.chapters, dispatch]);
 
@@ -176,14 +185,14 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       run(async () => {
         if (id !== chapterIdRef.current && !(await canLeave())) return;
         dispatch({ type: "selectChapter", id });
-        set({ actRead: null, view: "writing", compare: null });
+        set({ route: { kind: "writing" } });
       }),
     [dispatch],
   );
 
   const current = view.current;
-  const compare = useDesktop((s) => s.compare);
-  const comparing = compare && compare.target.path === target.path ? compare : null;
+  const comparing =
+    route.kind === "compare" && route.request.target.path === target.path ? route.request : null;
 
   // 探测全书磁盘上所有章节的未决候选稿，同步点亮左栏赭橙圆点与顶栏对照切换
   useEffect(() => {
@@ -227,11 +236,11 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
           <Suspense fallback={null}>
             <CompareView request={comparing} />
           </Suspense>
-        ) : mainView === "bible" ? (
+        ) : route.kind === "bible" ? (
           <Suspense fallback={null}>
             <BibleCenter target={target} />
           </Suspense>
-        ) : mainView === "board" ? (
+        ) : route.kind === "board" ? (
           <div className="zz-center-scroll">
             <Suspense fallback={null}>
               <OutlineBoard
@@ -241,7 +250,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 readonly={readonly}
                 onOpen={selectChapter}
                 onReadAct={(req) => {
-                  set({ view: "writing", actRead: req });
+                  set({ route: { kind: "act-read", request: req } });
                 }}
                 onRefreshChapters={refresh}
               />
@@ -255,7 +264,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 chapters={view.chapters}
                 request={actRead}
                 readonly={readonly}
-                onClose={() => set({ actRead: null })}
+                onClose={() => set({ route: { kind: "writing" } })}
                 onOpenChapter={selectChapter}
               />
             </Suspense>
@@ -274,10 +283,10 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                   docBody={state.chapter.body}
                   docRevision={state.chapter.revision || current.revision}
                   docReady={state.chapter.status === "ready"}
-                  editing={state.edit}
+                  dirty={editorDirty}
                   readonly={readonly}
                   onJumpDoc={(id) => void selectChapter(id)}
-                  onSaveDoc={(body, base) => fanqie.saveChapter(body, base)}
+                  onSaveDoc={(body, base) => fanqie.saveChapter(body, base, { stayEditing: true })}
                 />
               ) : null}
               <ChapterReader
@@ -286,14 +295,30 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 dispatch={dispatch}
                 readonly={readonly}
                 onSaveChapter={(body, base, opts) => fanqie.saveChapter(body, base, opts)}
-                onEditState={trackEditor}
+                onEditState={handleEditState}
                 actions={
                   current && current.status === "reviewed" ? (
                     <Button
                       size="sm"
                       variant="primary"
                       data-testid="chapter-finalize"
-                      disabled={readonly || Boolean(state.busyAction)}
+                      disabled={readonly || editorDirty || Boolean(state.busyAction)}
+                      title={editorDirty ? "请先保存当前正文再定稿" : undefined}
+                      onClick={() => handleFinalize(current.id)}
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      {COPY["fanqie.action.finalize"]}
+                    </Button>
+                  ) : null
+                }
+                editActions={
+                  current && current.status === "reviewed" ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      data-testid="chapter-finalize"
+                      disabled={readonly || editorDirty || Boolean(state.busyAction)}
+                      title={editorDirty ? "请先保存当前正文再定稿" : undefined}
                       onClick={() => handleFinalize(current.id)}
                     >
                       <Check size={14} aria-hidden="true" />
@@ -314,7 +339,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                   chapterRevision={state.chapter.revision || current.revision}
                   readonly={readonly}
                   onRestored={async () => {
-                    dispatch({ type: "edit", value: false });
+                    dispatch({ type: "reloadBodies", force: true });
                     await refresh();
                   }}
                 />

@@ -73,7 +73,7 @@ export function SourceEditor({
   initial,
   title,
   kicker,
-  autoFocus = true,
+  autoFocus = false,
   lead,
   extra,
   editActions,
@@ -112,6 +112,17 @@ export function SourceEditor({
   const dirty = text !== savedText || extraDirty;
   const latest = useRef({ saving, dirty, discard, hasOffer: !!stash.offer, findOpen: !!find.mode });
   latest.current = { saving, dirty, discard, hasOffer: !!stash.offer, findOpen: !!find.mode };
+  const prevExternalRef = useRef({ initial, baseRevision });
+
+  useEffect(() => {
+    const prev = prevExternalRef.current;
+    if (prev.initial === initial && prev.baseRevision === baseRevision) return;
+    prevExternalRef.current = { initial, baseRevision };
+    if (latest.current.dirty || latest.current.saving || latest.current.hasOffer) return;
+    setText(initial);
+    setSavedText(initial);
+    stash.markSaved(initial);
+  }, [initial, baseRevision, stash]);
 
   const leaveRef = useRef<() => void>(() => {});
   const saveRef = useRef<(opts?: { stayEditing?: boolean }) => Promise<void>>(async () => {});
@@ -246,13 +257,13 @@ export function SourceEditor({
             }}
             disabled={saving}
           >
-            {discard ? c.discard : c.cancel}
+            {discard ? c.discard : dirty ? c.cancel : c.readMode}
           </Button>
           <Button
             variant="primary"
             size="sm"
             data-testid="source-editor-save"
-            onClick={() => void save({ stayEditing: false })}
+            onClick={() => void save({ stayEditing: true })}
             disabled={saving}
           >
             {saving ? c.saving : c.save}

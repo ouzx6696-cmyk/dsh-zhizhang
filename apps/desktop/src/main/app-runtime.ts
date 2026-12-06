@@ -22,14 +22,13 @@ import type {
   UpdateStatus,
   WorkspaceStatus,
 } from "../shared/views.js";
-import { createConversationStore } from "../session/history.js";
-import { createSessionManager } from "../session/manager.js";
+import { createConversationStore, createSessionManager } from "@zhizhang/agent";
 import type { CommandCtx } from "./commands.js";
 import { flushPendingLearning } from "./commands-fanqie.js";
 import { skillRootsFor, type SkillDirs } from "./commands-skills.js";
 import type { MainServices } from "./ipc/handlers.js";
 import { createModelServices } from "./models.js";
-import { ModeRegistry } from "./modes.js";
+import { isMode, ModeRegistry } from "./modes.js";
 import type { HostPlatform } from "./platform.js";
 import { createBackupController } from "./services/backup.js";
 import { createConfigService } from "./services/config.js";
@@ -169,24 +168,48 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     },
   });
 
-  const sessions = createSessionManager({
+  const sessions = createSessionManager<Target>({
     clock,
-    store: createConversationStore(path.join(opts.stateRoot, "sessions"), clock),
+    store: createConversationStore<Target>(
+      path.join(opts.stateRoot, "sessions"),
+      clock,
+      undefined,
+      {
+        isSupportedMode: isMode,
+      },
+    ),
     limiter: () => models.limiter(),
     port: () => models.port(),
     bindingForTier: (tier) => models.bindingForTier(tier),
     modeSpec: (mode) => ModeRegistry.get(mode),
-    skillRoots: (mode) => skillRootsFor(skillDirs, mode),
-    toolCtx: (target) => ({
-      workspaceRoot: workspace.status().root,
-      readonly: workspace.status().readonly,
-      skillRoots: skillRootsFor(skillDirs, target.mode),
-      libraryRoot: workspace.status().roots.library,
-      collaborationMode: config.settings().engine.collaborationMode ?? "standard",
-      lock: locks,
-      clock,
-      host: createToolHost(target),
-    }),
+    skillRoots: (mode) => {
+      if (!isMode(mode)) {
+        throw new AppError("input.invalid", `不支持的写作模式：${mode}`, { mode });
+      }
+      return skillRootsFor(skillDirs, mode);
+    },
+    toolCtx: (target) => {
+      if (!isMode(target.mode)) {
+        throw new AppError("input.invalid", `不支持的写作模式：${target.mode}`, {
+          mode: target.mode,
+        });
+      }
+      const typedTarget: Target = {
+        mode: target.mode,
+        path: target.path,
+        ...(target.subId !== undefined ? { subId: target.subId } : {}),
+      };
+      return {
+        workspaceRoot: workspace.status().root,
+        readonly: workspace.status().readonly,
+        skillRoots: skillRootsFor(skillDirs, typedTarget.mode),
+        libraryRoot: workspace.status().roots.library,
+        collaborationMode: config.settings().engine.collaborationMode ?? "standard",
+        lock: locks,
+        clock,
+        host: createToolHost(typedTarget),
+      };
+    },
     context: () => config.settings().context,
     preferences: () => config.settings().assistant.preferences,
     readonly: () => workspace.status().readonly,

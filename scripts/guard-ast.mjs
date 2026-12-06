@@ -20,16 +20,6 @@ function isErrorConstructor(expr) {
   return false;
 }
 
-function isStringishLiteral(node) {
-  return (
-    ts.isStringLiteral(node) ||
-    ts.isNoSubstitutionTemplateLiteral(node) ||
-    ts.isTemplateHead(node) ||
-    ts.isTemplateMiddle(node) ||
-    ts.isTemplateTail(node)
-  );
-}
-
 /**
  * 对单个 .ts / .tsx 文件执行单遍 TypeScript AST 静态分析。
  * 严格按文件后缀选择 ScriptKind.TSX / ScriptKind.TS，避免正则盲区与注释误报。
@@ -49,7 +39,6 @@ export function analyzeSourceAst(filePath, src) {
   let asCount = 0;
   let doubleCastCount = 0;
   let rawErrorCount = 0;
-  let hasWriterBridge = false;
 
   function isTypeOnlyImportClause(clause) {
     if (!clause) return false;
@@ -144,12 +133,7 @@ export function analyzeSourceAst(filePath, src) {
       }
     }
 
-    // 4. [G-runtime] writer_bridge.py 残留字面量检查
-    if (isStringishLiteral(node) && node.text.includes("writer_bridge.py")) {
-      hasWriterBridge = true;
-    }
-
-    // 5. [G-copy] 业务常量重复声明检查
+    // 4. [G-copy] 业务常量重复声明检查
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
       const varName = node.name.text;
       if (
@@ -181,7 +165,6 @@ export function analyzeSourceAst(filePath, src) {
     asCount,
     doubleCastCount,
     rawErrorCount,
-    hasWriterBridge,
   };
 }
 
@@ -211,6 +194,19 @@ export function checkModuleSpecifier(rel, spec, pkgExportsMap) {
       const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(normRel), spec));
       if (!resolved.startsWith("packages/core/src/")) {
         errs.push(`[G-core] Relative import escapes packages/core/src ('${spec}') in ${normRel}`);
+      }
+    }
+  }
+
+  // [G-agent] packages/agent/src 只允许 node:、@zhizhang/core 与内部相对导入
+  if (normRel.startsWith("packages/agent/src/")) {
+    const allowedCore = spec === "@zhizhang/core" || spec.startsWith("@zhizhang/core/");
+    if (!spec.startsWith("node:") && !spec.startsWith(".") && !allowedCore) {
+      errs.push(`[G-agent] Forbidden external import '${spec}' in ${normRel}`);
+    } else if (spec.startsWith(".")) {
+      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(normRel), spec));
+      if (!resolved.startsWith("packages/agent/src/")) {
+        errs.push(`[G-agent] Relative import escapes packages/agent/src ('${spec}') in ${normRel}`);
       }
     }
   }
@@ -287,11 +283,6 @@ export function checkModuleSpecifier(rel, spec, pkgExportsMap) {
     errs.push(
       `[G-pi] @earendil-works/pi-* only allowed in session/pi-{adapter,messages}.ts (found in ${normRel})`,
     );
-  }
-
-  // [G-runtime] 运行时零 Python 依赖
-  if (spec === "@zhizhang/core/python" || spec.startsWith("@zhizhang/core/python/")) {
-    errs.push(`[G-runtime] Runtime Python dependency ('${spec}') found in ${normRel}`);
   }
 
   return errs;

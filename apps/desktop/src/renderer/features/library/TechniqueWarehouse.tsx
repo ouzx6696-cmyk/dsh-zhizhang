@@ -2,12 +2,13 @@ import React, { useState } from "react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { LibraryPanel } from "./LibraryPanel";
 import { SkillsPanel } from "./SkillsPanel";
+import { StyleLearningPanel } from "./StyleLearningPanel";
 import { TechniqueEditorPanel } from "./TechniqueEditorPanel";
 
 const C = DESKTOP_COPY;
-type WarehouseTab = "skills" | "library" | "editor";
+type WarehouseTab = "skills" | "library" | "learning" | "editor";
 
-/** 技能与技法库：标准 SKILL.md 技能包、拆书参考卡管理与交互式技法逻辑编辑器。 */
+/** 技能与技法库：标准 SKILL.md 技能包、拆书参考卡管理、风格学习与技法逻辑编辑器。 */
 export function TechniqueWarehouse() {
   const [tab, setTab] = useState<WarehouseTab>("skills");
   const [editorTarget, setEditorTarget] = useState<{ sourceId: string; cardId: string }>({
@@ -58,6 +59,16 @@ export function TechniqueWarehouse() {
           type="button"
           role="tab"
           className="zz-page-tab"
+          aria-selected={tab === "learning"}
+          data-testid="warehouse-tab-learning"
+          onClick={() => setTab("learning")}
+        >
+          {C.warehouse.tabLearning}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="zz-page-tab"
           aria-selected={tab === "editor"}
           data-testid="warehouse-tab-editor"
           onClick={() => setTab("editor")}
@@ -70,6 +81,8 @@ export function TechniqueWarehouse() {
         <SkillsPanel />
       ) : tab === "library" ? (
         <LibraryPanel onOpenEditor={openEditor} />
+      ) : tab === "learning" ? (
+        <StyleLearningPanel />
       ) : (
         <TechniqueEditorPanel
           initialSourceId={editorTarget.sourceId}

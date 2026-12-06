@@ -3,9 +3,10 @@ import { PanelRightClose } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { IconButton, Skeleton } from "@zhizhang/ui/primitives";
 import type { TargetItem } from "../../../shared/views";
-import { desktopStore, isCompactViewport, useDesktop } from "../../state/store";
+import { setDock } from "../../state/layout";
+import { isCompactViewport, useDesktop } from "../../state/store";
 import { AgentPanel } from "../agent/AgentPanel";
-import { CenterBar } from "../topbar/CenterBar";
+import { CenterBar } from "../shell/CenterBar";
 import { PREF, readPref, writePref } from "../writing/prefs";
 
 const FanqieWorkspace = lazy(() =>
@@ -108,27 +109,12 @@ export function Studio({ item }: { item: TargetItem }) {
   const readonly = useDesktop((state) => Boolean(state.workspace?.readonly));
   const [width, hasCustomWidth, setWidth, resetWidth] = useDockWidth();
   const showDock = dockOpen && !zenMode;
-  const wasCompactRef = useRef(isCompactViewport());
-  useEffect(() => {
-    const syncCompact = () => {
-      const compact = isCompactViewport();
-      if (compact && !wasCompactRef.current && desktopStore.get().dockOpen) {
-        desktopStore.set({ dockOpen: false });
-      }
-      wasCompactRef.current = compact;
-    };
-    if (isCompactViewport() && desktopStore.get().dockOpen) {
-      desktopStore.set({ dockOpen: false });
-    }
-    window.addEventListener("resize", syncCompact);
-    return () => window.removeEventListener("resize", syncCompact);
-  }, []);
   useEffect(() => {
     if (!showDock) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !isCompactViewport()) return;
       if (document.querySelector("dialog[open]")) return;
-      desktopStore.set({ dockOpen: false });
+      setDock(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -157,11 +143,7 @@ export function Studio({ item }: { item: TargetItem }) {
       </main>
       {showDock ? (
         <>
-          <div
-            className="zz-dock-backdrop"
-            aria-hidden="true"
-            onClick={() => desktopStore.set({ dockOpen: false })}
-          />
+          <div className="zz-dock-backdrop" aria-hidden="true" onClick={() => setDock(false)} />
           <div className="zz-studio__dock">
             <DockHandle width={width} onResize={setWidth} onReset={resetWidth} />
             <aside className="zz-dock" data-testid="right-dock" aria-label={C.dock.label}>
@@ -176,7 +158,7 @@ export function Studio({ item }: { item: TargetItem }) {
                         variant="ghost"
                         data-testid="dock-close"
                         icon={<PanelRightClose size={14} />}
-                        onClick={() => desktopStore.set({ dockOpen: false })}
+                        onClick={() => setDock(false)}
                       />
                     }
                   />

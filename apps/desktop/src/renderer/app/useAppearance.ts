@@ -36,15 +36,23 @@ export function useAppearance(appearance: AppearanceSettings | undefined): void 
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const setTheme = (next: "night" | "day") => {
+      try {
+        window.localStorage?.setItem("zz.theme.v1", next);
+      } catch {
+        /* ignore */
+      }
       const prev = root.dataset.theme;
       if (!prev || prev === next || motion.matches || !document.startViewTransition) {
         root.dataset.theme = next;
         return;
       }
-      // 切换日夜主题时整屏柔和淡入淡出，避免各面板逐个闪变
-      document.startViewTransition(() => {
+      // 切换日夜主题时整屏柔和淡入淡出，避免各面板逐个闪变；
+      // 过渡被中止（连续切换、页面隐藏）时主题已在回调里落地，吞掉 rejection 免得冒成全局报错
+      const transition = document.startViewTransition(() => {
         root.dataset.theme = next;
       });
+      transition.ready.catch(() => undefined);
+      transition.finished.catch(() => undefined);
     };
     const apply = () => {
       const dark = appearance.theme === "system" ? media.matches : appearance.theme === "dark";

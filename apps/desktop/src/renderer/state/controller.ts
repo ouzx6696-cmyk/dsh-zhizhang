@@ -1,5 +1,5 @@
 /**
- * 外壳动作（V4.0 Agent-Native）：启动、选目标、写作文件夹、新建作品/文章、Agent 会话（发送/纠偏/分叉/压缩）。
+ * 外壳动作：启动、选目标、写作文件夹、新建作品/文章、创作搭档会话（发送/纠偏/分叉/压缩）。
  */
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
@@ -11,8 +11,16 @@ import { askConfirm } from "./confirm";
 import { loadChat, sendMessage as sendChatMessage } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
+import { setCompanionDrawer, setDock } from "./layout";
 import { getCachedPlan, invalidateResourceCache } from "./resourceCache";
-import { desktopStore, isCompactViewport, scopeKey, type CreateKind, type MainView } from "./store";
+import {
+  desktopStore,
+  isCompactViewport,
+  sameTarget,
+  scopeKey,
+  type AppRoute,
+  type CreateKind,
+} from "./store";
 
 const set = desktopStore.set;
 
@@ -51,7 +59,7 @@ export async function canLeave(): Promise<boolean> {
   if (ok && editor) {
     const current = editor;
     editor = null;
-    current.discard();
+    if (current.dirty) current.discard();
   }
   return ok;
 }
@@ -118,7 +126,7 @@ export async function chooseWorkspace(): Promise<boolean> {
     articlesLoading: false,
     articlesError: null,
     stagedChapters: {},
-    compare: null,
+    route: { kind: "hub" },
     pendingPatch: null,
     adoptedUndo: null,
   });
@@ -133,19 +141,13 @@ export async function takeOverWorkspace(): Promise<void> {
   set({ workspace: await desktop.takeOverWorkspace(owner) });
 }
 
-export const openDock = () => set({ dockOpen: true });
+export const openDock = () => setDock(true);
 export const openSettings = (tab = desktopStore.get().settingsTab) =>
   set({ settingsOpen: true, settingsTab: tab });
 export const startCreate = (creating: CreateKind) => set({ creating });
 
 export function toggleCompanionDrawer(force?: boolean): void {
-  const cur = desktopStore.get();
-  const next = force ?? !cur.splitRefOpen;
-  const narrow = typeof window !== "undefined" && window.innerWidth < 1360;
-  set({
-    splitRefOpen: next,
-    ...(next && narrow ? { dockOpen: false } : {}),
-  });
+  setCompanionDrawer(force ?? !desktopStore.get().splitRefOpen);
 }
 
 export function addFocusMention(mention: ContextMention): void {
@@ -169,71 +171,85 @@ export async function openActReadForPosition(workPath: string, pos: number): Pro
   for (const vol of plan.volumes) {
     const hit = vol.acts.find((a) => pos >= a.startChapter && pos <= a.endChapter);
     if (hit) {
-      set({
-        view: "writing",
-        compare: null,
-        actRead: {
-          title: hit.title,
-          goal: hit.goal,
-          actId: hit.id,
-          volume: vol.volume,
-          startChapter: hit.startChapter,
-          endChapter: hit.endChapter,
+      await navigate(
+        {
+          kind: "act-read",
+          request: {
+            title: hit.title,
+            goal: hit.goal,
+            actId: hit.id,
+            volume: vol.volume,
+            startChapter: hit.startChapter,
+            endChapter: hit.endChapter,
+          },
         },
-      });
+        { guard: false },
+      );
       return;
     }
   }
   const start = Math.max(1, pos - 2);
-  set({
-    view: "writing",
-    compare: null,
-    actRead: {
-      title: C.outlineBoard.chapterRange(start, start + 5),
-      startChapter: start,
-      endChapter: start + 5,
+  await navigate(
+    {
+      kind: "act-read",
+      request: {
+        title: C.outlineBoard.chapterRange(start, start + 5),
+        startChapter: start,
+        endChapter: start + 5,
+      },
     },
-  });
+    { guard: false },
+  );
 }
 
 export async function openCompare(chapter: string, candidateId?: string): Promise<void> {
   const target = desktopStore.get().selected?.target;
   if (!target || !chapter) return;
-  if (!(await canLeave())) return;
-  set({
-    compare: { target, chapter, ...(candidateId ? { candidateId } : {}) },
-    actRead: null,
-    view: "writing",
-    ...(isCompactViewport() ? { dockOpen: false } : {}),
+  await navigate({
+    kind: "compare",
+    request: { target, chapter, ...(candidateId ? { candidateId } : {}) },
   });
 }
 
-// ── 目标选择 ─────────────────────────────────────────────────────────────────
+// ── 统一路由与目标选择 ───────────────────────────────────────────────────────
 
 let selectSeq = 0;
 
-export async function switchView(
-  view: MainView,
-  opts?: { jumpChapterId?: string; jumpBibleTab?: string },
-): Promise<boolean> {
-  const cur = desktopStore.get();
-  if (
-    cur.view === view &&
-    !cur.compare &&
-    !cur.actRead &&
-    !opts?.jumpChapterId &&
-    !opts?.jumpBibleTab
-  ) {
-    return true;
+function sameRoute(a: AppRoute, b: AppRoute): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "hub" || a.kind === "library" || a.kind === "board") return true;
+  if (a.kind === "writing" && b.kind === "writing") return a.chapterId === b.chapterId;
+  if (a.kind === "bible" && b.kind === "bible") return a.tab === b.tab;
+  if (a.kind === "act-read" && b.kind === "act-read") {
+    return (
+      a.request.actId === b.request.actId &&
+      a.request.startChapter === b.request.startChapter &&
+      a.request.endChapter === b.request.endChapter &&
+      a.request.title === b.request.title
+    );
   }
-  if (!(await canLeave())) return false;
+  if (a.kind === "compare" && b.kind === "compare") {
+    return (
+      sameTarget(a.request.target, b.request.target) &&
+      a.request.chapter === b.request.chapter &&
+      a.request.candidateId === b.request.candidateId
+    );
+  }
+  return false;
+}
+
+export async function navigate(next: AppRoute, opts?: { guard?: boolean }): Promise<boolean> {
+  const cur = desktopStore.get();
+  const normalized: AppRoute =
+    next.kind === "writing" && next.chapterId && next.chapterId === cur.focus.chapter
+      ? { kind: "writing" }
+      : next;
+  if (sameRoute(cur.route, normalized)) return true;
+  if (opts?.guard !== false && !(await canLeave())) return false;
   set({
-    view,
-    compare: null,
-    actRead: null,
-    ...(view === "hub" || view === "warehouse" ? { zenMode: false } : {}),
-    ...(opts?.jumpChapterId ? { jumpChapterId: opts.jumpChapterId } : {}),
-    ...(opts?.jumpBibleTab ? { jumpBibleTab: opts.jumpBibleTab } : {}),
+    route: normalized,
+    ...(normalized.kind === "hub" || normalized.kind === "library" ? { zenMode: false } : {}),
+    ...(normalized.kind === "compare" && isCompactViewport() ? { dockOpen: false } : {}),
   });
   return true;
 }
@@ -242,12 +258,18 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
   const current = desktopStore.get().selected;
   if (current && scopeKey(current.target) === scopeKey(target)) {
     const prevFocus = desktopStore.get().focus;
+    const focusChanged =
+      (focus.chapter && focus.chapter !== prevFocus.chapter) ||
+      (focus.article && focus.article !== prevFocus.article);
+    if (guard && focusChanged) {
+      const seq = ++selectSeq;
+      if (!(await canLeave())) return;
+      if (seq !== selectSeq) return;
+    }
     const mergedFocus: Focus = { ...prevFocus, ...focus };
     set({
       focus: mergedFocus,
-      view: "writing",
-      compare: null,
-      ...(focus.chapter ? { jumpChapterId: focus.chapter } : {}),
+      route: { kind: "writing", ...(focus.chapter ? { chapterId: focus.chapter } : {}) },
     });
     return;
   }
@@ -259,9 +281,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
   set({
     selected: item,
     focus,
-    view: "writing",
-    compare: null,
-    actRead: null,
+    route: { kind: "writing", ...(focus.chapter ? { chapterId: focus.chapter } : {}) },
     newChapterOpen: false,
     chapters: [],
     articles: [],
@@ -270,7 +290,6 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     stagedChapters: {},
     pendingPatch: null,
     adoptedUndo: null,
-    ...(focus.chapter ? { jumpChapterId: focus.chapter } : {}),
   });
   await loadChat(item.target);
 }
@@ -367,7 +386,7 @@ export async function dispatchSkill(
     notify({ tone: "info", text: C.agent.busyGuard });
     return false;
   }
-  if (options?.openDock !== false) set({ dockOpen: true });
+  if (options?.openDock !== false) setDock(true);
   return sendChatMessage(prompt, skillCommand);
 }
 

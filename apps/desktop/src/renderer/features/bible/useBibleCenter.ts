@@ -11,30 +11,43 @@ import type {
   MemoryRollup,
   Thread,
 } from "@zhizhang/fanqie/bible";
-import type { LearningView, Target } from "../../../shared/views";
+import type { Target } from "../../../shared/views";
 import { askConfirm } from "../../state/confirm";
-import { dispatchSkill, modelReady, switchView } from "../../state/controller";
+import { dispatchSkill, modelReady, navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { getCachedBible } from "../../state/resourceCache";
 import { desktopStore, useDesktop } from "../../state/store";
 import { errorText, notifyError, run } from "../../format";
 
 const C = DESKTOP_COPY;
-export type BibleTab =
-  "entities" | "threads" | "knowledge" | "rollups" | "pending" | "learning" | "trace";
+export type BibleTab = "entities" | "threads" | "memory" | "pending";
+export type EntitiesSubView = "cards" | "trace";
+export type MemorySubView = "rollups" | "knowledge";
 
-const VALID_TABS = new Set<string>([
-  "entities",
-  "threads",
-  "knowledge",
-  "rollups",
-  "pending",
-  "learning",
-  "trace",
-]);
+interface ParsedBibleRoute {
+  tab: BibleTab;
+  entitiesSub?: EntitiesSubView;
+  memorySub?: MemorySubView;
+}
 
-function isBibleTab(raw: string): raw is BibleTab {
-  return VALID_TABS.has(raw);
+function parseBibleRouteTab(raw: string): ParsedBibleRoute | null {
+  switch (raw) {
+    case "entities":
+      return { tab: "entities" };
+    case "trace":
+      return { tab: "entities", entitiesSub: "trace" };
+    case "threads":
+      return { tab: "threads" };
+    case "memory":
+    case "rollups":
+      return { tab: "memory", memorySub: "rollups" };
+    case "knowledge":
+      return { tab: "memory", memorySub: "knowledge" };
+    case "pending":
+      return { tab: "pending" };
+    default:
+      return null;
+  }
 }
 
 export function useBibleCenter(target: Target) {
@@ -43,16 +56,20 @@ export function useBibleCenter(target: Target) {
   const chapters = useDesktop((s) => s.chapters);
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
   const settings = useDesktop((s) => s.settings);
-  const jumpBibleTab = useDesktop((s) => s.jumpBibleTab);
+  const jumpBibleTab = useDesktop((s) => (s.route.kind === "bible" ? (s.route.tab ?? "") : ""));
 
-  const [tab, setTab] = useState<BibleTab>(() =>
-    isBibleTab(jumpBibleTab) ? jumpBibleTab : "entities",
+  const initialRoute = parseBibleRouteTab(jumpBibleTab);
+  const [tab, setTab] = useState<BibleTab>(() => initialRoute?.tab ?? "entities");
+  const [entitiesSub, setEntitiesSub] = useState<EntitiesSubView>(
+    () => initialRoute?.entitiesSub ?? "cards",
+  );
+  const [memorySub, setMemorySub] = useState<MemorySubView>(
+    () => initialRoute?.memorySub ?? "rollups",
   );
   const [bible, setBible] = useState<Bible | null>(null);
   const [asOf, setAsOf] = useState(0);
   const [findings, setFindings] = useState<AuditFinding[] | null>(null);
   const [traceResult, setTraceResult] = useState<EntityTimelineResult | null>(null);
-  const [learning, setLearning] = useState<LearningView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [editingEntity, setEditingEntity] = useState<{
@@ -60,16 +77,19 @@ export function useBibleCenter(target: Target) {
     value: Entity | null;
   } | null>(null);
 
+  // 路由里的子页签是一次性跳转意图：落到本地页签后清掉，之后由作者自由切换
   useEffect(() => {
-    if (isBibleTab(jumpBibleTab)) {
-      setTab(jumpBibleTab);
-      desktopStore.set({ jumpBibleTab: "" });
+    const parsed = parseBibleRouteTab(jumpBibleTab);
+    if (parsed) {
+      setTab(parsed.tab);
+      if (parsed.entitiesSub) setEntitiesSub(parsed.entitiesSub);
+      if (parsed.memorySub) setMemorySub(parsed.memorySub);
+      desktopStore.set({ route: { kind: "bible" } });
     }
   }, [jumpBibleTab]);
 
   const maxChapter = Math.max(chapters.length, bible?.chapters.length ?? 0);
   const bibleGuard = useRequestGuard(work);
-  const learningGuard = useRequestGuard(work);
 
   const load = useCallback(
     async (force = false) => {
@@ -89,19 +109,6 @@ export function useBibleCenter(target: Target) {
   useEffect(() => {
     void load();
   }, [load, revision]);
-
-  useEffect(() => {
-    if (tab !== "learning") return;
-    const isCurrent = learningGuard();
-    desktop
-      .learning(target)
-      .then((next) => {
-        if (isCurrent()) setLearning(next);
-      })
-      .catch(() => {
-        if (isCurrent()) setLearning(null);
-      });
-  }, [tab, target, revision, learningGuard]);
 
   const withBusy = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -180,19 +187,19 @@ export function useBibleCenter(target: Target) {
 
   const jumpChapter = (chapterIndex: number, chapterId?: string) => {
     const ch = chapterId ? chapters.find((c) => c.id === chapterId) : chapters[chapterIndex - 1];
-    run(() => switchView("writing", ch ? { jumpChapterId: ch.id } : undefined));
+    run(() => navigate(ch ? { kind: "writing", chapterId: ch.id } : { kind: "writing" }));
   };
 
   const askAssistantAudit = async () => {
-    await dispatchSkill(C.bibleCenter.askAssistantAudit, "book-health").catch(notifyError);
+    await dispatchSkill(C.bibleCenter.askAssistantAudit, "health").catch(notifyError);
   };
 
   const askSyncHotState = async () => {
-    await dispatchSkill(C.bibleCenter.hotStateSyncPrompt, "extract-ledger").catch(notifyError);
+    await dispatchSkill(C.bibleCenter.hotStateSyncPrompt, "ledger").catch(notifyError);
   };
 
   const askSettleHotState = () => {
-    void dispatchSkill(C.bibleCenter.hotStateSettlePrompt, "extract-ledger").catch(notifyError);
+    void dispatchSkill(C.bibleCenter.hotStateSettlePrompt, "ledger").catch(notifyError);
   };
 
   const updateLocks = (entityId: string, locked: string[]) =>
@@ -248,12 +255,15 @@ export function useBibleCenter(target: Target) {
   return {
     tab,
     setTab,
+    entitiesSub,
+    setEntitiesSub,
+    memorySub,
+    setMemorySub,
     bible,
     asOf,
     setAsOf,
     findings,
     traceResult,
-    learning,
     error,
     busy,
     editingEntity,

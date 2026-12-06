@@ -404,7 +404,7 @@ test("traceEntityTimeline and importLegacyWork support aliases, body truncation,
   });
 });
 
-test("V4.0 stagePlanProposal/promotePlanProposal 原子晋升与 createChapterFromOutline 冲突保护", async () => {
+test("stagePlanProposal/promotePlanProposal 原子晋升与 createChapterFromOutline 冲突保护", async () => {
   await withTempDir("zhizhang-book-outline-", async (root) => {
     const dir = path.join(root, "book-plan");
     const clock = createFakeClock();
@@ -510,7 +510,7 @@ test("V4.0 stagePlanProposal/promotePlanProposal 原子晋升与 createChapterFr
   });
 });
 
-test("V4.0 沙箱候选稿谱系 derivedFrom、下游过期告警、定稿门禁与三态设定沉淀", async () => {
+test("沙箱候选稿谱系 derivedFrom、下游过期告警、定稿门禁与三态设定沉淀", async () => {
   await withTempDir("zhizhang-lineage-", async (root) => {
     const clock = createFakeClock();
     const lock = createLockService(clock);

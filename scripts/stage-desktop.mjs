@@ -2,6 +2,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { rm, mkdir, cp } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { buildDocxWorker } from "./build-shared.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = path.join(root, "apps", "desktop", "resources", "zhizhang");
@@ -34,4 +35,5 @@ function resolveFontLicense(family) {
 for (const family of ["noto-serif-sc"]) {
   await cp(resolveFontLicense(family), path.join(out, "licenses", `${family}-LICENSE`));
 }
+await buildDocxWorker();
 console.log("桌面写作资源已准备");

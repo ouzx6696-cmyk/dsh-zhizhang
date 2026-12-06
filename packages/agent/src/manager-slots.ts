@@ -3,26 +3,26 @@
  * - 按 sKey 合并并发显式打开（loadingSlots）；
  * - 按 tKey 合并冷启动 current(target) 并发加载（loadingCurrent），避免重复创建初始会话。
  */
-import type { Target } from "../shared/views.js";
+import type { ModeTarget } from "@zhizhang/core/agent";
 import type { SessionDeps, TargetState } from "./turn-runner.js";
 import type { ConversationFile } from "./types.js";
 
 const MAX_CACHED_SLOTS = 32;
 
-export interface SlotRegistry {
-  createSlot(target: Target, conversation: ConversationFile): TargetState;
-  resolveSlot(target: Target, explicitId?: string): Promise<TargetState>;
+export interface SlotRegistry<TTarget extends ModeTarget = ModeTarget> {
+  createSlot(target: TTarget, conversation: ConversationFile): TargetState<TTarget>;
+  resolveSlot(target: TTarget, explicitId?: string): Promise<TargetState<TTarget>>;
 }
 
-export function createSlotRegistry(
-  deps: SessionDeps,
-  states: Map<string, TargetState>,
+export function createSlotRegistry<TTarget extends ModeTarget = ModeTarget>(
+  deps: SessionDeps<TTarget>,
+  states: Map<string, TargetState<TTarget>>,
   activeByTarget: Map<string, string>,
-  keyOf: (target: Target) => string,
-  slotKeyOf: (target: Target, conversationId: string) => string,
-): SlotRegistry {
-  const loadingSlots = new Map<string, Promise<TargetState>>();
-  const loadingCurrent = new Map<string, Promise<TargetState>>();
+  keyOf: (target: TTarget) => string,
+  slotKeyOf: (target: TTarget, conversationId: string) => string,
+): SlotRegistry<TTarget> {
+  const loadingSlots = new Map<string, Promise<TargetState<TTarget>>>();
+  const loadingCurrent = new Map<string, Promise<TargetState<TTarget>>>();
 
   function evictIdleSlots(): void {
     if (states.size <= MAX_CACHED_SLOTS) return;
@@ -32,11 +32,11 @@ export function createSlotRegistry(
     }
   }
 
-  function createSlot(target: Target, conversation: ConversationFile): TargetState {
+  function createSlot(target: TTarget, conversation: ConversationFile): TargetState<TTarget> {
     const sKey = slotKeyOf(target, conversation.id);
     const existing = states.get(sKey);
     if (existing) return existing;
-    const slot: TargetState = {
+    const slot: TargetState<TTarget> = {
       target,
       conversation,
       busy: false,
@@ -51,7 +51,7 @@ export function createSlotRegistry(
     return slot;
   }
 
-  function openSlot(target: Target, id: string): Promise<TargetState> {
+  function openSlot(target: TTarget, id: string): Promise<TargetState<TTarget>> {
     const sKey = slotKeyOf(target, id);
     const hit = states.get(sKey);
     if (hit) {
@@ -72,7 +72,7 @@ export function createSlotRegistry(
     return pending;
   }
 
-  function loadCurrentSlot(target: Target): Promise<TargetState> {
+  function loadCurrentSlot(target: TTarget): Promise<TargetState<TTarget>> {
     const tKey = keyOf(target);
     let pending = loadingCurrent.get(tKey);
     if (!pending) {
@@ -90,7 +90,7 @@ export function createSlotRegistry(
     return pending;
   }
 
-  async function resolveSlot(target: Target, explicitId?: string): Promise<TargetState> {
+  async function resolveSlot(target: TTarget, explicitId?: string): Promise<TargetState<TTarget>> {
     const tKey = keyOf(target);
     const id = explicitId || activeByTarget.get(tKey);
     if (id) {

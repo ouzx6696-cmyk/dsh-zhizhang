@@ -3,11 +3,7 @@ import { emptyAgentUsage, type AgentUsage } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
-import type {
-  ConversationHandoff,
-  ConversationKind,
-  ConversationScopeRef,
-} from "../shared/views.js";
+import type { ConversationHandoff, ConversationKind, ConversationScopeRef } from "./contracts.js";
 import { parseCompactionState } from "./compaction-state.js";
 import type {
   AgentMessage,
@@ -191,7 +187,15 @@ function parseProposalDecisions(
   return count > 0 ? out : undefined;
 }
 
-export function parseConversation(raw: string, file: string): ConversationFile {
+export interface ConversationParseOptions {
+  isSupportedMode?(mode: string): boolean;
+}
+
+export function parseConversation(
+  raw: string,
+  file: string,
+  opts?: ConversationParseOptions,
+): ConversationFile {
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -207,7 +211,14 @@ export function parseConversation(raw: string, file: string): ConversationFile {
   ) {
     throw new AppError("storage.format_unsupported", `不支持的对话记录格式：${file}`, { file });
   }
-  const mode = data.target.mode === "toutiao" ? "toutiao" : "fanqie";
+  const rawMode = typeof data.target.mode === "string" ? data.target.mode.trim() : "";
+  if (!rawMode || (opts?.isSupportedMode && !opts.isSupportedMode(rawMode))) {
+    throw new AppError("storage.format_unsupported", `不支持的写作模式：${rawMode || "(空)"}`, {
+      file,
+      mode: rawMode,
+    });
+  }
+  const mode = rawMode;
   const nodes: Record<string, AgentMessage> = {};
   const warnings: string[] = [];
   let droppedNodes = 0;

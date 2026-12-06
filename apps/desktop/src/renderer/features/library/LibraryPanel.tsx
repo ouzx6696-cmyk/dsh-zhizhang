@@ -5,7 +5,7 @@ import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, Skeleton } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { TechniqueCardView } from "@zhizhang/workbench/contract";
-import { dispatchSkill, switchView } from "../../state/controller";
+import { dispatchSkill, navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
@@ -117,11 +117,8 @@ export function LibraryPanel({
     }
     setBusy(`dissect:${source.id}`);
     try {
-      await switchView("writing");
-      const ok = await dispatchSkill(
-        C.warehouse.dissectPrompt(source.title, source.id),
-        "dissect-source",
-      );
+      await navigate({ kind: "writing" });
+      const ok = await dispatchSkill(C.warehouse.dissectPrompt(source.title, source.id), "dissect");
       if (ok) notify({ tone: "info", text: C.warehouse.dissectStarted });
     } catch (err) {
       notifyError(err);

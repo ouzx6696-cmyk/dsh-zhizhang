@@ -1,4 +1,4 @@
-/* V4.0 Agent Command Deck（缓存命中胶囊 / 树分叉 / 技能徽标 / 子代理卡 / 暂存产物 / Slash 菜单）。只用 --zz-* 令牌。 */
+/* 创作搭档卡片样式（树分叉 / 技能徽标 / 子代理卡 / 暂存产物 / Slash 菜单）。只用 --zz-* 令牌。 */
 .zz-agent__heading-group,
 .zz-agent__head-actions,
 .zz-composer__actions {
@@ -455,6 +455,13 @@
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+.zz-agent__more-menu .zz-menu--end {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
 }
 
 .zz-proposal-card__actions {

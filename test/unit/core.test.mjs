@@ -27,6 +27,7 @@ const {
   readSkillRaw,
   readSkillReference,
   renderSkillIndex,
+  resolveSkillSlot,
   saveUserSkill,
 } = await importTs("packages/core/src/skills/index.ts");
 const { calculateCost, estimateTokensRaw } = await importTs("packages/core/src/model/index.ts");
@@ -48,9 +49,7 @@ const desk = await importBundle("test/support/desktop-entry.ts");
 
 const ROOT = process.cwd();
 
-test("V4.0 核心错误码已移除旧 budget.*，agent 模块提供缓存遥测与共享前缀组装", () => {
-  assert.equal("budget.tokens" in CODES, false);
-  assert.equal("budget.money" in CODES, false);
+test("agent 模块提供缓存遥测与共享前缀组装", () => {
   const u1 = addAgentUsage(emptyAgentUsage(), {
     input: 200,
     cachedInput: 800,
@@ -531,10 +530,63 @@ test("core/skills 支持用户自定义技能创建、派生、覆写、校验�
     const userDir = path.join(dir, "user-skills");
     const roots = { builtinDir, userDir };
 
-    // 1. 派生内置技能并修改正文
+    // 1. 派生内置技能保留原 command 能力槽位（write-chapter 的 command 为 write），通过 /write 自动优先解析到用户派生版
     const forked = await forkBuiltinSkill(roots, "fanqie", "write-chapter", "my-chapter");
     assert.equal(forked.source, "user");
     assert.equal(forked.id, "my-chapter");
+    assert.equal(forked.command, "write");
+    const overridden = await loadSkill("fanqie", "/write", roots);
+    assert.equal(overridden.id, "my-chapter");
+    assert.equal(overridden.source, "user");
+    await deleteUserSkill(userDir, "fanqie", "my-chapter");
+
+    // 1b. 验证 4 层来源优先级：user > workspace > external > builtin（不受 id 字典序干扰）
+    const extDir = path.join(dir, "ext-skills");
+    const wsDir = path.join(dir, "ws-skills");
+    await saveUserSkill(
+      extDir,
+      "fanqie",
+      "aa-ext",
+      "---\nid: aa-ext\nname: 外部写作\ncommand: /write\nmode: fanqie\n---\n\n外部覆盖",
+    );
+    await saveUserSkill(
+      wsDir,
+      "fanqie",
+      "mm-ws",
+      "---\nid: mm-ws\nname: 随书写作\ncommand: /write\nmode: fanqie\n---\n\n随书覆盖",
+    );
+    await saveUserSkill(
+      userDir,
+      "fanqie",
+      "zz-user",
+      "---\nid: zz-user\nname: 用户写作\ncommand: /write\nmode: fanqie\n---\n\n用户覆盖",
+    );
+    const fullRoots = {
+      builtinDir,
+      extraDirs: [path.join(extDir, "fanqie")],
+      workspaceDir: path.join(wsDir, "fanqie"),
+      userDir,
+    };
+    assert.equal((await resolveSkillSlot("fanqie", "write", fullRoots))?.id, "zz-user");
+    await deleteUserSkill(userDir, "fanqie", "zz-user");
+    assert.equal((await resolveSkillSlot("fanqie", "write", fullRoots))?.id, "mm-ws");
+    assert.equal(
+      (
+        await resolveSkillSlot("fanqie", "write", {
+          builtinDir,
+          extraDirs: [path.join(extDir, "fanqie")],
+        })
+      )?.id,
+      "aa-ext",
+    );
+    assert.equal((await resolveSkillSlot("fanqie", "write", { builtinDir }))?.id, "write-chapter");
+
+    // 1c. 验证 id === command 的内置技能（如头条 tt-write）被用户派生后，不会被 builtin 精确 id 截胡
+    const ttRoots = { builtinDir: path.join(ROOT, "packages/toutiao/skills"), userDir };
+    const ttForked = await forkBuiltinSkill(ttRoots, "toutiao", "tt-write", "my-tt-write");
+    assert.equal(ttForked.command, "tt-write");
+    assert.equal((await loadSkill("toutiao", "tt-write", ttRoots)).id, "my-tt-write");
+    await deleteUserSkill(userDir, "toutiao", "my-tt-write");
 
     // 2. 用户自定义新技能 + 校验
     const customMd = [

@@ -7,6 +7,7 @@ import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { BIBLE_FILE_NAME } from "../bible/cache.js";
 import { EMPTY_BIBLE, serializeBibleDocument } from "../bible/io.js";
+import { DEFAULT_TARGET_WORDS } from "../domain/draft-rules.js";
 import { WORK_SCALES, type WorkScale } from "../domain/status.js";
 
 export { WORK_SCALES, type WorkScale };
@@ -73,7 +74,7 @@ export async function createWorkLayout(
     updatedAt: input.nowIso,
     settings: {
       requireEditorPass: false,
-      targetWords: 3000,
+      targetWords: DEFAULT_TARGET_WORDS,
       previousTextMode: "auto",
     },
   };
