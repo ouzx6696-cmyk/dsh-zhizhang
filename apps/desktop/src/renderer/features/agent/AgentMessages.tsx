@@ -43,10 +43,30 @@ function splitStreamingBlocks(text: string): string[] {
   const blocks: string[] = [];
   const lines = text.split("\n");
   let buf: string[] = [];
-  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
   for (const line of lines) {
-    if (/^\s*```/.test(line)) inFence = !inFence;
-    if (!inFence && line.trim() === "" && buf.length > 0) {
+    const trimmed = line.trimEnd();
+    if (!fenceChar) {
+      const open = /^ {0,3}(`{3,}|~{3,})/.exec(trimmed);
+      if (open) {
+        const marker = open[1];
+        const rest = trimmed.slice(open[0].length);
+        // 排除单行行内反引号（如 ```code```），仅在无闭合反引号时进入围栏状态
+        if (marker[0] !== "`" || !rest.includes("`")) {
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+        }
+      }
+    } else {
+      const closeRe = fenceChar === "`" ? /^ {0,3}(`{3,})\s*$/ : /^ {0,3}(~{3,})\s*$/;
+      const close = closeRe.exec(trimmed);
+      if (close && close[1].length >= fenceLen) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+    }
+    if (!fenceChar && line.trim() === "" && buf.length > 0) {
       blocks.push(buf.join("\n"));
       buf = [];
     } else {

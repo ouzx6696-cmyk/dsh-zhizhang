@@ -9,39 +9,6 @@
   gap: var(--zz-space-3);
 }
 
-.zz-seg {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-sm);
-  background: var(--zz-surface);
-  gap: 2px;
-}
-
-.zz-seg__btn {
-  padding: 5px 12px;
-  border: 0;
-  border-radius: var(--zz-radius-xs);
-  background: transparent;
-  color: var(--zz-text-2);
-  font: var(--zz-weight-medium) var(--zz-text-caption) / 1.3 var(--zz-font-ui);
-  cursor: pointer;
-  transition:
-    background var(--zz-dur-1) var(--zz-ease),
-    color var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-seg__btn:hover {
-  color: var(--zz-text-1);
-}
-
-.zz-seg__btn[aria-selected="true"],
-.zz-seg__btn[aria-pressed="true"] {
-  background: var(--zz-paper);
-  color: var(--zz-title);
-  box-shadow: var(--zz-shadow-1);
-}
-
 /* —— 三级纲要树：书册目录质感（卷 → 幕 → 章，减少套盒边框噪声） —— */
 .zz-outline-tree {
   display: flex;

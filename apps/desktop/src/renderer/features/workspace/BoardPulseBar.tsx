@@ -11,6 +11,7 @@ import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import { notifyError } from "../../format";
 import { desktop } from "../../state/desktop";
 import { getCachedBible } from "../../state/resourceCache";
+import { useDesktop } from "../../state/store";
 import { TextField } from "./TextField";
 
 const SKILL_SLASH_COMMAND: Record<string, string> = {
@@ -34,6 +35,7 @@ export function BoardPulseBar({
   readonly: boolean;
   onTriggerSkill: (skill: string, prompt: string) => void;
 }) {
+  const bibleRev = useDesktop((s) => s.revisions.bible);
   const [bible, setBible] = useState<Bible | undefined>(undefined);
   const [publishedThrough, setPublishedThrough] = useState<string | undefined>(undefined);
   const [dailyTargetChars, setDailyTargetChars] = useState<number>(4000);
@@ -56,7 +58,7 @@ export function BoardPulseBar({
         if (snap?.buffer?.dailyTargetChars) setDailyTargetChars(snap.buffer.dailyTargetChars);
       })
       .catch(() => undefined);
-  }, [workPath, chapters.length, guard]);
+  }, [workPath, chapters.length, bibleRev, guard]);
 
   const pulse = useMemo(
     () =>

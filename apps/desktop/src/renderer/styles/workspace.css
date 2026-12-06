@@ -262,6 +262,33 @@
   max-width: 560px;
 }
 
+/* —— 双栏参考布局（与下方断点同属 @layer layout，防止被 features 层压过） —— */
+.zz-writing-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.zz-writing-split[data-split="on"] {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.zz-writing-split__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.zz-split-ref {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--zz-border);
+  background: var(--zz-surface-1);
+}
+
 /* —— 写作台四档响应式断点（Standard 1200–1439 / Compact 960–1199 / Narrow < 960） —— */
 @media (max-width: 1439px) {
   .zz-studio[data-dock="open"] {

@@ -91,7 +91,11 @@ export function ChapterList({
   }
   const onListKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
     if (!chapters.length) return;
-    const idx = chapters.findIndex((c) => c.id === selectedId);
+    const focusedId =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.dataset.chapterId
+        : undefined;
+    const idx = chapters.findIndex((c) => c.id === (focusedId || selectedId));
     let nextIdx = -1;
     if (event.key === "ArrowDown") nextIdx = Math.min(chapters.length - 1, idx + 1);
     else if (event.key === "ArrowUp") nextIdx = Math.max(0, idx <= 0 ? 0 : idx - 1);
@@ -99,7 +103,12 @@ export function ChapterList({
     else if (event.key === "End") nextIdx = chapters.length - 1;
     if (nextIdx >= 0 && nextIdx !== idx) {
       event.preventDefault();
-      onSelect(chapters[nextIdx].id);
+      const target = chapters[nextIdx];
+      onSelect(target.id);
+      const btn = event.currentTarget.querySelector<HTMLButtonElement>(
+        `button[data-chapter-id="${CSS.escape(target.id)}"]`,
+      );
+      btn?.focus();
     }
   };
   return (

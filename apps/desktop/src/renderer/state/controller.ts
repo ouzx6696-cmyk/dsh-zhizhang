@@ -11,7 +11,7 @@ import { askConfirm } from "./confirm";
 import { loadChat, sendMessage as sendChatMessage } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
-import { getCachedPlan } from "./resourceCache";
+import { getCachedPlan, invalidateResourceCache } from "./resourceCache";
 import { desktopStore, scopeKey, type CreateKind, type MainView } from "./store";
 
 const set = desktopStore.set;
@@ -114,6 +114,9 @@ export async function chooseWorkspace(): Promise<boolean> {
     selected: null,
     focus: {},
     chapters: [],
+    articles: [],
+    articlesLoading: false,
+    articlesError: null,
     stagedChapters: {},
     compare: null,
     pendingPatch: null,
@@ -260,6 +263,9 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     actRead: null,
     newChapterOpen: false,
     chapters: [],
+    articles: [],
+    articlesLoading: false,
+    articlesError: null,
     stagedChapters: {},
     pendingPatch: null,
     adoptedUndo: null,
@@ -343,6 +349,7 @@ export async function saveModels(input: ModelsInput): Promise<PublicSettings> {
 export async function resetSettings(): Promise<void> {
   if (!(await askConfirm({ message: C.settings.resetConfirm, danger: true }))) return;
   set({ settings: await desktop.resetSettings() });
+  invalidateResourceCache("skills");
 }
 
 /** 统一的技能派发入口：集中校验模型就绪、忙态守卫、展开右栏指挥舱并发送消息。 */

@@ -10,7 +10,7 @@ import { notifyError } from "../../format";
 import { dispatchSkill } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { getCachedBible } from "../../state/resourceCache";
-import type { ActReadRequest } from "../../state/store";
+import { useDesktop, type ActReadRequest } from "../../state/store";
 
 export type { ActReadRequest };
 
@@ -37,6 +37,7 @@ export function ActContinuousReader({
   onClose: () => void;
   onOpenChapter: (id: string) => void;
 }) {
+  const bibleRev = useDesktop((s) => s.revisions.bible);
   const [docs, setDocs] = useState<LoadedActChapter[]>([]);
   const [bible, setBible] = useState<Bible | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -50,6 +51,18 @@ export function ActContinuousReader({
     setVisibleLimit(ACT_PAGE_SIZE);
     bodyCacheRef.current.clear();
   }, [rangeKey]);
+
+  useEffect(() => {
+    let alive = true;
+    getCachedBible(workPath)
+      .then((b) => {
+        if (alive) setBible(b);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [workPath, bibleRev]);
 
   const allActRows = useMemo(
     () =>
@@ -67,20 +80,17 @@ export function ActContinuousReader({
       const hit = bodyCacheRef.current.get(row.id);
       return !hit || hit.revision !== row.revision;
     });
-    if (missing.length > 0 || !bible) setLoading(true);
-    Promise.all([
-      Promise.all(
-        missing.map(async (row) => {
-          const ch = await desktop.workbench("fanqie.chapter.get", {
-            work: workPath,
-            chapter: row.id,
-          });
-          bodyCacheRef.current.set(row.id, { revision: row.revision, body: ch.body });
-        }),
-      ),
-      getCachedBible(workPath).catch(() => undefined),
-    ])
-      .then(([, b]) => {
+    if (missing.length > 0) setLoading(true);
+    Promise.all(
+      missing.map(async (row) => {
+        const ch = await desktop.workbench("fanqie.chapter.get", {
+          work: workPath,
+          chapter: row.id,
+        });
+        bodyCacheRef.current.set(row.id, { revision: row.revision, body: ch.body });
+      }),
+    )
+      .then(() => {
         if (!isCurrent()) return;
         const loaded: LoadedActChapter[] = [];
         for (const row of pickedRows) {
@@ -88,7 +98,6 @@ export function ActContinuousReader({
           if (hit && hit.body.trim().length > 0) loaded.push({ row, body: hit.body });
         }
         setDocs(loaded);
-        setBible(b);
       })
       .catch((err) => {
         if (isCurrent()) notifyError(err);
@@ -96,7 +105,7 @@ export function ActContinuousReader({
       .finally(() => {
         if (isCurrent()) setLoading(false);
       });
-  }, [workPath, pickedRows, guard, bible]);
+  }, [workPath, pickedRows, guard]);
 
   const seams = useMemo(() => {
     const map = new Map<string, SeamDiagnostic>();
@@ -188,7 +197,7 @@ export function ActContinuousReader({
       </header>
       {request.goal ? <p className="zz-act-reader__goal zz-muted">{request.goal}</p> : null}
       <div className="zz-act-reader__body">
-        {loading ? (
+        {loading && docs.length === 0 ? (
           <p className="zz-muted zz-act-reader__loading">{C.outlineBoard.actReaderLoading}</p>
         ) : docs.length === 0 ? (
           <div className="zz-act-reader__empty">

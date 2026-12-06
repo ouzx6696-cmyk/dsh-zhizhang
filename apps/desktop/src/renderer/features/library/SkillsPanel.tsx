@@ -14,6 +14,7 @@ import type { Mode } from "../../../shared/views";
 import { askConfirm } from "../../state/confirm";
 import { saveSettings } from "../../state/controller";
 import { desktop } from "../../state/desktop";
+import { getCachedSkills } from "../../state/resourceCache";
 import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { SkillImportControls } from "./SkillImportControls";
@@ -39,7 +40,7 @@ export function SkillsPanel() {
   const loadList = useCallback(async () => {
     const isCurrent = listGuard();
     try {
-      const res = await desktop.workbench("skills.list", { mode });
+      const res = await getCachedSkills(mode);
       if (!isCurrent()) return;
       setSkills(res.skills);
       setStyles(res.styles);

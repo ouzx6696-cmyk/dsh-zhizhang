@@ -283,6 +283,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 state={state}
                 view={view}
                 dispatch={dispatch}
+                readonly={readonly}
                 onSaveChapter={(body, base, opts) => fanqie.saveChapter(body, base, opts)}
                 onEditState={trackEditor}
                 editActions={

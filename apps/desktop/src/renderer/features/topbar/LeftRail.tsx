@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -73,9 +73,9 @@ export function LeftRail() {
   const activeArticleId = selected?.target.mode === "toutiao" ? baseName(selected.target.path) : "";
   const toutiaoRoot = workspace?.roots.toutiao ?? "";
 
-  const selectChapterFromRail = (id: string) => {
-    set({ jumpChapterId: id, view: "writing", actRead: null, compare: null });
-  };
+  const selectChapterFromRail = useCallback((id: string) => {
+    void run(() => switchView("writing", { jumpChapterId: id }));
+  }, []);
 
   const selectArticleFromRail = (id: string) =>
     run(async () => {

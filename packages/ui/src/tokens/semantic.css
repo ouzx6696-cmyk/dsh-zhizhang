@@ -196,7 +196,6 @@
   --zz-z-toast: 100;
 
   /* 动效：克制丝滑减速曲线（进入 ease-out / 退出 ease-in） */
-  --zz-dur-instant: 80ms;
   --zz-dur-1: 140ms;
   --zz-dur-2: 200ms;
   --zz-dur-3: 240ms;
@@ -255,7 +254,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --zz-dur-instant: 0ms;
     --zz-dur-1: 0ms;
     --zz-dur-2: 0ms;
     --zz-dur-3: 0ms;

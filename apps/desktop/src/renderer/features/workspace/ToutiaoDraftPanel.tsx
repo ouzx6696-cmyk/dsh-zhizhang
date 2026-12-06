@@ -230,6 +230,7 @@ export function ToutiaoDraftPanel({
           ) : editing ? (
             <div className="zz-draft__editor zz-sheet--article" data-testid="draft-editor">
               <SourceEditor
+                key={articleDraftKey({ root: articleDir, id: row.id })}
                 extra={
                   <div className="zz-draft__title-field">
                     <TextField

@@ -492,14 +492,15 @@ body,
 }
 
 .zz-centerbar__badge {
-  display: inline-grid;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 16px;
   height: 16px;
-  place-items: center;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: var(--zz-radius-pill);
-  background: var(--zz-warn-soft);
-  color: var(--zz-warn);
+  background: var(--zz-decide-soft);
+  color: var(--zz-decide);
   font: var(--zz-weight-strong) var(--zz-text-micro) / 1 var(--zz-font-mono);
 }
 

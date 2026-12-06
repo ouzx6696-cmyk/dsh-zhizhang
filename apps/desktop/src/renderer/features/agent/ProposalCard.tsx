@@ -46,13 +46,14 @@ function readDecisionMap(): Record<string, ProposalStatus> {
       globalThis.sessionStorage?.getItem(STORAGE_KEY) ??
       null;
     if (cachedDecisionMap && raw === cachedRawSource) return cachedDecisionMap;
-    cachedRawSource = raw;
     if (!raw) {
+      cachedRawSource = raw;
       cachedDecisionMap = {};
       return cachedDecisionMap;
     }
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      cachedRawSource = raw;
       cachedDecisionMap = {};
       return cachedDecisionMap;
     }
@@ -60,9 +61,11 @@ function readDecisionMap(): Record<string, ProposalStatus> {
     for (const [k, v] of Object.entries(parsed)) {
       if (v === "applied" || v === "dismissed") out[k] = v;
     }
+    cachedRawSource = raw;
     cachedDecisionMap = out;
     return out;
   } catch {
+    cachedDecisionMap = {};
     return {};
   }
 }

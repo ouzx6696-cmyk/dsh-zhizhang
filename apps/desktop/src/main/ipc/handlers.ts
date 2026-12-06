@@ -195,6 +195,12 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
     async "settings.reset"() {
       const next = await s.config.reset();
       s.emit({ kind: "notice", code: "settings.reset" });
+      s.emit({
+        kind: "workspace.changed",
+        target: { mode: "fanqie", path: s.workspace.status().root || "" },
+        revision: `skills:${s.clock.now()}`,
+        scope: "skills",
+      });
       return next;
     },
 

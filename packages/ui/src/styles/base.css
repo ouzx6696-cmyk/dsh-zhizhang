@@ -72,7 +72,8 @@ small {
   overflow-wrap: anywhere;
 }
 
-.ui-markdown > * + * {
+.ui-markdown > * + *,
+.ui-markdown + .ui-markdown {
   margin-top: var(--zz-space-2);
 }
 

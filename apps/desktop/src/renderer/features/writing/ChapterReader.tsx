@@ -21,6 +21,7 @@ export interface ChapterReaderProps {
     opts?: { title?: string; stayEditing?: boolean; allowEmpty?: boolean },
   ) => Promise<void>;
   onEditState?: (snapshot: EditorGuardSnapshot | null) => void;
+  readonly?: boolean;
   actions?: React.ReactNode;
   editActions?: React.ReactNode;
 }
@@ -39,6 +40,7 @@ export function ChapterReader({
   dispatch,
   onSaveChapter,
   onEditState,
+  readonly = false,
   actions,
   editActions,
 }: ChapterReaderProps) {
@@ -74,7 +76,7 @@ export function ChapterReader({
   );
 
   const enterEdit = () => {
-    if (state.chapter.status !== "ready") return;
+    if (readonly || state.chapter.status !== "ready") return;
     reading.enter();
     setEditTitle(title);
     setSavedTitle(title);
@@ -82,8 +84,14 @@ export function ChapterReader({
   };
 
   if (state.edit && state.chapter.status === "ready") {
+    const draftKey = chapterDraftKey({
+      work: state.work,
+      chapter: current.id,
+      slot: "official",
+    });
     return (
       <SourceEditor
+        key={draftKey}
         initial={state.chapter.body}
         kicker={W.reader.chapterKicker(ordinal || 1)}
         title={editTitle || title}
@@ -95,11 +103,7 @@ export function ChapterReader({
         extraDirty={Boolean(editTitle.trim()) && editTitle.trim() !== savedTitle.trim()}
         editActions={editActions}
         lead={lead}
-        draftKey={chapterDraftKey({
-          work: state.work,
-          chapter: current.id,
-          slot: "official",
-        })}
+        draftKey={draftKey}
         baseRevision={state.chapter.revision || current.revision}
         emptyConfirm={W.editor.confirmClearChapter}
         position={reading.position}
@@ -141,7 +145,7 @@ export function ChapterReader({
             size="sm"
             label={W.reader.editLabel}
             data-testid="chapter-edit"
-            disabled={state.chapter.status !== "ready"}
+            disabled={readonly || state.chapter.status !== "ready"}
             icon={<Pen size={16} />}
             onClick={enterEdit}
           />
