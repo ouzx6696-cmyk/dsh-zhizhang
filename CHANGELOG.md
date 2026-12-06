@@ -1,5 +1,19 @@
 # 更新日志
 
+## 5.0.1
+
+### 全项目统合梳理优化、CI 干净环境修复与类型/CSS/文案收敛
+- **CI 干净环境与维护工具链修复**（`test/`、`scripts/`）：
+  - 修复 `test/engine/web-and-security.test.mjs` 直接导入未构建 `packages/core/dist/fs/index.js` 导致无 `dist/` 干净环境 CI 单测失败的问题；
+  - 激活 `scripts/guard.mjs` 对非 const `as` 断言上限的强校验并将基线收紧至 `11`（由 15 降为 11），修复 `scripts/maintain/parsers.mjs` 连字符守卫码解析盲区与 `scripts/maintain/scope.mjs` 对 `apps/desktop/src/*.ts` 根级文件的变更映射，内联孤立脚本 `scripts/runtime-assets.mjs`。
+- **后端、核心与领域引擎统合瘦身**（`packages/{core,fanqie,toutiao,workbench}`、`apps/desktop/src/{main,session,server}`）：
+  - 新增浏览器安全模块 `@zhizhang/core/text` `safety.ts`（统一 Windows 保留名、控制字符、`escapeRegExp` 与 UTF-16/UTF-8/GB18030 自动解码 `decodeTextBytes`）与 `@zhizhang/core/fs` `isPathInside`/`isPathInsideAnyRootAsync`，收敛全仓 12 处重复路径包含与编码校验逻辑；
+  - 统一 `web-server.ts` 13 处重复错误响应（`sendError`）与 `http-io.ts` 流式/gzip 传输；彻底清零 `authPath`、`HostPlatform.exportDir`、`RpcDispatcher.channels`、`WebAuth._url`、`RulesBridgeOptions.signal`、`workbench/editor/drafts-node.ts` 及未用导出与孤立子路径。
+- **前端组件、状态订阅、原语与样式统合**（`apps/desktop/src/renderer/`、`packages/ui/`）：
+  - 抽取共享 `ManuscriptPane` 与 `countNonWhitespaceChars` 统一番茄 `ChapterReader` 与头条 `ToutiaoDraftPanel` 稿纸壳体，重构 `useReaderFind` 消除多余状态同步渲染；
+  - 导出并接入 `useDesktopShallow`/`useChatShallow`，大幅减少 `AgentPanel`（15→2）、`LeftRail`（12→1）与 `CenterBar`（10→1）高频订阅并惰性计算失败重试消息；`FanqieState` 透传 `buffer` 消除 `BoardPulseBar` 冗余快照 RPC 与陈旧状态，`useBibleCenter` 消除写入双拉并按需加载 `learning`，为 `TechniqueEditorPanel` 补齐 `useRequestGuard`；
+  - 全仓 4 处手写分段切换统一迁移至 `<Segmented>` 原语，简化 `AgentComposer` 浮层状态机并补齐非 Chromium 浏览器 `field-sizing` 自动撑高回退；清理死 CSS 类、冗余 1:1 令牌别名与 27 处废弃文案键。
+
 ## 5.0.0
 
 ### v5 全面架构重构：更少代码、更高性能、SQLite-first `zhizhang/5.0` 存储与纸感极简 4.0
