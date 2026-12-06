@@ -120,6 +120,13 @@ const PACKAGE_RULES = [
       "workbench-and-editor",
     ],
   },
+  {
+    match: (f) => /^apps\/desktop\/src\/[^/]+\.ts$/.test(f),
+    tests: (f) =>
+      f.endsWith("/network.ts")
+        ? ["network-and-drafts", "web-and-security"]
+        : ["desktop-app", "web-and-security", "workbench-and-editor"],
+  },
   { match: (f) => f.startsWith("scripts/guard"), tests: () => ["guard"] },
   { match: (f) => f.startsWith("scripts/maintain"), tests: () => ["maintain"] },
   { match: (f) => f === "scripts/backup.mjs", tests: () => ["network-and-drafts"] },

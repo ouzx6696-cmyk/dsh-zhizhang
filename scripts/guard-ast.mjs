@@ -41,7 +41,6 @@ export function analyzeSourceAst(filePath, src) {
 
   const specifiers = [];
   const runtimeSpecifiers = [];
-  const reexports = [];
   const duplicateRuleConstants = [];
   const duplicateStatusConstants = [];
   let anyCount = 0;
@@ -85,9 +84,6 @@ export function analyzeSourceAst(filePath, src) {
         ? isTypeOnlyImportClause(node.importClause)
         : isTypeOnlyExportDecl(node);
       if (!isTypeOnly) runtimeSpecifiers.push(spec);
-      if (ts.isExportDeclaration(node) && !node.exportClause && !isTypeOnly) {
-        reexports.push(spec);
-      }
     } else if (
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
@@ -177,7 +173,6 @@ export function analyzeSourceAst(filePath, src) {
   return {
     specifiers,
     runtimeSpecifiers,
-    reexports,
     duplicateRuleConstants,
     duplicateStatusConstants,
     anyCount,

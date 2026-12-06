@@ -87,7 +87,7 @@ export function parseGuardOutput(text) {
       continue;
     }
     if (trimmed.startsWith("[G-type] ") && trimmed.includes("| [G-error]")) continue;
-    const m = /^\s*(?:-\s+)?(\[G-[a-z]+\])\s+(.+)$/.exec(line);
+    const m = /^\s*(?:-\s+)?(\[G-[a-z-]+\])\s+(.+)$/.exec(line);
     if (!m) continue;
     const msg = m[2].trim();
     const isWarn = section === "hints";

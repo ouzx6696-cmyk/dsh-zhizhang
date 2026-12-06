@@ -48,13 +48,14 @@ export function checkCssLayerSource(rootDir) {
   const appAbs = path.join(rootDir, appRel);
   if (fs.existsSync(appAbs)) {
     const tsx = fs.readFileSync(appAbs, "utf8");
-    if (/import\s+["']@zhizhang\/(?:ui\/components|workbench\/styles)\.css["']/.test(tsx)) {
+    if (/import\s+["']@zhizhang\/ui\/components\.css["']/.test(tsx)) {
       findings.push({
         category: "invariant",
         severity: "error",
         code: "CSS_APP_UNLAYERED_IMPORT",
         file: appRel,
-        message: "App.tsx 禁止未分层导入 components.css / styles.css（会反压 overrides 层）",
+        message:
+          "App.tsx 禁止未分层导入 @zhizhang/ui/components.css（必须在 index.css 内以 layer(primitives) 引入）",
       });
     }
   }

@@ -5,6 +5,7 @@ import test from "node:test";
 import { importBundle } from "../support/bundle.mjs";
 import { createFakeClock } from "../support/clock.mjs";
 import { withTempDir } from "../support/fixtures.mjs";
+import { importTs } from "../support/ts-loader.mjs";
 
 const desk = await importBundle("test/support/desktop-entry.ts");
 
@@ -27,7 +28,7 @@ test("ConversationStore 自动迁移历史 v4 JSON 会话并隔离损坏与旧�
 
     // 另一目标模拟 v4 遗留目录含合法会话、损坏 JSON 与 v3 旧版文件，首次访问自动无损迁入 SQLite
     const legacyTarget = { mode: "fanqie", path: path.join(dir, "legacy-book") };
-    const { normalizePathKey, shortHash } = await import("../../packages/core/dist/fs/index.js");
+    const { normalizePathKey, shortHash } = await importTs("packages/core/src/fs/index.ts");
     const legacyDir = path.join(
       sessionsRoot,
       `fanqie-${shortHash(normalizePathKey(legacyTarget.path))}`,

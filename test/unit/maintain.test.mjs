@@ -43,14 +43,15 @@ test("maintain parsers 正确解析并去重 tsc / eslint / prettier / guard / n
   assert.equal(prettier[0].file, "scripts/maintain.mjs");
 
   const guard = parseGuardOutput(
-    "[G-type] any=0, !=0, !=:0, as=14 | [G-error] main=0 | [G-exports] unused=0\nGuard hints:\n  - [G-size] a.ts has 405 lines (> 400)\nGuard failed:\n  - [G-css] Raw hex color outside token file in apps/desktop/src/renderer/styles/a.css",
+    "[G-type] any=0, !=0, !=:0, as=14 | [G-error] main=0 | [G-exports] unused=0\nGuard hints:\n  - [G-size] a.ts has 405 lines (> 400)\nGuard failed:\n  - [G-css] Raw hex color outside token file in apps/desktop/src/renderer/styles/a.css\n  - [G-browser-safe] node:fs imported in apps/desktop/src/renderer/x.ts",
   );
-  assert.equal(guard.length, 2);
+  assert.equal(guard.length, 3);
   assert.equal(guard[0].severity, "warning");
   assert.equal(guard[0].code, "G-size");
   assert.equal(guard[1].severity, "error");
   assert.equal(guard[1].code, "G-css");
   assert.equal(guard[1].file, "apps/desktop/src/renderer/styles/a.css");
+  assert.equal(guard[2].code, "G-browser-safe");
 
   const nodeTest = parseNodeTestOutput(
     "  ✖ 用例失败标题 (12.4ms)\n    AssertionError [ERR_ASSERTION]: 1 !== 2",
@@ -79,6 +80,16 @@ test("maintain scope 根据改动文件映射最小回归测试集合", () => {
 
   assert.equal(planScope(["assets/manifest.json"], all).needAssets, true);
   assert.equal(planScope(["scripts/maintain/invariants.mjs"], all).needInvariants, true);
+  assert.ok(
+    planScope(["apps/desktop/src/network.ts"], all).tests.includes(
+      "test/unit/network-and-drafts.test.mjs",
+    ),
+  );
+  assert.ok(
+    planScope(["apps/desktop/src/exports.ts"], all).tests.includes(
+      "test/engine/desktop-app.test.mjs",
+    ),
+  );
 });
 
 test("maintain invariants 检测 CSS @layer 源声明、编译层序倒置与构建外置告警", () => {

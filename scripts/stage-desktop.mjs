@@ -2,12 +2,21 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { rm, mkdir, cp } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { copyRuntimeAssets } from "./runtime-assets.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = path.join(root, "apps", "desktop", "resources", "zhizhang");
 await rm(out, { recursive: true, force: true });
-await copyRuntimeAssets(out);
+for (const mode of ["toutiao", "fanqie"]) {
+  await cp(path.join(root, "packages", mode, "skills"), path.join(out, "skills", mode), {
+    recursive: true,
+  });
+}
+await mkdir(path.join(out, "assets"), { recursive: true });
+for (const name of ["manifest.json", "sources.json"]) {
+  await cp(path.join(root, "assets", name), path.join(out, "assets", name));
+}
+await mkdir(path.join(out, "scripts"), { recursive: true });
+await cp(path.join(root, "scripts/backup.mjs"), path.join(out, "scripts/zhizhang-backup.mjs"));
 await mkdir(path.join(out, "licenses"), { recursive: true });
 
 function resolveFontLicense(family) {
