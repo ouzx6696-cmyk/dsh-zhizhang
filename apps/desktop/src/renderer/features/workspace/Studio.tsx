@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { PanelRightClose } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Skeleton } from "@zhizhang/ui/primitives";
-import { PREF, readPref, writePref } from "../writing/prefs";
+import { IconButton, Skeleton } from "@zhizhang/ui/primitives";
 import type { TargetItem } from "../../../shared/views";
 import { desktopStore, useDesktop } from "../../state/store";
+import { AgentPanel } from "../agent/AgentPanel";
 import { CenterBar } from "../topbar/CenterBar";
-import { RightDock } from "./RightDock";
+import { PREF, readPref, writePref } from "../writing/prefs";
 
 const FanqieWorkspace = lazy(() =>
   import("./FanqieWorkspace").then((m) => ({ default: m.FanqieWorkspace })),
@@ -138,7 +139,25 @@ export function Studio({ item }: { item: TargetItem }) {
           />
           <div className="zz-studio__dock">
             <DockHandle width={width} onResize={setWidth} onReset={resetWidth} />
-            <RightDock target={item.target} />
+            <aside className="zz-dock" data-testid="right-dock" aria-label={C.dock.label}>
+              <section className="zz-dock__card zz-dock__card--fill">
+                <div className="zz-dock__card-body zz-dock__card-body--fill">
+                  <AgentPanel
+                    target={item.target}
+                    closeButton={
+                      <IconButton
+                        label={C.dock.close}
+                        size="xs"
+                        variant="ghost"
+                        data-testid="dock-close"
+                        icon={<PanelRightClose size={14} />}
+                        onClick={() => desktopStore.set({ dockOpen: false })}
+                      />
+                    }
+                  />
+                </div>
+              </section>
+            </aside>
           </div>
         </>
       ) : null}

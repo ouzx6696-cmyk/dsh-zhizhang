@@ -84,8 +84,9 @@
 }
 
 .zz-composer__input {
+  field-sizing: content;
   min-height: 36px;
-  max-height: 160px;
+  max-height: 200px;
   padding: 0;
   border: none;
   background: transparent;

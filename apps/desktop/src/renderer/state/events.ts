@@ -5,6 +5,7 @@ import type { DesktopEvent, NoticeCode, SessionEvent } from "../../shared/events
 import { chatStore } from "./chatStore";
 import { loadChat, refreshTargets, select } from "./controller";
 import { desktop } from "./desktop";
+import { invalidateResourceCache } from "./resourceCache";
 import { desktopStore, scopeKey } from "./store";
 import { notifyError } from "../format";
 
@@ -23,33 +24,40 @@ function noticeText(code: NoticeCode): string {
   }
 }
 
+const STREAM_FLUSH_MS = 55;
+
 function createStreamBuffer() {
+  let timer: ReturnType<typeof setTimeout> | null = null;
   let frame = 0;
   let pendingText = "";
   let pendingThinking = "";
   let streamKey = "";
+  const flush = () => {
+    frame = 0;
+    const text = pendingText;
+    const thinking = pendingThinking;
+    const key = streamKey;
+    pendingText = "";
+    pendingThinking = "";
+    const current = chatStore.get();
+    if (current.busy && `${current.scope}#${current.conversationId}` === key) {
+      chatStore.set((chat) => ({
+        ...(text ? { stream: chat.stream + text } : {}),
+        ...(thinking ? { thinkingStream: chat.thinkingStream + thinking } : {}),
+      }));
+    }
+  };
   const schedule = (nextKey: string) => {
     if (nextKey !== streamKey) {
       pendingText = "";
       pendingThinking = "";
       streamKey = nextKey;
     }
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const text = pendingText;
-      const thinking = pendingThinking;
-      const key = streamKey;
-      pendingText = "";
-      pendingThinking = "";
-      const current = chatStore.get();
-      if (current.busy && `${current.scope}#${current.conversationId}` === key) {
-        chatStore.set((chat) => ({
-          ...(text ? { stream: chat.stream + text } : {}),
-          ...(thinking ? { thinkingStream: chat.thinkingStream + thinking } : {}),
-        }));
-      }
-    });
+    if (timer || frame) return;
+    timer = setTimeout(() => {
+      timer = null;
+      frame = requestAnimationFrame(flush);
+    }, STREAM_FLUSH_MS);
   };
   return {
     pushText(nextKey: string, delta: string) {
@@ -61,7 +69,9 @@ function createStreamBuffer() {
       pendingThinking += delta;
     },
     clear() {
+      if (timer) clearTimeout(timer);
       if (frame) cancelAnimationFrame(frame);
+      timer = null;
       frame = 0;
       pendingText = "";
       pendingThinking = "";
@@ -245,6 +255,7 @@ export function subscribeDesktopEvents(): () => void {
         return;
       }
       case "workspace.changed": {
+        invalidateResourceCache(event.scope);
         const sameMode = selected?.mode === event.target.mode;
         const relevant =
           event.scope === "library" ||
@@ -269,6 +280,7 @@ export function subscribeDesktopEvents(): () => void {
         return;
       }
       case "workspace.status":
+        invalidateResourceCache();
         set({ workspace: event.status });
         scheduleRefreshTargets();
         return;
@@ -327,6 +339,7 @@ export function subscribeDesktopEvents(): () => void {
     }
   });
   const onSseReconnect = () => {
+    invalidateResourceCache();
     set((state) => ({
       revisions: {
         rows: state.revisions.rows + 1,

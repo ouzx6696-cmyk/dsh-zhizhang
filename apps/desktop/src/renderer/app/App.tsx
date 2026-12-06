@@ -57,6 +57,7 @@ function App() {
   const settingsOpen = useDesktop((state) => state.settingsOpen);
   const onboarding = useDesktop((state) => state.onboarding);
   const creating = useDesktop((state) => state.creating);
+  const paletteOpen = useDesktop((state) => state.paletteOpen);
   const [authPhase, setAuthPhase] = useState<AuthPhase>(() =>
     window.zhizhangBridge ? "ready" : "checking",
   );
@@ -183,7 +184,7 @@ function App() {
         {onboarding ? <Onboarding /> : null}
       </Suspense>
       <Suspense fallback={null}>{creating ? <NewTargetDialog kind={creating} /> : null}</Suspense>
-      <CommandPalette />
+      {paletteOpen ? <CommandPalette /> : null}
       <ConfirmDialog />
       <ZenNoticeToast />
     </div>

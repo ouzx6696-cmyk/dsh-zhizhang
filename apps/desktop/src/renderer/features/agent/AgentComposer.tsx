@@ -1,11 +1,11 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, AtSign, CornerDownRight, Slash, Square } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
 import type { ContextMention } from "../../../shared/views";
-import { steerAssistant, stopAssistant } from "../../state/controller";
-import { desktop } from "../../state/desktop";
+import { addFocusMention, steerAssistant, stopAssistant } from "../../state/controller";
+import { getCachedBible, getCachedSkills } from "../../state/resourceCache";
 import { desktopStore, scopeKey, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import {
@@ -15,8 +15,6 @@ import {
   useComposerDraft,
   type AgentComposerProps,
 } from "./ComposerPopovers";
-
-const INPUT_MAX_HEIGHT = 200;
 
 /** 创作搭档输入区：/ 技能与 @ 引用键盘导航、选区附着与执行中实时纠偏（Steer）。 */
 export function AgentComposer({
@@ -52,21 +50,13 @@ export function AgentComposer({
 
   useEffect(() => {
     let alive = true;
-    desktop
-      .workbench("skills.list", { mode: target.mode })
+    getCachedSkills(target.mode)
       .then((res) => alive && setSkills(res.skills.filter((s) => s.enabled !== false)))
       .catch(() => alive && setSkills([]));
     return () => {
       alive = false;
     };
   }, [target.mode, skillsRev]);
-
-  useLayoutEffect(() => {
-    const field = input.current;
-    if (!field) return;
-    field.style.height = "auto";
-    field.style.height = `${Math.min(field.scrollHeight, INPUT_MAX_HEIGHT)}px`;
-  }, [draft]);
 
   const slashMatch = /^\/([\w-]*)$/.exec(draft.trimStart());
   const mentionMatch = /(?:^|\s)@([^\s@]*)$/.exec(draft);
@@ -82,8 +72,7 @@ export function AgentComposer({
   useEffect(() => {
     if (!mentionOpen || target.mode !== "fanqie") return;
     let alive = true;
-    desktop
-      .workbench("fanqie.bible.get", { work: target.path })
+    getCachedBible(target.path)
       .then((b) => {
         if (alive) setEntities(b.entities.map((e) => ({ id: e.id, name: e.name })));
       })
@@ -159,13 +148,7 @@ export function AgentComposer({
   };
 
   const addMention = (mention: ContextMention) => {
-    const prev = desktopStore.get().focus;
-    const existing = prev.mentions ?? [];
-    if (!existing.some((m) => m.kind === mention.kind && m.id === mention.id)) {
-      desktopStore.set({
-        focus: { ...prev, mentions: [...existing.slice(-7), mention] },
-      });
-    }
+    addFocusMention(mention);
     if (mentionMatch) {
       setDraft(draft.replace(/(?:^|\s)@([^\s@]*)$/, "").trimEnd());
     }

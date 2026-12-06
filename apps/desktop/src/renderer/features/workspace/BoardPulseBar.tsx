@@ -10,6 +10,7 @@ import { computeWorkLifecyclePulse } from "@zhizhang/fanqie/studio";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import { notifyError } from "../../format";
 import { desktop } from "../../state/desktop";
+import { getCachedBible } from "../../state/resourceCache";
 import { TextField } from "./TextField";
 
 const SKILL_SLASH_COMMAND: Record<string, string> = {
@@ -45,7 +46,7 @@ export function BoardPulseBar({
   useEffect(() => {
     const isCurrent = guard();
     Promise.all([
-      desktop.workbench("fanqie.bible.get", { work: workPath }).catch(() => undefined),
+      getCachedBible(workPath).catch(() => undefined),
       desktop.workbench("fanqie.snapshot", { work: workPath }).catch(() => undefined),
     ])
       .then(([b, snap]) => {

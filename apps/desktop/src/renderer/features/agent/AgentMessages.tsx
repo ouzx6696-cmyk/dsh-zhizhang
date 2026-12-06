@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useMemo } from "react";
 import { ArrowRight, BookOpen, GitFork, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import type { ChatMessage, ToolCallView } from "../../../shared/types";
@@ -21,11 +21,50 @@ interface ChapterLike {
 
 const Markdown = lazy(() => import("@zhizhang/ui/markdown").then((m) => ({ default: m.Markdown })));
 
-function Rich({ text, onLink }: { text: string; onLink?: (href: string) => void }) {
+const MemoRich = React.memo(function MemoRich({
+  text,
+  onLink,
+}: {
+  text: string;
+  onLink?: (href: string) => void;
+}) {
   return (
     <Suspense fallback={<p className="zz-message__text">{text}</p>}>
       <Markdown text={text} onLink={onLink} />
     </Suspense>
+  );
+});
+
+/**
+ * 将流式 Markdown 拆分为已闭合段落（memo 冻结）与末尾活跃块，
+ * 避免每帧整段重解析导致长输出 O(N²) 卡顿；围栏代码块未闭合时不中途切分。
+ */
+function splitStreamingBlocks(text: string): string[] {
+  const blocks: string[] = [];
+  const lines = text.split("\n");
+  let buf: string[] = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) inFence = !inFence;
+    if (!inFence && line.trim() === "" && buf.length > 0) {
+      blocks.push(buf.join("\n"));
+      buf = [];
+    } else {
+      buf.push(line);
+    }
+  }
+  if (buf.length > 0) blocks.push(buf.join("\n"));
+  return blocks;
+}
+
+function StreamingRich({ text }: { text: string }) {
+  const blocks = useMemo(() => splitStreamingBlocks(text), [text]);
+  return (
+    <>
+      {blocks.map((block, index) => (
+        <MemoRich key={index} text={block} onLink={openExternalLink} />
+      ))}
+    </>
   );
 }
 
@@ -169,8 +208,11 @@ const MessageItem = React.memo(function MessageItem({
   const subagents = message.subagents ?? [];
   const artifacts = message.artifacts ?? [];
   const proposals = message.proposals ?? [];
-  const citation =
-    message.role === "assistant" && message.text ? extractCitation(message.text, chapters) : null;
+  const citation = useMemo(
+    () =>
+      message.role === "assistant" && message.text ? extractCitation(message.text, chapters) : null,
+    [message.role, message.text, chapters],
+  );
 
   return (
     <li className="zz-message" data-testid="agent-message" data-role={message.role}>
@@ -190,7 +232,7 @@ const MessageItem = React.memo(function MessageItem({
       ))}
       {message.text ? (
         message.role === "assistant" || message.role === "system" ? (
-          <Rich text={message.text} onLink={openExternalLink} />
+          <MemoRich text={message.text} onLink={openExternalLink} />
         ) : (
           <p className="zz-message__text">{message.text}</p>
         )
@@ -248,7 +290,7 @@ function AgentStreamBubble() {
       {activeSubagents.map((trace) => (
         <SubagentTraceCard key={trace.id} trace={trace} live />
       ))}
-      {stream ? <Rich text={stream} /> : null}
+      {stream ? <StreamingRich text={stream} /> : null}
       {liveArtifacts.map((artifact) => (
         <ArtifactCard key={artifact.id} artifact={artifact} />
       ))}

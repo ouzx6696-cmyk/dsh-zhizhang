@@ -1,17 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpenText, CheckCircle2, Eye, EyeOff, Wrench } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { Bible } from "@zhizhang/fanqie/bible";
 import { inspectSeam, seamTimeJumpWarning, type SeamDiagnostic } from "@zhizhang/fanqie/studio";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import { notifyError } from "../../format";
-import { chatStore } from "../../state/chatStore";
-import { modelReady, openDock, sendMessage } from "../../state/controller";
+import { dispatchSkill } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, type ActReadRequest } from "../../state/store";
+import { getCachedBible } from "../../state/resourceCache";
+import type { ActReadRequest } from "../../state/store";
 
 export type { ActReadRequest };
 
@@ -45,9 +44,11 @@ export function ActContinuousReader({
   const [visibleLimit, setVisibleLimit] = useState(ACT_PAGE_SIZE);
   const rangeKey = `${workPath}:${request.startChapter}-${request.endChapter}`;
   const guard = useRequestGuard(rangeKey);
+  const bodyCacheRef = useRef<Map<string, { revision: string; body: string }>>(new Map());
 
   useEffect(() => {
     setVisibleLimit(ACT_PAGE_SIZE);
+    bodyCacheRef.current.clear();
   }, [rangeKey]);
 
   const allActRows = useMemo(
@@ -62,22 +63,31 @@ export function ActContinuousReader({
 
   useEffect(() => {
     const isCurrent = guard();
-    setLoading(true);
+    const missing = pickedRows.filter((row) => {
+      const hit = bodyCacheRef.current.get(row.id);
+      return !hit || hit.revision !== row.revision;
+    });
+    if (missing.length > 0 || !bible) setLoading(true);
     Promise.all([
       Promise.all(
-        pickedRows.map(async (row) => {
+        missing.map(async (row) => {
           const ch = await desktop.workbench("fanqie.chapter.get", {
             work: workPath,
             chapter: row.id,
           });
-          return { row, body: ch.body };
+          bodyCacheRef.current.set(row.id, { revision: row.revision, body: ch.body });
         }),
       ),
-      desktop.workbench("fanqie.bible.get", { work: workPath }).catch(() => undefined),
+      getCachedBible(workPath).catch(() => undefined),
     ])
-      .then(([loaded, b]) => {
+      .then(([, b]) => {
         if (!isCurrent()) return;
-        setDocs(loaded.filter((item) => item.body.trim().length > 0));
+        const loaded: LoadedActChapter[] = [];
+        for (const row of pickedRows) {
+          const hit = bodyCacheRef.current.get(row.id);
+          if (hit && hit.body.trim().length > 0) loaded.push({ row, body: hit.body });
+        }
+        setDocs(loaded);
         setBible(b);
       })
       .catch((err) => {
@@ -86,7 +96,7 @@ export function ActContinuousReader({
       .finally(() => {
         if (isCurrent()) setLoading(false);
       });
-  }, [workPath, pickedRows, guard]);
+  }, [workPath, pickedRows, guard, bible]);
 
   const seams = useMemo(() => {
     const map = new Map<string, SeamDiagnostic>();
@@ -111,17 +121,8 @@ export function ActContinuousReader({
   const totalIssues = [...seams.values()].reduce((sum, s) => sum + s.issues.length, 0);
 
   const dispatchPrompt = async (prompt: string, skill: string) => {
-    if (!modelReady(desktopStore.get().settings)) {
-      notify({ tone: "warning", text: C.agent.noModel });
-      return;
-    }
-    if (chatStore.get().busy) {
-      notify({ tone: "info", text: C.agent.busyGuard });
-      return;
-    }
-    openDock();
     try {
-      await sendMessage(prompt, skill);
+      await dispatchSkill(prompt, skill);
     } catch (err) {
       notifyError(err);
     }

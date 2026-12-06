@@ -36,18 +36,31 @@ export function readLegacyProposalStatus(target: Target, id: string): ProposalSt
   return map[decisionKey(target, id)] ?? "pending";
 }
 
+let cachedDecisionMap: Record<string, ProposalStatus> | null = null;
+let cachedRawSource: string | null = null;
+
 function readDecisionMap(): Record<string, ProposalStatus> {
   try {
     const raw =
       globalThis.localStorage?.getItem(STORAGE_KEY) ??
-      globalThis.sessionStorage?.getItem(STORAGE_KEY);
-    if (!raw) return {};
+      globalThis.sessionStorage?.getItem(STORAGE_KEY) ??
+      null;
+    if (cachedDecisionMap && raw === cachedRawSource) return cachedDecisionMap;
+    cachedRawSource = raw;
+    if (!raw) {
+      cachedDecisionMap = {};
+      return cachedDecisionMap;
+    }
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      cachedDecisionMap = {};
+      return cachedDecisionMap;
+    }
     const out: Record<string, ProposalStatus> = {};
     for (const [k, v] of Object.entries(parsed)) {
       if (v === "applied" || v === "dismissed") out[k] = v;
     }
+    cachedDecisionMap = out;
     return out;
   } catch {
     return {};
@@ -64,7 +77,7 @@ export function writeLegacyProposalStatus(
   status: ProposalStatus,
 ): void {
   try {
-    const map = readDecisionMap();
+    const map = { ...readDecisionMap() };
     const key = decisionKey(target, id);
     delete map[key];
     if (status !== "pending") map[key] = status;
@@ -74,6 +87,8 @@ export function writeLegacyProposalStatus(
     }
     const serialized = JSON.stringify(map);
     globalThis.localStorage?.setItem(STORAGE_KEY, serialized);
+    cachedDecisionMap = map;
+    cachedRawSource = serialized;
   } catch {
     // 忽略受限存储环境
   }

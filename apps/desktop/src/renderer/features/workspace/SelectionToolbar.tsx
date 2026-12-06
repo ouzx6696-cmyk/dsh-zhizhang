@@ -2,8 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Bookmark, Feather, PenLine, Search, Sparkles, Wrench } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { chatStore } from "../../state/chatStore";
-import { modelReady, openDock, sendMessage } from "../../state/controller";
+import { dispatchSkill, modelReady, openDock } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
@@ -104,12 +103,8 @@ export function SelectionToolbar({
       notify({ tone: "info", text: C.selection.attached(box.text.length) });
       return;
     }
-    if (chatStore.get().busy) {
-      notify({ tone: "info", text: C.agent.busyGuard });
-      return;
-    }
     try {
-      await sendMessage(prompt, skillCommand);
+      await dispatchSkill(prompt, skillCommand, { openDock: false });
     } catch (error) {
       notifyError(error);
     }

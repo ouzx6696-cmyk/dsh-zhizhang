@@ -8,7 +8,7 @@ import type { WorkPlanView } from "@zhizhang/fanqie";
 import type { Bible } from "@zhizhang/fanqie/bible";
 import { RHYTHM_INTENT_LABELS, hotStateAsOf } from "@zhizhang/fanqie/studio";
 import { addFocusMention, switchView, toggleCompanionDrawer } from "../../state/controller";
-import { desktop } from "../../state/desktop";
+import { getCachedBible, getCachedPlan } from "../../state/resourceCache";
 import { desktopStore, useDesktop, type CompanionTab } from "../../state/store";
 import { run } from "../../format";
 import { CompanionHistoryTab } from "./CompanionHistoryTab";
@@ -44,8 +44,8 @@ export function CompanionDrawer({
   useEffect(() => {
     const isCurrent = guard();
     Promise.all([
-      desktop.workbench("fanqie.bible.get", { work: workPath }).catch(() => null),
-      desktop.workbench("fanqie.plan.get", { work: workPath }).catch(() => null),
+      getCachedBible(workPath).catch(() => null),
+      getCachedPlan(workPath).catch(() => null),
     ])
       .then(([b, p]) => {
         if (!isCurrent()) return;

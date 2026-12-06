@@ -5,10 +5,9 @@ import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, Skeleton } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { TechniqueCardView } from "@zhizhang/workbench/contract";
-import { chatStore } from "../../state/chatStore";
-import { modelReady, openDock, sendMessage, switchView } from "../../state/controller";
+import { dispatchSkill, switchView } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
+import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { TechniqueCardTile } from "./TechniqueCardTile";
 
@@ -116,20 +115,14 @@ export function LibraryPanel({
       notify({ tone: "warning", text: C.warehouse.noActiveWork });
       return;
     }
-    if (!modelReady(desktopStore.get().settings)) {
-      notify({ tone: "warning", text: C.agent.noModel });
-      return;
-    }
-    if (chatStore.get().busy) {
-      notify({ tone: "info", text: C.agent.busyGuard });
-      return;
-    }
     setBusy(`dissect:${source.id}`);
     try {
       await switchView("writing");
-      openDock();
-      await sendMessage(C.warehouse.dissectPrompt(source.title, source.id), "dissect-source");
-      notify({ tone: "info", text: C.warehouse.dissectStarted });
+      const ok = await dispatchSkill(
+        C.warehouse.dissectPrompt(source.title, source.id),
+        "dissect-source",
+      );
+      if (ok) notify({ tone: "info", text: C.warehouse.dissectStarted });
     } catch (err) {
       notifyError(err);
     } finally {

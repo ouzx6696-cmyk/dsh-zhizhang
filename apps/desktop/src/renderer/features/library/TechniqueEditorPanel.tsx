@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Plus, Save, Trash2 } from "lucide-react";
 import { DESKTOP_COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
@@ -9,7 +9,6 @@ import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
-import { MarkdownPreview } from "./MarkdownPreview";
 import { TechniqueCardForm } from "./TechniqueCardForm";
 import {
   cardInjectionTier,
@@ -18,6 +17,7 @@ import {
   techniqueCardToMarkdown,
 } from "./technique-markdown";
 
+const Markdown = lazy(() => import("@zhizhang/ui/markdown").then((m) => ({ default: m.Markdown })));
 const C = DESKTOP_COPY;
 const E = C.techniqueEditor;
 const W = C.warehouse;
@@ -386,7 +386,11 @@ export function TechniqueEditorPanel({
               <span className="zz-muted">{draft.id}</span>
             </header>
             <div className="zz-tech-editor__preview-body">
-              <MarkdownPreview content={markdown} />
+              <div className="zz-md-preview" data-testid="markdown-preview">
+                <Suspense fallback={<pre className="zz-md-preview__fallback">{markdown}</pre>}>
+                  <Markdown text={markdown} />
+                </Suspense>
+              </div>
             </div>
           </aside>
         ) : null}

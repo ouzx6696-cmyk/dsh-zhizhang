@@ -1,21 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Compass, FileText, Search, Sparkles, Zap } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { notify } from "@zhizhang/ui/notify";
 import { Kbd } from "@zhizhang/ui/primitives";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
 import { isImeEvent } from "../../app/useShortcuts";
-import { chatStore } from "../../state/chatStore";
 import {
+  dispatchSkill,
   modelReady,
-  openDock,
   openSettings,
   select,
-  sendMessage,
   startCreate,
   switchView,
 } from "../../state/controller";
-import { desktop } from "../../state/desktop";
+import { getCachedSkills } from "../../state/resourceCache";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
 
@@ -83,8 +80,7 @@ export function CommandPalette() {
     setActiveIndex(0);
     requestAnimationFrame(() => inputRef.current?.focus());
     if (selected) {
-      desktop
-        .workbench("skills.list", { mode: selected.target.mode })
+      getCachedSkills(selected.target.mode)
         .then((res) => setSkills(res.skills.filter((s) => s.enabled !== false)))
         .catch(() => setSkills([]));
     } else {
@@ -104,12 +100,7 @@ export function CommandPalette() {
           label: `/${skill.command} · ${skill.name}`,
           detail: skill.description,
           action: () => {
-            openDock();
-            if (chatStore.get().busy) {
-              notify({ tone: "warning", text: C.agent.busyGuard });
-              return;
-            }
-            void run(() => sendMessage(`/${skill.command} ${skill.description}`, skill.id));
+            void run(() => dispatchSkill(`/${skill.command} ${skill.description}`, skill.id));
           },
         });
       }

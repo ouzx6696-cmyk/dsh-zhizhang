@@ -8,9 +8,10 @@ import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/se
 import { bindingFor } from "../../shared/roles";
 import type { ContextMention, Focus, Target } from "../../shared/views";
 import { askConfirm } from "./confirm";
-import { loadChat } from "./chat-actions";
+import { loadChat, sendMessage as sendChatMessage } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
+import { getCachedPlan } from "./resourceCache";
 import { desktopStore, scopeKey, type CreateKind, type MainView } from "./store";
 
 const set = desktopStore.set;
@@ -158,7 +159,7 @@ export function addFocusMention(mention: ContextMention): void {
 
 export async function openActReadForPosition(workPath: string, pos: number): Promise<void> {
   if (!(await canLeave())) return;
-  const plan = await desktop.workbench("fanqie.plan.get", { work: workPath }).catch(() => ({
+  const plan = await getCachedPlan(workPath).catch(() => ({
     volumes: [],
     outlines: [],
   }));
@@ -341,6 +342,24 @@ export async function saveModels(input: ModelsInput): Promise<PublicSettings> {
 export async function resetSettings(): Promise<void> {
   if (!(await askConfirm({ message: C.settings.resetConfirm, danger: true }))) return;
   set({ settings: await desktop.resetSettings() });
+}
+
+/** 统一的技能派发入口：集中校验模型就绪、忙态守卫、展开右栏指挥舱并发送消息。 */
+export async function dispatchSkill(
+  prompt: string,
+  skillCommand?: string,
+  options?: { openDock?: boolean },
+): Promise<boolean> {
+  if (!modelReady(desktopStore.get().settings)) {
+    notify({ tone: "warning", text: C.agent.noModel });
+    return false;
+  }
+  if (chatStore.get().busy) {
+    notify({ tone: "info", text: C.agent.busyGuard });
+    return false;
+  }
+  if (options?.openDock !== false) set({ dockOpen: true });
+  return sendChatMessage(prompt, skillCommand);
 }
 
 // ── Agent 会话（由 chat-actions.ts 统一承载并再导出） ─────────────────────────

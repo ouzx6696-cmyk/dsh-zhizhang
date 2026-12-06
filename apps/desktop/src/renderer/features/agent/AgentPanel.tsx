@@ -55,11 +55,23 @@ export function AgentPanel({
   const ready = modelReady(settings);
   const chatting = messages.length > 0 || streaming;
 
+  const scrollRafRef = useRef(0);
   const scrollBottomIfPinned = useCallback(() => {
-    const box = listRef.current;
-    if (!box || !pinnedRef.current) return;
-    box.scrollTop = box.scrollHeight;
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      const box = listRef.current;
+      if (!box || !pinnedRef.current) return;
+      box.scrollTop = box.scrollHeight;
+    });
   }, []);
+
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     const box = listRef.current;

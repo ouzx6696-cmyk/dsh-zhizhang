@@ -7,11 +7,11 @@ import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { BookVolume, ChapterOutlineItem, WorkPlanView } from "@zhizhang/fanqie";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import type { Target } from "../../../shared/views";
-import { chatStore } from "../../state/chatStore";
-import { modelReady, openDock, sendMessage } from "../../state/controller";
+import { dispatchSkill } from "../../state/controller";
 import { askConfirm } from "../../state/confirm";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
+import { getCachedPlan, invalidateResourceCache } from "../../state/resourceCache";
+import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import type { ActReadRequest } from "./ActContinuousReader";
 import { BoardChapterTable, BoardPulseBar } from "./BoardPulseBar";
@@ -47,7 +47,7 @@ export function OutlineBoard({
   const loadPlan = useCallback(async () => {
     const isCurrent = planGuard();
     try {
-      const next = await desktop.workbench("fanqie.plan.get", { work: target.path });
+      const next = await getCachedPlan(target.path);
       if (isCurrent()) setPlan(next);
     } catch (err) {
       if (isCurrent()) notifyError(err);
@@ -108,6 +108,7 @@ export function OutlineBoard({
         ...(cleanVolumes ? { volumes: cleanVolumes } : {}),
         ...(patch.outlines ? { outlines: patch.outlines } : {}),
       });
+      invalidateResourceCache("rows");
       setPlan(updated);
       setEditing(null);
       notify({ tone: "success", text: C.outlineBoard.planSaved });
@@ -141,19 +142,10 @@ export function OutlineBoard({
     skill: string,
     doneText: string,
   ) => {
-    if (!modelReady(desktopStore.get().settings)) {
-      notify({ tone: "warning", text: C.agent.noModel });
-      return;
-    }
-    if (chatStore.get().busy) {
-      notify({ tone: "info", text: C.agent.busyGuard });
-      return;
-    }
     setBusy(busyKey);
     try {
-      openDock();
-      await sendMessage(prompt, skill);
-      notify({ tone: "success", text: doneText });
+      const ok = await dispatchSkill(prompt, skill);
+      if (ok) notify({ tone: "success", text: doneText });
     } catch (err) {
       notifyError(err);
     } finally {
