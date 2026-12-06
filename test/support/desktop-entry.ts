@@ -57,11 +57,12 @@ export {
 } from "../../apps/desktop/src/shared/settings.js";
 export { bindingFor } from "../../apps/desktop/src/shared/roles.js";
 export { AppError, isAppError } from "@zhizhang/core/errors";
-export { createLockService } from "@zhizhang/core/lock";
-export { createModelGateway } from "@zhizhang/core/model";
+export { createLockService, defaultLockService } from "@zhizhang/core/lock";
+export { createConcurrencyLimiter } from "@zhizhang/core/model";
+export { closeAllIndexDbs } from "@zhizhang/core/index-db";
 export { defineTool, executeTool } from "@zhizhang/core/tool";
 export { obj, str } from "@zhizhang/core/schema";
-export { FORMAT_VERSION } from "@zhizhang/core/paths";
+export { FORMAT_VERSION, LEGACY_FORMAT_VERSION } from "@zhizhang/core/paths";
 export { APP_VERSION } from "@zhizhang/core/version";
 export { COMMAND_POLICY } from "@zhizhang/workbench/contract";
 export {
@@ -80,7 +81,6 @@ export {
   readSkillReference,
   renderSkillIndex,
   saveUserSkill,
-  validateSkillDir,
 } from "@zhizhang/core/skills";
 export { commands as fanqieCommands, fanqieModule } from "@zhizhang/fanqie";
 export { createFanqieMcpServer } from "@zhizhang/fanqie/mcp";

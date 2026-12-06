@@ -20,7 +20,6 @@ import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { LookupAddress } from "node:dns";
 import { AppError, classify } from "@zhizhang/core/errors";
-import type { ModelAnswer, ModelPort, ModelRequest, StreamEvent } from "@zhizhang/core/model";
 import { createPinnedPublicFetch } from "../network.js";
 import type { ModelCatalogView, ModelTestResult } from "../shared/views.js";
 import {
@@ -107,9 +106,7 @@ function toLookupAddress(raw: unknown): LookupAddress | undefined {
   return undefined;
 }
 
-export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort {
-  const now = () => options.clock?.now() ?? Date.now();
-
+export function createPiPorts(options: PiPortOptions): AssistantPort {
   async function run(
     connectionId: string,
     modelId: string,
@@ -186,42 +183,6 @@ export function createPiPorts(options: PiPortOptions): ModelPort & AssistantPort
   }
 
   return {
-    async stream(
-      req: ModelRequest,
-      signal: AbortSignal,
-      on: (e: StreamEvent) => void,
-    ): Promise<ModelAnswer> {
-      // JSON 格式约束追加在 user 尾部，保持 system 前缀在不同阶段间字节稳定以命中 Prompt Cache
-      const needJsonReminder =
-        req.json && !req.system.includes("JSON") && !req.user.includes("JSON");
-      const userContent = needJsonReminder
-        ? `${req.user}\n\n请只输出合法 JSON，不要包含 Markdown 代码围栏或额外说明。`.trim()
-        : req.user;
-      const { message, model } = await run(
-        req.connection,
-        req.model,
-        () => ({
-          systemPrompt: req.system,
-          messages: [{ role: "user", content: userContent, timestamp: now() }],
-        }),
-        {
-          maxOutput: req.maxOutput,
-          thinking: req.thinking,
-          temperature: req.temperature,
-          json: req.json,
-          sessionId: req.sessionId,
-          cacheRetention: req.cacheRetention,
-        },
-        signal,
-        (event) => {
-          if (event.type === "text_delta") on({ type: "delta", text: event.delta });
-          else if (event.type === "thinking_delta") on({ type: "thinking", text: event.delta });
-        },
-      );
-      on({ type: "done" });
-      return { text: textOf(message), usage: usageOf(message), cost: costOf(message, model) };
-    },
-
     async turn(request, signal, on): Promise<AssistantTurnAnswer> {
       const tools: Tool[] = request.tools.map((tool) => ({
         name: tool.name,
@@ -277,8 +238,15 @@ export async function testPiConnection(
   const started = clock.now();
   const timeoutSignal = AbortSignal.timeout(TEST_CONNECTION_TIMEOUT_MS);
   try {
-    await ports.stream(
-      { connection: conn.id, model: modelId, system: "", user: "请只回答 OK", maxOutput: 32 },
+    await ports.turn(
+      {
+        connection: conn.id,
+        model: modelId,
+        system: "",
+        messages: [{ id: "test", role: "user", text: "请只回答 OK", at: started }],
+        tools: [],
+        maxOutput: 32,
+      },
       timeoutSignal,
       () => undefined,
     );

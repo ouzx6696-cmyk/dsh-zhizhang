@@ -15,7 +15,6 @@ import {
   type ToolCall,
 } from "@earendil-works/pi-ai";
 import { AppError } from "@zhizhang/core/errors";
-import type { ModelAnswer } from "@zhizhang/core/model";
 import { isRecord } from "@zhizhang/core/schema";
 import {
   extractStatusCode,
@@ -25,7 +24,7 @@ import {
   ZERO_PI_USAGE,
 } from "./pi-helpers.js";
 import { repairOrphanedToolCalls } from "./transcript.js";
-import type { AgentMessage, AgentToolCall, AssistantTurnRequest } from "./types.js";
+import type { AgentMessage, AgentToolCall, AssistantTurnRequest, TurnUsage } from "./types.js";
 
 /** 把失败的回答映射成错误码；优先看结构化 HTTP 状态码与 PI 判定，不匹配中文文案。 */
 export function answerError(message: AssistantMessage, contextWindow: number): AppError {
@@ -47,7 +46,7 @@ export function answerError(message: AssistantMessage, contextWindow: number): A
   return new AppError("model.unavailable", text || "模型请求失败");
 }
 
-export function usageOf(message: AssistantMessage): ModelAnswer["usage"] {
+export function usageOf(message: AssistantMessage): TurnUsage {
   return {
     input: message.usage.input,
     cachedInput: message.usage.cacheRead,

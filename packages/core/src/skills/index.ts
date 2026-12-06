@@ -38,4 +38,3 @@ export {
   saveUserSkill,
   type SkillReferenceInput,
 } from "./user-skills.js";
-export { validateSkillDir } from "./validate.js";

@@ -5,6 +5,8 @@ import { atomicWrite, readJson } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { BIBLE_FILE_NAME } from "../bible/cache.js";
+import { EMPTY_BIBLE, serializeBibleDocument } from "../bible/io.js";
 import { WORK_SCALES, type WorkScale } from "../domain/status.js";
 
 export { WORK_SCALES, type WorkScale };
@@ -84,19 +86,9 @@ export async function createWorkLayout(
     await fs.mkdir(path.join(workPath, ".cache"), { recursive: true });
     await atomicWrite(path.join(workPath, "work.json"), JSON.stringify(meta, null, 2));
     await atomicWrite(path.join(workPath, "plan", "structure.json"), JSON.stringify([], null, 2));
-    const emptyStyle = JSON.stringify({ contract: "", rules: [], voiceSamples: [] }, null, 2);
-    const bibleDefaults: Array<[string, string]> = [
-      ["entities.json", "[]"],
-      ["states.json", "[]"],
-      ["threads.json", "[]"],
-      ["knowledge.json", "[]"],
-      ["chapters.json", "[]"],
-      ["rollups.json", "[]"],
-      ["style.json", emptyStyle],
-      ["pending.json", "[]"],
-    ];
-    await Promise.all(
-      bibleDefaults.map(([name, body]) => atomicWrite(path.join(workPath, "bible", name), body)),
+    await atomicWrite(
+      path.join(workPath, "bible", BIBLE_FILE_NAME),
+      serializeBibleDocument(EMPTY_BIBLE),
     );
   });
   return meta;

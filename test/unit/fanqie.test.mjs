@@ -76,18 +76,20 @@ function emptyBible() {
   };
 }
 
-test("format tag strictly enforces zhizhang/4.0 and rejects legacy or unknown tags", () => {
-  assert.equal(FORMAT_VERSION, "zhizhang/4.0");
-  assert.equal(formatTag("zhizhang/4.0"), FORMAT_VERSION);
+test("format tag supports zhizhang/5.0 and backward-compatible zhizhang/4.0 while rejecting older tags", () => {
+  assert.equal(FORMAT_VERSION, "zhizhang/5.0");
+  assert.equal(formatTag("zhizhang/5.0"), "zhizhang/5.0");
+  assert.equal(formatTag("zhizhang/4.0"), "zhizhang/4.0");
   assert.throws(() => formatTag("zhizhang/2.0"));
   assert.throws(() => formatTag("zhizhang/3.0"));
   assert.throws(() => formatTag("zhizhang/1.0"));
+  assert.equal(isReadableFormat("zhizhang/5.0"), true);
   assert.equal(isReadableFormat("zhizhang/4.0"), true);
   assert.equal(isReadableFormat("zhizhang/2.0"), false);
   assert.equal(isReadableFormat("zhizhang/9.9"), false);
 });
 
-test("4.0 recent targets and toutiao meta read cleanly while legacy formats are rejected", async () => {
+test("v4.0 recent targets, toutiao meta, and legacy 9-file bible auto-migrate seamlessly", async () => {
   await withTempDir("zz-v4-format-", async (dir) => {
     await fs.writeFile(
       path.join(dir, "recent.json"),
@@ -113,8 +115,38 @@ test("4.0 recent targets and toutiao meta read cleanly while legacy formats are 
       }),
     );
     const meta = await readJson(metaFile, ArticleMetaSchema);
-    assert.equal(meta.format, FORMAT_VERSION);
+    assert.equal(meta.format, "zhizhang/4.0");
     assert.equal(meta.genre, "短图文");
+
+    // 模拟旧版 9 分片 bible/*.json，首次读取自动合并为单文件 bible/bible.json 并归档至 .legacy-v4/
+    const { createBibleStore } = await importTs("packages/fanqie/src/bible/store.ts");
+    const workDir = path.join(dir, "legacy-work");
+    const bibleDir = path.join(workDir, "bible");
+    await fs.mkdir(bibleDir, { recursive: true });
+    await fs.writeFile(
+      path.join(bibleDir, "entities.json"),
+      JSON.stringify([
+        {
+          id: "e1",
+          kind: "character",
+          name: "林默",
+          aliases: [],
+          summary: "旧版主角",
+          facts: ["冷静"],
+          locked: ["身份"],
+          provenance: { source: "author", at: "2026-11-01T00:00:00Z" },
+        },
+      ]),
+      "utf8",
+    );
+    const store = createBibleStore();
+    const loaded = await store.read(workDir);
+    assert.equal(loaded.entities.length, 1);
+    assert.equal(loaded.entities[0].name, "林默");
+    const singleRaw = JSON.parse(await fs.readFile(path.join(bibleDir, "bible.json"), "utf8"));
+    assert.equal(singleRaw.format, "zhizhang/5.0");
+    const archivedStat = await fs.stat(path.join(bibleDir, ".legacy-v4", "entities.json"));
+    assert.equal(archivedStat.isFile(), true);
   });
 });
 

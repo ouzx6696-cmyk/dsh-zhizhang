@@ -46,17 +46,9 @@ function makeSimpleModeSpec(extraTools = [], options = {}) {
   };
 }
 
-function makeGateway(clock) {
-  return desktop().then(({ createModelGateway }) =>
-    createModelGateway(
-      {
-        async stream() {
-          return { text: "", usage: { input: 0, cachedInput: 0, output: 0 }, cost: 0 };
-        },
-      },
-      { globalConcurrency: 4, perRunConcurrency: 4, roles: {} },
-      clock,
-    ),
+function makeGateway() {
+  return desktop().then(({ createConcurrencyLimiter }) =>
+    createConcurrencyLimiter({ globalConcurrency: 4, perRunConcurrency: 4 }),
   );
 }
 
@@ -169,7 +161,7 @@ test("compactConversation 在树状会话内安全跳过短历史，并保护当
       {
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => ({
           async turn() {
             called = true;
@@ -221,7 +213,7 @@ test("compactConversation 在树状会话内安全跳过短历史，并保护当
       {
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => ({
           async turn(req) {
             compactPrompt = req.messages[0].text;
@@ -348,7 +340,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => assistantPort,
         bindingForTier: () => ({
           connection: "conn-1",
@@ -483,7 +475,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => assistantPort,
         bindingForTier: () => ({
           connection: "c1",
@@ -584,7 +576,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => assistantPort,
         bindingForTier: () => ({
           connection: "c1",
@@ -675,7 +667,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => assistantPort,
         bindingForTier: () => ({
           connection: "conn-1",
@@ -726,7 +718,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store: createConversationStore(convDir, clock),
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => ({
           async turn(_req, signal) {
             markTurnStarted();
@@ -1007,7 +999,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
         {
           clock,
           store,
-          gateway: () => gw,
+          limiter: () => gw,
           port: () => ({
             stream: async () => ({
               text: "摘要",
@@ -1120,7 +1112,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => port,
         bindingForTier: () => ({
           connection: "c1",
@@ -1335,7 +1327,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
         {
           clock,
           store,
-          gateway: () => gw,
+          limiter: () => gw,
           port: () => jsonPort,
           binding: () => ({
             connection: "c1",
@@ -1401,7 +1393,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => jsonPort,
         bindingForTier: () => ({
           connection: "c1",
@@ -1517,7 +1509,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store: slowStore,
-        gateway: () => ({}),
+        limiter: () => ({}),
         port: () => ({}),
         bindingForTier: () => ({
           connection: "c1",
@@ -1582,7 +1574,7 @@ describe("V4.0 PI Agent 内核：KV-Cache 前缀稳定性、Shared-Prefix Fan-Ou
       const manager = createSessionManager({
         clock,
         store,
-        gateway: () => gw,
+        limiter: () => gw,
         port: () => ({
           async turn(req) {
             roundIdx += 1;

@@ -4,8 +4,9 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readJson, sha256 } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { arr, bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
-import { invalidateBibleCache } from "../bible/cache.js";
-import { StyleContractSchema } from "../bible/schemas.js";
+import { BIBLE_FILE_NAME, invalidateBibleCache } from "../bible/cache.js";
+import { serializeBibleDocument } from "../bible/io.js";
+import { createBibleStore } from "../bible/store.js";
 import type { StyleContract } from "../bible/types.js";
 import type { ClassifiedEdit, EditCategory } from "./classify.js";
 
@@ -55,15 +56,10 @@ const LearningStateSchema = obj({
 });
 
 const EMPTY_LEARNING: LearningState = { patterns: [] };
-const EMPTY_STYLE: StyleContract = { contract: "", rules: [], voiceSamples: [] };
 const PROMOTE_THRESHOLD = 3;
 
 async function readLearningOrEmpty(file: string): Promise<LearningState> {
   return (await readJson(file, LearningStateSchema)) ?? EMPTY_LEARNING;
-}
-
-async function readStyleOrEmpty(file: string): Promise<StyleContract> {
-  return (await readJson(file, StyleContractSchema)) ?? EMPTY_STYLE;
 }
 
 function ruleIdOf(signature: string): string {
@@ -72,7 +68,8 @@ function ruleIdOf(signature: string): string {
 
 export function createLearningStore(lock: LockService) {
   const learningPath = (workPath: string) => path.join(workPath, "bible", "learning.json");
-  const stylePath = (workPath: string) => path.join(workPath, "bible", "style.json");
+  const bibleFile = (workPath: string) => path.join(workPath, "bible", BIBLE_FILE_NAME);
+  const bibleStore = createBibleStore(lock);
 
   async function read(workPath: string): Promise<LearningState> {
     return readLearningOrEmpty(learningPath(workPath));
@@ -143,8 +140,8 @@ export function createLearningStore(lock: LockService) {
 
       const promotedRules: StyleContract["rules"] = [];
       if (newlyPromoted.length > 0) {
-        const style = await readStyleOrEmpty(stylePath(workPath));
-        const rules = [...style.rules];
+        const bible = structuredClone(await bibleStore.read(workPath));
+        const rules = [...bible.style.rules];
         for (const pattern of newlyPromoted) {
           const id = ruleIdOf(pattern.signature);
           if (!rules.some((r) => r.id === id)) {
@@ -158,8 +155,8 @@ export function createLearningStore(lock: LockService) {
             promotedRules.push(rule);
           }
         }
-        const nextStyle: StyleContract = { ...style, rules };
-        await atomicWrite(stylePath(workPath), JSON.stringify(nextStyle, null, 2));
+        bible.style = { ...bible.style, rules };
+        await atomicWrite(bibleFile(workPath), serializeBibleDocument(bible));
         invalidateBibleCache(path.join(workPath, "bible"));
       }
 
@@ -191,19 +188,19 @@ export function createLearningStore(lock: LockService) {
       const nextState: LearningState = { patterns };
       await atomicWrite(learningPath(workPath), JSON.stringify(nextState, null, 2));
 
-      const style = await readStyleOrEmpty(stylePath(workPath));
+      const bible = structuredClone(await bibleStore.read(workPath));
       const id = ruleIdOf(signature);
       const rules =
         decision === "accept"
-          ? style.rules.some((r) => r.id === id)
-            ? style.rules
+          ? bible.style.rules.some((r) => r.id === id)
+            ? bible.style.rules
             : [
-                ...style.rules,
+                ...bible.style.rules,
                 { id, condition: target.condition, change: target.change, why: target.why },
               ]
-          : style.rules.filter((r) => r.id !== id);
-      const nextStyle: StyleContract = { ...style, rules };
-      await atomicWrite(stylePath(workPath), JSON.stringify(nextStyle, null, 2));
+          : bible.style.rules.filter((r) => r.id !== id);
+      bible.style = { ...bible.style, rules };
+      await atomicWrite(bibleFile(workPath), serializeBibleDocument(bible));
       invalidateBibleCache(path.join(workPath, "bible"));
       return { state: nextState, rules };
     });

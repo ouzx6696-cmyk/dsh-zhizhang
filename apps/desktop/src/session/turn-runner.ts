@@ -12,7 +12,7 @@ import {
 } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { classify, isAppError } from "@zhizhang/core/errors";
-import type { ModelGateway, ModelPrice } from "@zhizhang/core/model";
+import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
 import type { SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import type { DesktopEvent, SessionEvent } from "../shared/events.js";
@@ -44,7 +44,7 @@ export interface AgentBinding {
 export interface SessionDeps {
   clock: Clock;
   store: ConversationStore;
-  gateway(): ModelGateway;
+  limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   bindingForTier(tier: ModelTier): AgentBinding;
   modeSpec(mode: Target["mode"]): ModeAgentSpec;
@@ -106,9 +106,8 @@ async function invokeRound(
   const callOnce = () =>
     runAssistantRound({
       clock: deps.clock,
-      gateway: deps.gateway(),
+      limiter: deps.limiter(),
       port: deps.port(),
-      tier: "primary",
       scope,
       signal,
       request: {

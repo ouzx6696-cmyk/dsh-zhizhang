@@ -10,7 +10,7 @@ import {
 } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
-import type { ModelGateway, ModelPrice } from "@zhizhang/core/model";
+import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import { resolveTurnCost, runAssistantRound } from "./round.js";
 import { executeToolBatch, type toolSpecs } from "./tools.js";
@@ -40,7 +40,7 @@ export interface BranchRunResult {
 
 export interface BranchExecDeps {
   clock: Clock;
-  gateway(): ModelGateway;
+  limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   nextId(prefix: string): string;
 }
@@ -84,9 +84,8 @@ async function invokeSubagentRound(
 ): Promise<AssistantTurnAnswer> {
   return runAssistantRound({
     clock: deps.clock,
-    gateway: deps.gateway(),
+    limiter: deps.limiter(),
     port: deps.port(),
-    tier: opts.tier,
     scope: opts.scope,
     signal: opts.signal,
     stallMessage: "子代理模型流式响应超时",

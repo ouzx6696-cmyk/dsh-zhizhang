@@ -28,33 +28,13 @@ const {
   readSkillReference,
   renderSkillIndex,
   saveUserSkill,
-  validateSkillDir,
 } = await importTs("packages/core/src/skills/index.ts");
 const { calculateCost, estimateTokensRaw } = await importTs("packages/core/src/model/index.ts");
 const coreAgent = await importTs("packages/core/src/agent/index.ts");
-const {
-  addAgentUsage,
-  buildSharedPrefixSystem,
-  computeCacheTelemetry,
-  emptyAgentUsage,
-  workCacheSessionId,
-} = coreAgent;
-const {
-  arr,
-  bool,
-  desc,
-  int,
-  isRecord,
-  lit,
-  num,
-  nullable,
-  obj,
-  opt,
-  parseModelJson,
-  record,
-  str,
-  toJsonSchema,
-} = await importTs("packages/core/src/schema/index.ts");
+const { addAgentUsage, buildSharedPrefixSystem, computeCacheTelemetry, emptyAgentUsage } =
+  coreAgent;
+const { arr, bool, desc, int, isRecord, lit, num, nullable, obj, opt, record, str, toJsonSchema } =
+  await importTs("packages/core/src/schema/index.ts");
 const { clipText, extractCjkCore, hasNormalizedQuote, locateQuote, normalizeQuoteWhitespace } =
   await importTs("packages/core/src/text/index.ts");
 const { defineTool } = await importTs("packages/core/src/tool/index.ts");
@@ -84,10 +64,6 @@ test("V4.0 核心错误码已移除旧 budget.*，agent 模块提供缓存遥测
   assert.equal(tel.cacheWriteTokens, 50);
   assert.equal(tel.hitRate, 76.2);
   assert.equal(buildSharedPrefixSystem(["A", "", undefined, "B"]), "A\n\nB");
-  const sid1 = workCacheSessionId({ mode: "fanqie", path: "/tmp/book-1" });
-  const sid2 = workCacheSessionId({ mode: "fanqie", path: "/tmp/book-1" });
-  assert.equal(sid1, sid2);
-  assert.ok(sid1.startsWith("work:fanqie:"));
 });
 
 test("AppError preserves code, message, data, and spec", () => {
@@ -574,8 +550,6 @@ test("core/skills 支持用户自定义技能创建、派生、覆写、校验�
       "每次检查章末最后三句的悬念张力。",
     ].join("\n");
     await saveUserSkill(userDir, "fanqie", "custom-hook", customMd);
-    const check = await validateSkillDir(path.join(userDir, "fanqie", "custom-hook"), "fanqie");
-    assert.equal(check.ok, true);
 
     const listed = await listSkills("fanqie", roots);
     assert.ok(listed.some((s) => s.id === "custom-hook" && s.source === "user"));
@@ -641,26 +615,27 @@ test("assertWorkspaceWritable and assertInsideWorkspace enforce readonly and con
   });
 });
 
-test("parseModelJson 剥离代码围栏、裁剪严格对象多余字段并把异常统一转为 model.output_invalid", () => {
-  const Schema = obj({
-    name: str({ min: 1 }),
-    meta: record(str()),
-    items: arr(obj({ id: int({ min: 1 }) })),
-  });
-  const parsed = parseModelJson(
-    '分析如下：\n```json\n{"name":"青崖","extraRoot":123,"meta":{"k":"v","keepExtra":"ok"},"items":[{"id":1,"noise":true}]}\n```\n结束。',
-    Schema,
-    "test.stage",
-  );
-  assert.deepEqual(parsed, { name: "青崖", meta: { k: "v", keepExtra: "ok" }, items: [{ id: 1 }] });
-
-  assert.throws(
-    () => parseModelJson("not json at all", Schema, "test.stage"),
-    (err) => isAppError(err, "model.output_invalid"),
-  );
-  assert.throws(
-    () => parseModelJson('{"name":"","meta":{},"items":[]}', Schema, "test.stage"),
-    (err) => isAppError(err, "model.output_invalid"),
+test("createConcurrencyLimiter enforces global and per-scope concurrency caps with abort support", async () => {
+  const { createConcurrencyLimiter } = await importTs("packages/core/src/model/concurrency.ts");
+  const limiter = createConcurrencyLimiter({ globalConcurrency: 2, perRunConcurrency: 1 });
+  let active = 0;
+  let peak = 0;
+  const runTask = (scope, ms) =>
+    limiter.run(scope, async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, ms));
+      active -= 1;
+      return scope;
+    });
+  const res = await Promise.all([runTask("s1", 20), runTask("s1", 20), runTask("s2", 20)]);
+  assert.deepEqual(res, ["s1", "s1", "s2"]);
+  assert.equal(peak, 2);
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    () => limiter.run("s1", async () => "never", ac.signal),
+    (err) => isAppError(err, "run.stopped"),
   );
 });
 

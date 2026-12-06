@@ -1,4 +1,5 @@
 export { buildCjkFtsQuery, toCjkSearchText } from "./cjk-fts.js";
+export { closeAllIndexDbs, closeIndexDb } from "./sqlite-helpers.js";
 export {
   removeChapterIndexEntries,
   searchChapterIndex,
@@ -8,8 +9,14 @@ export {
   type ParsedChapterIndexInput,
 } from "./workspace-index.js";
 export {
-  deleteSessionMeta,
-  syncSessionsInDir,
-  upsertSessionMeta,
-  type IndexedSessionMeta,
+  deleteConversationRecord,
+  getCurrentConversationId,
+  hasStateMigration,
+  importLegacyConversationsBatch,
+  listConversationMetas,
+  readConversationPayload,
+  saveConversationRecord,
+  setCurrentConversationId,
+  type StoredConversationMeta,
+  type StoredConversationRecord,
 } from "./state-index.js";

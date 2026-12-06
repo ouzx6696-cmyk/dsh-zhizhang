@@ -10,8 +10,9 @@ const { FORMAT_VERSION } = await importTs("packages/core/src/paths.ts");
 const { APP_VERSION } = await importTs("packages/core/src/version.ts");
 const { fanqieSubagentConfigs, fanqieTools } = await importTs("packages/fanqie/src/index.ts");
 const { toutiaoSubagentConfigs, toutiaoTools } = await importTs("packages/toutiao/src/index.ts");
-const { listSkills, listStylePacks, loadSkill, readSkillReference, validateSkillDir } =
-  await importTs("packages/core/src/skills/index.ts");
+const { listSkills, listStylePacks, loadSkill, readSkillReference } = await importTs(
+  "packages/core/src/skills/index.ts",
+);
 const { alignParagraphs } = await importTs("packages/fanqie/src/learning/diff.ts");
 const { importLibrarySource, readLibraryCards, saveLibraryCards } = await importTs(
   "packages/fanqie/src/commands/library.ts",
@@ -40,7 +41,7 @@ test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(rootPkg.name, "zhizhang");
   assert.equal(rootPkg.version, APP_VERSION);
-  assert.equal(FORMAT_VERSION, "zhizhang/4.0");
+  assert.equal(FORMAT_VERSION, "zhizhang/5.0");
   assert.deepEqual(rootPkg.workspaces, ["apps/*", "packages/*"]);
 
   const corePkg = JSON.parse(
@@ -90,8 +91,6 @@ test("builtin fanqie and toutiao SKILL.md packs validate cleanly with style over
   assert.ok(toutiaoSkills.length >= 4);
 
   for (const skill of fanqieSkills) {
-    const check = await validateSkillDir(path.join(BUILTIN_FANQIE_SKILLS, skill.id), "fanqie");
-    assert.equal(check.ok, true, `${skill.id}: ${check.ok ? "" : check.problems.join("; ")}`);
     const loaded = await loadSkill("fanqie", skill.id, fanqieRoots);
     assert.ok(loaded.body.length > 50, `${skill.id} body should be non-empty`);
     for (const ref of loaded.references) {
@@ -100,8 +99,6 @@ test("builtin fanqie and toutiao SKILL.md packs validate cleanly with style over
     }
   }
   for (const skill of toutiaoSkills) {
-    const check = await validateSkillDir(path.join(BUILTIN_TOUTIAO_SKILLS, skill.id), "toutiao");
-    assert.equal(check.ok, true, `${skill.id}: ${check.ok ? "" : check.problems.join("; ")}`);
     const loaded = await loadSkill("toutiao", skill.id, toutiaoRoots);
     assert.ok(loaded.body.length > 50);
   }

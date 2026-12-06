@@ -7,7 +7,7 @@
  */
 import { addAgentUsage } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
-import type { ModelGateway, ModelPrice } from "@zhizhang/core/model";
+import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
 import type { SessionEvent } from "../shared/events.js";
 import type { ContextSettings } from "../shared/settings.js";
 import type { CompactResult } from "../shared/views.js";
@@ -41,7 +41,7 @@ export interface CompactBinding {
 export interface CompactCtx {
   clock: Clock;
   store: ConversationStore;
-  gateway(): ModelGateway;
+  limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   binding(): CompactBinding;
   context(): ContextSettings;
@@ -205,9 +205,8 @@ async function synthesizeCompaction(
   const controller = new AbortController();
   const answer = await runAssistantRound({
     clock: ctx.clock,
-    gateway: ctx.gateway(),
+    limiter: ctx.limiter(),
     port: ctx.port(),
-    tier: "fast",
     scope,
     signal: options.signal ?? controller.signal,
     request: {

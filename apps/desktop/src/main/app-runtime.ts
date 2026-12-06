@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
+import { closeAllIndexDbs } from "@zhizhang/core/index-db";
 import { createLockService, createSerialRunner } from "@zhizhang/core/lock";
 import type { ToolHost } from "@zhizhang/core/tool";
 import { invalidateSkillCache } from "@zhizhang/core/skills";
@@ -173,7 +174,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   const sessions = createSessionManager({
     clock,
     store: createConversationStore(path.join(opts.stateRoot, "sessions"), clock),
-    gateway: () => models.gateway(),
+    limiter: () => models.limiter(),
     port: () => models.port(),
     bindingForTier: (tier) => models.bindingForTier(tier),
     modeSpec: (mode) => ModeRegistry.get(mode),
@@ -333,6 +334,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       ["learning", () => flushPendingLearning()],
       ["sessions", () => sessions.dispose()],
       ["workspace", () => workspace.release()],
+      ["index-db", () => closeAllIndexDbs()],
     ];
     for (const [step, run] of steps) {
       try {

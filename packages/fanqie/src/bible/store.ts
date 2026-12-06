@@ -1,18 +1,28 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
-import type { LockService } from "@zhizhang/core/lock";
+import { atomicWrite } from "@zhizhang/core/fs";
+import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { auditBibleData, detectOpConflict, extractOpEvidence } from "./audit.js";
 import {
-  bibleDirSignature,
+  BIBLE_FILE_NAME,
+  bibleFileSignature,
   getCachedBible,
   invalidateBibleCache,
+  LEGACY_BIBLE_FILES,
   setCachedBible,
 } from "./cache.js";
-import { EMPTY_BIBLE, readBibleFile, serializeDataFile } from "./io.js";
+import {
+  EMPTY_BIBLE,
+  readBibleDocument,
+  readLegacyBibleFile,
+  serializeBibleDocument,
+  validateBible,
+} from "./io.js";
 import {
   BibleHotStateSchema,
   BibleOpSchema,
@@ -40,7 +50,6 @@ import {
   expandRelatedHits,
   matchBibleEntities,
   mergeUniqueStrings,
-  type BibleDataFile,
 } from "./view.js";
 
 export interface ProposeOpMeta {
@@ -59,46 +68,104 @@ export interface DecideManyResult {
   skipped: Array<{ id: string; conflictsWith: string }>;
 }
 
-export function createBibleStore(lock: LockService, clock: Clock = systemClock) {
+async function migrateLegacyNineFiles(dir: string): Promise<Bible | undefined> {
+  const [entities, states, threads, knowledge, chapters, rollups, hotState, style, pending] =
+    await Promise.all([
+      readLegacyBibleFile(
+        path.join(dir, "entities.json"),
+        EntitiesFileSchema,
+        EMPTY_BIBLE.entities,
+      ),
+      readLegacyBibleFile(path.join(dir, "states.json"), StatesFileSchema, EMPTY_BIBLE.states),
+      readLegacyBibleFile(path.join(dir, "threads.json"), ThreadsFileSchema, EMPTY_BIBLE.threads),
+      readLegacyBibleFile(
+        path.join(dir, "knowledge.json"),
+        KnowledgeFileSchema,
+        EMPTY_BIBLE.knowledge,
+      ),
+      readLegacyBibleFile(
+        path.join(dir, "chapters.json"),
+        ChaptersFileSchema,
+        EMPTY_BIBLE.chapters,
+      ),
+      readLegacyBibleFile(path.join(dir, "rollups.json"), RollupsFileSchema, []),
+      readLegacyBibleFile(
+        path.join(dir, "hot-state.json"),
+        (v, at) => (v === null ? undefined : BibleHotStateSchema(v, at)),
+        undefined,
+      ),
+      readLegacyBibleFile(path.join(dir, "style.json"), StyleContractSchema, EMPTY_BIBLE.style),
+      readLegacyBibleFile(path.join(dir, "pending.json"), PendingFileSchema, EMPTY_BIBLE.pending),
+    ]);
+
+  const anyLegacy =
+    entities.exists ||
+    states.exists ||
+    threads.exists ||
+    knowledge.exists ||
+    chapters.exists ||
+    rollups.exists ||
+    hotState.exists ||
+    style.exists ||
+    pending.exists;
+  if (!anyLegacy) return undefined;
+
+  const migrated: Bible = {
+    entities: entities.value,
+    states: states.value,
+    threads: threads.value,
+    knowledge: knowledge.value,
+    chapters: chapters.value,
+    rollups: rollups.value,
+    ...(hotState.value ? { hotState: hotState.value } : {}),
+    style: style.value,
+    pending: pending.value,
+  };
+
+  // 原子落盘单文件 bible.json，并将旧 v4 分片安全归档到 bible/.legacy-v4/
+  const targetFile = path.join(dir, BIBLE_FILE_NAME);
+  await atomicWrite(targetFile, serializeBibleDocument(migrated));
+  const archiveDir = path.join(dir, ".legacy-v4");
+  await fs.mkdir(archiveDir, { recursive: true }).catch(() => undefined);
+  await Promise.all(
+    LEGACY_BIBLE_FILES.map((name) =>
+      fs.rename(path.join(dir, name), path.join(archiveDir, name)).catch(() => undefined),
+    ),
+  );
+  return migrated;
+}
+
+export function createBibleStore(
+  lock: LockService = defaultLockService,
+  clock: Clock = systemClock,
+) {
   const dirOf = (workPath: string) => path.join(workPath, "bible");
+  const fileOf = (workPath: string) => path.join(dirOf(workPath), BIBLE_FILE_NAME);
 
   async function read(workPath: string): Promise<Bible> {
     const dir = dirOf(workPath);
-    const sig = await bibleDirSignature(dir);
-    const cached = getCachedBible(dir, sig);
-    if (cached) return cached;
-    const [entities, states, threads, knowledge, chapters, rollups, hotState, style, pending] =
-      await Promise.all([
-        readBibleFile(path.join(dir, "entities.json"), EntitiesFileSchema, EMPTY_BIBLE.entities),
-        readBibleFile(path.join(dir, "states.json"), StatesFileSchema, EMPTY_BIBLE.states),
-        readBibleFile(path.join(dir, "threads.json"), ThreadsFileSchema, EMPTY_BIBLE.threads),
-        readBibleFile(path.join(dir, "knowledge.json"), KnowledgeFileSchema, EMPTY_BIBLE.knowledge),
-        readBibleFile(path.join(dir, "chapters.json"), ChaptersFileSchema, EMPTY_BIBLE.chapters),
-        readBibleFile(path.join(dir, "rollups.json"), RollupsFileSchema, []),
-        readBibleFile(
-          path.join(dir, "hot-state.json"),
-          (v, at) => (v === null ? undefined : BibleHotStateSchema(v, at)),
-          undefined,
-        ),
-        readBibleFile(path.join(dir, "style.json"), StyleContractSchema, EMPTY_BIBLE.style),
-        readBibleFile(path.join(dir, "pending.json"), PendingFileSchema, EMPTY_BIBLE.pending),
-      ]);
-    const loaded: Bible = {
-      entities,
-      states,
-      threads,
-      knowledge,
-      chapters,
-      rollups,
-      ...(hotState ? { hotState } : {}),
-      style,
-      pending,
-    };
-    const sigAfter = await bibleDirSignature(dir);
-    if (sigAfter === sig) {
-      return setCachedBible(dir, sig, loaded);
+    const sig = await bibleFileSignature(dir);
+    if (sig !== undefined) {
+      const cached = getCachedBible(dir, sig);
+      if (cached) return cached;
+      const loaded = await readBibleDocument(path.join(dir, BIBLE_FILE_NAME));
+      if (loaded) {
+        const sigAfter = await bibleFileSignature(dir);
+        return sigAfter === sig ? setCachedBible(dir, sig, loaded) : loaded;
+      }
     }
-    return loaded;
+
+    const migrated = await migrateLegacyNineFiles(dir);
+    if (migrated) {
+      const newSig = await bibleFileSignature(dir);
+      return newSig ? setCachedBible(dir, newSig, migrated) : migrated;
+    }
+    return structuredClone(EMPTY_BIBLE);
+  }
+
+  async function readPendingCount(workPath: string): Promise<number> {
+    const bible = await read(workPath);
+    return bible.pending.length;
   }
 
   /** 写操作专用：从只读快照深拷贝一份可变副本，确保绝不污染共享冻结缓存。 */
@@ -106,14 +173,15 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     return structuredClone(await read(workPath));
   }
 
-  async function saveIntent(
+  async function saveBible(
     workPath: string,
-    dir: string,
+    bible: Bible,
     id: string,
-    writes: IntentWrite[],
     meta: Record<string, string>,
   ): Promise<void> {
+    const dir = dirOf(workPath);
     const uniqueId = `${id}-${randomUUID().slice(0, 6)}`;
+    const writes = [await makeIntentWrite(fileOf(workPath), serializeBibleDocument(bible))];
     await commitIntent(
       path.join(workPath, ".journal"),
       { format: FORMAT_VERSION, id: uniqueId, writes, meta },
@@ -151,14 +219,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         return item;
       });
       bible.pending = [...bible.pending, ...added];
-      const dir = dirOf(workPath);
-      const writes = [
-        await makeIntentWrite(
-          path.join(dir, "pending.json"),
-          JSON.stringify(bible.pending, null, 2),
-        ),
-      ];
-      await saveIntent(workPath, dir, `bible-propose-${baseTs}`, writes, {
+      await saveBible(workPath, bible, `bible-propose-${baseTs}`, {
         operation: "bible.propose",
         count: String(added.length),
       });
@@ -177,9 +238,6 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
       const item = bible.pending.find((p) => p.id === id);
       if (!item) throw new AppError("input.not_found", `Pending item not found: ${id}`, { id });
 
-      const dir = dirOf(workPath);
-      const writes: IntentWrite[] = [];
-
       if (decision !== "reject") {
         const op =
           typeof decision === "object" ? BibleOpSchema(decision.edit, "decision.edit") : item.op;
@@ -189,39 +247,21 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         if (conflict && !opts?.overrideConflict) {
           if (item.conflictsWith !== conflict) {
             item.conflictsWith = conflict;
-            await saveIntent(
-              workPath,
-              dir,
-              `bible-conflict-${id}-${clock.now()}`,
-              [
-                await makeIntentWrite(
-                  path.join(dir, "pending.json"),
-                  JSON.stringify(bible.pending, null, 2),
-                ),
-              ],
-              { operation: "bible.decide.conflict", id },
-            );
+            await saveBible(workPath, bible, `bible-conflict-${id}-${clock.now()}`, {
+              operation: "bible.decide.conflict",
+              id,
+            });
           }
           throw new AppError("storage.conflict", "该提案与现有设定冲突，需逐条裁决确认", {
             id,
             conflictsWith: conflict,
           });
         }
-        const changedFile = applyBibleOp(bible, op, item.settlement);
-        writes.push(
-          await makeIntentWrite(path.join(dir, changedFile), serializeDataFile(bible, changedFile)),
-        );
+        applyBibleOp(bible, op, item.settlement);
       }
 
       bible.pending = bible.pending.filter((p) => p.id !== id);
-      writes.push(
-        await makeIntentWrite(
-          path.join(dir, "pending.json"),
-          JSON.stringify(bible.pending, null, 2),
-        ),
-      );
-
-      await saveIntent(workPath, dir, `bible-decide-${id}-${clock.now()}`, writes, {
+      await saveBible(workPath, bible, `bible-decide-${id}-${clock.now()}`, {
         operation: "bible.decide",
         pendingId: id,
         decision: typeof decision === "string" ? decision : "edit",
@@ -240,7 +280,6 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     return lock.write({ kind: "work", path: workPath }, async () => {
       const bible = await readMutable(workPath);
       const byId = new Map(bible.pending.map((item) => [item.id, item]));
-      const changedFiles = new Set<BibleDataFile>();
       const accepted: string[] = [];
       const skipped: Array<{ id: string; conflictsWith: string }> = [];
       for (const id of uniqueIds) {
@@ -254,21 +293,14 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
             skipped.push({ id, conflictsWith: conflict });
             continue;
           }
-          changedFiles.add(applyBibleOp(bible, item.op, item.settlement));
+          applyBibleOp(bible, item.op, item.settlement);
         }
         accepted.push(id);
       }
       const processed = new Set(accepted);
       bible.pending = bible.pending.filter((p) => !processed.has(p.id));
-      const dir = dirOf(workPath);
       if (accepted.length > 0 || skipped.length > 0) {
-        const writes = await Promise.all([
-          ...[...changedFiles].map((file) =>
-            makeIntentWrite(path.join(dir, file), serializeDataFile(bible, file)),
-          ),
-          makeIntentWrite(path.join(dir, "pending.json"), JSON.stringify(bible.pending, null, 2)),
-        ]);
-        await saveIntent(workPath, dir, `bible-decide-many-${clock.now()}`, writes, {
+        await saveBible(workPath, bible, `bible-decide-many-${clock.now()}`, {
           operation: "bible.decideMany",
           count: String(accepted.length),
           skipped: String(skipped.length),
@@ -297,14 +329,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         provenance: { source: "author" as const, at: clock.iso() },
       };
       bible.entities[idx] = updated;
-      const dir = dirOf(workPath);
-      const writes = [
-        await makeIntentWrite(
-          path.join(dir, "entities.json"),
-          JSON.stringify(bible.entities, null, 2),
-        ),
-      ];
-      await saveIntent(workPath, dir, `bible-locks-${entityId}-${clock.now()}`, writes, {
+      await saveBible(workPath, bible, `bible-locks-${entityId}-${clock.now()}`, {
         operation: "bible.updateEntityLocks",
         entityId,
       });
@@ -323,14 +348,7 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
         provenance: rollup.provenance ?? { source: "author", at: clock.iso() },
       };
       applyBibleOp(bible, { type: "rollup.upsert", rollup: next });
-      const dir = dirOf(workPath);
-      const writes = [
-        await makeIntentWrite(
-          path.join(dir, "rollups.json"),
-          JSON.stringify(bible.rollups ?? [], null, 2),
-        ),
-      ];
-      await saveIntent(workPath, dir, `bible-rollup-${next.id}-${clock.now()}`, writes, {
+      await saveBible(workPath, bible, `bible-rollup-${next.id}-${clock.now()}`, {
         operation: "bible.upsertRollup",
         rollupId: next.id,
       });
@@ -343,43 +361,15 @@ export function createBibleStore(lock: LockService, clock: Clock = systemClock) 
     nextBible: Bible,
     meta: Record<string, string> = { operation: "bible.replace" },
   ): Promise<void> {
-    const validated: Bible = {
-      entities: EntitiesFileSchema(nextBible.entities, "bible.entities"),
-      states: StatesFileSchema(nextBible.states, "bible.states"),
-      threads: ThreadsFileSchema(nextBible.threads, "bible.threads"),
-      knowledge: KnowledgeFileSchema(nextBible.knowledge, "bible.knowledge"),
-      chapters: ChaptersFileSchema(nextBible.chapters, "bible.chapters"),
-      rollups: RollupsFileSchema(nextBible.rollups ?? [], "bible.rollups"),
-      ...(nextBible.hotState
-        ? { hotState: BibleHotStateSchema(nextBible.hotState, "bible.hotState") }
-        : {}),
-      style: StyleContractSchema(nextBible.style, "bible.style"),
-      pending: PendingFileSchema(nextBible.pending, "bible.pending"),
-    };
+    const validated = validateBible(nextBible, "bible");
     return lock.write({ kind: "work", path: workPath }, async () => {
-      const dir = dirOf(workPath);
-      const pairs: ReadonlyArray<readonly [string, unknown]> = [
-        ["entities.json", validated.entities],
-        ["states.json", validated.states],
-        ["threads.json", validated.threads],
-        ["knowledge.json", validated.knowledge],
-        ["chapters.json", validated.chapters],
-        ["rollups.json", validated.rollups ?? []],
-        ["hot-state.json", validated.hotState ?? null],
-        ["style.json", validated.style],
-        ["pending.json", validated.pending],
-      ];
-      const writes = await Promise.all(
-        pairs.map(([file, data]) =>
-          makeIntentWrite(path.join(dir, file), JSON.stringify(data, null, 2)),
-        ),
-      );
-      await saveIntent(workPath, dir, `bible-replace-${clock.now()}`, writes, meta);
+      await saveBible(workPath, validated, `bible-replace-${clock.now()}`, meta);
     });
   }
 
   return {
     read,
+    readPendingCount,
     asOf: asOfBible,
     match: matchBibleEntities,
     expandRelated: expandRelatedHits,

@@ -6,11 +6,13 @@ import path from "node:path";
 import test from "node:test";
 import { importBundle } from "../support/bundle.mjs";
 import { createFakeClock } from "../support/clock.mjs";
+import { closeAllPooledDbs } from "../support/fixtures.mjs";
 
 const ROOT = process.cwd();
 const desk = await importBundle("test/support/desktop-entry.ts");
 
 async function treeHash(dir) {
+  closeAllPooledDbs();
   const hash = createHash("sha256");
   async function walk(current) {
     for (const entry of (await fs.readdir(current, { withFileTypes: true })).sort((a, b) =>
@@ -399,6 +401,7 @@ test("V4.0 番茄 10 个正交原子工具：只读工具零改动、沙箱暂�
       officialBefore,
     );
   } finally {
+    closeAllPooledDbs();
     await fs.rm(base, { recursive: true, force: true });
   }
 });
@@ -479,6 +482,7 @@ test("V4.0 头条 7 个正交原子工具：读状态/草稿/来源（忽略 -al
     );
     assert.equal(await treeHash(articleDir), before);
   } finally {
+    closeAllPooledDbs();
     await fs.rm(base, { recursive: true, force: true });
   }
 });
@@ -537,17 +541,13 @@ test("V4.0 Agent 会话闭环：不存在的工具返回错误回执、工具调
         };
       },
     };
-    const gateway = desk.createModelGateway(
-      { stream: async () => assert.fail("unused") },
-      { globalConcurrency: 2, perRunConcurrency: 1, roles: {} },
-      clock,
-    );
+    const limiter = desk.createConcurrencyLimiter({ globalConcurrency: 2, perRunConcurrency: 1 });
     const events = [];
     const target = { mode: "fanqie", path: workPath };
     const sessions = desk.createSessionManager({
       clock,
       store: desk.createConversationStore(path.join(base, "state", "sessions"), clock),
-      gateway: () => gateway,
+      limiter: () => limiter,
       port: () => port,
       bindingForTier: () => ({
         connection: "c1",
@@ -612,7 +612,7 @@ test("V4.0 Agent 会话闭环：不存在的工具返回错误回执、工具调
     const restarted = desk.createSessionManager({
       clock,
       store: desk.createConversationStore(path.join(base, "state", "sessions"), clock),
-      gateway: () => gateway,
+      limiter: () => limiter,
       port: () => port,
       bindingForTier: () => ({
         connection: "c1",
@@ -642,6 +642,7 @@ test("V4.0 Agent 会话闭环：不存在的工具返回错误回执、工具调
     await sessions.dispose();
     await restarted.dispose();
   } finally {
+    closeAllPooledDbs();
     await fs.rm(base, { recursive: true, force: true });
   }
 });

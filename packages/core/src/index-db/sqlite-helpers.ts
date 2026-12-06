@@ -6,12 +6,74 @@ import { normalizePathKey } from "../fs/sandbox.js";
 
 export type SqlRow = Record<string, SQLOutputValue>;
 
-/** 同路径重入复用池：嵌套或批量查询复用同一已打开的 SQLite 句柄，最外层退出时立即关闭，避免 Windows 文件锁泄漏。 */
-const activeHandles = new Map<string, { db: DatabaseSync; depth: number; schemaVersion: string }>();
+const IDLE_EVICT_MS = 5_000;
+
+interface PooledHandle {
+  db: DatabaseSync;
+  dbPath: string;
+  depth: number;
+  schemaVersion: string;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * 温连接空闲回收池：
+ * - 连续操作复用同一 WAL 句柄（省去反复 open / PRAGMA / schema check 开销）；
+ * - 空闲超过 IDLE_EVICT_MS 自动关闭释放句柄（.unref() 不阻塞进程退出）；
+ * - 工作区切换、应用退出或临时目录清理前调用 closeIndexDb / closeAllIndexDbs 立即释放 Windows 文件锁。
+ */
+const POOL_SYMBOL = Symbol.for("zhizhang.indexDbPool");
+const globalRecord = globalThis as Record<symbol, unknown>;
+const handlePool: Map<string, PooledHandle> =
+  globalRecord[POOL_SYMBOL] instanceof Map
+    ? (globalRecord[POOL_SYMBOL] as Map<string, PooledHandle>)
+    : (() => {
+        const created = new Map<string, PooledHandle>();
+        globalRecord[POOL_SYMBOL] = created;
+        return created;
+      })();
+
+function closeEntry(key: string, entry: PooledHandle): void {
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = undefined;
+  }
+  handlePool.delete(key);
+  try {
+    entry.db.close();
+  } catch {
+    // ignore close errors during eviction/shutdown
+  }
+}
+
+function scheduleEvict(key: string, entry: PooledHandle): void {
+  if (entry.timer) clearTimeout(entry.timer);
+  const timer = setTimeout(() => {
+    const cur = handlePool.get(key);
+    if (cur === entry && cur.depth === 0) closeEntry(key, cur);
+  }, IDLE_EVICT_MS);
+  timer.unref?.();
+  entry.timer = timer;
+}
+
+export function closeIndexDb(dbPath: string): void {
+  const key = normalizePathKey(dbPath);
+  const entry = handlePool.get(key);
+  if (entry) closeEntry(key, entry);
+}
+
+export function closeAllIndexDbs(): void {
+  for (const [key, entry] of [...handlePool.entries()]) {
+    closeEntry(key, entry);
+  }
+}
+
+process.once("exit", closeAllIndexDbs);
 
 function isCorruptSqliteError(err: unknown): boolean {
   const message = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-  const code = typeof err === "object" && err !== null ? Reflect.get(err, "errcode") : undefined;
+  const code =
+    typeof err === "object" && err !== null && "errcode" in err ? err.errcode : undefined;
   if (code === 11 || code === 26) return true;
   return (
     message.includes("sqlite_corrupt") ||
@@ -70,8 +132,7 @@ function openAndPrepare(dbPath: string, initSql: string, schemaVersion: string):
 }
 
 /**
- * 打开并执行一次短期 SQLite 事务：同路径重入直接复用已打开句柄，最外层退出时立即关闭句柄，
- * 避免 Windows 文件锁泄漏；若库损坏则自动删库重建一次。
+ * 在温连接池上执行 SQLite 回调：同路径直接复用句柄，库损坏时自动删库重建一次。
  */
 export function withIndexDb<T>(
   dbPath: string,
@@ -80,49 +141,55 @@ export function withIndexDb<T>(
   fn: (db: DatabaseSync) => T,
 ): T {
   const key = normalizePathKey(dbPath);
-  const reused = activeHandles.get(key);
-  if (reused && reused.schemaVersion === schemaVersion) {
-    reused.depth += 1;
-    try {
-      return fn(reused.db);
-    } finally {
-      reused.depth -= 1;
+  const existing = handlePool.get(key);
+  if (existing && existing.schemaVersion === schemaVersion) {
+    if (fs.existsSync(dbPath)) {
+      if (existing.timer) {
+        clearTimeout(existing.timer);
+        existing.timer = undefined;
+      }
+      existing.depth += 1;
+      try {
+        return fn(existing.db);
+      } catch (err) {
+        if (isCorruptSqliteError(err)) {
+          closeEntry(key, existing);
+          removeDbFiles(dbPath);
+          // 落入下方重建路径
+        } else {
+          throw err;
+        }
+      } finally {
+        const cur = handlePool.get(key);
+        if (cur === existing) {
+          cur.depth = Math.max(0, cur.depth - 1);
+          if (cur.depth === 0) scheduleEvict(key, cur);
+        }
+      }
+    } else {
+      closeEntry(key, existing);
     }
+  } else if (existing) {
+    closeEntry(key, existing);
   }
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    let db: DatabaseSync | undefined;
+    let entry: PooledHandle | undefined;
     try {
-      db = openAndPrepare(dbPath, initSql, schemaVersion);
-      activeHandles.set(key, { db, depth: 1, schemaVersion });
-      return fn(db);
+      const db = openAndPrepare(dbPath, initSql, schemaVersion);
+      entry = { db, dbPath, depth: 1, schemaVersion };
+      handlePool.set(key, entry);
+      const result = fn(db);
+      entry.depth = 0;
+      scheduleEvict(key, entry);
+      return result;
     } catch (err) {
-      activeHandles.delete(key);
-      if (db) {
-        try {
-          db.close();
-        } catch {
-          // ignore close errors before retry
-        }
-        db = undefined;
-      }
+      if (entry) closeEntry(key, entry);
       if (attempt === 0 && isCorruptSqliteError(err)) {
         removeDbFiles(dbPath);
         continue;
       }
       throw err;
-    } finally {
-      const entry = activeHandles.get(key);
-      if (entry && entry.db === db) {
-        activeHandles.delete(key);
-      }
-      if (db) {
-        try {
-          db.close();
-        } catch {
-          // ignore close error
-        }
-      }
     }
   }
   throw new AppError("storage.io", `索引数据库在重试后仍无法打开：${dbPath}`, { dbPath });

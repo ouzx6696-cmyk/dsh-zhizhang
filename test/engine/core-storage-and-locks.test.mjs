@@ -440,9 +440,9 @@ test("BibleStore atomic decide and V4.0 createRpcHandlers enforce readonly/sandb
   });
 });
 
-test("readonly 模式不写 index.sqlite，且 state-index 用 (target_dir, id) 复合主键隔离与防护旧时间戳覆盖", async () => {
+test("readonly 模式不写 index.sqlite，且 state-index 用 (target_key, id) 复合主键隔离不同作品会话", async () => {
   const { listChapters } = await importTs("packages/fanqie/src/commands/chapter.ts");
-  const { syncSessionsInDir, upsertSessionMeta } = await importTs(
+  const { listConversationMetas, saveConversationRecord, readConversationPayload } = await importTs(
     "packages/core/src/index-db/index.ts",
   );
   await withTempDir("zz-index-iso-", async (dir) => {
@@ -462,68 +462,34 @@ test("readonly 模式不写 index.sqlite，且 state-index 用 (target_dir, id) 
     assert.equal(sqliteExists, false, "readonly 扫描不得创建 .zhizhang/index.sqlite");
 
     const dbPath = path.join(dir, "state-index.sqlite");
-    const dirA = path.join(dir, "sessions-a");
-    const dirB = path.join(dir, "sessions-b");
-    await fs.mkdir(dirA, { recursive: true });
-    await fs.mkdir(dirB, { recursive: true });
-    const fileA = path.join(dirA, "shared.json");
-    const fileB = path.join(dirB, "shared.json");
-    await fs.writeFile(fileA, "{}", "utf8");
-    await fs.writeFile(fileB, "{}", "utf8");
-
-    upsertSessionMeta(dbPath, {
+    saveConversationRecord(dbPath, {
       id: "shared",
-      targetDir: dirA,
+      targetKey: "fanqie-a",
       title: "作品A会话",
       updated: "2026-12-01T00:00:00Z",
       userMessages: 2,
-      filePath: fileA,
-      mtimeMs: 2000,
-      size: 2,
+      payload: '{"id":"shared","side":"A"}',
     });
-    upsertSessionMeta(dbPath, {
+    saveConversationRecord(dbPath, {
       id: "shared",
-      targetDir: dirB,
+      targetKey: "fanqie-b",
       title: "作品B会话",
       updated: "2026-12-01T00:00:00Z",
       userMessages: 3,
-      filePath: fileB,
-      mtimeMs: 2000,
-      size: 2,
-    });
-    // Stale mtime write for dirA must not overwrite newer mtimeMs=2000
-    upsertSessionMeta(dbPath, {
-      id: "shared",
-      targetDir: dirA,
-      title: "陈旧覆盖",
-      updated: "2026-11-01T00:00:00Z",
-      userMessages: 1,
-      filePath: fileA,
-      mtimeMs: 1000,
-      size: 2,
+      payload: '{"id":"shared","side":"B"}',
     });
 
-    const syncedA = await syncSessionsInDir(dbPath, dirA, async (_file, mtimeMs, size) => ({
-      id: "shared",
-      targetDir: dirA,
-      title: "作品A会话",
-      updated: "2026-12-01T00:00:00Z",
-      userMessages: 2,
-      filePath: fileA,
-      mtimeMs,
-      size,
-    }));
-    const syncedB = await syncSessionsInDir(dbPath, dirB, async (_file, mtimeMs, size) => ({
-      id: "shared",
-      targetDir: dirB,
-      title: "作品B会话",
-      updated: "2026-12-01T00:00:00Z",
-      userMessages: 3,
-      filePath: fileB,
-      mtimeMs,
-      size,
-    }));
-    assert.equal(syncedA[0].title, "作品A会话");
-    assert.equal(syncedB[0].title, "作品B会话");
+    const listA = listConversationMetas(dbPath, "fanqie-a");
+    const listB = listConversationMetas(dbPath, "fanqie-b");
+    assert.equal(listA[0].title, "作品A会话");
+    assert.equal(listB[0].title, "作品B会话");
+    assert.equal(
+      readConversationPayload(dbPath, "fanqie-a", "shared"),
+      '{"id":"shared","side":"A"}',
+    );
+    assert.equal(
+      readConversationPayload(dbPath, "fanqie-b", "shared"),
+      '{"id":"shared","side":"B"}',
+    );
   });
 });

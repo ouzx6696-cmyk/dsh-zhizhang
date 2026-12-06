@@ -1,7 +1,6 @@
 export {
   buildSharedPrefixSystem,
   renderContextPacket,
-  workCacheSessionId,
   type ContextBlock,
   type ContextPacket,
 } from "./context-packet.js";

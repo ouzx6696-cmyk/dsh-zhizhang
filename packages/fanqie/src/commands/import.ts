@@ -6,6 +6,8 @@ import { atomicWrite, resolveInsideAsync, sha256 } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { BIBLE_FILE_NAME } from "../bible/cache.js";
+import { EMPTY_BIBLE, serializeBibleDocument } from "../bible/io.js";
 import {
   countChineseWords,
   serializeChapterMarkdown,
@@ -284,20 +286,12 @@ export async function importLegacyWork(
       ),
     ];
 
-    const emptyStyle = { contract: "", rules: [], voiceSamples: [] };
-    const bibleEmptyFiles: Array<[string, string]> = [
-      ["entities.json", "[]"],
-      ["states.json", "[]"],
-      ["threads.json", "[]"],
-      ["knowledge.json", "[]"],
-      ["chapters.json", "[]"],
-      ["rollups.json", "[]"],
-      ["style.json", JSON.stringify(emptyStyle, null, 2)],
-      ["pending.json", "[]"],
-    ];
-    for (const [name, content] of bibleEmptyFiles) {
-      writes.push(await makeIntentWrite(path.join(workPath, "bible", name), content));
-    }
+    writes.push(
+      await makeIntentWrite(
+        path.join(workPath, "bible", BIBLE_FILE_NAME),
+        serializeBibleDocument(EMPTY_BIBLE),
+      ),
+    );
 
     const manifestChapters: Array<Record<string, unknown>> = [];
     let chapSeq = 0;

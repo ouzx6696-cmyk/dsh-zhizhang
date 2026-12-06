@@ -3,7 +3,7 @@
  * PI SDK 的类型不出 pi-adapter.ts；这里的接口由 pi-adapter 实现，测试用假端口实现。
  */
 import type { AgentUsage } from "@zhizhang/core/agent";
-import type { ModelAnswer } from "@zhizhang/core/model";
+import type { TokenUsage } from "@zhizhang/core/model";
 import type { FormatVersion } from "@zhizhang/core/paths";
 import type {
   ConversationHandoff,
@@ -74,11 +74,15 @@ export type AssistantTurnEvent =
   | { type: "tool_call"; name: string }
   | { type: "activity" };
 
+export interface TurnUsage extends TokenUsage {
+  cachedInput: number;
+}
+
 export interface AssistantTurnAnswer {
   text: string;
   thinking?: string;
   toolCalls: AgentToolCall[];
-  usage: ModelAnswer["usage"];
+  usage: TurnUsage;
   cost: number | null;
   raw?: unknown;
 }

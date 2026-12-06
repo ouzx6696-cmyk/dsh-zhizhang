@@ -4,36 +4,72 @@ import path from "node:path";
 import test from "node:test";
 import { importBundle } from "../support/bundle.mjs";
 import { createFakeClock } from "../support/clock.mjs";
-import { createFakeModelPort } from "../support/fake-port.mjs";
 import { withTempDir } from "../support/fixtures.mjs";
 
 const desk = await importBundle("test/support/desktop-entry.ts");
 
-test("ConversationStore 隔离损坏记录与旧版格式，正常读写 V4.0 PI 树状会话", async () => {
+test("ConversationStore 自动迁移历史 v4 JSON 会话并隔离损坏与旧版记录", async () => {
   await withTempDir("zz-conv-corrupt-", async (dir) => {
     const clock = createFakeClock();
-    const store = desk.createConversationStore(dir, clock);
     const target = { mode: "fanqie", path: path.join(dir, "book") };
+    const sessionsRoot = path.join(dir, "sessions");
+    const store = desk.createConversationStore(sessionsRoot, clock);
 
     const c1 = await store.create(target);
     c1.title = "正常会话一";
     desk.appendMessage(c1, { id: "u1", role: "user", text: "你好", at: 1 });
     await store.save(c1);
 
-    const subdirs = await fs.readdir(dir, { withFileTypes: true });
-    const targetSub = subdirs.find((d) => d.isDirectory());
-    assert.ok(targetSub);
-    await fs.writeFile(path.join(dir, targetSub.name, "corrupt.json"), "{ broken json", "utf8");
-    await fs.writeFile(
-      path.join(dir, targetSub.name, "legacy.json"),
-      JSON.stringify({ format: "zhizhang/3.0", id: "legacy", target, messages: [] }),
-      "utf8",
-    );
-
     const listed = await store.list(target);
     assert.equal(listed.length, 1);
     assert.equal(listed[0].id, c1.id);
     assert.equal(listed[0].title, "正常会话一");
+
+    // 另一目标模拟 v4 遗留目录含合法会话、损坏 JSON 与 v3 旧版文件，首次访问自动无损迁入 SQLite
+    const legacyTarget = { mode: "fanqie", path: path.join(dir, "legacy-book") };
+    const { normalizePathKey, shortHash } = await import("../../packages/core/dist/fs/index.js");
+    const legacyDir = path.join(
+      sessionsRoot,
+      `fanqie-${shortHash(normalizePathKey(legacyTarget.path))}`,
+    );
+    await fs.mkdir(legacyDir, { recursive: true });
+    await fs.writeFile(
+      path.join(legacyDir, "c-legacy-ok.json"),
+      JSON.stringify({
+        format: "zhizhang/4.0",
+        id: "c-legacy-ok",
+        target: legacyTarget,
+        title: "旧版迁移会话",
+        created: "2026-11-01T00:00:00Z",
+        updated: "2026-11-01T00:01:00Z",
+        frozenAnchor: "锚点",
+        lastDeltaSnapshot: "",
+        activeLeafId: "u1",
+        nodes: { u1: { role: "user", id: "u1", text: "旧问题", at: 1 } },
+        branches: [],
+        usage: { input: 0, cachedInput: 0, cacheWrite: 0, output: 0, cost: null },
+      }),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(legacyDir, "current.json"),
+      JSON.stringify({ format: "zhizhang/4.0", id: "c-legacy-ok" }),
+      "utf8",
+    );
+    await fs.writeFile(path.join(legacyDir, "corrupt.json"), "{ broken json", "utf8");
+    await fs.writeFile(
+      path.join(legacyDir, "v3.json"),
+      JSON.stringify({ format: "zhizhang/3.0", id: "v3", target: legacyTarget, messages: [] }),
+      "utf8",
+    );
+
+    const migratedList = await store.list(legacyTarget);
+    assert.equal(migratedList.length, 1);
+    assert.equal(migratedList[0].id, "c-legacy-ok");
+    assert.equal(migratedList[0].title, "旧版迁移会话");
+    assert.equal(migratedList[0].current, true);
+    const cur = await store.current(legacyTarget);
+    assert.equal(cur.id, "c-legacy-ok");
   });
 });
 
@@ -161,20 +197,12 @@ test("ConfigService secrets.bin 权限与 onChange；runTool 截断；SessionMan
       },
     };
 
-    const gateway = desk.createModelGateway(
-      createFakeModelPort([{ text: "ok" }]),
-      {
-        globalConcurrency: 2,
-        perRunConcurrency: 2,
-        roles: { primary: { connection: "c1", model: "m1" } },
-      },
-      clock,
-    );
+    const limiter = desk.createConcurrencyLimiter({ globalConcurrency: 2, perRunConcurrency: 2 });
 
     const manager = desk.createSessionManager({
       clock,
       store: desk.createConversationStore(path.join(dir, "conv"), clock),
-      gateway: () => gateway,
+      limiter: () => limiter,
       port: () => fakePi,
       bindingForTier: () => ({
         connection: "c1",

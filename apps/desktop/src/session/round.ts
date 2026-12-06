@@ -10,11 +10,10 @@ import {
   calculateCost,
   createWatchdog,
   withRetry,
-  type ModelGateway,
+  type ConcurrencyLimiter,
   type ModelPrice,
   type TokenUsage,
 } from "@zhizhang/core/model";
-import type { ModelTier } from "@zhizhang/core/tool";
 import type {
   AssistantPort,
   AssistantTurnAnswer,
@@ -24,9 +23,8 @@ import type {
 
 export interface RoundInvokeOptions {
   clock: Clock;
-  gateway: ModelGateway;
+  limiter: ConcurrencyLimiter;
   port: AssistantPort;
-  tier: ModelTier;
   scope: string;
   request: AssistantTurnRequest;
   signal: AbortSignal;
@@ -41,8 +39,8 @@ export async function runAssistantRound(opts: RoundInvokeOptions): Promise<Assis
   return withRetry(
     async () => {
       opts.onStart?.();
-      return await opts.gateway.session(
-        opts.tier,
+      return await opts.limiter.run(
+        `session:${opts.scope}`,
         async () => {
           opts.signal.throwIfAborted();
           const watchdog = createWatchdog(opts.signal);
@@ -63,7 +61,7 @@ export async function runAssistantRound(opts: RoundInvokeOptions): Promise<Assis
             watchdog.dispose();
           }
         },
-        { scope: opts.scope, signal: opts.signal },
+        opts.signal,
       );
     },
     opts.clock,

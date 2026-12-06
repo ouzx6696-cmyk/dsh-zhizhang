@@ -133,6 +133,7 @@ export async function withWriteLock<T>(
           host: os.hostname(),
           acquiredAt: clock.iso(),
         }),
+        { sync: false },
       );
       ownerWritten = true;
       const next = new Map(held);

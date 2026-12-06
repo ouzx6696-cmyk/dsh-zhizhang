@@ -1,198 +1,190 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { numCol, strCol, withIndexDb, type SqlRow } from "./sqlite-helpers.js";
 
-export interface IndexedSessionMeta {
+export interface StoredConversationMeta {
   id: string;
-  targetDir: string;
+  targetKey: string;
   title: string;
   updated: string;
   userMessages: number;
-  filePath: string;
-  mtimeMs: number;
-  size: number;
   kind?: string;
   scopeRef?: string;
   archived?: boolean;
 }
 
-const SCHEMA_VERSION = "4";
+export interface StoredConversationRecord extends StoredConversationMeta {
+  payload: string;
+}
+
+const SCHEMA_VERSION = "5";
 const STATE_INDEX_SQL = `
   DROP TABLE IF EXISTS runs_meta;
   DROP TABLE IF EXISTS sessions_meta;
-  CREATE TABLE sessions_meta (
+  CREATE TABLE IF NOT EXISTS conversations (
+    target_key TEXT NOT NULL,
     id TEXT NOT NULL,
-    target_dir TEXT NOT NULL,
     title TEXT NOT NULL,
     updated TEXT NOT NULL,
-    user_messages INTEGER NOT NULL,
-    file_path TEXT NOT NULL,
-    mtime_ms REAL NOT NULL,
-    size INTEGER NOT NULL,
+    user_messages INTEGER NOT NULL DEFAULT 0,
     kind TEXT NOT NULL DEFAULT '',
     scope_ref TEXT NOT NULL DEFAULT '',
     archived INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (target_dir, id)
+    payload TEXT NOT NULL,
+    PRIMARY KEY (target_key, id)
   );
-  CREATE INDEX idx_sessions_target ON sessions_meta (target_dir, updated DESC);
+  CREATE INDEX IF NOT EXISTS idx_conversations_target
+    ON conversations (target_key, updated DESC);
+  CREATE TABLE IF NOT EXISTS conversation_pointers (
+    target_key TEXT PRIMARY KEY,
+    current_id TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS migrations (
+    key TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  );
 `;
 
-const STAT_BATCH = 64;
-const PARSE_BATCH = 32;
-const SESSION_IGNORED = new Set(["current.json"]);
-
-const SESSIONS_UPSERT_SQL = `INSERT INTO sessions_meta
-  (id, target_dir, title, updated, user_messages, file_path, mtime_ms, size, kind, scope_ref, archived)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(target_dir, id) DO UPDATE SET
+const UPSERT_CONVERSATION_SQL = `INSERT INTO conversations
+  (target_key, id, title, updated, user_messages, kind, scope_ref, archived, payload)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(target_key, id) DO UPDATE SET
     title = excluded.title,
     updated = excluded.updated,
     user_messages = excluded.user_messages,
-    file_path = excluded.file_path,
-    mtime_ms = excluded.mtime_ms,
-    size = excluded.size,
     kind = excluded.kind,
     scope_ref = excluded.scope_ref,
-    archived = excluded.archived
-  WHERE excluded.mtime_ms >= sessions_meta.mtime_ms`;
+    archived = excluded.archived,
+    payload = excluded.payload`;
 
-function bindSessionMeta(
-  stmt: { run(...args: Array<string | number | null>): unknown },
-  item: IndexedSessionMeta,
-): void {
-  stmt.run(
-    item.id,
-    item.targetDir,
-    item.title,
-    item.updated,
-    item.userMessages,
-    item.filePath,
-    item.mtimeMs,
-    item.size,
-    item.kind ?? "",
-    item.scopeRef ?? "",
-    item.archived ? 1 : 0,
-  );
-}
-
-function rowToSessionMeta(row: SqlRow): IndexedSessionMeta {
+function rowToMeta(row: SqlRow): StoredConversationMeta {
   const kind = strCol(row, "kind");
   const scopeRef = strCol(row, "scope_ref");
   const archived = numCol(row, "archived") === 1;
   return {
     id: strCol(row, "id"),
-    targetDir: strCol(row, "target_dir"),
+    targetKey: strCol(row, "target_key"),
     title: strCol(row, "title"),
     updated: strCol(row, "updated"),
     userMessages: numCol(row, "user_messages"),
-    filePath: strCol(row, "file_path"),
-    mtimeMs: numCol(row, "mtime_ms"),
-    size: numCol(row, "size"),
     ...(kind ? { kind } : {}),
     ...(scopeRef ? { scopeRef } : {}),
     ...(archived ? { archived: true } : {}),
   };
 }
 
-interface StatItem {
-  id: string;
-  filePath: string;
-  mtimeMs: number;
-  size: number;
-}
-
-async function statJsonFiles(dir: string, ignoreNames?: Set<string>): Promise<StatItem[]> {
-  const names = (await fs.readdir(dir).catch(() => [])).filter(
-    (name) => name.endsWith(".json") && !ignoreNames?.has(name),
-  );
-  const out: StatItem[] = [];
-  for (let i = 0; i < names.length; i += STAT_BATCH) {
-    const batch = names.slice(i, i + STAT_BATCH);
-    const stats = await Promise.all(
-      batch.map(async (name): Promise<StatItem | undefined> => {
-        const filePath = path.join(dir, name);
-        const st = await fs.stat(filePath).catch(() => undefined);
-        if (!st || !st.isFile()) return undefined;
-        return { id: name.slice(0, -5), filePath, mtimeMs: st.mtimeMs, size: st.size };
-      }),
-    );
-    for (const item of stats) {
-      if (item) out.push(item);
-    }
-  }
-  return out;
-}
-
-export async function syncSessionsInDir(
+export function readConversationPayload(
   dbPath: string,
-  dir: string,
-  parseFile: (
-    file: string,
-    mtimeMs: number,
-    size: number,
-  ) => Promise<IndexedSessionMeta | undefined>,
-): Promise<IndexedSessionMeta[]> {
-  const entries = await statJsonFiles(dir, SESSION_IGNORED);
-  const existing = new Map<string, { mtimeMs: number; size: number }>();
-  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    const rows = db
-      .prepare("SELECT id, mtime_ms, size FROM sessions_meta WHERE target_dir = ?")
-      .all(dir);
-    for (const row of rows) {
-      existing.set(strCol(row, "id"), {
-        mtimeMs: numCol(row, "mtime_ms"),
-        size: numCol(row, "size"),
-      });
-    }
-  });
-
-  const presentIds = new Set(entries.map((e) => e.id));
-  const removedIds = [...existing.keys()].filter((id) => !presentIds.has(id));
-  const dirty = entries.filter((entry) => {
-    const prev = existing.get(entry.id);
-    return !prev || prev.mtimeMs !== entry.mtimeMs || prev.size !== entry.size;
-  });
-
-  const parsed: IndexedSessionMeta[] = [];
-  for (let i = 0; i < dirty.length; i += PARSE_BATCH) {
-    const batch = dirty.slice(i, i + PARSE_BATCH);
-    const items = await Promise.all(
-      batch.map((entry) => parseFile(entry.filePath, entry.mtimeMs, entry.size)),
-    );
-    for (const item of items) {
-      if (item) parsed.push(item);
-    }
-  }
-
+  targetKey: string,
+  id: string,
+): string | undefined {
   return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    if (removedIds.length > 0 || parsed.length > 0) {
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const del = db.prepare("DELETE FROM sessions_meta WHERE target_dir = ? AND id = ?");
-        for (const id of removedIds) del.run(dir, id);
-        const ins = db.prepare(SESSIONS_UPSERT_SQL);
-        for (const item of parsed) bindSessionMeta(ins, item);
-        db.exec("COMMIT");
-      } catch (err) {
-        db.exec("ROLLBACK");
-        throw err;
-      }
-    }
+    const row = db
+      .prepare("SELECT payload FROM conversations WHERE target_key = ? AND id = ?")
+      .get(targetKey, id);
+    return row ? strCol(row, "payload") : undefined;
+  });
+}
+
+export function saveConversationRecord(dbPath: string, record: StoredConversationRecord): void {
+  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    db.prepare(UPSERT_CONVERSATION_SQL).run(
+      record.targetKey,
+      record.id,
+      record.title,
+      record.updated,
+      record.userMessages,
+      record.kind ?? "",
+      record.scopeRef ?? "",
+      record.archived ? 1 : 0,
+      record.payload,
+    );
+  });
+}
+
+export function deleteConversationRecord(dbPath: string, targetKey: string, id: string): void {
+  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    db.prepare("DELETE FROM conversations WHERE target_key = ? AND id = ?").run(targetKey, id);
+  });
+}
+
+export function listConversationMetas(dbPath: string, targetKey: string): StoredConversationMeta[] {
+  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
     const rows = db
-      .prepare("SELECT * FROM sessions_meta WHERE target_dir = ? ORDER BY updated DESC")
-      .all(dir);
-    return rows.map(rowToSessionMeta);
+      .prepare(
+        `SELECT id, target_key, title, updated, user_messages, kind, scope_ref, archived
+         FROM conversations WHERE target_key = ? ORDER BY updated DESC`,
+      )
+      .all(targetKey);
+    return rows.map(rowToMeta);
   });
 }
 
-export function upsertSessionMeta(dbPath: string, item: IndexedSessionMeta): void {
-  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    bindSessionMeta(db.prepare(SESSIONS_UPSERT_SQL), item);
+export function getCurrentConversationId(dbPath: string, targetKey: string): string | undefined {
+  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    const row = db
+      .prepare("SELECT current_id FROM conversation_pointers WHERE target_key = ?")
+      .get(targetKey);
+    const id = row ? strCol(row, "current_id") : "";
+    return id || undefined;
   });
 }
 
-export function deleteSessionMeta(dbPath: string, targetDir: string, id: string): void {
+export function setCurrentConversationId(dbPath: string, targetKey: string, id: string): void {
   withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-    db.prepare("DELETE FROM sessions_meta WHERE target_dir = ? AND id = ?").run(targetDir, id);
+    if (!id) {
+      db.prepare("DELETE FROM conversation_pointers WHERE target_key = ?").run(targetKey);
+      return;
+    }
+    db.prepare(
+      `INSERT INTO conversation_pointers (target_key, current_id) VALUES (?, ?)
+       ON CONFLICT(target_key) DO UPDATE SET current_id = excluded.current_id`,
+    ).run(targetKey, id);
+  });
+}
+
+export function hasStateMigration(dbPath: string, key: string): boolean {
+  return withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    const row = db.prepare("SELECT 1 AS ok FROM migrations WHERE key = ?").get(key);
+    return row !== undefined;
+  });
+}
+
+export function importLegacyConversationsBatch(
+  dbPath: string,
+  migrationKey: string,
+  appliedAt: string,
+  records: readonly StoredConversationRecord[],
+  pointer?: { targetKey: string; currentId: string },
+): void {
+  withIndexDb(dbPath, STATE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const ins = db.prepare(UPSERT_CONVERSATION_SQL);
+      for (const record of records) {
+        ins.run(
+          record.targetKey,
+          record.id,
+          record.title,
+          record.updated,
+          record.userMessages,
+          record.kind ?? "",
+          record.scopeRef ?? "",
+          record.archived ? 1 : 0,
+          record.payload,
+        );
+      }
+      if (pointer?.currentId) {
+        db.prepare(
+          `INSERT OR IGNORE INTO conversation_pointers (target_key, current_id) VALUES (?, ?)`,
+        ).run(pointer.targetKey, pointer.currentId);
+      }
+      db.prepare("INSERT OR REPLACE INTO migrations (key, applied_at) VALUES (?, ?)").run(
+        migrationKey,
+        appliedAt,
+      );
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
   });
 }

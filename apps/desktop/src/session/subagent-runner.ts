@@ -18,7 +18,7 @@ import {
 } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import type { ModelGateway } from "@zhizhang/core/model";
+import type { ConcurrencyLimiter } from "@zhizhang/core/model";
 import { loadSkill, type SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx } from "@zhizhang/core/tool";
 import type { SessionEvent } from "../shared/events.js";
@@ -38,7 +38,7 @@ const DEFAULT_FANOUT_STAGGER_MS = 1200;
 
 export interface SubagentRunnerDeps {
   clock: Clock;
-  gateway(): ModelGateway;
+  limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   bindingForTier(tier: ModelTier): SubagentBinding;
   modeSpec(mode: Target["mode"]): ModeAgentSpec;
@@ -72,7 +72,7 @@ function sortUnique(items: readonly string[] | undefined): string[] {
 export function createSubagentRunner(deps: SubagentRunnerDeps) {
   const execDeps = {
     clock: deps.clock,
-    gateway: deps.gateway,
+    limiter: deps.limiter,
     port: deps.port,
     nextId: deps.nextId,
   };

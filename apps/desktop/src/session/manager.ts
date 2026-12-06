@@ -74,7 +74,7 @@ export function createSessionManager(deps: SessionDeps) {
 
   const subagents = createSubagentRunner({
     clock: deps.clock,
-    gateway: deps.gateway,
+    limiter: deps.limiter,
     port: deps.port,
     bindingForTier: deps.bindingForTier,
     modeSpec: deps.modeSpec,
@@ -133,7 +133,7 @@ export function createSessionManager(deps: SessionDeps) {
   const compactCtxFor = (state: TargetState) => ({
     clock: deps.clock,
     store: deps.store,
-    gateway: deps.gateway,
+    limiter: deps.limiter,
     port: deps.port,
     binding: () => deps.bindingForTier("fast"),
     context: deps.context,

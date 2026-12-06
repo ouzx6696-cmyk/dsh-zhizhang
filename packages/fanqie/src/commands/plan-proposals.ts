@@ -7,7 +7,8 @@ import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { createLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { arr } from "@zhizhang/core/schema";
-import { invalidateBibleCache } from "../bible/cache.js";
+import { BIBLE_FILE_NAME, invalidateBibleCache } from "../bible/cache.js";
+import { serializeBibleDocument } from "../bible/io.js";
 import { createBibleStore } from "../bible/store.js";
 import type { Entity, StateEntry } from "../bible/types.js";
 import { mergeUniqueStrings } from "../bible/view.js";
@@ -207,13 +208,13 @@ export async function applyBookPlan(
     const foundationFile = path.join(planDir, "foundation.json");
     const structureFile = path.join(planDir, "structure.json");
     const outlineFile = path.join(planDir, "outline.json");
+    const nextBible = { ...bible, entities: nextEntities, states: nextStates };
     const writes = await Promise.all([
       makeIntentWrite(cardFile, JSON.stringify({ format: FORMAT_VERSION, ...plan.card }, null, 2)),
       makeIntentWrite(foundationFile, JSON.stringify(plan.foundation, null, 2)),
       makeIntentWrite(structureFile, JSON.stringify(plan.structure.volumes, null, 2)),
       makeIntentWrite(outlineFile, JSON.stringify(plan.outline.chapters, null, 2)),
-      makeIntentWrite(path.join(bibleDir, "entities.json"), JSON.stringify(nextEntities, null, 2)),
-      makeIntentWrite(path.join(bibleDir, "states.json"), JSON.stringify(nextStates, null, 2)),
+      makeIntentWrite(path.join(bibleDir, BIBLE_FILE_NAME), serializeBibleDocument(nextBible)),
     ]);
 
     if (opts.scale) {

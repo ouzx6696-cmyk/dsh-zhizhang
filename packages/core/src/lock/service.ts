@@ -1,4 +1,4 @@
-import type { Clock } from "../clock.js";
+import { systemClock, type Clock } from "../clock.js";
 import { acquireLease, type Lease } from "./lease.js";
 import { createSerialRunner } from "./serial.js";
 import {
@@ -33,3 +33,6 @@ export function createLockService(clock: Clock): LockService {
     clearStale: clearStaleLock,
   };
 }
+
+/** 进程级默认锁服务单例：保证所有未显式注入锁服务的调用共享同一进程内串行队列。 */
+export const defaultLockService: LockService = createLockService(systemClock);

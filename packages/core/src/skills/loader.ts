@@ -65,6 +65,38 @@ const skillListCache = new Map<
   CacheEntry<{ skills: SkillSummary[]; diagnostics: SkillDiagnostic[] }>
 >();
 
+/** 统一三级 Skill 参考文件解析：references/ → 技能根目录 → 内置 _shared/。 */
+export async function resolveSkillReferenceText(
+  skillDir: string,
+  builtinDir: string,
+  rawRef: string,
+  opts: { strict?: boolean } = {},
+): Promise<{ cleanRef: string; underRefs: string; text?: string }> {
+  const stripped = rawRef
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\/+/, "");
+  const cleanRef = stripped.endsWith(".md") ? stripped : `${stripped}.md`;
+  const underRefs = cleanRef.replace(/^references\/+/i, "");
+  const firstTry = await resolveInsideAsync(path.join(skillDir, "references"), underRefs).catch(
+    () => undefined,
+  );
+  let text = firstTry ? await readTextIfExists(firstTry) : undefined;
+  if (text === undefined) {
+    const secondTry = opts.strict
+      ? await resolveInsideAsync(skillDir, cleanRef)
+      : await resolveInsideAsync(skillDir, cleanRef).catch(() => undefined);
+    text = secondTry ? await readTextIfExists(secondTry) : undefined;
+  }
+  if (text === undefined) {
+    const sharedTry = await resolveInsideAsync(path.join(builtinDir, "_shared"), underRefs).catch(
+      () => undefined,
+    );
+    text = sharedTry ? await readTextIfExists(sharedTry) : undefined;
+  }
+  return { cleanRef, underRefs, text };
+}
+
 const cmpAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function invalidateSkillCache(): void {
@@ -309,34 +341,18 @@ export async function readSkillReference(
   if (!target) {
     throw new AppError("input.not_found", `未找到技能：${idOrCommand}`, { skill: idOrCommand });
   }
-  const strippedRef = refFile
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.\/+/, "");
-  const cleanRef = strippedRef.endsWith(".md") ? strippedRef : `${strippedRef}.md`;
-  const underRefs = cleanRef.replace(/^references\/+/i, "");
-  const refsRoot = path.join(target.dir, "references");
-  const firstTry = await resolveInsideAsync(refsRoot, underRefs).catch(() => undefined);
-  let raw = firstTry ? await readTextIfExists(firstTry) : undefined;
-  if (raw === undefined) {
-    const secondTry = await resolveInsideAsync(target.dir, cleanRef);
-    raw = await readTextIfExists(secondTry);
-  }
-  if (raw === undefined) {
-    const sharedTry = await resolveInsideAsync(
-      path.join(roots.builtinDir, "_shared"),
-      underRefs,
-    ).catch(() => undefined);
-    raw = sharedTry ? await readTextIfExists(sharedTry) : undefined;
-  }
-  if (raw === undefined) {
+  const resolved = await resolveSkillReferenceText(target.dir, roots.builtinDir, refFile, {
+    strict: true,
+  });
+  const { cleanRef } = resolved;
+  if (resolved.text === undefined) {
     throw new AppError("input.not_found", `技能参考文档不存在：${cleanRef}`, {
       skill: target.id,
       reference: cleanRef,
     });
   }
   const omitted: string[] = [];
-  let text = raw.trim();
+  let text = resolved.text.trim();
   if (opts.sections && opts.sections.length > 0) {
     const sliced = extractMarkdownSections(text, opts.sections);
     for (const m of sliced.missing) omitted.push(`${cleanRef}#${m}`);

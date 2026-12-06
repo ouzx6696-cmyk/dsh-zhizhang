@@ -6,11 +6,7 @@
  */
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import {
-  createModelGateway,
-  type ModelGateway,
-  type RoleBinding as GatewayBinding,
-} from "@zhizhang/core/model";
+import { createConcurrencyLimiter, type ConcurrencyLimiter } from "@zhizhang/core/model";
 import {
   bindingFor,
   MODEL_TIERS,
@@ -65,7 +61,7 @@ export function resolveConnection(
 }
 
 export interface ModelServices {
-  gateway(): ModelGateway;
+  limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   rebuild(): void;
   bindingForTier(tier: ModelTier): AgentBinding;
@@ -101,41 +97,22 @@ export function createModelServices(deps: {
     },
   });
 
-  function build(): ModelGateway {
+  function build(): ConcurrencyLimiter {
     const settings = config.settings();
-    const roles: Record<string, GatewayBinding> = {};
-    for (const tier of MODEL_TIERS) {
-      const binding = bindingFor(settings.models.roles, tier);
-      if (!binding) continue;
-      const conn = settings.models.connections.find((c) => c.id === binding.connection);
-      roles[tier] = {
-        connection: binding.connection,
-        model: binding.model,
-        ...(binding.thinking ? { thinking: binding.thinking } : {}),
-        ...(binding.temperature !== undefined ? { temperature: binding.temperature } : {}),
-        ...(conn?.price ? { price: conn.price } : {}),
-      };
-    }
-    return createModelGateway(
-      ports,
-      {
-        globalConcurrency: settings.engine.concurrency.global,
-        perRunConcurrency: settings.engine.concurrency.perRun,
-        cacheRetention: settings.engine.cacheRetention ?? "long",
-        roles,
-      },
-      deps.clock,
-    );
+    return createConcurrencyLimiter({
+      globalConcurrency: settings.engine.concurrency.global,
+      perRunConcurrency: settings.engine.concurrency.perRun,
+    });
   }
 
-  let gateway = build();
+  let limiter = build();
 
   return {
-    gateway: () => gateway,
+    limiter: () => limiter,
     port: () => ports,
     rebuild() {
       invalidatePiRuntime(deps.authPath);
-      gateway = build();
+      limiter = build();
     },
     bindingForTier(tier: ModelTier) {
       const settings = config.settings();

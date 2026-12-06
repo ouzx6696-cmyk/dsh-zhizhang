@@ -8,4 +8,4 @@ export {
   type ResourceKey,
   type StaleLock,
 } from "./write-lock.js";
-export { createLockService, type LockService } from "./service.js";
+export { createLockService, defaultLockService, type LockService } from "./service.js";

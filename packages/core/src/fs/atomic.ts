@@ -46,6 +46,8 @@ async function renameWithRetry(src: string, dest: string): Promise<void> {
 export interface AtomicWriteOptions {
   onEinval?: (dir: string) => void;
   mode?: number;
+  /** 默认 true；临时锁文件等非持久化元信息可设为 false 跳过 fsync 降低磁盘 IOPS。 */
+  sync?: boolean;
 }
 
 export async function atomicWrite(
@@ -60,14 +62,14 @@ export async function atomicWrite(
     await fs.mkdir(dir, { recursive: true });
     fh = await fs.open(tmp, "wx", opts?.mode);
     await fh.writeFile(data);
-    await fh.sync();
+    if (opts?.sync !== false) await fh.sync();
     await fh.close();
     fh = undefined;
     if (opts?.mode !== undefined && process.platform !== "win32") {
       await fs.chmod(tmp, opts.mode).catch(() => undefined);
     }
     await renameWithRetry(tmp, file);
-    if (process.platform !== "win32") {
+    if (opts?.sync !== false && process.platform !== "win32") {
       try {
         const dfd = await fs.open(dir, "r");
         try {
