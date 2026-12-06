@@ -1,10 +1,6 @@
 import type { ChapterRowView, FanqieSnapshotDelta } from "@zhizhang/fanqie/view";
-import { PREF, readPref } from "../shared/prefs.js";
-import {
-  applySnapshotDelta,
-  createRowSnapshotState,
-  type RowSnapshotState,
-} from "../shared/snapshotState.js";
+import { PREF, readPref } from "./prefs";
+import { applySnapshotDelta, createRowSnapshotState, type RowSnapshotState } from "./snapshot";
 
 export interface BodySlotState {
   status: "idle" | "loading" | "ready" | "error";
@@ -14,11 +10,6 @@ export interface BodySlotState {
   revision: string;
   chapterStatus: string;
   error: string | null;
-}
-
-export interface FanqieDialogState {
-  kind: "finalize";
-  chapterId: string;
 }
 
 export interface FanqieState {
@@ -33,7 +24,6 @@ export interface FanqieState {
   chapter: BodySlotState;
   bodyEpoch: number;
   edit: boolean;
-  dialog: FanqieDialogState | null;
   busyAction: string;
 }
 
@@ -63,8 +53,6 @@ export type FanqieAction =
       stayEditing?: boolean;
     }
   | { type: "reloadBodies" }
-  | { type: "openDialog"; dialog: FanqieDialogState }
-  | { type: "closeDialog" }
   | { type: "busy"; action: string };
 
 export function initialState(initialWork?: string): FanqieState {
@@ -83,7 +71,6 @@ export function initialState(initialWork?: string): FanqieState {
     chapter: idleBody,
     bodyEpoch: 0,
     edit: false,
-    dialog: null,
     busyAction: "",
   };
 }
@@ -113,9 +100,6 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
       if (next.chapter.key !== bodyKey(next)) {
         next.chapter = idleBody;
       }
-      if (chapterId !== state.chapterId) {
-        next.dialog = null;
-      }
       return next;
     }
     case "snapshotError":
@@ -135,7 +119,6 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         rowSnapshot: createRowSnapshotState<ChapterRowView>(),
         chapterId: "",
         chapter: idleBody,
-        dialog: null,
         edit: false,
         phase: "boot",
       };
@@ -144,7 +127,6 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
       return {
         ...state,
         chapterId: action.id,
-        dialog: null,
         chapter: idleBody,
         edit: false,
       };
@@ -187,10 +169,6 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
       // 编辑中不重读（D3）：保存 / 取消会先退出编辑再触发重读。
       if (state.edit && state.chapter.status === "ready") return state;
       return { ...state, bodyEpoch: state.bodyEpoch + 1, chapter: idleBody };
-    case "openDialog":
-      return { ...state, dialog: action.dialog };
-    case "closeDialog":
-      return { ...state, dialog: null };
     case "busy":
       return { ...state, busyAction: action.action };
     default:
@@ -206,8 +184,7 @@ export interface FanqieDerived {
 
 export function bodyKey(state: FanqieState): string {
   if (!state.work || !state.chapterId) return "";
-  // 编辑中正文键冻结：后台刷新带来的当前章 revision 变化不重读正文、不把作者踢出编辑器；
-  // 退出编辑后键随最新 revision 重算，再按需重读（D3）。保存时的基线冲突由编辑器自己的 base 校验兜住。
+  // 编辑中正文键冻结：后台刷新带来的当前章 revision 变化不重读正文、不把作者踢出编辑器（D3）。
   if (state.edit && state.chapter.status === "ready" && state.chapter.key) return state.chapter.key;
   const current = state.rowSnapshot.byId[state.chapterId];
   return JSON.stringify([state.work, state.chapterId, current?.revision ?? "", state.bodyEpoch]);

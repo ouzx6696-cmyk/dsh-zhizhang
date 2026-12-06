@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { PREF, readPref, writePref } from "@zhizhang/workbench/client";
+import { PREF, readPref, writePref } from "../writing/prefs";
 import type { SkillSummaryView } from "@zhizhang/workbench/contract";
 import type { ContextMention, Focus, FocusSelection, Target } from "../../../shared/views";
 

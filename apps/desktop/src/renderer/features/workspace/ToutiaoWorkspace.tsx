@@ -1,19 +1,12 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
-import { DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { Empty, IconButton } from "@zhizhang/ui/primitives";
-import {
-  ArticleList,
-  ArticleProgress,
-  useToutiao,
-  type ToutiaoAction,
-} from "@zhizhang/workbench/client";
+import React, { Suspense, lazy, useEffect, useRef } from "react";
+import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
+import { Empty } from "@zhizhang/ui/primitives";
 import type { Target } from "../../../shared/views";
 import { canLeave, select, startCreate, trackEditor } from "../../state/controller";
 import { baseName, desktopStore, joinPath, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
-import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
+import { ArticleProgress } from "../writing/RailLists";
+import { useToutiao } from "../writing/useToutiao";
 import { ToutiaoDraftPanel } from "./ToutiaoDraftPanel";
 
 const ToutiaoLedger = lazy(() =>
@@ -46,7 +39,23 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
   }, [revision, refresh]);
 
   useEffect(() => {
+    set({
+      articles: rows,
+      articlesLoading: state.phase === "boot" && state.loading,
+      articlesError: state.error,
+    });
+  }, [rows, state.phase, state.loading, state.error]);
+
+  useEffect(() => {
     const prev = desktopStore.get().focus;
+    if (
+      prev.article === articleId &&
+      prev.title === selected?.title &&
+      prev.source === "article" &&
+      prev.selection === undefined
+    ) {
+      return;
+    }
     set({
       focus: {
         ...prev,
@@ -67,46 +76,12 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
       await select({ mode: "toutiao", path: joinPath(root, id) }, {}, false);
     });
 
-  const routed = (action: ToutiaoAction) => {
-    if (action.type === "select") open(action.id);
-    else dispatch(action);
-  };
-
-  const [slotEl, setSlotEl] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setSlotEl(document.getElementById(RAIL_LIST_SLOT_ID));
-  }, [zenMode, mainView]);
-
-  const articleNav = (
-    <nav className="zz-rail-chapters" aria-label={W.list.articleNav}>
-      <header className="zz-nav-head">
-        <h2>
-          {C.topbar.articles}
-          <span className="zz-nav-head__count">{rows.length}</span>
-        </h2>
-        <IconButton
-          size="xs"
-          variant="ghost"
-          label={C.create.newArticle}
-          disabled={readonly}
-          data-testid="new-article-rail"
-          icon={<Plus size={14} />}
-          onClick={() => startCreate("toutiao")}
-        />
-      </header>
-      <div className="zz-nav-body">
-        <ArticleList state={state} rows={rows} dispatch={routed} />
-      </div>
-    </nav>
-  );
-
   return (
     <div
       className="zz-workspace zz-workspace--toutiao"
       data-compare="off"
       data-zen={zenMode ? "on" : "off"}
     >
-      {slotEl ? createPortal(articleNav, slotEl) : null}
       <section className="zz-workspace__center">
         {mainView === "board" ? (
           <div className="zz-center-scroll">
@@ -126,7 +101,9 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
             readonly={readonly}
             revision={revision + draftRevision}
             busy={Boolean(state.busyAction)}
-            progress={<ArticleProgress state={state} selected={selected} />}
+            progress={
+              <ArticleProgress selected={selected} lastDeliveryPath={state.lastDeliveryPath} />
+            }
             onTransition={(to) => run(() => toutiao.transitionArticle(target.path, to))}
             onDeliver={(title, body, expectedRevision) =>
               toutiao.deliverArticle(target.path, title, body, expectedRevision).catch(notifyError)

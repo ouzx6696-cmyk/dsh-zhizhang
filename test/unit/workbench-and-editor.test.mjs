@@ -21,8 +21,8 @@ const { COMMAND_POLICY, parseCommandInput } = await importTs(
   "packages/workbench/src/contract/index.ts",
 );
 const { idField } = await importTs("packages/workbench/src/contract/spec.ts");
-const { bodyKey, initialState, reducer } = await importTs(
-  "packages/workbench/src/client/fanqie/state.ts",
+const { bodyKey, initialState, reducer } = await importBundle(
+  "apps/desktop/src/renderer/features/writing/fanqie-state.ts",
 );
 const { buildInlineDiff, buildParagraphDiff, computeDiffStats, mergeParagraphChoices } =
   await importTs("apps/desktop/src/renderer/features/canvas/compare-diff.ts");

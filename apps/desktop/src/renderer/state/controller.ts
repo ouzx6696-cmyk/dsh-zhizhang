@@ -3,7 +3,7 @@
  */
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { canLeaveEdit, type EditorGuardSnapshot } from "@zhizhang/workbench/client";
+import { canLeaveEdit, type EditorGuardSnapshot } from "../features/writing/guard";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/settings";
 import { bindingFor } from "../../shared/roles";
 import type { ContextMention, Focus, Target } from "../../shared/views";

@@ -1,8 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getCustomHighlightApi } from "../../editor/TextareaSurface.js";
-import { findMatches } from "../../editor/find.js";
-import { FindBar, isShortcut, typingElsewhere, useFind } from "./FindBar.js";
-import { revealRect, scrollParentOf } from "./reading-position.js";
+import { findMatches, getCustomHighlightApi } from "@zhizhang/workbench/editor";
+import { FindBar, isShortcut, typingElsewhere, useFind } from "./FindBar";
+import { revealRect, scrollParentOf } from "./reading-position";
 
 function activeHighlightRect(): DOMRect | null {
   const api = getCustomHighlightApi();

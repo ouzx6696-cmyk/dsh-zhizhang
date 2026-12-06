@@ -319,14 +319,14 @@
   --zz-font-body: var(--zz-font-paper);
 }
 
-.zz-preview-paper .wb-manuscript {
+.zz-preview-paper .zz-manuscript {
   min-height: 0;
   max-width: none;
   margin: 0;
   padding: 0;
 }
 
-.zz-preview-paper .wb-manuscript-title {
+.zz-preview-paper .zz-manuscript-title {
   margin-bottom: 0.75em;
   font-size: calc(var(--zz-body-size) * 1.25);
   line-height: 1.4;

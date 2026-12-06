@@ -1,4 +1,4 @@
-/** SourceEditor 查找与替换状态桥接 Hook。 */
+/** SourceEditor 查找与替换状态桥接 Hook（配合 deferredText 避免按键期同步扫描）。 */
 import {
   useEffect,
   useLayoutEffect,
@@ -7,9 +7,13 @@ import {
   useState,
   type MutableRefObject,
 } from "react";
-import type { TextareaSurface } from "../../editor/TextareaSurface.js";
-import { findMatches, matchFrom, matchesToHighlights } from "../../editor/find.js";
-import { useFind } from "./FindBar.js";
+import {
+  findMatches,
+  matchFrom,
+  matchesToHighlights,
+  type TextareaSurface,
+} from "@zhizhang/workbench/editor";
+import { useFind } from "./FindBar";
 
 const EMPTY_MATCHES: ReadonlyArray<readonly [number, number]> = [];
 

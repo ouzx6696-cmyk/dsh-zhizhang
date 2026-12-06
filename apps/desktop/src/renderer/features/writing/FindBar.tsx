@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { IconButton } from "@zhizhang/ui/primitives";
-import { Icon, cx } from "./components.js";
+import { Button, IconButton } from "@zhizhang/ui/primitives";
 
 export type FindMode = "" | "find" | "replace";
 
@@ -103,14 +103,14 @@ export function FindBar({
   const countText = status ?? (find.query ? W.find.count(total > 0 ? index + 1 : 0, total) : "");
 
   return (
-    <div className="wb-find" role="region" aria-label={label}>
-      <div className="wb-find-row">
-        <span className="wb-find-field">
-          <Icon name="search" size={14} />
+    <div className="zz-find" role="region" aria-label={label}>
+      <div className="zz-find-row">
+        <span className="zz-find-field">
+          <Search size={14} aria-hidden="true" />
           <input
             ref={inputRef}
             type="search"
-            className="wb-find-input"
+            className="zz-find-input"
             value={find.query}
             placeholder={W.find.placeholder}
             aria-label={W.find.label}
@@ -125,13 +125,13 @@ export function FindBar({
               }
             }}
           />
-          <span className="wb-find-count" aria-live="polite">
+          <span className="zz-find-count" aria-live="polite">
             {countText}
           </span>
         </span>
         <button
           type="button"
-          className={cx("wb-find-case", find.matchCase && "wb-find-case-on")}
+          className={find.matchCase ? "zz-find-case zz-find-case-on" : "zz-find-case"}
           aria-pressed={find.matchCase}
           title={W.find.matchCase}
           aria-label={W.find.matchCase}
@@ -144,28 +144,23 @@ export function FindBar({
           label={W.find.previous}
           onClick={() => onStep(-1)}
           disabled={!total}
-          icon={<Icon name="up" size={14} />}
+          icon={<ChevronUp size={14} />}
         />
         <IconButton
           size="sm"
           label={W.find.next}
           onClick={() => onStep(1)}
           disabled={!total}
-          icon={<Icon name="down" size={14} />}
+          icon={<ChevronDown size={14} />}
         />
-        <IconButton
-          size="sm"
-          label={W.find.close}
-          onClick={onClose}
-          icon={<Icon name="close" size={14} />}
-        />
+        <IconButton size="sm" label={W.find.close} onClick={onClose} icon={<X size={14} />} />
       </div>
       {canReplace && find.mode === "replace" ? (
-        <div className="wb-find-row">
-          <span className="wb-find-field">
+        <div className="zz-find-row">
+          <span className="zz-find-field">
             <input
               type="text"
-              className="wb-find-input"
+              className="zz-find-input"
               value={find.replacement}
               placeholder={W.find.replacePlaceholder}
               aria-label={W.find.replaceLabel}
@@ -181,22 +176,12 @@ export function FindBar({
               }}
             />
           </span>
-          <button
-            type="button"
-            className="zz-btn zz-btn--sm zz-btn--secondary"
-            onClick={onReplace}
-            disabled={!total}
-          >
+          <Button size="sm" variant="secondary" onClick={onReplace} disabled={!total}>
             {W.find.replace}
-          </button>
-          <button
-            type="button"
-            className="zz-btn zz-btn--sm zz-btn--secondary"
-            onClick={onReplaceAll}
-            disabled={!total}
-          >
+          </Button>
+          <Button size="sm" variant="secondary" onClick={onReplaceAll} disabled={!total}>
             {W.find.replaceAll}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

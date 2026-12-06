@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Skeleton } from "@zhizhang/ui/primitives";
-import { PREF, readPref, writePref } from "@zhizhang/workbench/client";
+import { PREF, readPref, writePref } from "../writing/prefs";
 import type { TargetItem } from "../../../shared/views";
 import { desktopStore, useDesktop } from "../../state/store";
 import { CenterBar } from "../topbar/CenterBar";

@@ -1,16 +1,19 @@
 import React, { useLayoutEffect, useMemo, useRef } from "react";
+import { BookOpen } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { getCustomHighlightApi, supportsCustomHighlight } from "../../editor/TextareaSurface.js";
-import { findMatches, type TextMatchRange } from "../../editor/find.js";
-import { Empty } from "./components.js";
+import { Empty } from "@zhizhang/ui/primitives";
+import {
+  findMatches,
+  getCustomHighlightApi,
+  supportsCustomHighlight,
+  type TextMatchRange,
+} from "@zhizhang/workbench/editor";
 
 const HEADING = /^(#{1,3})\s+/;
 
 interface Line {
   text: string;
-  /** 该行在全文里的起点偏移。 */
   start: number;
-  /** 显示时去掉的前缀长度（Markdown 标题的 `# `）。 */
   prefix: number;
   kind: "p" | "gap" | "h1" | "h2" | "h3";
 }
@@ -67,21 +70,18 @@ function renderWithMarks(
 export interface ManuscriptProps {
   text?: string | null;
   emptyText?: string;
-  /** 章眉小字（例如「第 十 二 章」），显示在 28px 衬线标题上方。 */
   kicker?: string;
-  /** 稿纸标题：正文首行是 `# 标题` 时以它为准（章名只出现一次），否则用这里的值。 */
   title?: string;
   query?: string;
   matchCase?: boolean;
   activeMatch?: number;
-  /** 标题下的一行弱色元信息（状态、字数）；每项一个片段，之间自动加间隔点。 */
   meta?: readonly React.ReactNode[];
 }
 
 function MetaLine({ items }: { items?: readonly React.ReactNode[] }) {
   if (!items?.length) return null;
   return (
-    <p className="wb-manuscript-meta" data-testid="manuscript-meta">
+    <p className="zz-manuscript-meta" data-testid="manuscript-meta">
       {items.map((item, index) => (
         <span key={index}>{item}</span>
       ))}
@@ -154,11 +154,11 @@ function ManuscriptView({
 
   if (!hasContent) {
     return (
-      <article ref={articleRef} className="wb-manuscript">
-        {kicker ? <p className="wb-manuscript-kicker">{kicker}</p> : null}
-        {title ? <h1 className="wb-manuscript-title">{title}</h1> : null}
+      <article ref={articleRef} className="zz-manuscript">
+        {kicker ? <p className="zz-manuscript-kicker">{kicker}</p> : null}
+        {title ? <h1 className="zz-manuscript-title">{title}</h1> : null}
         <MetaLine items={meta} />
-        <Empty title={emptyText} icon="book" />
+        <Empty title={emptyText} icon={<BookOpen size={18} />} />
       </article>
     );
   }
@@ -178,18 +178,18 @@ function ManuscriptView({
   };
 
   return (
-    <article ref={articleRef} className="wb-manuscript">
-      {leadHeading < 0 && kicker ? <p className="wb-manuscript-kicker">{kicker}</p> : null}
-      {leadHeading < 0 && title ? <h1 className="wb-manuscript-title">{title}</h1> : null}
+    <article ref={articleRef} className="zz-manuscript">
+      {leadHeading < 0 && kicker ? <p className="zz-manuscript-kicker">{kicker}</p> : null}
+      {leadHeading < 0 && title ? <h1 className="zz-manuscript-title">{title}</h1> : null}
       {leadHeading < 0 ? <MetaLine items={meta} /> : null}
       {lines.map((line, index) => {
         if (line.kind === "gap")
-          return <p key={index} className="wb-manuscript-gap" aria-hidden="true" />;
+          return <p key={index} className="zz-manuscript-gap" aria-hidden="true" />;
         if (index === leadHeading)
           return (
             <React.Fragment key={index}>
-              {kicker ? <p className="wb-manuscript-kicker">{kicker}</p> : null}
-              <h1 className="wb-manuscript-title" data-line={index}>
+              {kicker ? <p className="zz-manuscript-kicker">{kicker}</p> : null}
+              <h1 className="zz-manuscript-title" data-line={index}>
                 {renderLeadHeading(line)}
               </h1>
               <MetaLine items={meta} />
@@ -198,13 +198,13 @@ function ManuscriptView({
         if (line.kind !== "p") {
           const Tag = line.kind === "h1" ? "h2" : line.kind;
           return (
-            <Tag key={index} className="wb-manuscript-h" data-line={index}>
+            <Tag key={index} className="zz-manuscript-h" data-line={index}>
               {content(line)}
             </Tag>
           );
         }
         return (
-          <p key={index} className="wb-manuscript-p" data-line={index}>
+          <p key={index} data-line={index}>
             {content(line)}
           </p>
         );

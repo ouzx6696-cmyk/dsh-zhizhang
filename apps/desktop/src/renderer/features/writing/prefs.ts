@@ -1,6 +1,5 @@
 /**
- * Viewing preferences remembered per browser (never author data). Reads and
- * writes are best effort: blocked storage just means nothing is remembered.
+ * 浏览器本地视图偏好（非作者创作数据）：读写均采用容错模式，存储受限时静默回退。
  */
 const PREFIX = "zhizhang:";
 
@@ -31,9 +30,4 @@ export function writePref(key: string, value: unknown): void {
   } catch {
     /* storage unavailable */
   }
-}
-
-/** Constrain a stored value to an allowed set. */
-export function oneOf<T extends string>(value: string, allowed: readonly T[], fallback: T): T {
-  return allowed.find((item) => item === value) ?? fallback;
 }

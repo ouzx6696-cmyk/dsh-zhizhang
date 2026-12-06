@@ -1,3 +1,2 @@
 export * from "./contract/index.js";
-export * from "./client/index.js";
 export * from "./editor/index.js";

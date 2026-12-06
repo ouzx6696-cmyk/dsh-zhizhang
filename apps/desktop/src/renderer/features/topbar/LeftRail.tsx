@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -6,13 +6,15 @@ import {
   Library,
   Moon,
   Newspaper,
+  Plus,
   Search,
   Settings as SettingsIcon,
   Sun,
 } from "lucide-react";
-import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Brand, IconButton, Kbd, Menu } from "@zhizhang/ui/primitives";
 import {
+  canLeave,
   modelReady,
   openSettings,
   saveSettings,
@@ -20,33 +22,69 @@ import {
   startCreate,
   switchView,
 } from "../../state/controller";
-import { desktopStore, sameTarget, useDesktop, type MainView } from "../../state/store";
+import {
+  baseName,
+  desktopStore,
+  joinPath,
+  sameTarget,
+  useDesktop,
+  type MainView,
+} from "../../state/store";
 import { run } from "../../format";
+import { ArticleList, ChapterList } from "../writing/RailLists";
 import { QuietFooter, targetMenu } from "./LeftRailParts";
 
 const set = desktopStore.set;
 
-/** 左栏中部章节 / 文章列表的挂载容器 ID（由 FanqieWorkspace / ToutiaoWorkspace Portal 渲染）。 */
-export const RAIL_LIST_SLOT_ID = "zz-rail-list-slot";
-
 /**
- * 极简纸面 3.0 左栏（240px，安静的目录树与按需检查器入口）：
+ * 极简纸面 4.0 左栏（240px，安静的目录树与按需检查器入口）：
  * 品牌 → 番茄长篇/今日头条切换 → 搜索（Ctrl K）→ 当前作品封面与进度 →
- * 章节/文章列表挂载区 → 全局入口（返回写作 / 技能与技法库 / 项目；作品内视图已统合至中栏顶条）→ 本地保存状态。
+ * 章节/文章列表（直接消费 desktopStore，无 Portal）→ 全局入口 → 本地保存状态。
  */
 export function LeftRail() {
   const selected = useDesktop((s) => s.selected);
   const targets = useDesktop((s) => s.targets);
   const view = useDesktop((s) => s.view);
   const stagedChapters = useDesktop((s) => s.stagedChapters);
+  const chapters = useDesktop((s) => s.chapters);
+  const articles = useDesktop((s) => s.articles);
+  const articlesLoading = useDesktop((s) => s.articlesLoading);
+  const articlesError = useDesktop((s) => s.articlesError);
+  const focusChapter = useDesktop((s) => s.focus.chapter ?? "");
+  const compare = useDesktop((s) => s.compare);
   const workspace = useDesktop((s) => s.workspace);
   const settings = useDesktop((s) => s.settings);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const readonly = Boolean(workspace?.readonly);
   const ready = modelReady(settings);
   const awaiting = Object.keys(stagedChapters).length > 0;
   const mode = selected?.target.mode ?? "fanqie";
   const inStudio = Boolean(selected && view !== "hub" && view !== "warehouse");
+  const awaitingIds = useMemo(() => {
+    const ids = new Set<string>(Object.keys(stagedChapters));
+    if (compare && selected && compare.target.path === selected.target.path && compare.chapter) {
+      ids.add(compare.chapter);
+    }
+    return ids;
+  }, [stagedChapters, compare, selected]);
+  const totalWords = useMemo(() => chapters.reduce((sum, c) => sum + c.wordCount, 0), [chapters]);
+  const activeArticleId = selected?.target.mode === "toutiao" ? baseName(selected.target.path) : "";
+  const toutiaoRoot = workspace?.roots.toutiao ?? "";
+
+  const selectChapterFromRail = (id: string) => {
+    set({ jumpChapterId: id, view: "writing", actRead: null, compare: null });
+  };
+
+  const selectArticleFromRail = (id: string) =>
+    run(async () => {
+      if (id === activeArticleId) {
+        set({ view: "writing" });
+        return;
+      }
+      if (!toutiaoRoot || !(await canLeave())) return;
+      await select({ mode: "toutiao", path: joinPath(toutiaoRoot, id) }, {}, false);
+    });
   const theme = settings?.appearance.theme ?? "light";
   const [sysDark, setSysDark] = useState(() =>
     typeof window !== "undefined"
@@ -235,14 +273,67 @@ export function LeftRail() {
         ) : null}
       </div>
 
-      {/* 5. 章节 / 文章列表区（工作室视图由 Workspace Portal 挂载；其余视图显示最近项目） */}
+      {/* 5. 章节 / 文章列表区（工作室视图直接渲染；其余视图显示最近项目） */}
       <div className="zz-rail__scroll">
-        <div
-          id={RAIL_LIST_SLOT_ID}
-          className="zz-rail__slot"
-          data-active={inStudio ? "true" : "false"}
-        />
-        {!inStudio ? (
+        {inStudio && mode === "fanqie" ? (
+          <nav className="zz-rail-chapters" aria-label={C.fanqie.chapters}>
+            <header className="zz-nav-head">
+              <h2>
+                {C.fanqie.chapters}
+                <span className="zz-nav-head__count">{chapters.length}</span>
+              </h2>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label={C.fanqie.newChapter}
+                data-testid="new-chapter"
+                disabled={readonly}
+                icon={<Plus size={14} />}
+                onClick={() => set({ newChapterOpen: true })}
+              />
+            </header>
+            <div className="zz-nav-body">
+              <ChapterList
+                chapters={chapters}
+                selectedId={focusChapter}
+                awaitingIds={awaitingIds}
+                onSelect={selectChapterFromRail}
+              />
+            </div>
+            {chapters.length ? (
+              <footer className="zz-nav-foot">
+                {C.fanqie.navTotal(chapters.length, totalWords)}
+              </footer>
+            ) : null}
+          </nav>
+        ) : inStudio && mode === "toutiao" ? (
+          <nav className="zz-rail-chapters" aria-label={W.list.articleNav}>
+            <header className="zz-nav-head">
+              <h2>
+                {C.topbar.articles}
+                <span className="zz-nav-head__count">{articles.length}</span>
+              </h2>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label={C.create.newArticle}
+                disabled={readonly}
+                data-testid="new-article-rail"
+                icon={<Plus size={14} />}
+                onClick={() => startCreate("toutiao")}
+              />
+            </header>
+            <div className="zz-nav-body">
+              <ArticleList
+                rows={articles}
+                selectedId={activeArticleId}
+                loading={articlesLoading}
+                error={articlesError}
+                onSelect={selectArticleFromRail}
+              />
+            </div>
+          </nav>
+        ) : (
           <div className="zz-rail__recent">
             <div className="zz-rail__section-head">{C.rail.recentTargets}</div>
             {targets.length ? (
@@ -269,7 +360,7 @@ export function LeftRail() {
               <p className="zz-rail__empty">{C.rail.noTargetsHint}</p>
             )}
           </div>
-        ) : null}
+        )}
       </div>
 
       {/* 6. 全局入口（作品内视图已统合至中栏顶条） */}

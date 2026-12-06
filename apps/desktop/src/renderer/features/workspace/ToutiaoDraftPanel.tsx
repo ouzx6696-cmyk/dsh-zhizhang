@@ -14,16 +14,14 @@ import { TOUTIAO_DELIVERED, statusChipTone, statusLabel } from "@zhizhang/ui/sta
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import { ARTICLE_TRANSITIONS, type ArticleStatus } from "@zhizhang/toutiao/status";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
-import {
-  Manuscript,
-  SourceEditor,
-  useReaderFind,
-  useReadingPosition,
-} from "@zhizhang/workbench/client";
 import { articleDraftKey } from "@zhizhang/workbench/editor";
 import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
+import { Manuscript } from "../writing/Manuscript";
+import { useReadingPosition } from "../writing/reading-position";
+import { SourceEditor } from "../writing/SourceEditor";
+import { useReaderFind } from "../writing/useReaderFind";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { InlinePatchBanner } from "./InlinePatchBanner";
 import { TextField } from "./TextField";
@@ -162,7 +160,7 @@ export function ToutiaoDraftPanel({
   const actions = (
     <>
       {moreItems.length > 0 ? (
-        <div className="wb-bar-more zz-menu-root">
+        <div className="zz-bar-more zz-menu-root">
           <IconButton
             size="sm"
             label={C.toutiao.more}
@@ -210,7 +208,7 @@ export function ToutiaoDraftPanel({
   );
   const lead = (
     <>
-      <span className="wb-bar-ordinal">{C.toutiao.draft}</span>
+      <span className="zz-bar-ordinal">{C.toutiao.draft}</span>
       <StatusChip tone={statusChipTone("toutiao", status)} label={statusLabel("toutiao", status)} />
       <span className="zz-hidden-value" data-testid="article-status">
         {status}
@@ -222,15 +220,15 @@ export function ToutiaoDraftPanel({
       <div className="zz-writing-split__main">
         <section className="zz-draft" data-testid="draft-panel" aria-label={C.toutiao.draft}>
           {draft.status === "loading" ? (
-            <div className="wb-reader-body" tabIndex={0}>
-              <div className="wb-manuscript">
+            <div className="zz-reader-body" tabIndex={0}>
+              <div className="zz-manuscript">
                 <Skeleton lines={8} />
               </div>
             </div>
           ) : draft.status === "error" ? (
             <Empty title={C.toutiao.draftFailed} description={draft.error} />
           ) : editing ? (
-            <div className="zz-draft__editor wb-sheet--article" data-testid="draft-editor">
+            <div className="zz-draft__editor zz-sheet--article" data-testid="draft-editor">
               <SourceEditor
                 extra={
                   <div className="zz-draft__title-field">
@@ -269,10 +267,10 @@ export function ToutiaoDraftPanel({
               />
             </div>
           ) : (
-            <div className="wb-reader wb-sheet--article">
-              <header className="wb-bar">
-                <div className="wb-bar-lead">{lead}</div>
-                <div className="wb-bar-actions">
+            <div className="zz-reader zz-sheet--article">
+              <header className="zz-bar">
+                <div className="zz-bar-lead">{lead}</div>
+                <div className="zz-bar-actions">
                   <IconButton
                     size="sm"
                     label={W.reader.find}
@@ -331,7 +329,7 @@ export function ToutiaoDraftPanel({
                 }}
               />
               <div
-                className="wb-reader-body"
+                className="zz-reader-body"
                 ref={reading.body}
                 tabIndex={0}
                 data-testid="draft-body"
@@ -356,10 +354,10 @@ export function ToutiaoDraftPanel({
                   activeMatch={find.active}
                 />
               </div>
-              <footer className="wb-statusbar">
-                <span className="wb-statusbar-item">{W.editor.words(words)}</span>
+              <footer className="zz-statusbar">
+                <span className="zz-statusbar-item">{W.editor.words(words)}</span>
                 {shownTitle ? (
-                  <span className="wb-statusbar-item">{C.split.titleChars(shownTitle.length)}</span>
+                  <span className="zz-statusbar-item">{C.split.titleChars(shownTitle.length)}</span>
                 ) : null}
               </footer>
             </div>

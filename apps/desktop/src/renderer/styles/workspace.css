@@ -301,7 +301,7 @@
     display: none;
   }
 
-  .wb-bar {
+  .zz-bar {
     padding-right: var(--zz-space-4);
     padding-left: var(--zz-space-4);
   }
@@ -318,10 +318,10 @@
     border-left: 0;
   }
 
-  .wb-manuscript,
-  .wb-editor-paper-head,
-  .wb-source-text,
-  .wb-source-backdrop {
+  .zz-manuscript,
+  .zz-editor-paper-head,
+  .zz-source-text,
+  .zz-source-backdrop {
     padding-right: var(--zz-space-5);
     padding-left: var(--zz-space-5);
   }

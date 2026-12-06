@@ -3,8 +3,6 @@ import { createRoot } from "react-dom/client";
 import "../styles/index.css";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, Button, Skeleton, Spinner } from "@zhizhang/ui/primitives";
-import { setConfirm } from "@zhizhang/workbench/client";
-import { askConfirm } from "../state/confirm";
 import { boot, hasUnsavedChanges } from "../state/controller";
 import { subscribeDesktopEvents } from "../state/events";
 import { desktopStore, useDesktop } from "../state/store";
@@ -72,7 +70,6 @@ function App() {
       void import("../styles/paper-fonts");
     }
   }, [showHub, showWarehouse, appearance?.font]);
-  useEffect(() => setConfirm(askConfirm), []);
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!hasUnsavedChanges()) return;

@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const EXPECTED_LAYERS = ["primitives", "workbench", "layout", "features"];
+const EXPECTED_LAYERS = ["primitives", "layout", "features"];
 
 export function checkCssLayerSource(rootDir) {
   const findings = [];
@@ -12,7 +12,7 @@ export function checkCssLayerSource(rootDir) {
   const indexAbs = path.join(rootDir, indexRel);
   if (fs.existsSync(indexAbs)) {
     const css = fs.readFileSync(indexAbs, "utf8");
-    const orderRe = /@layer\s+primitives\s*,\s*workbench\s*,\s*layout\s*,\s*features\s*;/;
+    const orderRe = /@layer\s+primitives\s*,\s*layout\s*,\s*features\s*;/;
     if (!orderRe.test(css)) {
       findings.push({
         category: "invariant",
@@ -20,7 +20,7 @@ export function checkCssLayerSource(rootDir) {
         code: "CSS_LAYER_ORDER",
         file: indexRel,
         line: 1,
-        message: "入口样式须显式声明 @layer primitives, workbench, layout, features;",
+        message: "入口样式须显式声明 @layer primitives, layout, features;",
       });
     }
     if (/\boverrides\b/.test(css)) {
@@ -40,15 +40,6 @@ export function checkCssLayerSource(rootDir) {
         code: "CSS_UI_UNLAYERED",
         file: indexRel,
         message: "@zhizhang/ui/components.css 必须在 index.css 中以 layer(primitives) 引入",
-      });
-    }
-    if (!/@import\s+["']@zhizhang\/workbench\/styles\.css["']\s+layer\(workbench\)\s*;/.test(css)) {
-      findings.push({
-        category: "invariant",
-        severity: "error",
-        code: "CSS_WB_UNLAYERED",
-        file: indexRel,
-        message: "@zhizhang/workbench/styles.css 必须在 index.css 中以 layer(workbench) 引入",
       });
     }
   }
@@ -73,14 +64,14 @@ export function checkCssLayerSource(rootDir) {
 export function checkCompiledCssBundle(cssText, relFile) {
   const findings = [];
   const head = cssText.slice(0, 400);
-  const declRe = /@layer\s+primitives\s*,\s*workbench\s*,\s*layout\s*,\s*features\s*;/;
+  const declRe = /@layer\s+primitives\s*,\s*layout\s*,\s*features\s*;/;
   if (!declRe.test(head)) {
     findings.push({
       category: "invariant",
       severity: "error",
       code: "CSS_BUNDLE_LAYER_HEADER",
       file: relFile,
-      message: "编译后的 CSS 顶部缺少 @layer primitives,workbench,layout,features; 声明",
+      message: "编译后的 CSS 顶部缺少 @layer primitives,layout,features; 声明",
     });
     return findings;
   }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
-import { toutiao } from "../shared/api.js";
-import { PREF, writePref } from "../shared/prefs.js";
-import { deriveToutiao, initialToutiaoState, toutiaoReducer } from "./state.js";
+import type { ArticleStatus } from "@zhizhang/toutiao/status";
+import { desktop } from "../../state/desktop";
+import { PREF, writePref } from "./prefs";
+import { deriveToutiao, initialToutiaoState, toutiaoReducer } from "./toutiao-state";
 
 export function useToutiao(rootPath?: string) {
   const [state, dispatch] = useReducer(toutiaoReducer, rootPath, initialToutiaoState);
@@ -28,7 +29,7 @@ export function useToutiao(rootPath?: string) {
     const seq = ++refreshSeq.current;
     dispatch({ type: "loading" });
     try {
-      const res = await toutiao.articles({ root });
+      const res = await desktop.workbench("toutiao.articles", { root });
       if (seq !== refreshSeq.current) return;
       dispatch({
         type: "articles",
@@ -51,27 +52,11 @@ export function useToutiao(rootPath?: string) {
     void refresh();
   }, [refresh, activeRoot]);
 
-  const createArticle = useCallback(
-    async (genre: string, driver: string) => {
-      const root = rootPath ?? stateRef.current.root;
-      if (!root) return null;
-      dispatch({ type: "busy", action: "create" });
-      try {
-        const res = await toutiao.createArticle({ root, genre, driver });
-        await refresh();
-        return res;
-      } finally {
-        dispatch({ type: "busy", action: "" });
-      }
-    },
-    [rootPath, refresh],
-  );
-
   const transitionArticle = useCallback(
-    async (articleDir: string, to: string) => {
+    async (articleDir: string, to: ArticleStatus) => {
       dispatch({ type: "busy", action: "transition" });
       try {
-        const res = await toutiao.transitionArticle({ articleDir, to });
+        const res = await desktop.workbench("toutiao.article.transition", { articleDir, to });
         await refresh();
         return res;
       } finally {
@@ -85,7 +70,7 @@ export function useToutiao(rootPath?: string) {
     async (articleDir: string, title: string, body: string, expectedRevision?: string) => {
       dispatch({ type: "busy", action: "deliver" });
       try {
-        const res = await toutiao.deliverArticle({
+        const res = await desktop.workbench("toutiao.article.deliver", {
           articleDir,
           title,
           body,
@@ -108,7 +93,6 @@ export function useToutiao(rootPath?: string) {
     ...view,
     dispatch,
     refresh,
-    createArticle,
     transitionArticle,
     deliverArticle,
   };

@@ -1,4 +1,4 @@
-/** Full-chapter source editor shared by the novel and Toutiao readers. */
+/** 小说章节与头条草稿共用的源码编辑器（延迟匹配 + ref 防抖暂存）。 */
 import React, {
   useDeferredValue,
   useEffect,
@@ -7,16 +7,16 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { Search } from "lucide-react";
 import { WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
-import { TextareaSurface } from "../../editor/TextareaSurface.js";
-import { Icon } from "./components.js";
-import { confirmAction } from "./confirm.js";
-import { FindBar, isShortcut, typingElsewhere } from "./FindBar.js";
-import { applyScrollRatio, readScrollRatio } from "./reading-position.js";
-import { useDraftStash } from "./useDraftStash.js";
-import { selectionSeed, useSourceFind } from "./useSourceFind.js";
-import { type EditorGuardSnapshot } from "./useSourceGuard.js";
+import { TextareaSurface } from "@zhizhang/workbench/editor";
+import { askConfirm } from "../../state/confirm";
+import { FindBar, isShortcut, typingElsewhere } from "./FindBar";
+import { type EditorGuardSnapshot } from "./guard";
+import { applyScrollRatio, readScrollRatio } from "./reading-position";
+import { useDraftStash } from "./useDraftStash";
+import { selectionSeed, useSourceFind } from "./useSourceFind";
 
 const c = WORKBENCH_COPY.editor;
 const WHITESPACE = /\s+/g;
@@ -48,23 +48,16 @@ function statusOf({
 export interface SourceEditorProps {
   initial: string;
   title?: string;
-  /** 章眉小字（例如「第 十 二 章」），用于与阅读态一致的纸感页眉。 */
   kicker?: string;
-  /** 进入编辑态时是否自动聚焦正文输入区（默认 true）。 */
   autoFocus?: boolean;
-  /** 编辑条左侧的定位信息（例如“第 1 章”）；不传时显示 title。 */
   lead?: React.ReactNode;
-  /** 编辑条下方的附加栏（例如头条的标题输入）。 */
   extra?: React.ReactNode;
-  /** 编辑条右侧的附加动作（例如双栏参考开关）。 */
   editActions?: React.ReactNode;
-  /** 纸面章标题行内可编辑配置（番茄长篇正文直接改章名）。 */
   titleEditable?: {
     value: string;
     placeholder?: string;
     onChange: (next: string) => void;
   };
-  /** 附加栏自身是否已修改（如头条标题改动但正文未改）。 */
   extraDirty?: boolean;
   note?: string;
   hint?: string;
@@ -114,9 +107,10 @@ export function SourceEditor({
   const backdrop = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<TextareaSurface | null>(null);
 
+  const deferred = useDeferredValue(text);
   const stash = useDraftStash(draftKey, savedText, text, baseRevision);
   const { find, matches, active, replaced, step, replaceCurrent, replaceAll } = useSourceFind(
-    text,
+    deferred,
     surfaceRef,
   );
   const { open: openFind, close: closeFind } = find;
@@ -167,9 +161,9 @@ export function SourceEditor({
       if (!stayEditing) leaveRef.current();
       return;
     }
-    if (saveConfirm && !(await confirmAction(saveConfirm))) return;
+    if (saveConfirm && !(await askConfirm(saveConfirm))) return;
     const clearingBody = savedText.trim().length > 0 && text.trim().length === 0;
-    if (clearingBody && emptyConfirm && !(await confirmAction(emptyConfirm))) return;
+    if (clearingBody && emptyConfirm && !(await askConfirm(emptyConfirm))) return;
     setSaving(true);
     setError("");
     try {
@@ -224,18 +218,17 @@ export function SourceEditor({
     else leaveRef.current();
   };
 
-  const deferred = useDeferredValue(text);
   const count = useMemo(() => countNonWhitespaceChars(deferred), [deferred]);
   const status = statusOf({ dirty, saving, stash, text });
   const offer = stash.offer;
 
   return (
-    <div className="wb-editor" data-testid="source-editor" ref={root} onKeyDown={escape}>
-      <header className="wb-bar">
-        <div className="wb-bar-lead">
-          {lead ?? <strong className="wb-bar-title">{title || c.title}</strong>}
+    <div className="zz-editor" data-testid="source-editor" ref={root} onKeyDown={escape}>
+      <header className="zz-bar">
+        <div className="zz-bar-lead">
+          {lead ?? <strong className="zz-bar-title">{title || c.title}</strong>}
         </div>
-        <div className="wb-bar-actions">
+        <div className="zz-bar-actions">
           <Button
             variant="ghost"
             size="sm"
@@ -243,7 +236,7 @@ export function SourceEditor({
             aria-keyshortcuts="Control+F Control+H"
             onClick={() => find.open("replace", selectionSeed(surfaceRef.current))}
           >
-            <Icon name="search" size={14} />
+            <Search size={14} aria-hidden="true" />
             {c.findOpen}
           </Button>
           {editActions}
@@ -262,7 +255,7 @@ export function SourceEditor({
             {discard ? c.discard : c.cancel}
           </Button>
           <Button
-            variant="strong"
+            variant="primary"
             size="sm"
             data-testid="source-editor-save"
             onClick={() => void save({ stayEditing: false })}
@@ -274,12 +267,12 @@ export function SourceEditor({
       </header>
       {extra}
       {kicker ? (
-        <div className="wb-editor-paper-head">
-          <p className="wb-editor-paper-kicker">{kicker}</p>
+        <div className="zz-editor-paper-head">
+          <p className="zz-editor-paper-kicker">{kicker}</p>
           {titleEditable ? (
             <input
               type="text"
-              className="wb-editor-paper-title-input"
+              className="zz-editor-paper-title-input"
               data-testid="chapter-title-input"
               aria-label={titleEditable.placeholder || title || c.title}
               placeholder={titleEditable.placeholder}
@@ -287,13 +280,13 @@ export function SourceEditor({
               onChange={(event) => titleEditable.onChange(event.target.value)}
             />
           ) : title ? (
-            <h2 className="wb-editor-paper-title">{title}</h2>
+            <h2 className="zz-editor-paper-title">{title}</h2>
           ) : null}
         </div>
       ) : null}
-      {note ? <p className="wb-editor-note">{note}</p> : null}
+      {note ? <p className="zz-editor-note">{note}</p> : null}
       {offer ? (
-        <div className="wb-editor-offer" role="group" aria-label={c.draftOffer}>
+        <div className="zz-editor-offer" role="group" aria-label={c.draftOffer}>
           <span>
             {c.restoreLead(
               new Date(offer.savedAt).toLocaleString(undefined, {
@@ -308,7 +301,7 @@ export function SourceEditor({
           </span>
           <Button
             size="sm"
-            variant="strong"
+            variant="primary"
             onClick={() => {
               setText(stash.restore());
               setDiscard(false);
@@ -339,15 +332,15 @@ export function SourceEditor({
         />
       ) : null}
       {error ? (
-        <p className="wb-editor-error" role="alert">
+        <p className="zz-editor-error" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="wb-source-field">
-        <div ref={backdrop} className="wb-source-backdrop" aria-hidden="true" />
+      <div className="zz-source-field">
+        <div ref={backdrop} className="zz-source-backdrop" aria-hidden="true" />
         <textarea
           ref={field}
-          className="wb-source-text"
+          className="zz-source-text"
           data-testid="source-editor-input"
           aria-label={title || c.title}
           aria-keyshortcuts="Control+S Control+F Control+H Escape"
@@ -364,18 +357,18 @@ export function SourceEditor({
           }}
         />
       </div>
-      <footer className="wb-statusbar">
+      <footer className="zz-statusbar">
         <span
-          className="wb-source-status"
+          className="zz-source-status"
           data-state={status.state}
           title={status.title}
           role="status"
         >
           {status.label}
         </span>
-        <span className="wb-statusbar-item">{c.words(count)}</span>
-        <span className="wb-statusbar-spacer" />
-        <span className="wb-statusbar-item">{hint || c.hint}</span>
+        <span className="zz-statusbar-item">{c.words(count)}</span>
+        <span className="zz-statusbar-spacer" />
+        <span className="zz-statusbar-item">{hint || c.hint}</span>
       </footer>
     </div>
   );

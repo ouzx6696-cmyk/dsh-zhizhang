@@ -1,11 +1,11 @@
-@layer primitives, workbench, layout, features;
+@layer primitives, layout, features;
 
 @import "@zhizhang/ui/components.css" layer(primitives);
-@import "@zhizhang/workbench/styles.css" layer(workbench);
 
 @import "./shell.css" layer(layout);
 @import "./shell-rail.css" layer(layout);
 @import "./shell-centerbar.css" layer(layout);
+@import "./writing.css" layer(layout);
 @import "./workspace.css" layer(layout);
 @import "./dock.css" layer(layout);
 @import "./compare.css" layer(features);

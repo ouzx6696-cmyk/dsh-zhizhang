@@ -4,11 +4,6 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "references": [
-    { "path": "../core" },
-    { "path": "../ui" },
-    { "path": "../fanqie" },
-    { "path": "../toutiao" }
-  ],
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "references": [{ "path": "../core" }, { "path": "../fanqie" }, { "path": "../toutiao" }],
+  "include": ["src/**/*.ts"]
 }

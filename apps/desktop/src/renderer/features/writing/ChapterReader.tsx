@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from "react";
+import { BookOpen, Pen, Search } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
-import { IconButton } from "@zhizhang/ui/primitives";
+import { Empty, IconButton, Notice, Skeleton } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
-import { chapterDraftKey } from "../../editor/drafts.js";
-import { Callout, Empty, Icon, Skeleton } from "../shared/components.js";
-import { Manuscript } from "../shared/Manuscript.js";
-import { useReadingPosition } from "../shared/reading-position.js";
-import { SourceEditor } from "../shared/SourceEditor.js";
-import { useReaderFind } from "../shared/useReaderFind.js";
-import type { EditorGuardSnapshot } from "../shared/useSourceGuard.js";
-import type { FanqieAction, FanqieDerived, FanqieState } from "./state.js";
+import { chapterDraftKey } from "@zhizhang/workbench/editor";
+import type { FanqieAction, FanqieDerived, FanqieState } from "./fanqie-state";
+import type { EditorGuardSnapshot } from "./guard";
+import { Manuscript } from "./Manuscript";
+import { useReadingPosition } from "./reading-position";
+import { SourceEditor } from "./SourceEditor";
+import { useReaderFind } from "./useReaderFind";
 
-export interface ReaderProps {
+export interface ChapterReaderProps {
   state: FanqieState;
   view: FanqieDerived;
   dispatch: React.Dispatch<FanqieAction>;
@@ -21,9 +21,7 @@ export interface ReaderProps {
     opts?: { title?: string; stayEditing?: boolean; allowEmpty?: boolean },
   ) => Promise<void>;
   onEditState?: (snapshot: EditorGuardSnapshot | null) => void;
-  /** 章节条右侧的写作台动作（按幕连读、双栏参考、定稿等）。 */
   actions?: React.ReactNode;
-  /** 编辑态下保留的轻量动作（例如双栏参考切换）。 */
   editActions?: React.ReactNode;
 }
 
@@ -35,11 +33,7 @@ function stripChapterPrefix(raw: string): string {
   return stripped || trimmed;
 }
 
-/**
- * 章节阅读 / 编辑：同一条章节条、同一列稿纸、同一个状态栏。
- * 编辑态只是把阅读稿纸换成同版式的源码框，文字列的位置与宽度不变。
- */
-export function Reader({
+export function ChapterReader({
   state,
   view,
   dispatch,
@@ -47,7 +41,7 @@ export function Reader({
   onEditState,
   actions,
   editActions,
-}: ReaderProps) {
+}: ChapterReaderProps) {
   const readyText = state.chapter.status === "ready" && !state.edit ? state.chapter.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
   const find = useReaderFind(reading.body, !state.edit && state.chapter.status === "ready");
@@ -61,7 +55,9 @@ export function Reader({
 
   const current = view.current;
   if (!current) {
-    return <Empty title={W.reader.pick} hint={W.reader.pickHint} icon="book" />;
+    return (
+      <Empty title={W.reader.pick} description={W.reader.pickHint} icon={<BookOpen size={18} />} />
+    );
   }
   const ordinal = view.chapters.findIndex((c) => c.id === current.id) + 1;
   const title = stripChapterPrefix(state.chapter.title || current.title);
@@ -70,10 +66,10 @@ export function Reader({
   const showBarTitle = Boolean(barTitle && barTitle !== ordinalText);
   const lead = (
     <>
-      <span className="wb-bar-ordinal" data-testid="chapter-ordinal">
+      <span className="zz-bar-ordinal" data-testid="chapter-ordinal">
         {ordinalText}
       </span>
-      {showBarTitle ? <span className="wb-bar-title">{barTitle}</span> : null}
+      {showBarTitle ? <span className="zz-bar-title">{barTitle}</span> : null}
     </>
   );
 
@@ -127,10 +123,10 @@ export function Reader({
   }
 
   return (
-    <div className="wb-reader" data-testid="chapter-reader">
-      <header className="wb-bar" data-testid="chapter-bar">
-        <div className="wb-bar-lead">{lead}</div>
-        <div className="wb-bar-actions">
+    <div className="zz-reader" data-testid="chapter-reader">
+      <header className="zz-bar" data-testid="chapter-bar">
+        <div className="zz-bar-lead">{lead}</div>
+        <div className="zz-bar-actions">
           <IconButton
             size="sm"
             label={W.reader.find}
@@ -138,7 +134,7 @@ export function Reader({
             aria-keyshortcuts="Control+F"
             data-testid="chapter-find"
             disabled={state.chapter.status !== "ready"}
-            icon={<Icon name="search" size={16} />}
+            icon={<Search size={16} />}
             onClick={() => find.find.open("find")}
           />
           <IconButton
@@ -146,7 +142,7 @@ export function Reader({
             label={W.reader.editLabel}
             data-testid="chapter-edit"
             disabled={state.chapter.status !== "ready"}
-            icon={<Icon name="pen" size={16} />}
+            icon={<Pen size={16} />}
             onClick={enterEdit}
           />
           {actions}
@@ -154,10 +150,10 @@ export function Reader({
       </header>
       {find.bar}
       {state.chapter.status === "error" ? (
-        <Callout tone="danger">{state.chapter.error || W.reader.loadFailed}</Callout>
+        <Notice tone="bad" message={state.chapter.error || W.reader.loadFailed} />
       ) : null}
       <div
-        className="wb-reader-body"
+        className="zz-reader-body"
         ref={reading.body}
         tabIndex={0}
         data-testid="chapter-body"
@@ -167,7 +163,7 @@ export function Reader({
         }}
       >
         {state.chapter.status === "loading" ? (
-          <div className="wb-manuscript">
+          <div className="zz-manuscript">
             <Skeleton lines={10} />
           </div>
         ) : (
@@ -183,10 +179,10 @@ export function Reader({
           />
         )}
       </div>
-      <footer className="wb-statusbar">
-        <span className="wb-statusbar-item">{W.editor.words(current.wordCount)}</span>
-        <span className="wb-statusbar-spacer" />
-        <span className="wb-statusbar-item">{W.reader.doubleClickHint}</span>
+      <footer className="zz-statusbar">
+        <span className="zz-statusbar-item">{W.editor.words(current.wordCount)}</span>
+        <span className="zz-statusbar-spacer" />
+        <span className="zz-statusbar-item">{W.reader.doubleClickHint}</span>
       </footer>
     </div>
   );

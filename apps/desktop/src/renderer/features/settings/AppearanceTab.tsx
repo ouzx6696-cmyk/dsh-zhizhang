@@ -211,8 +211,8 @@ export function AppearanceTab({ settings }: { settings: PublicSettings }) {
           data-font={draft.font}
           style={previewStyle}
         >
-          <div className="wb-manuscript">
-            <h1 className="wb-manuscript-title">{C.appearance.sampleTitle}</h1>
+          <div className="zz-manuscript">
+            <h1 className="zz-manuscript-title">{C.appearance.sampleTitle}</h1>
             <p>{C.appearance.sample}</p>
             <p>{C.appearance.sample2}</p>
           </div>

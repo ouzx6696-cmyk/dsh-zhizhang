@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
-import { fanqie } from "../shared/api.js";
-import { PREF, writePref } from "../shared/prefs.js";
-import { bodyKey, initialState, reducer } from "./state.js";
+import { desktop } from "../../state/desktop";
+import { bodyKey, initialState, reducer } from "./fanqie-state";
+import { PREF, writePref } from "./prefs";
 
 export function useFanqie(workPath?: string) {
   const [state, dispatch] = useReducer(reducer, workPath, initialState);
@@ -30,7 +30,7 @@ export function useFanqie(workPath?: string) {
     const seq = ++refreshSeq.current;
     dispatch({ type: "loading" });
     try {
-      const delta = await fanqie.snapshot({
+      const delta = await desktop.workbench("fanqie.snapshot", {
         work,
         since: current.rowSnapshot.revision || undefined,
       });
@@ -54,15 +54,15 @@ export function useFanqie(workPath?: string) {
   const chapterBodyKey = bodyKey(state);
   useEffect(() => {
     if (!chapterBodyKey || !activeWork || !state.chapterId) return undefined;
-    const controller = new AbortController();
+    let alive = true;
     dispatch({
       type: "body",
       value: { key: chapterBodyKey, status: "loading", error: null },
     });
-    fanqie
-      .chapter({ work: activeWork, chapter: state.chapterId }, { signal: controller.signal })
+    desktop
+      .workbench("fanqie.chapter.get", { work: activeWork, chapter: state.chapterId })
       .then((res) => {
-        if (controller.signal.aborted) return;
+        if (!alive) return;
         dispatch({
           type: "body",
           value: {
@@ -77,7 +77,7 @@ export function useFanqie(workPath?: string) {
         });
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (!alive) return;
         dispatch({
           type: "body",
           value: {
@@ -87,7 +87,9 @@ export function useFanqie(workPath?: string) {
           },
         });
       });
-    return () => controller.abort();
+    return () => {
+      alive = false;
+    };
   }, [chapterBodyKey, activeWork, state.chapterId]);
 
   const saveChapter = useCallback(
@@ -101,7 +103,7 @@ export function useFanqie(workPath?: string) {
       if (!work || !current.chapterId) return;
       dispatch({ type: "busy", action: "save" });
       try {
-        const saved = await fanqie.saveChapter({
+        const saved = await desktop.workbench("fanqie.chapter.save", {
           work,
           chapter: current.chapterId,
           base,
@@ -136,8 +138,7 @@ export function useFanqie(workPath?: string) {
         "";
       dispatch({ type: "busy", action: "finalize" });
       try {
-        await fanqie.finalizeChapter({ work, chapter: chapterId, base });
-        dispatch({ type: "closeDialog" });
+        await desktop.workbench("fanqie.chapter.finalize", { work, chapter: chapterId, base });
         await refresh();
       } finally {
         dispatch({ type: "busy", action: "" });

@@ -1,23 +1,20 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Columns2, Plus } from "lucide-react";
-import { DESKTOP_COPY } from "@zhizhang/ui/copy";
-import { Empty, IconButton } from "@zhizhang/ui/primitives";
-import { ChapterList, Dialogs, Reader, useFanqie } from "@zhizhang/workbench/client";
+import React, { Suspense, lazy, useCallback, useEffect, useRef } from "react";
+import { Check, Columns2 } from "lucide-react";
+import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
+import { Button, Empty, IconButton } from "@zhizhang/ui/primitives";
 import type { Target } from "../../../shared/views";
+import { askConfirm } from "../../state/confirm";
 import { canLeave, toggleCompanionDrawer, trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
-import { RAIL_LIST_SLOT_ID } from "../topbar/LeftRail";
-import { ChapterActions } from "./ChapterActions";
+import { ChapterReader } from "../writing/ChapterReader";
+import { useFanqie } from "../writing/useFanqie";
 import { InlinePatchBanner } from "./InlinePatchBanner";
 import { NewChapterDialog } from "./NewChapterDialog";
 import { SelectionToolbar } from "./SelectionToolbar";
 
 export { nextChapterId } from "./NewChapterDialog";
-
-const C = DESKTOP_COPY;
 
 const set = desktopStore.set;
 
@@ -37,6 +34,26 @@ const ActContinuousReader = lazy(() =>
   import("./ActContinuousReader").then((m) => ({ default: m.ActContinuousReader })),
 );
 
+function sameChapterSummary(
+  prev: readonly { id: string; title: string; status: string; wordCount: number }[],
+  next: readonly { id: string; title: string; status: string; wordCount: number }[],
+): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      a.id !== b.id ||
+      a.title !== b.title ||
+      a.status !== b.status ||
+      a.wordCount !== b.wordCount
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function FanqieWorkspace({ target, readonly }: { target: Target; readonly: boolean }) {
   const fanqie = useFanqie(target.path);
   const { state, view, dispatch, refresh } = fanqie;
@@ -48,10 +65,11 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   const splitRefOpen = useDesktop((s) => s.splitRefOpen);
   const actRead = useDesktop((s) => s.actRead);
   const jumpChapterId = useDesktop((s) => s.jumpChapterId);
-  const [creating, setCreating] = useState(false);
+  const creating = useDesktop((s) => s.newChapterOpen);
   const pendingSelect = useRef("");
   const centerRef = useRef<HTMLElement | null>(null);
   const aliveRef = useRef(true);
+
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -60,7 +78,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   }, []);
 
   useEffect(() => {
-    set({ actRead: null });
+    set({ actRead: null, newChapterOpen: false });
   }, [target.path]);
 
   useEffect(() => {
@@ -109,6 +127,15 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   const currentChapterTitle = view.current?.title;
   useEffect(() => {
     const prev = desktopStore.get().focus;
+    if (
+      prev.chapter === currentChapterId &&
+      prev.title === currentChapterTitle &&
+      prev.workTitle === workTitle &&
+      prev.source === "chapter" &&
+      prev.selection === undefined
+    ) {
+      return;
+    }
     set({
       focus: {
         ...prev,
@@ -122,19 +149,21 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   }, [currentChapterId, currentChapterTitle, workTitle]);
 
   useEffect(() => {
-    set({
-      chapters: view.chapters.map((c) => ({
-        id: c.id,
-        title: c.title,
-        status: c.status,
-        wordCount: c.wordCount,
-      })),
-    });
+    const next = view.chapters.map((c) => ({
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      wordCount: c.wordCount,
+    }));
+    if (!sameChapterSummary(desktopStore.get().chapters, next)) {
+      set({ chapters: next });
+    }
   }, [view.chapters]);
 
   useEffect(
     () => () => {
       trackEditor(null);
+      set({ newChapterOpen: false });
     },
     [],
   );
@@ -154,14 +183,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
 
   const current = view.current;
   const compare = useDesktop((s) => s.compare);
-  const stagedChapters = useDesktop((s) => s.stagedChapters);
   const comparing = compare && compare.target.path === target.path ? compare : null;
-  const totalWords = view.chapters.reduce((sum, c) => sum + c.wordCount, 0);
-  const [slotEl, setSlotEl] = useState<HTMLElement | null>(null);
-
-  useEffect(() => {
-    setSlotEl(document.getElementById(RAIL_LIST_SLOT_ID));
-  }, [zenMode, mainView]);
 
   // 探测全书磁盘上所有章节的未决候选稿，同步点亮左栏赭橙圆点与顶栏对照切换
   useEffect(() => {
@@ -182,43 +204,16 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     };
   }, [target.path, chapterRev, rowsRev]);
 
-  const awaitingIds = useMemo(() => {
-    const ids = new Set<string>(Object.keys(stagedChapters));
-    if (comparing?.chapter) ids.add(comparing.chapter);
-    return ids;
-  }, [stagedChapters, comparing?.chapter]);
-
-  const chapterNav = (
-    <nav className="zz-rail-chapters" aria-label={C.fanqie.chapters}>
-      <header className="zz-nav-head">
-        <h2>
-          {C.fanqie.chapters}
-          <span className="zz-nav-head__count">{view.chapters.length}</span>
-        </h2>
-        <IconButton
-          size="xs"
-          variant="ghost"
-          label={C.fanqie.newChapter}
-          data-testid="new-chapter"
-          disabled={readonly}
-          icon={<Plus size={14} />}
-          onClick={() => setCreating(true)}
-        />
-      </header>
-      <div className="zz-nav-body">
-        <ChapterList
-          chapters={view.chapters}
-          selectedId={state.chapterId}
-          awaitingIds={awaitingIds}
-          onSelect={selectChapter}
-        />
-      </div>
-      {view.chapters.length ? (
-        <footer className="zz-nav-foot">
-          {C.fanqie.navTotal(view.chapters.length, totalWords)}
-        </footer>
-      ) : null}
-    </nav>
+  const handleFinalize = useCallback(
+    (chapterId: string) =>
+      run(async () => {
+        const ok = await askConfirm(
+          `${W.dialogs.finalizeAsk(chapterId)}\n${W.dialogs.finalizeNote}`,
+        );
+        if (!ok) return;
+        await fanqie.finalizeChapter(chapterId).catch(notifyError);
+      }),
+    [fanqie],
   );
 
   return (
@@ -227,7 +222,6 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       data-compare={comparing ? "on" : "off"}
       data-zen={zenMode ? "on" : "off"}
     >
-      {slotEl ? createPortal(chapterNav, slotEl) : null}
       <section className="zz-workspace__center" ref={centerRef}>
         {comparing ? (
           <Suspense fallback={null}>
@@ -285,7 +279,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                   onSaveDoc={(body, base) => fanqie.saveChapter(body, base)}
                 />
               ) : null}
-              <Reader
+              <ChapterReader
                 state={state}
                 view={view}
                 dispatch={dispatch}
@@ -302,19 +296,17 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                   />
                 }
                 actions={
-                  current ? (
-                    <ChapterActions
-                      chapterId={current.id}
-                      status={current.status}
-                      readonly={readonly}
-                      busy={Boolean(state.busyAction)}
-                      onFinalize={() =>
-                        dispatch({
-                          type: "openDialog",
-                          dialog: { kind: "finalize", chapterId: current.id },
-                        })
-                      }
-                    />
+                  current && current.status === "reviewed" ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      data-testid="chapter-finalize"
+                      disabled={readonly || Boolean(state.busyAction)}
+                      onClick={() => handleFinalize(current.id)}
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      {COPY["fanqie.action.finalize"]}
+                    </Button>
                   ) : null
                 }
               />
@@ -340,18 +332,13 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
           </div>
         )}
       </section>
-      <Dialogs
-        state={state}
-        dispatch={dispatch}
-        onFinalize={(id) => fanqie.finalizeChapter(id).catch(notifyError)}
-      />
       {creating ? (
         <NewChapterDialog
           work={target.path}
           chapters={view.chapters}
-          onClose={() => setCreating(false)}
+          onClose={() => set({ newChapterOpen: false })}
           onCreated={(id) => {
-            setCreating(false);
+            set({ newChapterOpen: false });
             pendingSelect.current = id;
             void refresh();
           }}

@@ -1,8 +1,9 @@
 /**
- * Keeps the source editor's unsaved text in local storage after a short pause in typing, and offers
- * a draft left behind by an earlier session. Saving stays with the author; this only prevents loss.
+ * 编辑器本地防丢暂存：打字停顿 800ms 后通过单一定时器引用写入 localStorage，
+ * 并在重启后提示作者恢复；正式落盘仍完全由作者显式触发。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import {
   clearDraft,
@@ -10,9 +11,8 @@ import {
   readDraft,
   writeDraft,
   type DraftEntry,
-} from "../../editor/drafts.js";
-import { confirmAction } from "./confirm.js";
-import { WORKBENCH_COPY } from "@zhizhang/ui/copy";
+} from "@zhizhang/workbench/editor";
+import { askConfirm } from "../../state/confirm";
 
 const PAUSE_MS = 800;
 
@@ -38,9 +38,7 @@ function offerCleanup(key: string, retry: () => void): void {
       ? {
           label: WORKBENCH_COPY.editor.clearOtherDrafts,
           run: async () => {
-            if (
-              !(await confirmAction(WORKBENCH_COPY.editor.clearOtherDraftsConfirm(others.length)))
-            )
+            if (!(await askConfirm(WORKBENCH_COPY.editor.clearOtherDraftsConfirm(others.length))))
               return;
             for (const other of otherDraftKeys(key)) clearDraft(other);
             retry();
@@ -61,6 +59,7 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
   const [base, setBase] = useState(baseRevision);
   const [stashed, setStashed] = useState(initial);
   const settled = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ text, offer, stashed, base });
   latest.current = { text, offer, stashed, base };
 
@@ -86,14 +85,32 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
     [key, initial],
   );
 
+  // 通过单一 ref 定时器防抖，避免每次按键卸载重建 cleanup 闭包
+  const scheduleStash = useCallback(
+    (nextText: string) => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (latest.current.offer || nextText === latest.current.stashed) {
+        timerRef.current = null;
+        return;
+      }
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        store(latest.current.text);
+      }, PAUSE_MS);
+    },
+    [store],
+  );
+
   useEffect(() => {
-    if (offer || text === stashed) return undefined;
-    const timer = setTimeout(() => store(text), PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [text, offer, stashed, store]);
+    scheduleStash(text);
+  }, [text, offer, stashed, scheduleStash]);
 
   useEffect(() => {
     const flush = () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       const current = latest.current;
       if (!current.offer && current.text !== current.stashed) store(current.text);
     };
@@ -106,6 +123,10 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
 
   const settle = useCallback(() => {
     settled.current = true;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     try {
       clearDraft(key);
     } catch (error) {
@@ -115,6 +136,10 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
 
   const markSaved = useCallback(
     (savedText: string) => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       try {
         clearDraft(key);
         setStashed(savedText);

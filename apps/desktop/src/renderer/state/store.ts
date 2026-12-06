@@ -1,4 +1,5 @@
 /** 应用外壳状态：统一管理工作区、当前作品/视图、Agent 指挥舱与沙箱暂存态。 */
+import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import type { PublicSettings } from "../../shared/settings";
 import type { AppStateView, Focus, Target, TargetItem, WorkspaceStatus } from "../../shared/views";
 import { createStore, useStoreSelector } from "./createStore";
@@ -73,8 +74,13 @@ export interface DesktopState {
   actRead: ActReadRequest | null;
   jumpChapterId: string;
   jumpBibleTab: string;
-  /** 当前番茄作品的章节列表（@ 引用、设定集巡检与看板共用）。 */
+  newChapterOpen: boolean;
+  /** 当前番茄作品的章节列表（左栏、@ 引用、设定集巡检与看板共用）。 */
   chapters: { id: string; title: string; status: string; wordCount: number }[];
+  /** 当前头条工作区的文章列表（左栏直接渲染，免除 Portal）。 */
+  articles: ArticleRowView[];
+  articlesLoading: boolean;
+  articlesError: string | null;
   /** 已在沙箱中暂存候选稿的章节 id → 最新 candidateId（用于左栏赭石色小点与顶栏对照切换）。 */
   stagedChapters: Record<string, string>;
   /** 中栏对照视图：正式稿 vs 候选稿；null 表示关闭。 */
@@ -120,7 +126,11 @@ export const desktopStore = createStore<DesktopState>({
   actRead: null,
   jumpChapterId: "",
   jumpBibleTab: "",
+  newChapterOpen: false,
   chapters: [],
+  articles: [],
+  articlesLoading: false,
+  articlesError: null,
   stagedChapters: {},
   compare: null,
   lastSavedAt: "",

@@ -1,7 +1,6 @@
-/** Where the author is reading, kept as a share of the scroll range across view changes. */
+/** 保持阅读与编辑切换时的滚动比例位置。 */
 import { useCallback, useLayoutEffect, useRef } from "react";
 
-/** The scrolling box that actually moves for `element`: the reader body, or the host's column. */
 export function scrollParentOf(element: HTMLElement | null): Element {
   for (let node: HTMLElement | null = element; node; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node);
@@ -12,7 +11,6 @@ export function scrollParentOf(element: HTMLElement | null): Element {
   return document.scrollingElement ?? document.documentElement;
 }
 
-/** Scroll position as a share of the scrollable range, so it survives a change of layout. */
 export function readScrollRatio(box: Element): number {
   const range = box.scrollHeight - box.clientHeight;
   return range > 0 ? box.scrollTop / range : 0;
@@ -22,7 +20,6 @@ export function applyScrollRatio(box: Element, ratio: number): void {
   box.scrollTop = ratio * (box.scrollHeight - box.clientHeight);
 }
 
-/** Brings a rectangle inside `box` to about a third of the way down, where the eye expects it. */
 export function revealRect(box: Element, rect: DOMRect): void {
   const frame = box.getBoundingClientRect();
   const top = box === document.scrollingElement ? 0 : frame.top;

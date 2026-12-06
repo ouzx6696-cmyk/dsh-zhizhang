@@ -1,11 +1,11 @@
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
-import { PREF, readPref } from "../shared/prefs.js";
+import { PREF, readPref } from "./prefs";
 import {
   applySnapshotDelta,
   createRowSnapshotState,
   type RowSnapshotState,
   type SnapshotDelta,
-} from "../shared/snapshotState.js";
+} from "./snapshot";
 
 export interface ToutiaoState {
   phase: "boot" | "ready" | "error";
