@@ -175,10 +175,28 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
         outcomes = await Promise.all(
           reqBranches.map(async (item, idx): Promise<BranchRunResult> => {
             if (idx > 0 && staggerMs > 0) {
-              await Promise.race([
-                warmed,
-                deps.clock.sleep(staggerMs, runCtx.signal).catch(() => undefined),
-              ]);
+              const sleepCtrl = new AbortController();
+              const waitSignal = AbortSignal.any([runCtx.signal, sleepCtrl.signal]);
+              try {
+                await Promise.race([
+                  warmed,
+                  deps.clock.sleep(staggerMs, waitSignal).catch(() => undefined),
+                ]);
+              } finally {
+                sleepCtrl.abort();
+              }
+            }
+            if (runCtx.signal.aborted) {
+              return {
+                branchId: item.id,
+                label: item.label,
+                text: "",
+                ok: false,
+                usage: emptyAgentUsage(),
+                artifacts: [],
+                proposals: [],
+                error: "子代理任务已取消",
+              };
             }
             const outcome = await runSubagentBranch(execDeps, {
               branchId: item.id,
@@ -196,9 +214,8 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
               toolCtx: toolCtxWithStage,
               signal: runCtx.signal,
               onFirstActivity: idx === 0 ? resolveWarmup : undefined,
-              onFirstRoundDone: idx === 0 ? resolveWarmup : undefined,
             });
-            if (trace.branches && trace.branches[idx]) {
+            if (trace.branches && trace.branches[idx] && !runCtx.signal.aborted) {
               const firstCand = outcome.artifacts.find((a) => a.kind === "candidate");
               trace.branches[idx] = {
                 label: item.label,
@@ -287,7 +304,7 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
           }))
         : undefined;
 
-      const summary = isFanOut
+      const rawSummary = isFanOut
         ? outcomes
             .map(
               (o) => `【${o.label}】${o.error ? `失败（${o.error}）` : summarizeText(o.text, 240)}`,
@@ -296,6 +313,11 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
         : outcomes[0]?.error
           ? `子代理执行失败：${outcomes[0].error}`
           : outcomes[0]?.text || "子代理已完成，未输出文本。";
+      // 结构化限长 summary，确保 subagent_run 的 16K 工具输出裁剪永不截断 JSON 导致卡片/提案丢失
+      const summary =
+        rawSummary.length > 8_000
+          ? `${rawSummary.slice(0, 8_000)}\n…（摘要过长已截断，完整结果见已暂存产物）`
+          : rawSummary;
 
       const doneTrace: SubagentTraceView = {
         ...trace,
@@ -312,6 +334,8 @@ export function createSubagentRunner(deps: SubagentRunnerDeps) {
 
       return {
         kind: req.kind,
+        title: trace.title,
+        status: finalStatus,
         summary,
         ...(branchOutcomes ? { branches: branchOutcomes } : {}),
         artifacts: allArtifacts,

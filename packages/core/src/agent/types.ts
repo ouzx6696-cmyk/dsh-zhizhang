@@ -90,6 +90,8 @@ export interface SubagentBranchOutcome {
 
 export interface SubagentSpawnResult {
   kind: SubagentKind;
+  title?: string;
+  status?: "done" | "failed" | "cancelled";
   summary: string;
   artifacts: StagedArtifactNotice[];
   proposals?: unknown[];

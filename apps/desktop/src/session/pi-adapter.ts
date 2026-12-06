@@ -152,11 +152,8 @@ export function createPiPorts(options: PiPortOptions): AssistantPort {
           onDelta({ type: "thinking_delta", delta: event.delta });
         else if (event.type === "toolcall_end")
           onDelta({ type: "tool_call", name: event.toolCall.name });
-        else if (
-          event.type === "start" ||
-          event.type === "toolcall_start" ||
-          event.type === "toolcall_delta"
-        ) {
+        else if (event.type === "toolcall_start" || event.type === "toolcall_delta") {
+          // 注意：故意不监听 HTTP 响应头到达时的 "start"，仅在 Prefill 结束产生实质首包后才触发 activity（保障 TTFT Fan-Out 命中热缓存且不缩短首字超时）
           onDelta({ type: "activity" });
         }
       }

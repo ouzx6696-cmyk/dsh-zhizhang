@@ -158,8 +158,8 @@ export function createRulesBridge(_defaultOpts?: RulesBridgeOptions) {
     },
     async checkCard(cardPath: string): Promise<{ ok: boolean; errors: string[] }> {
       try {
-        await loadCardFile(cardPath);
-        return { ok: true, errors: [] };
+        const card = await loadCardFile(cardPath);
+        return this.checkCardData(card);
       } catch (err) {
         if (err instanceof QAInputError) return { ok: false, errors: [err.message] };
         return { ok: false, errors: [err instanceof Error ? err.message : String(err)] };

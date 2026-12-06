@@ -129,7 +129,10 @@ function parseArtifact(value: unknown): StagedArtifactView | null {
           : `规划草案 ${value.proposalId}`,
     };
   }
-  if (value.staged === true && typeof value.file === "string") {
+  if (
+    typeof value.file === "string" &&
+    (value.staged === true || (typeof value.title === "string" && isRecord(value.qa)))
+  ) {
     return {
       kind: value.file.includes("card") ? "plan" : "draft",
       id: value.file,
@@ -202,12 +205,19 @@ function parseSubagentResult(
     }
   }
 
+  const traceStatus: SubagentTraceView["status"] =
+    raw.status === "failed" || raw.status === "cancelled" || raw.status === "done"
+      ? raw.status
+      : branches.length > 0 && branches.every((b) => b.status === "failed")
+        ? "failed"
+        : "done";
+
   return {
     trace: {
       id: msgId,
       kind: raw.kind,
-      title: "",
-      status: "done",
+      title: typeof raw.title === "string" ? raw.title : "",
+      status: traceStatus,
       summary: raw.summary.length > 260 ? `${raw.summary.slice(0, 260)}…` : raw.summary,
       ...(branches.length ? { branches } : {}),
       ...(typeof raw.cacheHitRate === "number" ? { cacheHitRate: raw.cacheHitRate } : {}),

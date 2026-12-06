@@ -162,6 +162,8 @@ export function createUniversalTools(mode: Mode, hooks?: UniversalToolHooks): To
       return {
         subagent: {
           kind: res.kind,
+          ...(res.title ? { title: res.title } : {}),
+          ...(res.status ? { status: res.status } : {}),
           summary: res.summary,
           ...(res.branches ? { branches: res.branches } : {}),
           ...(res.artifacts.length ? { artifacts: res.artifacts } : {}),

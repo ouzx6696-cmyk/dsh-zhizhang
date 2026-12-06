@@ -76,7 +76,7 @@ export async function buildStableSystemPrompt(
   const spec = deps.modeSpec(target.mode);
   let freshlyFrozen = false;
 
-  if (!conversation.frozenSkillIndex) {
+  if (conversation.frozenSkillIndex === undefined) {
     const skills = await listSkills(target.mode, deps.skillRoots(target.mode));
     conversation.frozenSkillIndex = renderSkillIndex(skills);
   }

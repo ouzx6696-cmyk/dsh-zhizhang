@@ -309,12 +309,11 @@ export async function assembleChapterContext(
     };
     packet.suffix.push(continueBlock);
     packet.estimate += continueTokens;
+    diagnostics.budget = contextTokens;
     diagnostics.suffixTokens += continueTokens;
     diagnostics.estimate += continueTokens;
-    diagnostics.utilization = Math.min(
-      100,
-      Math.round((diagnostics.estimate / contextTokens) * 100),
-    );
+    diagnostics.utilization =
+      contextTokens > 0 ? Number((diagnostics.estimate / contextTokens).toFixed(3)) : 0;
     diagnostics.layers.push({
       id: continueBlock.id,
       layer: continueBlock.layer,

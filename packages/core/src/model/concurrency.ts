@@ -19,8 +19,12 @@ interface Waiter {
 
 /** 两级异步并发限流器（全局上限 + 单会话/单任务上限），支持 AbortSignal 排队取消。 */
 export function createConcurrencyLimiter(config: ConcurrencyConfig): ConcurrencyLimiter {
-  const globalMax = Math.max(1, Math.floor(config.globalConcurrency));
-  const perScopeMax = Math.max(1, Math.floor(config.perRunConcurrency));
+  const globalMax = Number.isFinite(config.globalConcurrency)
+    ? Math.max(1, Math.floor(config.globalConcurrency))
+    : 1;
+  const perScopeMax = Number.isFinite(config.perRunConcurrency)
+    ? Math.max(1, Math.floor(config.perRunConcurrency))
+    : 1;
   let active = 0;
   const activeByScope = new Map<string, number>();
   const queue: Waiter[] = [];

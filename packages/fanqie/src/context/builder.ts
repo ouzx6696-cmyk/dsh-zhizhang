@@ -195,13 +195,30 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
     }
   }
 
-  // 7. Dynamic L5 early chapter retrieval (enriched query + IDF keyword-window excerpts)
+  // 7. Dynamic L5 early chapter retrieval (merge full-body candidates into full summary pool)
   let l5RetrievalBlock: ContextBlock | undefined;
-  const earlyCandidates: EarlyChapterDoc[] =
-    input.earlyChapters ??
-    input.bible.chapters
-      .filter((c) => c.position < Math.max(1, input.position - 10))
-      .map((c) => ({ chapter: c.chapter, position: c.position, summary: c.summary }));
+  const earlyCutoff = Math.max(1, input.position - 10);
+  const earlyByChapter = new Map<string, EarlyChapterDoc>();
+  for (const c of input.bible.chapters) {
+    if (c.position < earlyCutoff) {
+      earlyByChapter.set(c.chapter, {
+        chapter: c.chapter,
+        position: c.position,
+        summary: c.summary,
+      });
+    }
+  }
+  if (input.earlyChapters) {
+    for (const doc of input.earlyChapters) {
+      const existing = earlyByChapter.get(doc.chapter);
+      earlyByChapter.set(doc.chapter, {
+        ...existing,
+        ...doc,
+        summary: doc.summary || existing?.summary || "",
+      });
+    }
+  }
+  const earlyCandidates: EarlyChapterDoc[] = [...earlyByChapter.values()];
   const retrievalQuery = [
     input.outlineText,
     input.authorNote ?? "",

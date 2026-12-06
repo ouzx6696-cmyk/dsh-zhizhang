@@ -67,7 +67,6 @@ export interface BranchExecOptions {
   toolCtx: ToolCtx;
   signal: AbortSignal;
   onFirstActivity?: () => void;
-  onFirstRoundDone?: () => void;
   onDelta?: (delta: string) => void;
   onReset?: () => void;
 }
@@ -181,7 +180,6 @@ export async function runSubagentBranch(
       if (!firstDone) {
         firstDone = true;
         fireFirstActivity();
-        opts.onFirstRoundDone?.();
       }
       const turnCost = resolveTurnCost(answer, opts.binding.price);
       usage = addAgentUsage(usage, { ...answer.usage, cost: turnCost });
@@ -243,7 +241,14 @@ export async function runSubagentBranch(
       const closing = await invokeSubagentRound(deps, opts, messages);
       const closingCost = resolveTurnCost(closing, opts.binding.price);
       usage = addAgentUsage(usage, { ...closing.usage, cost: closingCost });
-      if (closing.text.trim()) lastText = closing.text.trim();
+      if (closing.text.trim()) {
+        lastText = closing.text.trim();
+      } else if (!lastText) {
+        const artifactList = branchArtifacts.map((a) => `${a.kind}:${a.id}`).join("、");
+        lastText = loopBroken
+          ? `子代理因检测到重复工具调用已收敛停止${artifactList ? `；已暂存产物：${artifactList}` : ""}。`
+          : `子代理已达工具轮次上限${artifactList ? `；已暂存产物：${artifactList}` : ""}。`;
+      }
     }
     return {
       branchId: opts.branchId,
@@ -256,7 +261,6 @@ export async function runSubagentBranch(
     };
   } catch (err) {
     fireFirstActivity();
-    if (!firstDone) opts.onFirstRoundDone?.();
     const appErr = classify(err);
     return {
       branchId: opts.branchId,

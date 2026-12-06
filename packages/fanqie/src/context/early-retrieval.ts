@@ -82,13 +82,10 @@ export async function loadEarlyChaptersForContext(opts: {
   };
 
   if (terms.length > 0) {
-    const ftsIds = await searchChapterIndex(
-      opts.workPath,
-      terms,
-      16,
-      parseChapterForIndex,
-      readonlyOpts,
-    ).catch(() => null);
+    const ftsIds = await searchChapterIndex(opts.workPath, terms, 16, parseChapterForIndex, {
+      ...(readonlyOpts ?? {}),
+      beforePosition: cutoff,
+    }).catch(() => null);
     if (ftsIds) {
       for (const id of ftsIds) {
         const pos = positionOfId(id);

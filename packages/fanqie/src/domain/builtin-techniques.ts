@@ -61,15 +61,19 @@ export function buildSymptomIndexMap(): Record<string, readonly string[]> {
   return Object.fromEntries(SYMPTOM_TECHNIQUE_INDEX.map((e) => [e.symptom, e.cardIds]));
 }
 
-/** 返回经过 schema 校验的内置 9 类精选技法卡列表（防调用方原地修改污染只读缓存）。 */
-export function listBuiltinTechniqueCards(): TechniqueCard[] {
-  return getIndexedCards().map(({ card }) => ({
+function cloneCard(card: TechniqueCard): TechniqueCard {
+  return {
     ...card,
     ...(card.steps ? { steps: [...card.steps] } : {}),
     ...(card.replaceables ? { replaceables: [...card.replaceables] } : {}),
     ...(card.mustNotCopy ? { mustNotCopy: [...card.mustNotCopy] } : {}),
     ...(card.bannedDiction ? { bannedDiction: [...card.bannedDiction] } : {}),
-  }));
+  };
+}
+
+/** 返回经过 schema 校验的内置 9 类精选技法卡列表（防调用方原地修改污染只读缓存）。 */
+export function listBuiltinTechniqueCards(): TechniqueCard[] {
+  return getIndexedCards().map(({ card }) => cloneCard(card));
 }
 
 /** 生成内置技法库症状索引与总览 Markdown 报告。 */
@@ -130,7 +134,7 @@ export function searchBuiltinTechniques(
     if (bigrams.length > 0) {
       let gramHits = 0;
       for (const bg of bigrams) {
-        if (item.bigrams.has(bg)) gramHits += 1;
+        if (bg.length >= 2 && item.bigrams.has(bg)) gramHits += 1;
       }
       score += Math.min(6, gramHits);
     }
@@ -142,6 +146,6 @@ export function searchBuiltinTechniques(
   scored.sort((a, b) => b.score - a.score);
   return {
     symptomMatches,
-    cards: scored.slice(0, Math.max(1, limit)).map((s) => s.card),
+    cards: scored.slice(0, Math.max(1, limit)).map((s) => cloneCard(s.card)),
   };
 }

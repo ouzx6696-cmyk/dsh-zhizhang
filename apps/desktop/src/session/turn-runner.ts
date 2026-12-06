@@ -259,15 +259,21 @@ export async function runSessionTurn(
       : undefined,
   };
 
-  const drainSteering = (): boolean => {
+  let lastKnownTokens = 0;
+  let deltaTokensSinceReport = 0;
+  let compactCooldown = false;
+
+  const drainSteering = (modelName?: string): boolean => {
     if (state.steeringQueue.length === 0) return false;
     const steeredText = state.steeringQueue.splice(0).join("\n");
+    const fullText = `【作者实时纠偏】${steeredText}`;
     appendMessage(conv, {
       role: "user",
       id: host.nextId("u"),
-      text: `【作者实时纠偏】${steeredText}`,
+      text: fullText,
       at: deps.clock.now(),
     });
+    deltaTokensSinceReport += estimateTokensRaw(fullText, modelName);
     host.emit(state, { type: "steered", text: steeredText });
     return true;
   };
@@ -277,18 +283,22 @@ export async function runSessionTurn(
     const staticTokens =
       estimateTokensRaw(system, binding.model) +
       (specs.length ? estimateTokensRaw(JSON.stringify(specs), binding.model) : 0);
-    let lastKnownTokens = 0;
-    let deltaTokensSinceReport = 0;
     const maybeCompact = async () => {
-      if (!deps.context().enabled) return;
+      if (!deps.context().enabled || compactCooldown) return;
       const estimated =
         lastKnownTokens > 0
           ? lastKnownTokens + deltaTokensSinceReport
           : staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
-      if (estimated > host.compactThreshold(binding.contextWindow)) {
+      const threshold = host.compactThreshold(binding.contextWindow);
+      if (estimated > threshold) {
         await host.runCompact(state, system, { signal, tools: specs, model: binding.model });
+        const afterEstimated =
+          staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
         lastKnownTokens = 0;
         deltaTokensSinceReport = 0;
+        if (afterEstimated > threshold) {
+          compactCooldown = true;
+        }
       }
     };
     await maybeCompact();
@@ -308,7 +318,8 @@ export async function runSessionTurn(
       state.stream = "";
       state.thinkingStream = "";
       if (answer.toolCalls.length === 0) {
-        if (drainSteering()) {
+        if (drainSteering(binding.model)) {
+          loopGuard = createLoopGuardState();
           conv.updated = deps.clock.iso();
           await deps.store.save(conv);
           signal.throwIfAborted();
@@ -355,7 +366,7 @@ export async function runSessionTurn(
         },
       });
       task.current = "";
-      const steered = drainSteering();
+      const steered = drainSteering(binding.model);
       conv.updated = deps.clock.iso();
       await deps.store.save(conv);
       signal.throwIfAborted();

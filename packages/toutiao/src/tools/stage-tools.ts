@@ -12,7 +12,7 @@ import {
   readTextIfExists,
   resolveResourcePathAsync,
 } from "@zhizhang/core/fs";
-import { createLockService } from "@zhizhang/core/lock";
+import { defaultLockService } from "@zhizhang/core/lock";
 import { arr, bool, desc, lit, obj, opt, record, str, type Infer } from "@zhizhang/core/schema";
 import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import {
@@ -99,8 +99,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
     roles: ["lead", "planner"],
     async run(args: Infer<typeof TtPlanStageArgs>, ctx: ToolCtx) {
       assertWorkspaceWritable(ctx.readonly);
-      const clock = ctx.clock ?? systemClock;
-      const lock = ctx.lock ?? createLockService(clock);
+      const lock = ctx.lock ?? defaultLockService;
       const bridge = createRulesBridge({ signal: ctx.signal, lock });
       const check = await bridge.checkCardData(args.card);
       let titleMatrixCheck:
@@ -163,7 +162,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
     async run(args: Infer<typeof TtDraftStageArgs>, ctx: ToolCtx) {
       assertWorkspaceWritable(ctx.readonly);
       const clock = ctx.clock ?? systemClock;
-      const lock = ctx.lock ?? createLockService(clock);
+      const lock = ctx.lock ?? defaultLockService;
 
       return lock.write({ kind: "article", path: articleDir }, async () => {
         const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
@@ -225,7 +224,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
           ...(args.alternateLabel ? { routeLabel: args.alternateLabel } : {}),
         });
         ctx.host?.notifyWorkspaceChanged("draft");
-        return { file: fileName, title: args.title.trim(), qa };
+        return { staged: true, file: fileName, title: args.title.trim(), qa };
       });
     },
   });

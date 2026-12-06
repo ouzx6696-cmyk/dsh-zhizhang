@@ -318,14 +318,15 @@ export async function removeChapterIndexEntries(
 }
 
 /**
- * 利用 FTS5 检索可能包含任意查询词的章节 id；若查询含单字或索引不可用则返回 null 以便回退全量扫描。
+ * 利用 FTS5 检索可能包含任意查询词的章节 id（按 BM25 相关性排序，可选限制 position < beforePosition）；
+ * 若查询含单字或索引不可用则返回 null 以便回退全量扫描。
  */
 export async function searchChapterIndex(
   workPath: string,
   terms: readonly string[],
   limit: number,
   parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
-  options?: IndexAccessOptions,
+  options?: IndexAccessOptions & { beforePosition?: number },
 ): Promise<string[] | null> {
   if (options?.readonly) return null;
   const ftsQuery = buildCjkFtsQuery(terms);
@@ -333,17 +334,31 @@ export async function searchChapterIndex(
   await syncChapterIndex(workPath, parseFile);
   try {
     const dbPath = dbPathFor(workPath);
+    const beforePosition = options?.beforePosition;
+    const capped = Math.max(1, Math.floor(limit));
     return withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-      const rows = db
-        .prepare(
-          `SELECT m.id AS id
-           FROM chapters_fts f
-           JOIN chapter_meta m ON m.id = f.id
-           WHERE chapters_fts MATCH ?
-           ORDER BY m.position ASC, m.id ASC
-           LIMIT ?`,
-        )
-        .all(ftsQuery, Math.max(1, Math.floor(limit)));
+      const rows =
+        typeof beforePosition === "number" && Number.isFinite(beforePosition)
+          ? db
+              .prepare(
+                `SELECT m.id AS id
+                 FROM chapters_fts f
+                 JOIN chapter_meta m ON m.id = f.id
+                 WHERE chapters_fts MATCH ? AND m.position < ?
+                 ORDER BY bm25(chapters_fts) ASC, m.position ASC, m.id ASC
+                 LIMIT ?`,
+              )
+              .all(ftsQuery, beforePosition, capped)
+          : db
+              .prepare(
+                `SELECT m.id AS id
+                 FROM chapters_fts f
+                 JOIN chapter_meta m ON m.id = f.id
+                 WHERE chapters_fts MATCH ?
+                 ORDER BY bm25(chapters_fts) ASC, m.position ASC, m.id ASC
+                 LIMIT ?`,
+              )
+              .all(ftsQuery, capped);
       return rows.map((row) => strCol(row, "id"));
     });
   } catch {
