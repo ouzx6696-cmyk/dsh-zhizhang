@@ -12,7 +12,7 @@ import { loadChat, sendMessage as sendChatMessage } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
 import { getCachedPlan, invalidateResourceCache } from "./resourceCache";
-import { desktopStore, scopeKey, type CreateKind, type MainView } from "./store";
+import { desktopStore, isCompactViewport, scopeKey, type CreateKind, type MainView } from "./store";
 
 const set = desktopStore.set;
 
@@ -204,6 +204,7 @@ export async function openCompare(chapter: string, candidateId?: string): Promis
     compare: { target, chapter, ...(candidateId ? { candidateId } : {}) },
     actRead: null,
     view: "writing",
+    ...(isCompactViewport() ? { dockOpen: false } : {}),
   });
 }
 

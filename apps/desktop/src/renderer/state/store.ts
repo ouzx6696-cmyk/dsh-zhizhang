@@ -103,6 +103,12 @@ export const initialRevisions: Revisions = {
   library: 0,
 };
 
+export const COMPACT_DOCK_BREAKPOINT = 1200;
+
+export function isCompactViewport(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < COMPACT_DOCK_BREAKPOINT;
+}
+
 export const desktopStore = createStore<DesktopState>({
   boot: "loading",
   bootError: "",
@@ -114,7 +120,7 @@ export const desktopStore = createStore<DesktopState>({
   focus: {},
   revisions: initialRevisions,
   view: "hub",
-  dockOpen: true,
+  dockOpen: !isCompactViewport(),
   settingsOpen: false,
   settingsTab: "models",
   onboarding: false,

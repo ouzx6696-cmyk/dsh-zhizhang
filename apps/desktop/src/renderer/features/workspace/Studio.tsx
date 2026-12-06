@@ -3,7 +3,7 @@ import { PanelRightClose } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { IconButton, Skeleton } from "@zhizhang/ui/primitives";
 import type { TargetItem } from "../../../shared/views";
-import { desktopStore, useDesktop } from "../../state/store";
+import { desktopStore, isCompactViewport, useDesktop } from "../../state/store";
 import { AgentPanel } from "../agent/AgentPanel";
 import { CenterBar } from "../topbar/CenterBar";
 import { PREF, readPref, writePref } from "../writing/prefs";
@@ -101,13 +101,38 @@ function WorkspaceFallback() {
   );
 }
 
-/** 纸感极简 4.0 写作台（中栏纯净稿纸画布 + 右栏 Agent 指挥舱，1200px 以下自动抽屉化）。 */
+/** 浮岛工坊 5.0 写作台（圆角稿纸浮岛 + 搭档浮岛，1200px 以下自动抽屉化）。 */
 export function Studio({ item }: { item: TargetItem }) {
   const dockOpen = useDesktop((state) => state.dockOpen);
   const zenMode = useDesktop((state) => state.zenMode);
   const readonly = useDesktop((state) => Boolean(state.workspace?.readonly));
   const [width, hasCustomWidth, setWidth, resetWidth] = useDockWidth();
   const showDock = dockOpen && !zenMode;
+  const wasCompactRef = useRef(isCompactViewport());
+  useEffect(() => {
+    const syncCompact = () => {
+      const compact = isCompactViewport();
+      if (compact && !wasCompactRef.current && desktopStore.get().dockOpen) {
+        desktopStore.set({ dockOpen: false });
+      }
+      wasCompactRef.current = compact;
+    };
+    if (isCompactViewport() && desktopStore.get().dockOpen) {
+      desktopStore.set({ dockOpen: false });
+    }
+    window.addEventListener("resize", syncCompact);
+    return () => window.removeEventListener("resize", syncCompact);
+  }, []);
+  useEffect(() => {
+    if (!showDock) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !isCompactViewport()) return;
+      if (document.querySelector("dialog[open]")) return;
+      desktopStore.set({ dockOpen: false });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showDock]);
   const style = hasCustomWidth
     ? ({ "--zz-dock-width": `${width}px` } as React.CSSProperties)
     : undefined;
