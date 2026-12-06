@@ -1,5 +1,21 @@
 # 更新日志
 
+## 5.1.0
+
+### 浮岛工坊 5.0 整体界面重构、品牌 SVG 印章、真实简介书架与文档体系收口
+- **浮岛工坊 5.0 视觉与空间架构重构**（`packages/ui/`、`apps/desktop/src/renderer/`）：
+  - 全新设计日间「宣纸书案 × 朱砂印泥（`#ebe6dc` / `#fcfaf5` / `#9f2f22`）」与夜间「松烟暗房 × 古金砂（`#0f1013` / `#17181d` / `#e5b363`）」双主题令牌，拓展全表面（`bg`/`paper`/`surface`/`desk`/`rail-dock`/`s1`/`s2`）WCAG AA ≥ 4.5 对比度自动化单测，并补齐 Windows 高对比度 `forced-colors` 令牌；
+  - 温润纸纹桌案托起圆角稿纸浮岛（`16px`）与独立玻璃质感搭档浮岛，升级按钮微高光倒角与按压回弹手感、内凹槽分段开关与 `[查找 | 编辑正文]` 立体拼接按钮组（含内嵌键盘焦点环）；
+  - 重绘 24×24 几何品牌 SVG 印章（经纬织页 · 笔锋印章 `BrandMark`），同步升级桌面端 `branding/icon.svg` 与六档分辨率 `branding/icon.ico`、Web 预览内联 SVG Favicon 及 `role="img"` / 装饰态无障碍语义。
+- **极简全局图标轨、纯净书架与指令行式 Agent 面板**（`apps/desktop/src/main/services/targets.ts`、`apps/desktop/src/renderer/features/`）：
+  - 左栏重构为 `56px` 全局图标轨 + `236px` 纯净书架，彻底移除左栏与项目总览的假书封面，改为并行读取清洗 `plan/premise.md` 展示真实两行作品简介（支持剥离 YAML frontmatter、Markdown 语法、通用标题标签与 Unicode 码点安全截断，同步接入项目总览检索）；
+  - 右栏 Agent 欢迎页由 2×2 卡片升级为高密度 Raycast 风格指令行（动作名 + 等宽 `/skill` 标签），对齐默认宽度 `364px` 消除拖拽首帧跳变。
+- **全视图巡检与发布前工程收口**（`apps/desktop/`、`scripts/`、`.github/workflows/`）：
+  - 修复按幕连读、双稿纸对照与 Agent 卡片内 `--zz-bg` 穿帮及按幕顶条按钮折行；修复设置弹窗 `.zz-dialog__surface` 滚动链断裂、首启弹窗多余标题栏、`ProjectHub` 统计栏 `@layer` 覆盖失效、下划线分段控件外框泄漏、设定集热态卡嵌套 `<button>` 无障碍缺陷、编辑态重复伴写按钮及头条已交稿态孤立分隔线；
+  - 新增 `[G-version]` 全仓版本一致守卫，优化 `verify-release.mjs` 与 `ci.yml` 在 Web/Desktop 双构建后统一核验 `maintain invariants`，清理未使用的 `__WB_VERSION__` 与 `app.mark` 遗留定义。
+- **文档体系重构**（`README.md`、`docs/`）：
+  - 严守 6 份单职责文档架构（`[G-docs]` + `[G-links]`），全面重写 `docs/USER-GUIDE.md` 并同步刷新 `README.md`、`docs/ARCHITECTURE.md`、`docs/WRITING.md`、`docs/STATUS.md` 至 `5.1.0` 浮岛工坊 5.0 实态，消除跨文档重复与版本漂移。
+
 ## 5.0.1
 
 ### 全项目统合梳理优化、CI 干净环境修复与类型/CSS/文案收敛
