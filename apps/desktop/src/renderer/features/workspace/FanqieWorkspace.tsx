@@ -78,7 +78,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   }, []);
 
   useEffect(() => {
-    set({ actRead: null, newChapterOpen: false });
+    set({ actRead: null });
   }, [target.path]);
 
   useEffect(() => {

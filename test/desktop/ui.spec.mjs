@@ -219,7 +219,7 @@ test("(d) 统一 Agent 指挥舱：对话、停止、/技能面板与提案卡�
 
   const works = await readdir(path.join(root, "长篇"));
   const entitiesRaw = await readFile(
-    path.join(root, "长篇", works[0], "bible", "entities.json"),
+    path.join(root, "长篇", works[0], "bible", "bible.json"),
     "utf8",
   );
   expect(entitiesRaw).toContain("沈砚");

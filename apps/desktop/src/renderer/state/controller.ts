@@ -258,6 +258,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     view: "writing",
     compare: null,
     actRead: null,
+    newChapterOpen: false,
     chapters: [],
     stagedChapters: {},
     pendingPatch: null,

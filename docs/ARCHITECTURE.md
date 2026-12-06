@@ -12,13 +12,13 @@
 
 ```text
 L3   apps/desktop (@zhizhang/desktop)
-       ├── main/       宿主无关组合根（app-runtime）、宿主抽象、51 条命令实现、IPC/RPC 与 diagnostics.report 闭环
+       ├── main/       宿主无关组合根（app-runtime）、宿主抽象、51 条命令实现、单一复用 zhizhang:rpc 通道与 diagnostics.report 闭环
        ├── server/     Web 预览宿主（127.0.0.1 HTTP RPC + SSE 单调重放/撤销/背压 + Cookie 鉴权）
-       ├── session/    PI Agent 内核（多会话运行槽、4 层前缀引擎、分支纪元压缩与 Handoff、PI Tree、Steer 与熔断）
-       └── renderer/   纸感极简 3.0 React 渲染层（统合顶栏、四合一伴写侧屉、380px 指挥舱、CSS @layer 五层治理）
+       ├── session/    PI Agent 内核（多会话运行槽、4 层前缀引擎、分支纪元压缩与 Handoff、PI Tree、周期-1/2 死循环熔断与 TTFT Fan-Out）
+       └── renderer/   纸感极简 4.0 React 渲染层（直出左栏列表、写作区核 features/writing/、资源去重缓存、分段流式 Markdown、CSS @layer 三层治理）
           │
 L2.5 packages/workbench (@zhizhang/workbench)
-       └── 51 条单源命令契约（COMMAND_SPECS）、稿纸编辑器与原子草稿暂存（./editor 浏览器安全，./editor/node 隔离）
+       └── 纯无头契约与编辑内核：51 条单源命令契约（COMMAND_SPECS 含 idField 防穿越）、稿纸编辑器内核与原子草稿暂存（零 React/CSS 依赖）
           │
 L2   packages/fanqie (@zhizhang/fanqie)            packages/toutiao (@zhizhang/toutiao)
        （两业务模式严格隔离；内置技能真源位于各自 skills/，跨技能公共切片位于 _shared/）
@@ -47,11 +47,11 @@ L0   packages/core (@zhizhang/core)
 ### 2.2 多会话隔离、分支纪元压缩与 Fan-Out（`session/{manager,compact,subagent-runner,tree}.ts`）
 - **运行槽隔离**：按 `(target, conversationId)` 隔离执行槽与网关键（`${targetKey}#${conv.id}`），前端流缓冲键控 `${scope}#${conversationId}` 防串台。
 - **结构化纪元压缩 + CoW**：先确定性抽取 `loadedSkills`（并集保活）、沙箱产物 ID、提案 ID 与 `session_checkpoint`，按 `fast` 档位合并至分支元数据（`ConversationBranchMeta`），`replaceActiveBranchWithSummary` 保留未共享尾部原节点 ID 且严守 Tool Pair 边界；`session.handoff` 纯只读提炼 `≤400` 字胶囊。
-- **Shared-Prefix Fan-Out & 并发规则**：多路线起稿使用 `buildSharedPrefixSystem()` 共享逐字节一致的 `system + tools` 前缀，分支 0 预热缓存；`executeToolBatch()` 并发 `readonly: true` 工具并严格串行写/暂存工具。
+- **Shared-Prefix Fan-Out & 并发规则**：多路线起稿使用 `buildSharedPrefixSystem()` 共享逐字节一致的 `system + tools` 前缀，分支 0 在首包到达（TTFT，`onFirstActivity`）即释放兄弟分支并发；主循环与子代理统一启用周期-1/周期-2 工具死循环检测与并发限流器（`ConcurrencyLimiter`）；`executeToolBatch()` 并发 `readonly: true` 工具并严格串行写/暂存工具。
 
 ### 2.3 浏览器安全边界与存储侧车
 - **零 `node:*` 浏览器入口**：`@zhizhang/fanqie/schemas`、`@zhizhang/fanqie/studio` 与 `@zhizhang/workbench/editor` 的传递依赖图由 `[G-browser-safe]` 守卫禁止出现任何 `node:*` 运行时导入；Node 草稿后端物理隔离在 `@zhizhang/workbench/editor/node`。
-- **2-Tier 路由与原生侧车**：`MODEL_TIERS = ["primary", "fast"]`（`fast` 缺省回落 `primary`）；基于 `node:sqlite` + CJK 2-gram FTS5 提供可重建章节侧车（`.zhizhang/index.sqlite`）与 Schema v4 会话索引（`state.sqlite`）；Electron 经 `asarUnpack` 解包 `docx-worker.js` 支持真多线程 `.docx` 导出。
+- **2-Tier 路由与 `zhizhang/5.0` 原生存储**：`MODEL_TIERS = ["primary", "fast"]`（`fast` 缺省回落 `primary`）；基于 `node:sqlite` 温连接池（5s 空闲回收）与 CJK 2-gram FTS5 提供可重建章节侧车（`.zhizhang/index.sqlite`）与 SQLite-first Schema v5 会话库（`state.sqlite`，自动无损迁移 v4 `sessions/` JSON）；番茄设定集收敛为单文件原子 `bible/bible.json`（自动迁移并归档旧版 9 文件至 `bible/.legacy-v4/`）；Electron 经 `asarUnpack` 解包 `docx-worker.js` 支持真多线程 `.docx` 导出且失败不再回退阻塞主线程。
 
 ---
 
@@ -66,9 +66,9 @@ L0   packages/core (@zhizhang/core)
 
 ---
 
-## 4. 纸感极简 3.0 前端与验证体系
+## 4. 纸感极简 4.0 前端与验证体系
 
-- **原生 5 层 CSS 级联**：`apps/desktop/src/renderer/styles/index.css` 声明 `@layer primitives, workbench, layout, features, overrides;` 并在此分层引入 `@zhizhang/ui/components.css` 与 `@zhizhang/workbench/styles.css`；严禁 `App.tsx` 未分层导入，由 `maintain invariants` 同时校验源码与编译产物层序；`chatStore` 与 `desktopStore` 隔离并以 RAF 批处理 60fps 流。
+- **原生 3 层 CSS 级联**：`apps/desktop/src/renderer/styles/index.css` 声明 `@layer primitives, layout, features;` 并在此分层引入 `@zhizhang/ui/components.css`，全仓 CSS 收敛至 22 份；严禁 `App.tsx` 未分层导入，由 `maintain invariants` 同时校验源码与编译产物层序；`chatStore` 与 `desktopStore` 隔离，流式输出采用 55ms 节流 + 分段 memo Markdown 渲染，高频只读 IPC 由 `resourceCache` 按 `workspace.changed` 作用域去重缓存。
 - **测试与维护体系**：
   - `npm test`（`scripts/run-tests.mjs`）：`test/unit/*.test.mjs` + `test/engine/*.test.mjs`（支持 `npm run test:coverage`）。
   - `npm run test:e2e:web` / `npm run test:e2e`：Playwright + `@axe-core/playwright` + 每用例 `afterEach` 执行 [invariants.mjs](../test/desktop/invariants.mjs) `assertNoDuplicateTestIds`。

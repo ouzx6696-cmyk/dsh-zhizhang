@@ -175,7 +175,7 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   const works = await readdir(path.join(rootDir, "长篇"));
   const allEntities = await Promise.all(
     works.map((w) =>
-      readFile(path.join(rootDir, "长篇", w, "bible", "entities.json"), "utf8").catch(() => ""),
+      readFile(path.join(rootDir, "长篇", w, "bible", "bible.json"), "utf8").catch(() => ""),
     ),
   );
   expect(allEntities.some((raw) => raw.includes("顾青"))).toBe(true);

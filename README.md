@@ -1,6 +1,6 @@
 # 织章（Zhizhang）
 
-> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · 磁盘格式：`zhizhang/4.0`
+> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · 磁盘格式：`zhizhang/5.0`（自动无损兼容 `zhizhang/4.0`）
 
 织章以 **Lead Agent + 标准渐进式 `SKILL.md` + 5 类专家子代理 + 正交原子工具集** 为统一创作内核，围绕 **4 层字节稳定 KV-Cache 前缀引擎**、**同书多会话并发运行槽** 与 **以「幕」为单元的长篇呼吸节奏** 构建流畅的本地协作工作台；同时严守 **「AI 起草与暂存，作者裁决落盘」** 原则——所有沙箱候选稿采纳、逐段合并、规划晋升、定稿、合章与 13 类结构化提案卡写入均由作者显式确认。
 
@@ -13,7 +13,7 @@
 | **统一 Agent 与技能内核** | `@zhizhang/core` | 标准 `SKILL.md` 三级渐进披露与可插拔兼容层（多根发现/外部目录挂载/热插拔启停/块标量与无头推断/任意相对参考/外部工具映射桥）；5 类专家子代理契约（`researcher` / `reviewer` / `drafter` / `extractor` / `planner`）；`CacheTelemetry` 缓存遥测与零外部依赖的 SQLite/FTS5 侧车索引 |
 | **番茄长篇写作工作室** | `@zhizhang/fanqie` | **9 套内置标准 Skill**（`/write` `/review` `/revise` `/plan-book` `/plan-outline` `/ledger` `/health` `/dissect` `/takeover`）+ **3 套垂直风格包** + **6 份冷启动流派样稿**（原生样段满 2 段自动锁止）+ **9 类 70 张只读技法库**；**10 个正交原子工具**；自然呼吸意图门禁、被动不变量声明、四层知情边界、单一动态热态账（60 行健康度与三向沉降）、创作生命周期脉搏、事务安全合章与零依赖只读 MCP（`@zhizhang/fanqie/mcp`） |
 | **今日头条图文引擎** | `@zhizhang/toutiao` | **4 套内置标准 Skill**（`/tt-plan` `/tt-write` `/tt-polish` `/tt-deliver`）+ **7 个正交原子工具**；纯 TypeScript 内存规则质检（`≥ 84` 分且零硬闸）、原文逐字证据核验、反刷分监测、验收修订锁、`交稿单.md` 固定末句与 `ledger.csv` 发稿台账 |
-| **纸感极简 3.0 工作台** | `@zhizhang/ui`<br>`@zhizhang/workbench`<br>`apps/desktop` (`@zhizhang/desktop`) | 顶栏统合工作面（`正文 · 按幕连读 · 大纲 · 设定 · 对照`）、四合一伴写侧屉（本章承重墙/全量设定 `@` 引用/章节版本时光机/出稿扫雷与纯净复制）；右栏 **380px 统一 Agent 指挥舱**（多会话独立运行槽、按分支结构化纪元压缩、一键跨会话交接 Handoff、默认收拢的遥测胶囊、脏稿感知、非冲突提案聚合结算与会话级决策持久化、Fork 分叉与 Steer 实时纠偏）；Electron 桌面端与同源 Web 预览共享 **51 条**单源命令契约 |
+| **纸感极简 4.0 工作台** | `@zhizhang/ui`<br>`@zhizhang/workbench`（纯无头契约/编辑内核）<br>`apps/desktop` (`@zhizhang/desktop`) | 顶栏统合工作面（`正文 · 按幕连读 · 大纲 · 设定 · 对照`）、左栏直出章节/文章列表（零 Portal）、四合一伴写侧屉；右栏 **380px 统一 Agent 指挥舱**（多会话独立运行槽、按分支结构化纪元压缩、流式分段 Markdown 渲染、一键 Handoff、Fork 分叉与 Steer 实时纠偏）；Electron 桌面端（单一复用 `zhizhang:rpc` 通道）与同源 Web 预览共享 **51 条**单源命令契约 |
 
 ---
 
@@ -78,10 +78,10 @@ npm run mcp -- --work <番茄作品目录>
 
 ## 数据目录与隐私边界
 
-- **应用状态目录**：`~/.zhizhang/`（可用环境变量 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（POSIX 强制 `0600` 权限，Windows 依赖用户目录 ACL 继承）、树状会话元数据索引（`state.sqlite`）、PI 树状会话记录（`sessions/`）、用户自定义技能（`skills/`）与按规则去敏的日志；不随写作文件夹备份或同步。
-- **本地写作文件夹（`zhizhang/4.0`）**：
+- **应用状态目录**：`~/.zhizhang/`（可用环境变量 `ZHIZHANG_STATE_ROOT` 覆盖），保存全局设置、系统密钥库加密的 `secrets.bin`（POSIX 强制 `0600` 权限，Windows 依赖用户目录 ACL 继承）、SQLite-first PI 树状会话库（`state.sqlite` Schema v5，自动无损迁移历史 `sessions/` JSON）、用户自定义技能（`skills/`）与按规则去敏的日志；不随写作文件夹备份或同步。
+- **本地写作文件夹（`zhizhang/5.0`）**：
   - `.zhizhang/`：跨进程租约（`lease.json`）、可自动重建的 SQLite/FTS5 检索侧车（`index.sqlite`）、未保存草稿暂存（`drafts/`）与回收站（`trash/`）；写锁目录位于被锁资源路径的同级目录（`.zhizhang-lock-<kind>-<basename>`），原子意图日志位于各作品/文章/拆书库目录的 `.journal/`。
-  - `长篇/`：番茄作品目录（`work.json`、`plan/`、`plan/proposals/`、`bible/`、`chapters/`、`candidates/`、`history/`、`sources/legacy-import/`）。
+  - `长篇/`：番茄作品目录（`work.json`、`plan/`、`plan/proposals/`、`bible/bible.json` 单文件原子设定集并自动无损迁移归档旧版 9 文件、`chapters/`、`candidates/`、`history/`、`sources/legacy-import/`）。
   - `头条/`：头条文章目录（`meta.json`、`sources/`、`drafts/`、`qa-report.json`、`交稿单.md`）与发稿台账 `ledger.csv`。
   - `拆书库/`：自定义拆书来源与技法参考卡（内置 70 张精选技法卡随引擎只读提供，不混入用户目录）。
 - **内置技能真源**：`packages/fanqie/skills/`（9 套 Skill + `5` 份 `_shared/` 共享参考 + 3 套风格包）与 `packages/toutiao/skills/`（4 套 Skill），由 [assets/sources.json](assets/sources.json) 与 [assets/manifest.json](assets/manifest.json) 校验一致性、零重复与零孤儿参考。
