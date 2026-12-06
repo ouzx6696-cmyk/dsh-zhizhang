@@ -105,12 +105,23 @@ function scrubUnknown(value: unknown, seen: WeakSet<object> = new WeakSet()): un
 export function createDiagnostics(logDir: string, clock: Clock) {
   const file = path.join(logDir, "main.log");
   let queue = Promise.resolve();
+  let dirReady = false;
+  let trackedBytes: number | undefined;
 
   async function append(line: string): Promise<void> {
-    await fs.mkdir(logDir, { recursive: true });
-    const size = (await fs.stat(file).catch(() => undefined))?.size ?? 0;
-    if (size > MAX_LOG_BYTES) await fs.rename(file, `${file}.1`).catch(() => undefined);
+    if (!dirReady) {
+      await fs.mkdir(logDir, { recursive: true });
+      dirReady = true;
+    }
+    if (trackedBytes === undefined) {
+      trackedBytes = (await fs.stat(file).catch(() => undefined))?.size ?? 0;
+    }
+    if (trackedBytes > MAX_LOG_BYTES) {
+      await fs.rename(file, `${file}.1`).catch(() => undefined);
+      trackedBytes = 0;
+    }
     await fs.appendFile(file, line, "utf8");
+    trackedBytes += Buffer.byteLength(line, "utf8");
   }
 
   return {
@@ -120,11 +131,7 @@ export function createDiagnostics(logDir: string, clock: Clock) {
     },
     async export(target: string, summary: Record<string, unknown>): Promise<void> {
       await queue;
-      const tail = ((await readTextIfExists(file)) ?? "")
-        .split("\n")
-        .filter(Boolean)
-        .slice(-400)
-        .map((line) => redactSecretsAndPaths(line));
+      const tail = ((await readTextIfExists(file)) ?? "").split("\n").filter(Boolean).slice(-400);
       await atomicWrite(
         target,
         JSON.stringify(

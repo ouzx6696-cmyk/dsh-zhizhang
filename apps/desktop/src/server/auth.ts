@@ -10,6 +10,7 @@ export const SESSION_COOKIE_NAME = "zhizhang_session";
 export const SESSION_TTL_SECONDS = 24 * 60 * 60;
 const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const MAX_SESSIONS = 64;
+const MAX_LOGIN_FAILURE_ENTRIES = 10_000;
 
 function sha256Digest(value: string): Buffer {
   return crypto.createHash("sha256").update(value, "utf8").digest();
@@ -96,6 +97,51 @@ export function createWebAuth(passcode?: string): WebAuth {
       for (const token of extractTokens(req)) {
         sessions.delete(token);
       }
+    },
+  };
+}
+
+export function createLoginRateLimiter(windowMs: number, maxFailures: number) {
+  const failures = new Map<string, { count: number; resetAt: number }>();
+
+  function sweepExpired(now: number): number {
+    let removed = 0;
+    for (const [ip, record] of failures) {
+      if (record.resetAt <= now) {
+        failures.delete(ip);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  return {
+    isBlocked(ip: string, now = Date.now()): boolean {
+      const record = failures.get(ip);
+      return Boolean(record && record.resetAt > now && record.count >= maxFailures);
+    },
+    recordFailure(ip: string, now = Date.now()): void {
+      const prev = failures.get(ip);
+      const active = Boolean(prev && prev.resetAt > now);
+      if (prev) failures.delete(ip);
+      else if (failures.size >= MAX_LOGIN_FAILURE_ENTRIES) {
+        sweepExpired(now);
+        while (failures.size >= MAX_LOGIN_FAILURE_ENTRIES) {
+          const oldest = failures.keys().next().value;
+          if (oldest === undefined) break;
+          failures.delete(oldest);
+        }
+      }
+      failures.set(ip, {
+        count: active && prev ? prev.count + 1 : 1,
+        resetAt: active && prev ? prev.resetAt : now + windowMs,
+      });
+    },
+    clear(ip: string): void {
+      failures.delete(ip);
+    },
+    sweep(now = Date.now()): number {
+      return sweepExpired(now);
     },
   };
 }

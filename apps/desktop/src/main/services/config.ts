@@ -62,7 +62,10 @@ export async function createConfigService(opts: {
   let secretsIssue: SettingsIssue | undefined;
   const keys = new Map<string, string>();
 
-  const raw = await readTextIfExists(settingsFile);
+  const [raw, secretsRaw] = await Promise.all([
+    readTextIfExists(settingsFile),
+    readTextIfExists(secretsFile),
+  ]);
   if (raw !== undefined) {
     try {
       current = parseSettings(JSON.parse(raw));
@@ -79,7 +82,6 @@ export async function createConfigService(opts: {
   }
 
   if (opts.cipher.available()) {
-    const secretsRaw = await readTextIfExists(secretsFile);
     if (secretsRaw !== undefined) {
       try {
         const data: unknown = JSON.parse(secretsRaw);
@@ -107,14 +109,11 @@ export async function createConfigService(opts: {
             };
       }
     }
-  } else {
-    const existingSecrets = await readTextIfExists(secretsFile);
-    if (existingSecrets !== undefined) {
-      secretsIssue = {
-        code: "storage.locked",
-        message: "系统加密暂不可用，已保存的密钥文件未加载",
-      };
-    }
+  } else if (secretsRaw !== undefined) {
+    secretsIssue = {
+      code: "storage.locked",
+      message: "系统加密暂不可用，已保存的密钥文件未加载",
+    };
   }
 
   function serializeEncryptedSecrets(source: ReadonlyMap<string, string>): string | undefined {

@@ -2,12 +2,8 @@ import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { APP_VERSION } from "@zhizhang/core/version";
 import { lookup } from "node:dns/promises";
-import type { LookupAddress, LookupOptions } from "node:dns";
-import http from "node:http";
-import https from "node:https";
+import type { LookupAddress } from "node:dns";
 import { isIP } from "node:net";
-import type { Readable } from "node:stream";
-import zlib from "node:zlib";
 import { Agent, fetch as undiciFetch } from "undici";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -22,6 +18,7 @@ export interface PinnedPublicFetch {
 export function createPinnedPublicFetch(
   address: LookupAddress,
   allowedOrigin?: string,
+  redirect: "error" | "manual" = "error",
 ): PinnedPublicFetch {
   const agent = new Agent({
     connect: {
@@ -62,7 +59,7 @@ export function createPinnedPublicFetch(
     const res = await undiciFetch(rawUrl, {
       method: init?.method,
       headers,
-      redirect: "error",
+      redirect,
       dispatcher: agent,
       ...(init?.signal ? { signal: init.signal } : {}),
       ...(body !== undefined ? { body } : {}),
@@ -271,14 +268,6 @@ export function extractReadableText(html: string): string {
     .join("\n");
 }
 
-function decodedStream(response: http.IncomingMessage): Readable {
-  const enc = (response.headers["content-encoding"] || "").trim().toLowerCase();
-  if (enc === "gzip" || enc === "x-gzip") return response.pipe(zlib.createGunzip());
-  if (enc === "deflate") return response.pipe(zlib.createInflate());
-  if (enc === "br") return response.pipe(zlib.createBrotliDecompress());
-  return response;
-}
-
 export async function readSource(
   input: string,
   signal?: AbortSignal,
@@ -291,110 +280,75 @@ export async function readSource(
     throw new AppError("input.invalid", "资料链接格式无效", { field: "url" });
   }
   for (let redirects = 0; redirects < 6; redirects++) {
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
-      throw new AppError("input.invalid", "资料链接须为不含登录信息的 HTTP(S) 地址", {
-        field: "url",
-      });
-    }
-    const hostname = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses = isIP(hostname)
-      ? [{ address: hostname, family: isIP(hostname) }]
-      : await lookup(hostname, { all: true });
-    if (!addresses.length || addresses.some((item) => !publicAddress(item.address))) {
-      throw new AppError("input.invalid", "资料读取不支持本机、内网或保留地址", { field: "url" });
-    }
-    const chosen = addresses[0];
-    const result = await new Promise<{ location?: string; text?: string }>((resolve, reject) => {
-      const request = (url.protocol === "https:" ? https : http).get(
-        url,
-        {
-          signal,
-          timeout: 20000,
-          agent: false,
-          headers: {
-            Accept: "text/html,text/plain,application/xhtml+xml",
-            "Accept-Encoding": "gzip, deflate, br, identity",
-            "User-Agent": `Zhizhang/${APP_VERSION}`,
-          },
-          lookup: (
-            _host: string,
-            options: LookupOptions,
-            callback: (
-              err: NodeJS.ErrnoException | null,
-              address: string | LookupAddress[],
-              family?: number,
-            ) => void,
-          ) =>
-            options?.all ? callback(null, [chosen]) : callback(null, chosen.address, chosen.family),
+    const chosen = await assertPublicEndpoint(url.href);
+    const pinned = createPinnedPublicFetch(chosen, url.origin, "manual");
+    try {
+      const timeout = AbortSignal.timeout(20_000);
+      const mergedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const response = await pinned.fetch(url.href, {
+        signal: mergedSignal,
+        headers: {
+          Accept: "text/html,text/plain,application/xhtml+xml",
+          "User-Agent": `Zhizhang/${APP_VERSION}`,
         },
-        (response) => {
-          const status = response.statusCode || 0;
-          const location = status >= 300 && status < 400 ? response.headers.location : undefined;
-          if (location !== undefined) {
-            response.destroy();
-            try {
-              resolve({ location: new URL(location, url).href });
-            } catch {
-              reject(new AppError("input.invalid", "资料网站重定向地址无效", { field: "url" }));
-            }
-            return;
-          }
-          if (status < 200 || status >= 300) {
-            response.destroy();
-            reject(new AppError("input.not_found", `资料网站返回 HTTP ${status}`, { status }));
-            return;
-          }
-          if (!/text\/|application\/xhtml\+xml/.test(response.headers["content-type"] || "")) {
-            response.destroy();
-            reject(new AppError("input.invalid", "该链接不是可读取的文本页面", { field: "url" }));
-            return;
-          }
-          const stream = decodedStream(response);
-          const chunks: Buffer[] = [];
-          let length = 0;
-          stream.on("data", (chunk: Buffer) => {
-            length += chunk.length;
-            if (length > MAX_RESPONSE_BYTES) {
-              const err = new AppError("input.invalid", "资料超过 2 MB，请提供较短页面或作者摘录", {
+      });
+      const status = response.status;
+      if (status >= 300 && status < 400) {
+        const location = response.headers.get("location");
+        if (!location) {
+          throw new AppError("input.invalid", "资料网站重定向地址无效", { field: "url" });
+        }
+        try {
+          url = new URL(location, url);
+        } catch {
+          throw new AppError("input.invalid", "资料网站重定向地址无效", { field: "url" });
+        }
+        continue;
+      }
+      if (status < 200 || status >= 300) {
+        throw new AppError("input.not_found", `资料网站返回 HTTP ${status}`, { status });
+      }
+      const contentType = response.headers.get("content-type") || "";
+      if (!/text\/|application\/xhtml\+xml/.test(contentType)) {
+        throw new AppError("input.invalid", "该链接不是可读取的文本页面", { field: "url" });
+      }
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      const reader = response.body?.getReader();
+      if (reader) {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > MAX_RESPONSE_BYTES) {
+              throw new AppError("input.invalid", "资料超过 2 MB，请提供较短页面或作者摘录", {
                 field: "url",
               });
-              stream.destroy(err);
-              request.destroy(err);
-              return;
             }
-            chunks.push(chunk);
-          });
-          stream.on("error", reject);
-          stream.on("end", () => {
-            try {
-              resolve({
-                text: decodeSourceBytes(
-                  Buffer.concat(chunks),
-                  response.headers["content-type"] || "",
-                ),
-              });
-            } catch (error) {
-              reject(error);
-            }
-          });
-        },
-      );
-      request.on("timeout", () =>
-        request.destroy(new AppError("network.proxy", "资料网站连接超时，请稍后重试")),
-      );
-      request.on("error", reject);
-    });
-    if (result.location) {
-      url = new URL(result.location);
-      continue;
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+      const rawText = decodeSourceBytes(Buffer.concat(chunks), contentType);
+      const text = extractReadableText(rawText);
+      return {
+        url: url.href,
+        date: clock.iso(),
+        text:
+          text.slice(0, MAX_TEXT_CHARS) + (text.length > MAX_TEXT_CHARS ? "\n（文本已截断）" : ""),
+      };
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      if (err instanceof DOMException && err.name === "TimeoutError") {
+        throw new AppError("network.proxy", "资料网站连接超时，请稍后重试");
+      }
+      throw err;
+    } finally {
+      pinned.close();
     }
-    const text = extractReadableText(result.text || "");
-    return {
-      url: url.href,
-      date: clock.iso(),
-      text:
-        text.slice(0, MAX_TEXT_CHARS) + (text.length > MAX_TEXT_CHARS ? "\n（文本已截断）" : ""),
-    };
   }
   throw new AppError("input.invalid", "资料网站重定向次数过多", { field: "url" });
 }

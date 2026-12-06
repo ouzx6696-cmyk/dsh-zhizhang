@@ -4,6 +4,7 @@
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify, serializeError } from "@zhizhang/core/errors";
+import { isRecord } from "@zhizhang/core/schema";
 import { COMMAND_POLICY } from "@zhizhang/workbench/contract";
 import type { DesktopEvent } from "../../shared/events.js";
 import type {
@@ -64,7 +65,7 @@ type HandlerMap = {
   [K in IpcChannel]: (...args: IpcArgs<K>) => Promise<IpcResult<K>> | IpcResult<K>;
 };
 
-function toReply<T>(error: unknown): Reply<T> {
+export function toErrorReply<T>(error: unknown): Reply<T> {
   const serialized = serializeError(classify(error));
   return {
     ok: false,
@@ -102,11 +103,9 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       if (policy.access === "write") s.workspace.assertWritable();
       const result = await dispatchWorkbenchCommand(call, s.commands);
       if (policy.refresh) {
-        const input: unknown = call.input;
-        const pathOf = (key: string) =>
-          typeof input === "object" && input !== null && typeof Reflect.get(input, key) === "string"
-            ? String(Reflect.get(input, key))
-            : "";
+        const rawInput: unknown = call.input;
+        const input = isRecord(rawInput) ? rawInput : undefined;
+        const pathOf = (key: string) => (input && typeof input[key] === "string" ? input[key] : "");
         const targetPath =
           pathOf("work") || pathOf("articleDir") || pathOf("root") || pathOf("libraryRoot");
         const mode =
@@ -250,7 +249,9 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
     async "backup.start"() {
       if (!s.workspace.status().root)
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });
-      const output = await s.host.pickDirectory("选择备份存放位置");
+      const output = s.host.pickBackupDir
+        ? await s.host.pickBackupDir()
+        : await s.host.pickDirectory("选择备份存放位置");
       if (!output) return null;
       const result = await s.backup.start(output);
       s.emit({ kind: "notice", code: "backup.done", data: { dir: result.dir } });
@@ -306,7 +307,7 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
         const listener = handlers[channel];
         return { ok: true, value: await listener(...parse(rawArgs)) };
       } catch (error) {
-        return toReply(error);
+        return toErrorReply(error);
       }
     },
   };

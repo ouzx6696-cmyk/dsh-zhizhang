@@ -240,37 +240,40 @@ export async function registerSourceCommand(
 const CardTitlePreviewSchema = obj({ 主标题: opt(str()) }, { strict: false });
 const QaScorePreviewSchema = obj({ overall: opt(num()) }, { strict: false });
 
+export async function readArticleRowCommand(
+  articleDir: string,
+): Promise<ArticleRowView | undefined> {
+  const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema).catch(
+    () => undefined,
+  );
+  if (!meta) return undefined;
+  const [card, qa] = await Promise.all([
+    meta.chosenTitle
+      ? Promise.resolve(undefined)
+      : readJson(path.join(articleDir, "card.json"), CardTitlePreviewSchema).catch(() => undefined),
+    readJson(path.join(articleDir, "qa-report.json"), QaScorePreviewSchema).catch(() => undefined),
+  ]);
+  const title = meta.chosenTitle ?? (card?.主标题?.trim() || meta.id);
+  const updatedAt = meta.history.at(-1)?.at ?? "";
+  return {
+    id: meta.id,
+    title,
+    genre: meta.genre,
+    driver: meta.driver,
+    status: meta.status,
+    ...(typeof qa?.overall === "number" ? { qaScore: qa.overall } : {}),
+    updatedAt,
+  };
+}
+
 export async function listArticleRowsCommand(root: string): Promise<{ rows: ArticleRowView[] }> {
   const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
-  const rows: ArticleRowView[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const articleDir = path.join(root, entry.name);
-    const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema).catch(
-      () => undefined,
-    );
-    if (!meta) continue;
-    let title = meta.chosenTitle ?? meta.id;
-    if (!meta.chosenTitle) {
-      const card = await readJson(path.join(articleDir, "card.json"), CardTitlePreviewSchema).catch(
-        () => undefined,
-      );
-      if (card?.主标题?.trim()) title = card.主标题.trim();
-    }
-    const qa = await readJson(path.join(articleDir, "qa-report.json"), QaScorePreviewSchema).catch(
-      () => undefined,
-    );
-    const updatedAt = meta.history.at(-1)?.at ?? "";
-    rows.push({
-      id: meta.id,
-      title,
-      genre: meta.genre,
-      driver: meta.driver,
-      status: meta.status,
-      ...(typeof qa?.overall === "number" ? { qaScore: qa.overall } : {}),
-      updatedAt,
-    });
-  }
+  const results = await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => readArticleRowCommand(path.join(root, entry.name))),
+  );
+  const rows = results.filter((row): row is ArticleRowView => row !== undefined);
   rows.sort(
     (a, b) =>
       ARTICLE_STATUSES.indexOf(a.status) - ARTICLE_STATUSES.indexOf(b.status) ||

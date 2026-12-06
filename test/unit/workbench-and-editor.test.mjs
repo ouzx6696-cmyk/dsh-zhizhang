@@ -17,7 +17,10 @@ const { alignParagraphs } = await importTs("packages/fanqie/src/learning/diff.ts
 const { importLibrarySource, readLibraryCards, saveLibraryCards } = await importTs(
   "packages/fanqie/src/commands/library.ts",
 );
-const { COMMAND_POLICY } = await importTs("packages/workbench/src/contract/index.ts");
+const { COMMAND_POLICY, parseCommandInput } = await importTs(
+  "packages/workbench/src/contract/index.ts",
+);
+const { idField } = await importTs("packages/workbench/src/contract/spec.ts");
 const { bodyKey, initialState, reducer } = await importTs(
   "packages/workbench/src/client/fanqie/state.ts",
 );
@@ -66,6 +69,16 @@ test("workspace packages, APP_VERSION, FORMAT_VERSION, and export write policies
   assert.equal(COMMAND_POLICY["fanqie.chapter.review"].access, "write");
   assert.equal(COMMAND_POLICY["fanqie.chapter.review"].refresh, "chapter");
   assert.equal(COMMAND_POLICY["fanqie.chapter.finalize"].access, "write");
+
+  // idField 禁止路径穿越、路径分隔符与控制字符
+  assert.equal(idField("ch-001", "id"), "ch-001");
+  for (const bad of ["..", ".", "a/b", "a\\b", "x:y", "bad\u0000id", "   "]) {
+    assert.throws(() => idField(bad, "id"), /无效的资源标识/);
+  }
+  assert.throws(
+    () => parseCommandInput("fanqie.chapter.get", { work: "/tmp", chapter: "../escape" }),
+    /无效的资源标识/,
+  );
 
   // 契约层会被渲染器打包引入：禁止运行期导入仅限 Node 的子路径
   const nodeOnlyImportRe =

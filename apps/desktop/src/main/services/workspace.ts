@@ -47,14 +47,11 @@ export function createWorkspaceService(deps: {
   };
 
   async function ensureLayout(root: string): Promise<void> {
-    for (const dir of [
-      WORKSPACE_META_DIR,
-      MODE_DIRS.fanqie,
-      MODE_DIRS.toutiao,
-      MODE_DIRS.library,
-    ]) {
-      await fs.mkdir(path.join(root, dir), { recursive: true });
-    }
+    await Promise.all(
+      [WORKSPACE_META_DIR, MODE_DIRS.fanqie, MODE_DIRS.toutiao, MODE_DIRS.library].map((dir) =>
+        fs.mkdir(path.join(root, dir), { recursive: true }),
+      ),
+    );
     const rootFile = path.join(root, WORKSPACE_META_DIR, "root.json");
     const existing = await readTextIfExists(rootFile);
     if (existing === undefined) {
@@ -72,20 +69,20 @@ export function createWorkspaceService(deps: {
       );
       return;
     }
-    let format: unknown;
+    let parsed: unknown;
     try {
-      format = JSON.parse(existing).format;
+      parsed = JSON.parse(existing);
     } catch {
-      format = undefined;
+      parsed = undefined;
     }
+    const format = isRecord(parsed) ? parsed.format : undefined;
     if (!isReadableFormat(format)) {
       throw new AppError("storage.format_unsupported", `写作文件夹的标记不是 ${FORMAT_VERSION}`, {
         root,
       });
     }
     if (format !== FORMAT_VERSION) {
-      const marker: unknown = JSON.parse(existing);
-      const base = isRecord(marker) ? marker : {};
+      const base = isRecord(parsed) ? parsed : {};
       await atomicWrite(rootFile, JSON.stringify({ ...base, format: FORMAT_VERSION }, null, 2));
     }
   }

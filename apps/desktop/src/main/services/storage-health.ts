@@ -27,20 +27,21 @@ async function childDirs(dir: string): Promise<string[]> {
 
 async function pendingIntents(status: WorkspaceStatus): Promise<PendingIntentView[]> {
   if (!status.root) return [];
-  const resources = [
-    ...(await childDirs(status.roots.fanqie)),
-    ...(await childDirs(status.roots.toutiao)),
-    status.roots.library,
-  ];
-  const out: PendingIntentView[] = [];
-  for (const resource of resources) {
-    const dir = path.join(resource, ".journal");
-    const names = await fs.readdir(dir).catch(() => []);
-    for (const name of names) {
-      if (name.endsWith(".json")) out.push({ dir, id: name.slice(0, -5) });
-    }
-  }
-  return out;
+  const [fanqieDirs, toutiaoDirs] = await Promise.all([
+    childDirs(status.roots.fanqie),
+    childDirs(status.roots.toutiao),
+  ]);
+  const resources = [...fanqieDirs, ...toutiaoDirs, status.roots.library];
+  const nested = await Promise.all(
+    resources.map(async (resource) => {
+      const dir = path.join(resource, ".journal");
+      const names = await fs.readdir(dir).catch(() => [] as string[]);
+      return names
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => ({ dir, id: name.slice(0, -5) }));
+    }),
+  );
+  return nested.flat();
 }
 
 async function pendingMerges(status: WorkspaceStatus): Promise<PendingMergeView[]> {
@@ -64,25 +65,27 @@ export function createStorageHealth(deps: {
   async function inspect(): Promise<StorageHealth> {
     const status = deps.workspace();
     const lockRoots = status.root ? [status.root, status.roots.fanqie, status.roots.toutiao] : [];
-    const innerLocks = (
-      await Promise.all(lockRoots.map((dir) => deps.locks.inspectStale(dir)))
-    ).flat();
-    let parentLeaseLocks: typeof innerLocks = [];
-    if (status.root) {
+    const inspectParentLease = async () => {
+      if (!status.root) return [];
       const resolvedRoot = path.resolve(status.root);
       const parentDir = path.dirname(resolvedRoot);
       const leaseLockName = `.zhizhang-lock-work-${path.basename(resolvedRoot)}`;
-      if (parentDir && parentDir !== resolvedRoot) {
-        const found = await deps.locks.inspectStale(parentDir);
-        parentLeaseLocks = found.filter((lock) => path.basename(lock.lockDir) === leaseLockName);
-      }
-    }
+      if (!parentDir || parentDir === resolvedRoot) return [];
+      const found = await deps.locks.inspectStale(parentDir);
+      return found.filter((lock) => path.basename(lock.lockDir) === leaseLockName);
+    };
+    const [innerLocksNested, parentLeaseLocks, intents, merges] = await Promise.all([
+      Promise.all(lockRoots.map((dir) => deps.locks.inspectStale(dir))),
+      inspectParentLease(),
+      pendingIntents(status),
+      pendingMerges(status),
+    ]);
     return {
       root: status.root,
       readonly: status.readonly,
-      staleLocks: [...parentLeaseLocks, ...innerLocks],
-      pendingIntents: await pendingIntents(status),
-      pendingMerges: await pendingMerges(status),
+      staleLocks: [...parentLeaseLocks, ...innerLocksNested.flat()],
+      pendingIntents: intents,
+      pendingMerges: merges,
     };
   }
 

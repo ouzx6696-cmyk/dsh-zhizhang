@@ -16,7 +16,12 @@ import { createAppRuntime } from "../main/app-runtime.js";
 import { createRpcHandlers } from "../main/ipc/handlers.js";
 import type { HostPlatform } from "../main/platform.js";
 import type { SecretCipher } from "../main/services/config.js";
-import { createWebAuth, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "./auth.js";
+import {
+  createLoginRateLimiter,
+  createWebAuth,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+} from "./auth.js";
 import {
   cleanupExpiredExports,
   isAllowedHostHeader,
@@ -31,7 +36,7 @@ import {
   serveStatic,
 } from "./http-io.js";
 import { seedWebPreviewWorkspace } from "./seed.js";
-import { createLoginRateLimiter, createSseHub } from "./sse.js";
+import { createSseHub } from "./sse.js";
 
 const noopCipher: SecretCipher = {
   available: () => false,
@@ -96,12 +101,12 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     cipher: noopCipher,
     exportDir,
     allowPrivateModelEndpoints,
-    async pickDirectory(title) {
-      if (title.includes("备份")) {
-        await fs.mkdir(backupDir, { recursive: true });
-        return backupDir;
-      }
+    async pickDirectory() {
       return workspaceRoot;
+    },
+    async pickBackupDir() {
+      await fs.mkdir(backupDir, { recursive: true });
+      return backupDir;
     },
     async pickSave(defaultName, extension) {
       await fs.mkdir(exportDir, { recursive: true });

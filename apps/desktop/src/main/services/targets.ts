@@ -93,11 +93,18 @@ export async function describeTarget(
       options,
     );
   }
-  const { rows } = await toutiao.listArticleRowsCommand(path.dirname(target.path));
-  const row = rows.find((r) => r.id === path.basename(target.path));
+  const row = await toutiao.readArticleRowCommand(target.path);
   if (!row)
     throw new AppError("input.not_found", `未找到文章：${target.path}`, { path: target.path });
-  return articleRowToTargetItem(target, row);
+  return {
+    target,
+    label: row.title,
+    kind: "article",
+    status: row.status,
+    updated: row.updatedAt,
+    genre: row.genre,
+    ...(typeof row.qaScore === "number" ? { qaScore: row.qaScore } : {}),
+  };
 }
 
 function isInsideWorkspace(workspaceRoot: string, entryPath: string): boolean {

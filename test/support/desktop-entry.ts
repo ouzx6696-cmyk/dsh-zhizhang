@@ -29,7 +29,8 @@ export {
 } from "../../apps/desktop/src/session/history.js";
 export { piModelCatalog } from "../../apps/desktop/src/session/pi-adapter.js";
 export { shouldEnableReasoning } from "../../apps/desktop/src/session/pi-helpers.js";
-export { createLoginRateLimiter, createSseHub } from "../../apps/desktop/src/server/sse.js";
+export { createLoginRateLimiter, createWebAuth } from "../../apps/desktop/src/server/auth.js";
+export { createSseHub } from "../../apps/desktop/src/server/sse.js";
 export {
   isAllowedHostHeader,
   isSameOriginRequest,
@@ -53,7 +54,6 @@ export {
   decodeSourceBytes,
   extractReadableText,
 } from "../../apps/desktop/src/network.js";
-export { createWebAuth } from "../../apps/desktop/src/server/auth.js";
 export { startWebPreviewServer } from "../../apps/desktop/src/server/web-server.js";
 export {
   DEFAULT_SETTINGS,

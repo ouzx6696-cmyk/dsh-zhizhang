@@ -88,6 +88,18 @@ export function isLoopbackHost(raw: string): boolean {
   return LOOPBACK_HOSTNAMES.has(normalizeHostname(raw));
 }
 
+/** 仅在显式开启 ZHIZHANG_TRUST_PROXY=1 时读取可信反代头最右侧值。 */
+function rightmostProxyHeader(req: IncomingMessage, name: string): string | undefined {
+  if (process.env.ZHIZHANG_TRUST_PROXY !== "1") return undefined;
+  const raw = req.headers[name];
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  return raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .at(-1);
+}
+
 export function isAllowedHostHeader(req: IncomingMessage, bindHost: string): boolean {
   const rawHost = req.headers.host;
   if (typeof rawHost !== "string" || !rawHost.trim()) return false;
@@ -95,16 +107,8 @@ export function isAllowedHostHeader(req: IncomingMessage, bindHost: string): boo
   if (!reqHostname) return false;
   if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
     const allowEnv = (process.env.ZHIZHANG_ALLOWED_HOSTS ?? "").trim();
-    const forwarded = req.headers["x-forwarded-host"];
-    const rightmost =
-      typeof forwarded === "string"
-        ? forwarded
-            .split(",")
-            .map((p) => normalizeHostname(p))
-            .filter(Boolean)
-            .at(-1)
-        : undefined;
-    const effective = rightmost ?? reqHostname;
+    const forwarded = rightmostProxyHeader(req, "x-forwarded-host");
+    const effective = (forwarded ? normalizeHostname(forwarded) : "") || reqHostname;
     if (!allowEnv) {
       return isLoopbackHost(bindHost) ? LOOPBACK_HOSTNAMES.has(effective) : true;
     }
@@ -125,33 +129,11 @@ export function isAllowedHostHeader(req: IncomingMessage, bindHost: string): boo
 export function isSecureRequest(req: IncomingMessage): boolean {
   const encrypted = Reflect.get(req.socket, "encrypted") === true;
   if (encrypted) return true;
-  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
-    const proto = req.headers["x-forwarded-proto"];
-    const rightmost =
-      typeof proto === "string"
-        ? proto
-            .split(",")
-            .map((p) => p.trim().toLowerCase())
-            .filter(Boolean)
-            .at(-1)
-        : undefined;
-    return rightmost === "https";
-  }
-  return false;
+  return rightmostProxyHeader(req, "x-forwarded-proto")?.toLowerCase() === "https";
 }
 
 export function resolveClientIp(req: IncomingMessage): string {
-  const forwarded =
-    process.env.ZHIZHANG_TRUST_PROXY === "1" ? req.headers["x-forwarded-for"] : undefined;
-  const forwardedIp =
-    typeof forwarded === "string"
-      ? forwarded
-          .split(",")
-          .map((part) => part.trim())
-          .filter(Boolean)
-          .at(-1)
-      : undefined;
-  return forwardedIp || req.socket.remoteAddress || "unknown";
+  return rightmostProxyHeader(req, "x-forwarded-for") || req.socket.remoteAddress || "unknown";
 }
 
 export function isSameOriginRequest(req: IncomingMessage): boolean {
@@ -166,25 +148,10 @@ export function isSameOriginRequest(req: IncomingMessage): boolean {
   } catch {
     return false;
   }
-  const allowedHosts = new Set<string>();
-  const rawHost = req.headers.host;
-  let proxyForwardedHost: string | undefined;
-  if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
-    const forwarded = req.headers["x-forwarded-host"];
-    if (typeof forwarded === "string" && forwarded.trim()) {
-      proxyForwardedHost = forwarded
-        .split(",")
-        .map((part) => part.trim().toLowerCase())
-        .filter(Boolean)
-        .at(-1);
-    }
-  }
-  if (proxyForwardedHost) {
-    allowedHosts.add(proxyForwardedHost);
-  } else if (typeof rawHost === "string" && rawHost.trim()) {
-    allowedHosts.add(rawHost.trim().toLowerCase());
-  }
-  return allowedHosts.has(originHost);
+  const proxyForwardedHost = rightmostProxyHeader(req, "x-forwarded-host")?.toLowerCase();
+  const rawHost = typeof req.headers.host === "string" ? req.headers.host.trim().toLowerCase() : "";
+  const expectedHost = proxyForwardedHost || rawHost;
+  return Boolean(expectedHost && expectedHost === originHost);
 }
 
 export async function readJsonBody(

@@ -1,14 +1,12 @@
-/** 导出用的 Word 文档打包（优先走 worker_threads，不阻塞 Electron 主线程事件循环）。 */
+/** 导出用的 Word 文档打包（生产态走独立 worker_threads，按需懒加载 docx 不拖慢启动、不阻塞主线程）。 */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { AppError } from "@zhizhang/core/errors";
 import { isRecord } from "@zhizhang/core/schema";
-import { buildDocxBuffer } from "./docx-build.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-
 const WORKER_TIMEOUT_MS = 60_000;
 
 function packInWorker(workerPath: string, title: string, text: string): Promise<Buffer> {
@@ -54,11 +52,9 @@ export async function wordDocument(title: string, text: string): Promise<Buffer>
     ? rawWorkerPath.replace(/\.asar([\\/])/, ".asar.unpacked$1")
     : rawWorkerPath;
   if (fs.existsSync(workerPath)) {
-    try {
-      return await packInWorker(workerPath, title, text);
-    } catch {
-      return buildDocxBuffer(title, text);
-    }
+    return packInWorker(workerPath, title, text);
   }
+  // 仅在无 worker 产物的源码单测环境中按需懒加载主线程构建器
+  const { buildDocxBuffer } = await import("./docx-build.js");
   return buildDocxBuffer(title, text);
 }

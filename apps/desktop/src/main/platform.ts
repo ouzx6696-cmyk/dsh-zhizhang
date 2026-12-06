@@ -22,6 +22,8 @@ export interface HostPlatform {
   /** 可选桌面自动更新适配器（Electron 打包态注入，Web 模式缺省）。 */
   readonly updater?: UpdaterAdapter;
   pickDirectory(title: string): Promise<string | null>;
+  /** 可选专用备份目录选择器（Web 宿主指向 stateRoot/backups，避免按中文标题文本分支）。 */
+  pickBackupDir?(): Promise<string | null>;
   pickSave(defaultName: string, extension: string): Promise<string | null>;
   openTextFile(options: { title?: string; extensions?: string[] }): Promise<OpenedText | null>;
   copyText(text: string): void;
