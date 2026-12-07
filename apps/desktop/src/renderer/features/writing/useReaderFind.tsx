@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { findMatches, getCustomHighlightApi } from "@zhizhang/workbench/editor";
+import { findMatches, getCustomHighlightApi } from "./editor";
 import { FindBar, isShortcut, typingElsewhere, useFind } from "./FindBar";
 import { revealRect, scrollParentOf } from "./reading-position";
 

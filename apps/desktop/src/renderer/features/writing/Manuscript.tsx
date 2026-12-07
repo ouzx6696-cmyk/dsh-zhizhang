@@ -7,7 +7,7 @@ import {
   getCustomHighlightApi,
   supportsCustomHighlight,
   type TextMatchRange,
-} from "@zhizhang/workbench/editor";
+} from "./editor";
 
 const HEADING = /^(#{1,3})\s+/;
 

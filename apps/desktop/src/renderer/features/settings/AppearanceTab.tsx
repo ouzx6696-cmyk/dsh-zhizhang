@@ -127,7 +127,7 @@ export function AppearanceTab({ settings }: { settings: PublicSettings }) {
   const previewStyle = {
     "--zz-body-size": `${size}px`,
     "--zz-paper-measure": String(measure),
-  } as React.CSSProperties;
+  };
 
   return (
     <div className="zz-appearance" data-testid="settings-appearance">

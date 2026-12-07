@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, normalizePathKey, retryFsOp } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -13,28 +11,10 @@ import {
   bibleFileSignature,
   getCachedBible,
   invalidateBibleCache,
-  LEGACY_BIBLE_FILES,
   setCachedBible,
 } from "./cache.js";
-import {
-  EMPTY_BIBLE,
-  readBibleDocument,
-  readLegacyBibleFile,
-  serializeBibleDocument,
-  validateBible,
-} from "./io.js";
-import {
-  BibleHotStateSchema,
-  BibleOpSchema,
-  ChaptersFileSchema,
-  EntitiesFileSchema,
-  KnowledgeFileSchema,
-  PendingFileSchema,
-  RollupsFileSchema,
-  StatesFileSchema,
-  StyleContractSchema,
-  ThreadsFileSchema,
-} from "./schemas.js";
+import { EMPTY_BIBLE, readBibleDocument, serializeBibleDocument, validateBible } from "./io.js";
+import { BibleOpSchema } from "./schemas.js";
 import type {
   Bible,
   BibleOp,
@@ -68,118 +48,6 @@ export interface DecideManyResult {
   skipped: Array<{ id: string; conflictsWith: string }>;
 }
 
-export interface ReadBibleOptions {
-  readonly?: boolean;
-}
-
-const bibleMigrationInFlight = new Map<string, Promise<Bible | undefined>>();
-
-function isReadonlyFsError(err: unknown): boolean {
-  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
-  return code === "EACCES" || code === "EROFS" || code === "EPERM";
-}
-
-async function readLegacyNineFiles(dir: string): Promise<Bible | undefined> {
-  const [entities, states, threads, knowledge, chapters, rollups, hotState, style, pending] =
-    await Promise.all([
-      readLegacyBibleFile(
-        path.join(dir, "entities.json"),
-        EntitiesFileSchema,
-        EMPTY_BIBLE.entities,
-      ),
-      readLegacyBibleFile(path.join(dir, "states.json"), StatesFileSchema, EMPTY_BIBLE.states),
-      readLegacyBibleFile(path.join(dir, "threads.json"), ThreadsFileSchema, EMPTY_BIBLE.threads),
-      readLegacyBibleFile(
-        path.join(dir, "knowledge.json"),
-        KnowledgeFileSchema,
-        EMPTY_BIBLE.knowledge,
-      ),
-      readLegacyBibleFile(
-        path.join(dir, "chapters.json"),
-        ChaptersFileSchema,
-        EMPTY_BIBLE.chapters,
-      ),
-      readLegacyBibleFile(path.join(dir, "rollups.json"), RollupsFileSchema, []),
-      readLegacyBibleFile(
-        path.join(dir, "hot-state.json"),
-        (v, at) => (v === null ? undefined : BibleHotStateSchema(v, at)),
-        undefined,
-      ),
-      readLegacyBibleFile(path.join(dir, "style.json"), StyleContractSchema, EMPTY_BIBLE.style),
-      readLegacyBibleFile(path.join(dir, "pending.json"), PendingFileSchema, EMPTY_BIBLE.pending),
-    ]);
-
-  const anyLegacy =
-    entities.exists ||
-    states.exists ||
-    threads.exists ||
-    knowledge.exists ||
-    chapters.exists ||
-    rollups.exists ||
-    hotState.exists ||
-    style.exists ||
-    pending.exists;
-  if (!anyLegacy) return undefined;
-
-  return {
-    entities: entities.value,
-    states: states.value,
-    threads: threads.value,
-    knowledge: knowledge.value,
-    chapters: chapters.value,
-    rollups: rollups.value,
-    ...(hotState.value ? { hotState: hotState.value } : {}),
-    style: style.value,
-    pending: pending.value,
-  };
-}
-
-async function migrateLegacyNineFiles(
-  workPath: string,
-  dir: string,
-  lock: LockService,
-): Promise<Bible | undefined> {
-  const key = normalizePathKey(dir);
-  const existing = bibleMigrationInFlight.get(key);
-  if (existing) return existing;
-
-  const task = (async () => {
-    try {
-      return await lock.write({ kind: "work", path: workPath }, async () => {
-        // 进锁后先复查 bible.json，避免并发调用重复迁移或用残片覆盖已完成迁移
-        const targetFile = path.join(dir, BIBLE_FILE_NAME);
-        const already = await readBibleDocument(targetFile);
-        if (already) return already;
-
-        const migrated = await readLegacyNineFiles(dir);
-        if (!migrated) return undefined;
-
-        await atomicWrite(targetFile, serializeBibleDocument(migrated));
-        const archiveDir = path.join(dir, ".legacy-v4");
-        await fs.mkdir(archiveDir, { recursive: true }).catch(() => undefined);
-        await Promise.all(
-          LEGACY_BIBLE_FILES.map((name) =>
-            retryFsOp(() => fs.rename(path.join(dir, name), path.join(archiveDir, name))).catch(
-              () => undefined,
-            ),
-          ),
-        );
-        return migrated;
-      });
-    } catch (err) {
-      if (isReadonlyFsError(err)) {
-        return readLegacyNineFiles(dir);
-      }
-      throw err;
-    } finally {
-      bibleMigrationInFlight.delete(key);
-    }
-  })();
-
-  bibleMigrationInFlight.set(key, task);
-  return task;
-}
-
 export function createBibleStore(
   lock: LockService = defaultLockService,
   clock: Clock = systemClock,
@@ -187,34 +55,20 @@ export function createBibleStore(
   const dirOf = (workPath: string) => path.join(workPath, "bible");
   const fileOf = (workPath: string) => path.join(dirOf(workPath), BIBLE_FILE_NAME);
 
-  async function read(workPath: string, options?: ReadBibleOptions): Promise<Bible> {
+  async function read(workPath: string): Promise<Bible> {
     const dir = dirOf(workPath);
     const sig = await bibleFileSignature(dir);
-    if (sig !== undefined) {
-      const cached = getCachedBible(dir, sig);
-      if (cached) return cached;
-      const loaded = await readBibleDocument(path.join(dir, BIBLE_FILE_NAME));
-      if (loaded) {
-        const sigAfter = await bibleFileSignature(dir);
-        return sigAfter === sig ? setCachedBible(dir, sig, loaded) : loaded;
-      }
-    }
-
-    if (options?.readonly) {
-      const inMemory = await readLegacyNineFiles(dir);
-      return inMemory ?? structuredClone(EMPTY_BIBLE);
-    }
-
-    const migrated = await migrateLegacyNineFiles(workPath, dir, lock);
-    if (migrated) {
-      const newSig = await bibleFileSignature(dir);
-      return newSig ? setCachedBible(dir, newSig, migrated) : migrated;
-    }
-    return structuredClone(EMPTY_BIBLE);
+    if (sig === undefined) return structuredClone(EMPTY_BIBLE);
+    const cached = getCachedBible(dir, sig);
+    if (cached) return cached;
+    const loaded = await readBibleDocument(path.join(dir, BIBLE_FILE_NAME));
+    if (!loaded) return structuredClone(EMPTY_BIBLE);
+    const sigAfter = await bibleFileSignature(dir);
+    return sigAfter === sig ? setCachedBible(dir, sig, loaded) : loaded;
   }
 
-  async function readPendingCount(workPath: string, options?: ReadBibleOptions): Promise<number> {
-    const bible = await read(workPath, options);
+  async function readPendingCount(workPath: string): Promise<number> {
+    const bible = await read(workPath);
     return bible.pending.length;
   }
 

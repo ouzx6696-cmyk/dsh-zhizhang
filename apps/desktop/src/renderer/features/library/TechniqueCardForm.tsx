@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
-import type { TechniqueCardView } from "@zhizhang/workbench/contract";
+import type { TechniqueCardView } from "../../../shared/contract/index.js";
 import { parseLineList } from "./technique-markdown";
 
 const E = DESKTOP_COPY.techniqueEditor;

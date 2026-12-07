@@ -119,9 +119,7 @@ export function Studio({ item }: { item: TargetItem }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showDock]);
-  const style = hasCustomWidth
-    ? ({ "--zz-dock-width": `${width}px` } as React.CSSProperties)
-    : undefined;
+  const style = hasCustomWidth ? { "--zz-dock-width": `${width}px` } : undefined;
   return (
     <div
       className="zz-studio"

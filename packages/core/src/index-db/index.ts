@@ -11,8 +11,6 @@ export {
 export {
   deleteConversationRecord,
   getCurrentConversationId,
-  hasStateMigration,
-  importLegacyConversationsBatch,
   listConversationMetas,
   readConversationPayload,
   saveConversationRecord,

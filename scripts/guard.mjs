@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { analyzeSourceAst, checkModuleSpecifier } from "./guard-ast.mjs";
 
-const ROOT = process.cwd();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const errors = [];
 const warnings = [];
 
@@ -197,7 +198,6 @@ const versionManifests = [
   "packages/fanqie/package.json",
   "packages/toutiao/package.json",
   "packages/ui/package.json",
-  "packages/workbench/package.json",
 ];
 for (const rel of versionManifests) {
   const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")).version;
@@ -261,9 +261,9 @@ function resolveRuntimeTsImport(fromRel, spec) {
 const BROWSER_SAFE_ENTRIES = [
   "packages/fanqie/src/schemas.ts",
   "packages/fanqie/src/studio.ts",
-  "packages/workbench/src/editor/index.ts",
+  "apps/desktop/src/renderer/features/writing/editor/index.ts",
   "packages/core/src/text/index.ts",
-  "packages/workbench/src/contract/index.ts",
+  "apps/desktop/src/shared/contract/index.ts",
 ];
 for (const entryRel of BROWSER_SAFE_ENTRIES) {
   const queue = [entryRel];

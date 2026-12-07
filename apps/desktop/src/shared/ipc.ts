@@ -1,9 +1,9 @@
 /**
  * 桌面 IPC / RPC 契约（单一来源）：通道 id → 参数/结果类型，以及给渲染层直接用的类型化客户端 DesktopApi。
- * V4.0 移除全部 workflow.* 通道，统一收口为 PI Agent 会话通道（含 steer / fork / running）与 workbench.call。
+ * 统一收口为 PI Agent 会话通道（含 steer / fork / running）与 workbench.call。
  */
 import { AppError, type ErrorCode } from "@zhizhang/core/errors";
-import type { CommandInput, CommandResult, WorkbenchCommand } from "@zhizhang/workbench/contract";
+import type { CommandInput, CommandResult, WorkbenchCommand } from "./contract/index.js";
 import type { DesktopEvent } from "./events.js";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "./settings.js";
 import type {

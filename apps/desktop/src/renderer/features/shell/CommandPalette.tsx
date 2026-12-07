@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Compass, FileText, Search, Sparkles, Zap } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Kbd } from "@zhizhang/ui/primitives";
-import type { SkillSummaryView } from "@zhizhang/workbench/contract";
+import type { SkillSummaryView } from "../../../shared/contract/index.js";
 import { isImeEvent } from "../../app/useShortcuts";
 import {
   dispatchSkill,

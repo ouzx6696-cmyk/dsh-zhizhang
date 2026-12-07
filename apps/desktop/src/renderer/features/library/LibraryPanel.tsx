@@ -4,7 +4,7 @@ import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, Skeleton } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
-import type { TechniqueCardView } from "@zhizhang/workbench/contract";
+import type { TechniqueCardView } from "../../../shared/contract/index.js";
 import { dispatchSkill, navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";

@@ -98,7 +98,7 @@ export async function traceEntityTimeline(
     throw new AppError("input.invalid", "检索词不能为空", { field: "query" });
   }
 
-  const bible = await createBibleStore(lock).read(workPath, { readonly: options.readonly });
+  const bible = await createBibleStore(lock).read(workPath);
   const matchedEntity = findMatchedEntity(bible.entities, trimmed);
   const matchCase = Boolean(matchedEntity?.matchCase);
   const terms = [

@@ -17,8 +17,6 @@ export interface StoredConversationRecord extends StoredConversationMeta {
 
 const SCHEMA_VERSION = "5";
 const STATE_INDEX_SQL = `
-  DROP TABLE IF EXISTS runs_meta;
-  DROP TABLE IF EXISTS sessions_meta;
   CREATE TABLE IF NOT EXISTS conversations (
     target_key TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -37,18 +35,9 @@ const STATE_INDEX_SQL = `
     target_key TEXT PRIMARY KEY,
     current_id TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS migrations (
-    key TEXT PRIMARY KEY,
-    applied_at TEXT NOT NULL
-  );
 `;
 
 const STATE_DB_OPTS = { onCorrupt: "quarantine", synchronous: "FULL" } as const;
-
-const INSERT_LEGACY_CONVERSATION_SQL = `INSERT INTO conversations
-  (target_key, id, title, updated, user_messages, kind, scope_ref, archived, payload)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(target_key, id) DO NOTHING`;
 
 const UPSERT_CONVERSATION_SQL = `INSERT INTO conversations
   (target_key, id, title, updated, user_messages, kind, scope_ref, archived, payload)
@@ -179,72 +168,6 @@ export function setCurrentConversationId(dbPath: string, targetKey: string, id: 
         `INSERT INTO conversation_pointers (target_key, current_id) VALUES (?, ?)
          ON CONFLICT(target_key) DO UPDATE SET current_id = excluded.current_id`,
       ).run(targetKey, id);
-    },
-    STATE_DB_OPTS,
-  );
-}
-
-export function hasStateMigration(dbPath: string, key: string): boolean {
-  return withIndexDb(
-    dbPath,
-    STATE_INDEX_SQL,
-    SCHEMA_VERSION,
-    (db) => {
-      const row = db.prepare("SELECT 1 AS ok FROM migrations WHERE key = ?").get(key);
-      return row !== undefined;
-    },
-    STATE_DB_OPTS,
-  );
-}
-
-export function importLegacyConversationsBatch(
-  dbPath: string,
-  migrationKey: string,
-  appliedAt: string,
-  records: readonly StoredConversationRecord[],
-  pointer?: { targetKey: string; currentId: string },
-): void {
-  withIndexDb(
-    dbPath,
-    STATE_INDEX_SQL,
-    SCHEMA_VERSION,
-    (db) => {
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        // 事务锁内复查迁移标记，配合 DO NOTHING 杜绝并发迁移用旧 JSON 覆写 v5 新会话
-        const done = db.prepare("SELECT 1 AS ok FROM migrations WHERE key = ?").get(migrationKey);
-        if (done !== undefined) {
-          db.exec("COMMIT");
-          return;
-        }
-        const ins = db.prepare(INSERT_LEGACY_CONVERSATION_SQL);
-        for (const record of records) {
-          ins.run(
-            record.targetKey,
-            record.id,
-            record.title,
-            record.updated,
-            record.userMessages,
-            record.kind ?? "",
-            record.scopeRef ?? "",
-            record.archived ? 1 : 0,
-            record.payload,
-          );
-        }
-        if (pointer?.currentId) {
-          db.prepare(
-            `INSERT OR IGNORE INTO conversation_pointers (target_key, current_id) VALUES (?, ?)`,
-          ).run(pointer.targetKey, pointer.currentId);
-        }
-        db.prepare("INSERT OR IGNORE INTO migrations (key, applied_at) VALUES (?, ?)").run(
-          migrationKey,
-          appliedAt,
-        );
-        db.exec("COMMIT");
-      } catch (err) {
-        db.exec("ROLLBACK");
-        throw err;
-      }
     },
     STATE_DB_OPTS,
   );

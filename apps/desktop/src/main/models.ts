@@ -1,5 +1,5 @@
 /**
- * 模型接线（V4.0 两档精简版）：
+ * 模型接线（两档精简版）：
  *  - 主模型（primary）与可选轻快模型（fast，缺省自动回落 primary）；
  *  - 构造 ModelGateway（端口由 PI 适配器实现），默认 cacheRetention = "long"；
  *  - 连接测试与模型目录。设置变更后由组合根调用 rebuild 重建网关。

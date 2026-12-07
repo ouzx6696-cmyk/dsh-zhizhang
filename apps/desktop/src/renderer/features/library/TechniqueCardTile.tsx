@@ -2,7 +2,7 @@ import React from "react";
 import { PencilLine } from "lucide-react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
-import type { TechniqueCardView } from "@zhizhang/workbench/contract";
+import type { TechniqueCardView } from "../../../shared/contract/index.js";
 
 const W = DESKTOP_COPY.warehouse;
 

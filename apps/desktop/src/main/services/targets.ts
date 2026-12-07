@@ -62,7 +62,7 @@ async function enrichWork(
 ): Promise<TargetItem> {
   const [chapters, bible, rawPremise] = await Promise.all([
     fanqie.listChapters(work.workPath, options).catch(() => []),
-    fanqie.readBible(work.workPath, undefined, options).catch(() => undefined),
+    fanqie.readBible(work.workPath).catch(() => undefined),
     readTextIfExists(path.join(work.workPath, "plan", "premise.md")).catch(() => undefined),
   ]);
   const premise = compactPremise(rawPremise);

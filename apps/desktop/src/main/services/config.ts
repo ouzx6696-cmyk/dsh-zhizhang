@@ -7,7 +7,7 @@ import path from "node:path";
 import { AppError, classify, isAppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
-import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
+import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import {
   DEFAULT_SETTINGS,
   mergeSettingsPatch,
@@ -89,7 +89,7 @@ export async function createConfigService(opts: {
           typeof data !== "object" ||
           data === null ||
           !("format" in data) ||
-          !isReadableFormat(data.format)
+          data.format !== FORMAT_VERSION
         ) {
           throw new AppError("storage.format_unsupported", "secrets.bin 格式不受支持");
         }

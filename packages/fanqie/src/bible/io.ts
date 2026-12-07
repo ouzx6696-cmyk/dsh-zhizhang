@@ -3,7 +3,7 @@ import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { isEnoent } from "@zhizhang/core/fs";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
-import { isRecord, type Parser } from "@zhizhang/core/schema";
+import { isRecord } from "@zhizhang/core/schema";
 import {
   BibleHotStateSchema,
   ChaptersFileSchema,
@@ -88,24 +88,6 @@ export async function readBibleDocument(file: string): Promise<Bible | undefined
   } catch (err) {
     if (isEnoent(err)) return undefined;
     if (err instanceof AppError && err.code === "storage.format_unsupported") throw err;
-    throw new AppError("storage.format_unsupported", `设定集文件格式无效：${fileName}`, {
-      fileName,
-    });
-  }
-}
-
-export async function readLegacyBibleFile<T>(
-  file: string,
-  parser: Parser<T>,
-  fallback: T,
-): Promise<{ exists: boolean; value: T }> {
-  const fileName = path.basename(file);
-  try {
-    const raw = await fs.readFile(file, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return { exists: true, value: parser(parsed, fileName) };
-  } catch (err) {
-    if (isEnoent(err)) return { exists: false, value: structuredClone(fallback) };
     throw new AppError("storage.format_unsupported", `设定集文件格式无效：${fileName}`, {
       fileName,
     });

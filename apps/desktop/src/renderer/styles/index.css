@@ -3,6 +3,7 @@
 @import "@zhizhang/ui/components.css" layer(primitives);
 
 @import "./shell.css" layer(layout);
+@import "./shell-topbar.css" layer(layout);
 @import "./shell-rail.css" layer(layout);
 @import "./writing.css" layer(layout);
 @import "./workspace.css" layer(layout);
@@ -12,7 +13,9 @@
 @import "./agent-cards.css" layer(features);
 @import "./studio-panels.css" layer(features);
 @import "./settings.css" layer(features);
+@import "./settings-onboarding.css" layer(features);
 @import "./studio-pages.css" layer(features);
 @import "./library.css" layer(features);
+@import "./library-techniques.css" layer(features);
 @import "./studio-collab.css" layer(features);
 @import "./outline-context.css" layer(features);

@@ -105,7 +105,7 @@ export interface ConversationBranchMeta {
   compactionState?: StructuredCompactionState;
 }
 
-/** V4.0 PI Tree Session 持久化文件：含冻结前缀锚点、树状节点与累计缓存遥测。 */
+/** PI Tree Session 持久化记录：含冻结前缀锚点、树状节点与累计缓存遥测。 */
 export interface ConversationFile {
   format: FormatVersion;
   id: string;

@@ -1,7 +1,7 @@
 /** PI Tree Session 磁盘记录反序列化辅助（供 history.ts 使用）。 */
 import { emptyAgentUsage, type AgentUsage } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
-import { FORMAT_VERSION, isReadableFormat } from "@zhizhang/core/paths";
+import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
 import type { ConversationHandoff, ConversationKind, ConversationScopeRef } from "./contracts.js";
 import { parseCompactionState } from "./compaction-state.js";
@@ -204,7 +204,7 @@ export function parseConversation(
   }
   if (
     !isRecord(data) ||
-    !isReadableFormat(data.format) ||
+    data.format !== FORMAT_VERSION ||
     typeof data.id !== "string" ||
     !isRecord(data.target) ||
     !isRecord(data.nodes)

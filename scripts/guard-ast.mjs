@@ -254,7 +254,7 @@ export function checkModuleSpecifier(rel, spec, pkgExportsMap) {
   }
   if (
     normRel.startsWith("packages/ui/") &&
-    /^@zhizhang\/(?:fanqie|toutiao|workbench|desktop)(?:\/|$)/.test(spec)
+    /^@zhizhang\/(?:fanqie|toutiao|desktop)(?:\/|$)/.test(spec)
   ) {
     errs.push(`[G-layer] ui must not depend on mode or app packages ('${spec}') in ${normRel}`);
   }

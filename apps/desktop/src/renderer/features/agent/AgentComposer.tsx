@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { ArrowUp, AtSign, CornerDownRight, Slash, Square } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
-import type { SkillSummaryView } from "@zhizhang/workbench/contract";
+import type { SkillSummaryView } from "../../../shared/contract/index.js";
 import type { ContextMention } from "../../../shared/views";
 import { addFocusMention, steerAssistant, stopAssistant } from "../../state/controller";
 import { getCachedBible, getCachedSkills } from "../../state/resourceCache";

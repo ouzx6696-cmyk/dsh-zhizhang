@@ -9,11 +9,7 @@ import { useChat } from "../../state/chatStore";
 import { recordProposalDecision } from "../../state/controller";
 import { useDesktop } from "../../state/store";
 import { applyProposal } from "./proposal-apply";
-import {
-  DESTRUCTIVE_PROPOSALS,
-  readLegacyProposalStatus,
-  writeLegacyProposalStatus,
-} from "./ProposalCard";
+import { DESTRUCTIVE_PROPOSALS } from "./ProposalCard";
 
 export function ProposalBatchBar({
   target,
@@ -28,9 +24,7 @@ export function ProposalBatchBar({
 
   const pending = proposals.filter((p) => {
     if (DESTRUCTIVE_PROPOSALS.has(p.kind)) return false;
-    const st = Object.hasOwn(decisions, p.id)
-      ? decisions[p.id]
-      : readLegacyProposalStatus(target, p.id);
+    const st = Object.hasOwn(decisions, p.id) ? decisions[p.id] : "pending";
     return st === "pending";
   });
   if (pending.length < 2) return null;
@@ -45,7 +39,6 @@ export function ProposalBatchBar({
       for (const item of pending) {
         try {
           const outcome = await applyProposal(target, item);
-          writeLegacyProposalStatus(target, item.id, "applied");
           await recordProposalDecision(item.id, "applied");
           applied += 1;
           if (outcome?.toastTone === "warning" || outcome?.jumpBiblePending) {

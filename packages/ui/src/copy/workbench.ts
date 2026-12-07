@@ -1,4 +1,4 @@
-/** 写作区（@zhizhang/workbench/client）文案：章节列表、阅读器、源码编辑器、查找栏、头条列表。 */
+/** 写作区界面文案：章节列表、阅读器、源码编辑器、查找栏、头条列表。 */
 export const WORKBENCH_COPY = {
   list: {
     chapters: "章节列表",

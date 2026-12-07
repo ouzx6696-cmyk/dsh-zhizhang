@@ -10,7 +10,7 @@ import React, {
 import { Search } from "lucide-react";
 import { WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
-import { TextareaSurface } from "@zhizhang/workbench/editor";
+import { TextareaSurface } from "./editor";
 import { askConfirm } from "../../state/confirm";
 import { FindBar, isShortcut, typingElsewhere } from "./FindBar";
 import { type EditorGuardSnapshot } from "./guard";

@@ -3,7 +3,7 @@ import { BookOpen, Pen } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Empty, Notice } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
-import { chapterDraftKey } from "@zhizhang/workbench/editor";
+import { chapterDraftKey } from "./editor";
 import type { FanqieAction, FanqieDerived, FanqieState } from "./fanqie-state";
 import type { EditorGuardSnapshot } from "./guard";
 import { ManuscriptPane } from "./ManuscriptPane";

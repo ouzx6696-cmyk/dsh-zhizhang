@@ -14,7 +14,7 @@ import { TOUTIAO_DELIVERED, statusChipTone, statusLabel } from "@zhizhang/ui/sta
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import { ARTICLE_TRANSITIONS, type ArticleStatus } from "@zhizhang/toutiao/status";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
-import { articleDraftKey } from "@zhizhang/workbench/editor";
+import { articleDraftKey } from "../writing/editor";
 import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";

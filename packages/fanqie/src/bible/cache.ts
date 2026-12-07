@@ -5,18 +5,6 @@ import type { Bible } from "./types.js";
 
 export const BIBLE_FILE_NAME = "bible.json";
 
-export const LEGACY_BIBLE_FILES = [
-  "entities.json",
-  "states.json",
-  "threads.json",
-  "knowledge.json",
-  "chapters.json",
-  "rollups.json",
-  "hot-state.json",
-  "style.json",
-  "pending.json",
-] as const;
-
 const MAX_BIBLE_CACHE = 16;
 const sharedCache = new Map<string, { signature: string; bible: Bible }>();
 
@@ -33,7 +21,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** 单文件 bible.json 1 次 stat 签名；不存在时返回 undefined 以便判断是否触发 v4 迁移。 */
+/** 单文件 bible.json 1 次 stat 签名；不存在时返回 undefined。 */
 export async function bibleFileSignature(dir: string): Promise<string | undefined> {
   const st = await fs.stat(path.join(dir, BIBLE_FILE_NAME)).catch(() => undefined);
   return st ? `${st.mtimeMs}:${st.ctimeMs}:${st.size}` : undefined;

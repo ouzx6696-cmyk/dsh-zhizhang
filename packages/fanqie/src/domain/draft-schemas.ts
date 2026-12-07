@@ -33,15 +33,6 @@ export interface DraftOutput {
   body: string;
 }
 
-export interface BeatsOutput {
-  scenes: Array<{
-    title: string;
-    goal: string;
-    conflict: string;
-    hook?: string;
-  }>;
-}
-
 export interface ReviewIssue {
   kind: "continuity" | "reader";
   quote: string;

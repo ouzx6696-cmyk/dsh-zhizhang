@@ -457,12 +457,6 @@
   }
 }
 
-.zz-context__cache {
-  color: var(--zz-ok);
-  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
-  white-space: nowrap;
-}
-
 .zz-thinking {
   margin-bottom: var(--zz-space-2);
   padding: var(--zz-space-2) var(--zz-space-3);

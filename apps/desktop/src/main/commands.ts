@@ -1,6 +1,6 @@
 /**
  * WorkbenchCommand 分派：全部工作台命令一一对应（编译期由映射类型检查齐全）。
- * 输入先经 @zhizhang/workbench/contract 的单源契约 parseCommandInput 解析；
+ * 输入先经 ../shared/contract 的单源契约 parseCommandInput 解析；
  * 所有路径必须位于写作文件夹内；领域写入逻辑统一下沉至 @zhizhang/fanqie 与 @zhizhang/toutiao 命令层。
  */
 import { AppError } from "@zhizhang/core/errors";
@@ -8,7 +8,7 @@ import {
   parseCommandInput,
   type CommandResult,
   type WorkbenchCommand,
-} from "@zhizhang/workbench/contract";
+} from "../shared/contract/index.js";
 import type { WorkbenchCall } from "../shared/ipc.js";
 import { FANQIE_HANDLERS, LIBRARY_HANDLERS } from "./commands-fanqie.js";
 import type { CommandCtx, CommandHandler } from "./commands-shared.js";

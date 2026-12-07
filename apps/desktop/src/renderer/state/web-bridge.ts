@@ -242,7 +242,16 @@ export function getWebDesktopBridge(): DesktopBridge {
       ...args: IpcArgs<K>
     ): Promise<Reply<IpcResult<K>>> {
       if (channel === "dialog.openText") {
-        const options = (args[0] ?? {}) as { title?: string; extensions?: string[] };
+        const raw: unknown = args[0];
+        const rawObj = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+        const titleRaw = Reflect.get(rawObj, "title");
+        const extRaw = Reflect.get(rawObj, "extensions");
+        const options = {
+          ...(typeof titleRaw === "string" ? { title: titleRaw } : {}),
+          ...(Array.isArray(extRaw)
+            ? { extensions: extRaw.filter((v): v is string => typeof v === "string") }
+            : {}),
+        };
         const value = await pickBrowserTextFile(options);
         return { ok: true, value: value as IpcResult<K> };
       }

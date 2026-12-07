@@ -3,7 +3,7 @@
  * 避免 fanqie.bible.get / fanqie.plan.get / skills.list 等高频只读命令在多组件挂载时重复打满 IPC。
  * 收到 workspace.changed 或 SSE 重连时按作用域精准失效。
  */
-import type { CommandResult } from "@zhizhang/workbench/contract";
+import type { CommandResult } from "../../shared/contract/index.js";
 import { desktop } from "./desktop";
 
 interface CacheBucket<T> {

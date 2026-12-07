@@ -20,7 +20,7 @@ import type {
   SkillDiagnosticView,
   SkillSummaryView,
   StylePackView,
-} from "@zhizhang/workbench/contract";
+} from "../shared/contract/index.js";
 import { ModeRegistry } from "./modes.js";
 import type { Mode } from "../shared/views.js";
 import type { CommandGroup, CommandHandler } from "./commands-shared.js";

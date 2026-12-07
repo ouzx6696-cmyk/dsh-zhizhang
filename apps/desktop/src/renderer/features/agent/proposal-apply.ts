@@ -4,13 +4,41 @@
  */
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
-import type { TechniqueCard } from "@zhizhang/fanqie/domain";
 import { BIBLE_OP_TYPES } from "@zhizhang/fanqie/schemas";
+import type { TechniqueCardView } from "../../../shared/contract/index.js";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
 import { navigate } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { desktopStore } from "../../state/store";
+
+function asLayer(value: string): TechniqueCardView["layer"] {
+  if (
+    value === "book" ||
+    value === "arc" ||
+    value === "unit" ||
+    value === "chapter" ||
+    value === "scene" ||
+    value === "line"
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
+function asDimension(value: string): TechniqueCardView["dimension"] {
+  if (
+    value === "structure" ||
+    value === "character" ||
+    value === "rhythm" ||
+    value === "hook" ||
+    value === "prose" ||
+    value === "commercial"
+  ) {
+    return value;
+  }
+  return undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -252,19 +280,26 @@ export async function applyProposal(
       const libraryRoot = desktopStore.get().workspace?.roots.library ?? "";
       if (!libraryRoot) failMissing(proposal.kind, "拆书库目录未配置");
       if (!sourceId || rawCards.length === 0) failMissing(proposal.kind, "sourceId 或 cards");
-      const cards = rawCards.map((c) => ({
-        id: readString(c, "id"),
-        title: readString(c, "title"),
-        category: readString(c, "category"),
-        pattern: readString(c, "pattern"),
-        steps: readStrings(c, "steps"),
-        usage: readString(c, "usage"),
-        mustNotCopy: readStrings(c, "mustNotCopy"),
-        ...(readString(c, "layer") ? { layer: readString(c, "layer") } : {}),
-        ...(readString(c, "transfer") ? { transfer: readString(c, "transfer") } : {}),
-        ...(readString(c, "failWhen") ? { failWhen: readString(c, "failWhen") } : {}),
-        ...(readStrings(c, "examples").length ? { examples: readStrings(c, "examples") } : {}),
-      })) as TechniqueCard[];
+      const cards: TechniqueCardView[] = rawCards.map((c) => {
+        const layer = asLayer(readString(c, "layer"));
+        const dimension = asDimension(readString(c, "dimension"));
+        return {
+          id: readString(c, "id"),
+          title: readString(c, "title"),
+          category: readString(c, "category"),
+          pattern: readString(c, "pattern"),
+          example: readString(c, "example") || readStrings(c, "examples").join("\n"),
+          usage: readString(c, "usage"),
+          ...(layer ? { layer } : {}),
+          ...(dimension ? { dimension } : {}),
+          ...(readStrings(c, "steps").length ? { steps: readStrings(c, "steps") } : {}),
+          ...(readStrings(c, "mustNotCopy").length
+            ? { mustNotCopy: readStrings(c, "mustNotCopy") }
+            : {}),
+          ...(readString(c, "transfer") ? { transfer: readString(c, "transfer") } : {}),
+          ...(readString(c, "failWhen") ? { failWhen: readString(c, "failWhen") } : {}),
+        };
+      });
       await desktop.workbench("library.cards.save", {
         libraryRoot,
         sourceId,

@@ -12,7 +12,6 @@ export default defineConfig({
           "@zhizhang/ui",
           "@zhizhang/fanqie",
           "@zhizhang/toutiao",
-          "@zhizhang/workbench",
         ],
       }),
     ],

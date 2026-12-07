@@ -1,6 +1,6 @@
 /**
  * 浏览器安全（零 node:* 依赖）的卷/幕/章纲统一字段 Schema：
- * 供 packages/fanqie/src/domain/plan-schemas.ts 与 packages/workbench 契约共同复用，
+ * 供 packages/fanqie/src/domain/plan-schemas.ts 与 apps/desktop/src/shared/contract 共同复用，
  * 彻底消除“领域新增字段、契约白名单静默剥离”的双写漂移。
  */
 import { arr, int, lit, obj, opt, str } from "@zhizhang/core/schema";

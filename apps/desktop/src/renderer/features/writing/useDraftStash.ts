@@ -5,13 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WORKBENCH_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import {
-  clearDraft,
-  otherDraftKeys,
-  readDraft,
-  writeDraft,
-  type DraftEntry,
-} from "@zhizhang/workbench/editor";
+import { clearDraft, otherDraftKeys, readDraft, writeDraft, type DraftEntry } from "./editor";
 import { askConfirm } from "../../state/confirm";
 
 const PAUSE_MS = 800;

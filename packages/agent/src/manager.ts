@@ -1,7 +1,7 @@
 /**
- * V4.1 统一 PI Agent 多会话隔离管理器：
+ * 统一 PI Agent 多会话隔离管理器：
  *  - 按 (target, conversationId) 独立维护运行时槽，同书多会话互不串台、互不阻塞；
- *  - 全链路支持显式 conversationId（缺省平滑回落 activeByTarget / current.json）；
+ *  - 全链路支持显式 conversationId（缺省平滑回落 activeByTarget / SQLite current_id）；
  *  - 支持结构化纪元压缩（compact）、会话治理（manage）与跨会话交接（handoff）。
  */
 import { randomBytes } from "node:crypto";

@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify, serializeError } from "@zhizhang/core/errors";
 import { isRecord } from "@zhizhang/core/schema";
-import { COMMAND_POLICY } from "@zhizhang/workbench/contract";
+import { COMMAND_POLICY } from "../../shared/contract/index.js";
 import type { DesktopEvent } from "../../shared/events.js";
 import type {
   IpcArgs,
@@ -27,7 +27,7 @@ import { readSource } from "../../network.js";
 import type { SessionManager } from "@zhizhang/agent";
 import { dispatchWorkbenchCommand, type CommandCtx } from "../commands.js";
 import type { ModelServices } from "../models.js";
-import { isMode } from "../modes.js";
+import { ModeRegistry } from "../modes.js";
 import type { HostPlatform } from "../platform.js";
 import type { ConfigService } from "../services/config.js";
 import { exportTarget } from "../services/export.js";
@@ -109,25 +109,13 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
         const targetPath =
           pathOf("work") || pathOf("articleDir") || pathOf("root") || pathOf("libraryRoot");
         const explicitMode = pathOf("mode");
-        const rawMode = explicitMode
-          ? explicitMode
-          : call.command.startsWith("toutiao.")
-            ? "toutiao"
-            : call.command.startsWith("fanqie.") || call.command.startsWith("library.")
-              ? "fanqie"
-              : "";
-        if (!isMode(rawMode)) {
-          throw new AppError("input.invalid", `不支持的写作模式：${rawMode || call.command}`, {
-            command: call.command,
-            mode: rawMode,
-          });
-        }
+        const mode = ModeRegistry.resolveCommandMode(call.command, explicitMode || undefined);
         const revision = `${call.command}:${s.clock.now()}`;
         const scopes = [policy.refresh, ...(policy.extraRefresh ?? [])];
         for (const scope of scopes) {
           s.emit({
             kind: "workspace.changed",
-            target: { mode: rawMode, path: targetPath },
+            target: { mode, path: targetPath },
             revision,
             scope,
           });

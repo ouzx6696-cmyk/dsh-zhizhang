@@ -7,12 +7,7 @@ import {
   useState,
   type MutableRefObject,
 } from "react";
-import {
-  findMatches,
-  matchFrom,
-  matchesToHighlights,
-  type TextareaSurface,
-} from "@zhizhang/workbench/editor";
+import { findMatches, matchFrom, matchesToHighlights, type TextareaSurface } from "./editor";
 import { useFind } from "./FindBar";
 
 const EMPTY_MATCHES: ReadonlyArray<readonly [number, number]> = [];

@@ -1,5 +1,12 @@
 /// <reference types="vite/client" />
+import "react";
 import type { DesktopBridge } from "../shared/ipc";
+
+declare module "react" {
+  interface CSSProperties {
+    [key: `--zz-${string}`]: string | number | undefined;
+  }
+}
 
 declare global {
   interface Window {

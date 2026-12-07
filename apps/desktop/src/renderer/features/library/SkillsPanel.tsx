@@ -9,7 +9,7 @@ import type {
   SkillDiagnosticView,
   SkillSummaryView,
   StylePackView,
-} from "@zhizhang/workbench/contract";
+} from "../../../shared/contract/index.js";
 import type { Mode } from "../../../shared/views";
 import { askConfirm } from "../../state/confirm";
 import { saveSettings } from "../../state/controller";

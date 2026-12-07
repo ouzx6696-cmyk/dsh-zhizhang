@@ -1,6 +1,6 @@
 /**
  * IPC 结果与推送里用到的视图类型（主进程产出，渲染层只读）。
- * 写作区命令的结果直接引用 @zhizhang/workbench/contract，这里不建影子类型。
+ * 写作区命令的结果直接引用 ./contract，这里不建影子类型。
  */
 import type { RunningRow as AgentRunningRow } from "@zhizhang/agent";
 import type { ErrorCode } from "@zhizhang/core/errors";

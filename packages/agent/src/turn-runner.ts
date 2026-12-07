@@ -1,5 +1,5 @@
 /**
- * Lead Agent 单轮执行器（V4.0 KV-Cache 优先内核）：
+ * Lead Agent 单轮执行器（KV-Cache 优先内核）：
  *  - MAX_TOOL_ROUNDS = 24（含重复工具调用早期熔断），收尾轮严禁清空 tools；
  *  - 支持 mid-stream steeringQueue 实时纠偏并统一推送遥测/子代理/暂存事件。
  */

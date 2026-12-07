@@ -8,7 +8,6 @@ import { navigate, openCompare } from "../../state/controller";
 import { setDock } from "../../state/layout";
 import { useDesktopShallow } from "../../state/store";
 import { run } from "../../format";
-import { readLegacyProposalStatus } from "../agent/ProposalCard";
 
 function scrollToProposal(proposalId: string): void {
   const tryScroll = (attempts: number) => {
@@ -48,13 +47,12 @@ export function PendingInbox({ item }: { item: TargetItem }) {
   const proposals = useMemo(() => {
     return messages
       .flatMap((m) => m.proposals ?? [])
-      .filter((p) => {
-        const status = Object.hasOwn(proposalDecisions, p.id)
-          ? proposalDecisions[p.id]
-          : readLegacyProposalStatus(item.target, p.id);
-        return status === "pending";
-      });
-  }, [messages, proposalDecisions, item.target]);
+      .filter(
+        (p) =>
+          (Object.hasOwn(proposalDecisions, p.id) ? proposalDecisions[p.id] : "pending") ===
+          "pending",
+      );
+  }, [messages, proposalDecisions]);
 
   const pendingBible = item.target.mode === "fanqie" ? (item.pendingBible ?? 0) : 0;
   const totalCount = candidates.length + proposals.length + pendingBible;

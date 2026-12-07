@@ -1,7 +1,7 @@
 /**
  * 设置 schema 与解析（主进程与渲染层共用）。
- * V4.0 将 6 个角色收口为 2 档模型绑定（primary 主模型 + 可选 fast 轻快模型），
- * 并新增 collaborationMode（standard 标准审慎 / flow 心流流畅）与默认长驻缓存 retention="long"。
+ * 收口为 2 档模型绑定（primary 主模型 + 可选 fast 轻快模型），
+ * 支持 collaborationMode（standard 标准审慎 / flow 心流流畅）与默认长驻缓存 retention="long"。
  */
 import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, int, lit, num, obj, opt, str, type Infer } from "@zhizhang/core/schema";

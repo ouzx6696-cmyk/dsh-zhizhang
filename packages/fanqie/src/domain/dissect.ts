@@ -5,10 +5,6 @@ import { arr, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema"
 import { locateQuote, type QuoteLocateResult, type QuoteLocateStatus } from "@zhizhang/core/text";
 import { countChineseWords } from "./chapter.js";
 
-export type TechniqueLayer = "book" | "arc" | "unit" | "chapter" | "scene" | "line";
-export type TechniqueDimension =
-  "structure" | "character" | "rhythm" | "hook" | "prose" | "commercial";
-
 export const TechniqueCardSchema = obj({
   id: str({ min: 1 }),
   title: str({ min: 1 }),

@@ -1,7 +1,7 @@
 /**
  * 拆书技法卡与 Markdown 逻辑结构双向辅助函数（零 DOM 依赖，可独立单测）。
  */
-import type { TechniqueCardView } from "@zhizhang/workbench/contract";
+import type { TechniqueCardView } from "../../../shared/contract/index.js";
 
 export type InjectionTier = "l2-craft" | "l6-reference";
 

@@ -1,14 +1,18 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { rm, mkdir, cp } from "node:fs/promises";
+import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { buildDocxWorker } from "./build-shared.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = path.join(root, "apps", "desktop", "resources", "zhizhang");
 await rm(out, { recursive: true, force: true });
-for (const mode of ["toutiao", "fanqie"]) {
-  await cp(path.join(root, "packages", mode, "skills"), path.join(out, "skills", mode), {
+const packagesDir = path.join(root, "packages");
+for (const entry of await readdir(packagesDir, { withFileTypes: true })) {
+  if (!entry.isDirectory()) continue;
+  const skillsSrc = path.join(packagesDir, entry.name, "skills");
+  if (!existsSync(skillsSrc)) continue;
+  await cp(skillsSrc, path.join(out, "skills", entry.name), {
     recursive: true,
   });
 }

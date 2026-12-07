@@ -9,14 +9,6 @@ export interface EditorGuardSnapshot {
   discard: () => void;
 }
 
-export type LeaveState = "clean" | "dirty" | "saving";
-
-export function leaveState(
-  current: Pick<EditorGuardSnapshot, "dirty" | "saving"> | null | undefined,
-): LeaveState {
-  return current?.saving ? "saving" : current?.dirty ? "dirty" : "clean";
-}
-
 export function canLeaveEdit(
   current: Pick<EditorGuardSnapshot, "dirty" | "saving"> | null | undefined,
   ask: (message: string) => Promise<boolean> | boolean,

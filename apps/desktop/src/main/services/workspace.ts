@@ -15,13 +15,13 @@ import {
 } from "@zhizhang/core/fs";
 import type { Lease, LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
-import { FORMAT_VERSION, isReadableFormat, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
+import { FORMAT_VERSION, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
 import type { WorkspaceRoots, WorkspaceStatus } from "../../shared/views.js";
 import { ModeRegistry } from "../modes.js";
 
 export const MODE_DIRS = {
-  fanqie: ModeRegistry.get("fanqie").workspaceDirName ?? "长篇",
-  toutiao: ModeRegistry.get("toutiao").workspaceDirName ?? "头条",
+  fanqie: ModeRegistry.workspaceDirFor("fanqie"),
+  toutiao: ModeRegistry.workspaceDirFor("toutiao"),
   library: "拆书库",
 } as const;
 
@@ -87,14 +87,10 @@ export function createWorkspaceService(deps: {
       parsed = undefined;
     }
     const format = isRecord(parsed) ? parsed.format : undefined;
-    if (!isReadableFormat(format)) {
+    if (format !== FORMAT_VERSION) {
       throw new AppError("storage.format_unsupported", `写作文件夹的标记不是 ${FORMAT_VERSION}`, {
         root,
       });
-    }
-    if (format !== FORMAT_VERSION) {
-      const base = isRecord(parsed) ? parsed : {};
-      await atomicWrite(rootFile, JSON.stringify({ ...base, format: FORMAT_VERSION }, null, 2));
     }
   }
 

@@ -4,7 +4,7 @@
  */
 import type { SessionEvent } from "@zhizhang/agent";
 import type { ErrorCode } from "@zhizhang/core/errors";
-import type { CommandRefreshScope } from "@zhizhang/workbench/contract";
+import type { CommandRefreshScope } from "./contract/index.js";
 import type { Focus, RunningRow, Target, UpdateStatus, WorkspaceStatus } from "./views.js";
 
 export type { SessionEvent };

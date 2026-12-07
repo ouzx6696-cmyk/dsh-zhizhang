@@ -6,7 +6,6 @@
     { "path": "packages/ui" },
     { "path": "packages/fanqie" },
     { "path": "packages/toutiao" },
-    { "path": "packages/workbench" },
     { "path": "apps/desktop" }
   ]
 }

@@ -24,4 +24,22 @@ export const ModeRegistry = {
   list(): readonly ModeAgentSpec[] {
     return Object.values(MODULES);
   },
+  workspaceDirFor(mode: Mode): string {
+    return MODULES[mode].workspaceDirName ?? (mode === "fanqie" ? "长篇" : "头条");
+  },
+  resolveCommandMode(command: string, explicitMode?: string): Mode {
+    if (explicitMode) {
+      if (!isMode(explicitMode)) {
+        throw new AppError("input.invalid", `不支持的写作模式：${explicitMode}`, {
+          mode: explicitMode,
+        });
+      }
+      return explicitMode;
+    }
+    for (const key of Object.keys(MODULES)) {
+      if (isMode(key) && command.startsWith(`${key}.`)) return key;
+    }
+    if (command.startsWith("library.")) return "fanqie";
+    throw new AppError("input.invalid", `不支持的写作模式：${command}`, { command });
+  },
 };

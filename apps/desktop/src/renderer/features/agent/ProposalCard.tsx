@@ -16,86 +16,18 @@ import type { Target } from "../../../shared/views";
 import { useChat } from "../../state/chatStore";
 import { askConfirm } from "../../state/confirm";
 import { recordProposalDecision, navigate } from "../../state/controller";
-import { scopeKey, useDesktop } from "../../state/store";
+import { useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { applyProposal, readString } from "./proposal-apply";
 
 type ProposalStatus = "pending" | "applied" | "dismissed";
 
-const STORAGE_KEY = "zz.proposal.decisions.v1";
-const MAX_STORED_DECISIONS = 2000;
 export const DESTRUCTIVE_PROPOSALS = new Set<ActionProposal["kind"]>([
   "fanqie.chapter",
   "fanqie.chapter.merge",
   "fanqie.chapter.finalize",
   "toutiao.deliver",
 ]);
-
-export function readLegacyProposalStatus(target: Target, id: string): ProposalStatus {
-  const map = readDecisionMap();
-  return map[decisionKey(target, id)] ?? "pending";
-}
-
-let cachedDecisionMap: Record<string, ProposalStatus> | null = null;
-let cachedRawSource: string | null = null;
-
-function readDecisionMap(): Record<string, ProposalStatus> {
-  try {
-    const raw =
-      globalThis.localStorage?.getItem(STORAGE_KEY) ??
-      globalThis.sessionStorage?.getItem(STORAGE_KEY) ??
-      null;
-    if (cachedDecisionMap && raw === cachedRawSource) return cachedDecisionMap;
-    if (!raw) {
-      cachedRawSource = raw;
-      cachedDecisionMap = {};
-      return cachedDecisionMap;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      cachedRawSource = raw;
-      cachedDecisionMap = {};
-      return cachedDecisionMap;
-    }
-    const out: Record<string, ProposalStatus> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === "applied" || v === "dismissed") out[k] = v;
-    }
-    cachedRawSource = raw;
-    cachedDecisionMap = out;
-    return out;
-  } catch {
-    cachedDecisionMap = {};
-    return {};
-  }
-}
-
-function decisionKey(target: Target, id: string): string {
-  return `${scopeKey(target)}:${id}`;
-}
-
-export function writeLegacyProposalStatus(
-  target: Target,
-  id: string,
-  status: ProposalStatus,
-): void {
-  try {
-    const map = { ...readDecisionMap() };
-    const key = decisionKey(target, id);
-    delete map[key];
-    if (status !== "pending") map[key] = status;
-    const keys = Object.keys(map);
-    if (keys.length > MAX_STORED_DECISIONS) {
-      for (const drop of keys.slice(0, keys.length - MAX_STORED_DECISIONS)) delete map[drop];
-    }
-    const serialized = JSON.stringify(map);
-    globalThis.localStorage?.setItem(STORAGE_KEY, serialized);
-    cachedDecisionMap = map;
-    cachedRawSource = serialized;
-  } catch {
-    // 忽略受限存储环境
-  }
-}
 
 const MAX_PAYLOAD_STRING = 400;
 
@@ -118,10 +50,7 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
   const sessionDecision = useChat((c): ProposalStatus | undefined =>
     Object.hasOwn(c.proposalDecisions, proposal.id) ? c.proposalDecisions[proposal.id] : undefined,
   );
-  const [legacyStatus, setLegacyStatus] = useState<ProposalStatus>(() =>
-    readLegacyProposalStatus(target, proposal.id),
-  );
-  const status: ProposalStatus = sessionDecision ?? legacyStatus;
+  const status: ProposalStatus = sessionDecision ?? "pending";
   const [busy, setBusy] = useState(false);
   const [showPayload, setShowPayload] = useState(false);
   const [jumpPending, setJumpPending] = useState(false);
@@ -142,8 +71,6 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
     setBusy(true);
     try {
       const outcome = await applyProposal(target, proposal);
-      writeLegacyProposalStatus(target, proposal.id, "applied");
-      setLegacyStatus("applied");
       void recordProposalDecision(proposal.id, "applied");
       if (outcome?.jumpBiblePending) setJumpPending(true);
       notify({
@@ -158,14 +85,10 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
   };
 
   const onDismiss = () => {
-    writeLegacyProposalStatus(target, proposal.id, "dismissed");
-    setLegacyStatus("dismissed");
     void recordProposalDecision(proposal.id, "dismissed");
   };
 
   const onReopen = () => {
-    writeLegacyProposalStatus(target, proposal.id, "pending");
-    setLegacyStatus("pending");
     void recordProposalDecision(proposal.id, "pending");
   };
 

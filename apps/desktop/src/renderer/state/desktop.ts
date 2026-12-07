@@ -4,7 +4,7 @@ import {
   type CommandInput,
   type CommandResult,
   type WorkbenchCommand,
-} from "@zhizhang/workbench/contract";
+} from "../../shared/contract/index.js";
 import { createDesktopApi, type DesktopBridge } from "../../shared/ipc";
 import { invalidateResourceCache } from "./resourceCache";
 import { getWebDesktopBridge } from "./web-bridge";

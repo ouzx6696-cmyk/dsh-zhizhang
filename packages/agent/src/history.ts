@@ -1,20 +1,16 @@
 /**
  * PI Tree Session 持久化（zhizhang/5.0 SQLite-first）：
- * - 直接读写 <状态目录>/state.sqlite 的 conversations / conversation_pointers 表（零目录扫描、零临时文件 fsync）；
- * - 首次访问旧 target 时自动从历史 <状态目录>/sessions/<targetHash>/*.json + current.json 无损迁入 SQLite。
+ * 直接读写 <状态目录>/state.sqlite 的 conversations / conversation_pointers 表。
  */
 import { randomBytes } from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { emptyAgentUsage, type ModeTarget } from "@zhizhang/core/agent";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { isEnoent, normalizePathKey, readTextIfExists, shortHash } from "@zhizhang/core/fs";
+import { normalizePathKey, shortHash } from "@zhizhang/core/fs";
 import {
   deleteConversationRecord,
   getCurrentConversationId,
-  hasStateMigration,
-  importLegacyConversationsBatch,
   listConversationMetas,
   readConversationPayload,
   saveConversationRecord,
@@ -23,7 +19,7 @@ import {
 } from "@zhizhang/core/index-db";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import type { ConversationItem, SessionNewOptions } from "./contracts.js";
-import { parseConversation, parseKind, parseScopeRef, text } from "./history-parse.js";
+import { parseConversation, parseKind, parseScopeRef } from "./history-parse.js";
 import { activeMessages } from "./tree.js";
 import type { AgentMessage, ConversationFile } from "./types.js";
 
@@ -87,12 +83,8 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     : path.join(root, "state.sqlite"),
   opts?: { isSupportedMode?(mode: string): boolean },
 ): ConversationStore<TTarget> {
-  const migratedTargets = new Set<string>();
-  const migrationInFlight = new Map<string, Promise<void>>();
-
   const targetKeyOf = (target: ModeTarget) =>
     `${target.mode}-${shortHash(normalizePathKey(target.path))}`;
-  const legacyDirOf = (target: ModeTarget) => path.join(root, targetKeyOf(target));
   const assertId = (id: string) => {
     if (!/^[\w-]+$/.test(id)) throw new AppError("input.invalid", `对话 id 无效：${id}`, { id });
     return id;
@@ -143,82 +135,12 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     };
   }
 
-  /** 若存在旧版 sessions/<targetKey>/*.json，首次访问时按 targetKey 单飞且一次性事务迁入 state.sqlite。 */
-  const ensureMigrated = async (target: ModeTarget): Promise<void> => {
-    const targetKey = targetKeyOf(target);
-    if (migratedTargets.has(targetKey)) return;
-    const inflight = migrationInFlight.get(targetKey);
-    if (inflight) return inflight;
-
-    const task = (async () => {
-      const migrationKey = `sessions:${targetKey}`;
-      if (hasStateMigration(stateDbPath, migrationKey)) {
-        migratedTargets.add(targetKey);
-        return;
-      }
-      const dir = legacyDirOf(target);
-      let names: string[];
-      try {
-        names = await fs.readdir(dir);
-      } catch (err) {
-        if (isEnoent(err)) {
-          migratedTargets.add(targetKey);
-          return;
-        }
-        throw err;
-      }
-      const jsonNames = names.filter((n) => n.endsWith(".json") && n !== "current.json");
-      const ptrRaw = await readTextIfExists(path.join(dir, "current.json"));
-      let currentId = "";
-      if (ptrRaw) {
-        try {
-          const parsedId = text(JSON.parse(ptrRaw).id);
-          if (parsedId) currentId = assertId(parsedId);
-        } catch {
-          currentId = "";
-        }
-      }
-      if (jsonNames.length === 0 && !currentId) {
-        migratedTargets.add(targetKey);
-        return;
-      }
-      const records: StoredConversationRecord[] = [];
-      for (const name of jsonNames) {
-        const file = path.join(dir, name);
-        const raw = await readTextIfExists(file);
-        if (raw === undefined) continue;
-        try {
-          const conv = parseConversation(raw, file, opts);
-          assertId(conv.id);
-          records.push(toRecord(conv, targetKey));
-        } catch {
-          // 跳过损坏或非法 ID 的旧文件，不阻塞其余会话迁移
-        }
-      }
-      importLegacyConversationsBatch(
-        stateDbPath,
-        migrationKey,
-        clock.iso(),
-        records,
-        currentId ? { targetKey, currentId } : undefined,
-      );
-      migratedTargets.add(targetKey);
-    })().finally(() => {
-      migrationInFlight.delete(targetKey);
-    });
-
-    migrationInFlight.set(targetKey, task);
-    return task;
-  };
-
   const writePointer = async (target: TTarget, id: string): Promise<void> => {
-    await ensureMigrated(target);
     setCurrentConversationId(stateDbPath, targetKeyOf(target), assertId(id));
   };
 
   async function open(target: TTarget, id: string): Promise<ConversationFile> {
     assertId(id);
-    await ensureMigrated(target);
     const key = targetKeyOf(target);
     const raw = readConversationPayload(stateDbPath, key, id);
     if (raw === undefined) throw new AppError("input.not_found", `未找到对话：${id}`, { id });
@@ -226,14 +148,12 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
   }
 
   const save = async (conversation: ConversationFile): Promise<void> => {
-    await ensureMigrated(conversation.target);
     assertId(conversation.id);
     saveConversationRecord(stateDbPath, toRecord(conversation));
     delete conversation.parseWarnings;
   };
 
   const list = async (target: TTarget): Promise<ConversationItem[]> => {
-    await ensureMigrated(target);
     const key = targetKeyOf(target);
     const currentId = getCurrentConversationId(stateDbPath, key) ?? "";
     return listConversationMetas(stateDbPath, key).map((meta) => {
@@ -254,7 +174,6 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
 
   return {
     async current(target) {
-      await ensureMigrated(target);
       const key = targetKeyOf(target);
       const id = getCurrentConversationId(stateDbPath, key);
       if (id) {
@@ -272,7 +191,6 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     },
     open,
     async create(target, options) {
-      await ensureMigrated(target);
       const created = fresh(target, options);
       setCurrentConversationId(stateDbPath, targetKeyOf(target), created.id);
       if (options && (created.title || created.kind || created.scopeRef || created.handoffFrom)) {
@@ -288,7 +206,6 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     setCurrent: writePointer,
     async remove(target, id) {
       assertId(id);
-      await ensureMigrated(target);
       const key = targetKeyOf(target);
       deleteConversationRecord(stateDbPath, key, id);
       const pointed = getCurrentConversationId(stateDbPath, key) ?? "";

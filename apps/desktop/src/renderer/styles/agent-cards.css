@@ -21,13 +21,6 @@
   white-space: nowrap;
 }
 
-.zz-branch-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--zz-text-3);
-}
-
 .zz-skill-badges {
   display: flex;
   flex-wrap: wrap;

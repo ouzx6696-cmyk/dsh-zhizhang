@@ -2,7 +2,7 @@ import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import type { LockService } from "@zhizhang/core/lock";
 import { isWindowsReservedName } from "@zhizhang/core/text";
-import type { CommandInput, CommandResult, WorkbenchCommand } from "@zhizhang/workbench/contract";
+import type { CommandInput, CommandResult, WorkbenchCommand } from "../shared/contract/index.js";
 import type { WorkspaceRoots } from "../shared/views.js";
 import type { SkillDirs } from "./commands-skills.js";
 
