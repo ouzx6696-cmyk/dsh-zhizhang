@@ -1,5 +1,22 @@
 # 更新日志
 
+## 5.3.0
+
+### 拆除 `@zhizhang/workbench`、收口严格 `zhizhang/5.0`、四层测试体系与全量文档基线重构
+- **重要兼容性说明（严格 `zhizhang/5.0` 存储收口）**（`packages/{core,agent,fanqie,toutiao}`、`apps/desktop/src/`）：
+  - 全面移除 `zhizhang/4.0` 磁盘格式兼容（删除 `LEGACY_FORMAT_VERSION` 与 `isReadableFormat`），所有工作区、配置、设定集与会话记录均严格校验 `format === "zhizhang/5.0"`；
+  - 移除 `state.sqlite` 历史 `sessions/*.json` 惰性迁入、`migrations` 表及旧版 9 文件设定集兼容迁移（`bible.read()` 收口为纯只读单文件 `bible/bible.json`），移除 2.x 头条旧体裁名映射与前端 `localStorage` 提案状态兜底（提案裁决唯一真源为 SQLite 驱动的 `chatStore.proposalDecisions`）；
+  - 保留面向创作者的外部 TXT 旧书导入接管功能（`previewLegacyWork` / `importLegacyWork` / `splitLegacyChapters`）。
+- **包拓扑瘦身与宿主扩展点强化**（`apps/desktop/`、`packages/`、`scripts/`）：
+  - 拆除单一宿主消费的 `@zhizhang/workbench`（工作区包由 7 份收敛为 6 份）：51 条单源工作台命令契约迁入 `apps/desktop/src/shared/contract/`，稿纸编辑内核迁入 `apps/desktop/src/renderer/features/writing/editor/`，同步更新 `[G-browser-safe]`、`[G-layer]` 与 `[G-version]` 守卫；
+  - `ModeRegistry` 新增 `workspaceDirFor` 与 `resolveCommandMode` 取代主进程 RPC 路由的硬编码前缀分支；`stage-desktop.mjs` 改为动态扫描 `packages/*/skills` 自动打包模式内置技能。
+- **类型安全收紧、缺陷修复与超大 CSS 拆分**（`apps/desktop/src/renderer/`、`packages/fanqie/`、`scripts/any-baseline.json`）：
+  - 修复 `proposal-apply.ts` 中 `fanqie.library.save` 在旧 `as TechniqueCard[]` 断言掩盖下缺失 `example` 字段的数据缺陷；扩展 `React.CSSProperties` 支持 `--zz-*` 变量并收窄 `web-bridge.ts` 参数校验，将全仓非 `const` `as` 断言基线由 `11` 收紧至 `7`；
+  - 清理 0 引用死类型与死 CSS 规则，拆分 `settings.css` / `library.css` / `shell.css` 为 6 份职责单一文件（全仓 25 份 CSS 均 `<= 512` 行）。
+- **四层模块化测试体系、工具链加固与核心文档重构**（`test/`、`scripts/`、`README.md`、`docs/`）：
+  - 删除 17 份巨型平铺单测与 `.cache/zhizhang-test/` 磁盘编译缓存，重建 `unit` / `contract` / `integration` / `desktop` 四层测试体系（22 份套件 / 87 用例 + Node 24 原生 `module.registerHooks` 内存级 TS 加载器 `test/support/register-ts.mjs` + 共享 `harness.mjs`），动态校验 51 条命令 100% 契约覆盖与技能/工具防漂移；
+  - 修复 `scripts/maintain/scope.mjs` 4 类增量映射盲区并加入自检测试；维护与发布脚本改用 `process.execPath` 直调本地 CLI 彻底消除 Windows `DEP0190` 警告；新增 `npm run clean`（`scripts/clean.mjs`）；全量重构 6 份单职责核心文档建立 `v5.3.0` 基线。
+
 ## 5.2.0
 
 ### `@zhizhang/agent` 独立内核拆出、`ModeAgentSpec` 插件化、技能与 UX 统一与工程瘦身
