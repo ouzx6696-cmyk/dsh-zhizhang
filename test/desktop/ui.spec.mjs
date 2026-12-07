@@ -1,9 +1,15 @@
-import AxeBuilder from "@axe-core/playwright";
 import { test, expect, _electron as electron } from "@playwright/test";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fakeModel } from "./fake-model.mjs";
+import {
+  assertAxeClean,
+  attachPageErrorGuard,
+  dismissCompactDockOverlay,
+  ensureDockOpen,
+  ensureShelfOpen,
+} from "./helpers.mjs";
 import { assertNoDuplicateTestIds } from "./invariants.mjs";
 
 /**
@@ -67,37 +73,6 @@ let app, page, model, home, root;
 const pageErrors = [];
 const tid = (id) => page.getByTestId(id);
 
-/** 1200px 以下（如 CI 1024×768 虚拟屏）右栏为抽屉浮层；按需展开或收起遮罩。 */
-async function ensureDockOpen() {
-  if (
-    !(await tid("agent-panel")
-      .isVisible()
-      .catch(() => false))
-  ) {
-    await tid("dock-toggle").click();
-  }
-  await expect(tid("agent-panel")).toBeVisible();
-}
-
-async function ensureShelfOpen() {
-  if (
-    !(await tid("rail-shelf")
-      .isVisible()
-      .catch(() => false))
-  ) {
-    await tid("shelf-toggle").click();
-  }
-  await expect(tid("rail-shelf")).toBeVisible();
-}
-
-async function dismissCompactDockOverlay() {
-  const backdrop = page.locator(".zz-dock-backdrop");
-  if (await backdrop.isVisible().catch(() => false)) {
-    await tid("dock-close").click();
-    await expect(backdrop).toBeHidden();
-  }
-}
-
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
@@ -120,10 +95,7 @@ test.beforeAll(async () => {
       { w: forcedW, h: forcedH },
     );
   }
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(message.text());
-  });
+  attachPageErrorGuard(page, pageErrors);
 });
 
 test.afterAll(async () => {
@@ -208,7 +180,7 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
 });
 
 test("(c) Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳落盘", async () => {
-  await ensureDockOpen();
+  await ensureDockOpen(page, expect);
   await tid("agent-input").fill("E2E-WRITE 请帮我重写第一章");
   await tid("agent-send").click();
 
@@ -225,7 +197,7 @@ test("(c) Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳落�
 
   // 采纳后候选稿正式写入章节正文并同步编辑器，且对话面板默认保持作者视图（隐藏底层遥测）
   await expect(tid("source-editor-input")).toHaveValue(/夜码头风急雨骤/);
-  await ensureDockOpen();
+  await ensureDockOpen(page, expect);
   await expect(tid("agent-cache-pill")).toHaveCount(0);
   const works = await readdir(path.join(root, "长篇"));
   const chapters = path.join(root, "长篇", works[0], "chapters");
@@ -235,7 +207,7 @@ test("(c) Agent 写章暂存（draft_stage）→ 产物卡对照 → 采纳落�
 });
 
 test("(d) 统一 Agent 指挥舱：对话、停止、/技能面板与提案卡一键写入设定集", async () => {
-  await ensureDockOpen();
+  await ensureDockOpen(page, expect);
   await tid("agent-input").fill("请读一下当前作品");
   await tid("agent-send").click();
   await expect(tid("agent-message").filter({ hasText: "已读完当前作品" })).toBeVisible({
@@ -270,8 +242,8 @@ test("(d) 统一 Agent 指挥舱：对话、停止、/技能面板与提案卡�
 });
 
 test("(e) 头条：新建文章、编辑草稿、状态流转", async () => {
-  await dismissCompactDockOverlay();
-  await ensureShelfOpen();
+  await dismissCompactDockOverlay(page, expect);
+  await ensureShelfOpen(page, expect);
   await tid("target-switch").click();
   await page.getByTestId("target-menu").getByRole("menuitem", { name: "新建头条" }).click();
   await expect(tid("new-article-dialog")).toBeVisible();
@@ -297,21 +269,13 @@ test("(e) 头条：新建文章、编辑草稿、状态流转", async () => {
 });
 
 test("(f) 无障碍检查：主工作区与设置弹窗无 critical/serious 违规", async () => {
-  await dismissCompactDockOverlay();
-  const results = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
-  const severe = results.violations.filter(
-    (v) => v.impact === "critical" || v.impact === "serious",
-  );
-  expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+  await dismissCompactDockOverlay(page, expect);
+  await assertAxeClean(page, expect);
 
   await tid("model-status").click();
   await expect(tid("settings-dialog")).toBeVisible();
   await expect(tid("settings-dialog")).toHaveCSS("opacity", "1");
-  const dialogResults = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
-  const dialogSevere = dialogResults.violations.filter(
-    (v) => v.impact === "critical" || v.impact === "serious",
-  );
-  expect(dialogSevere, JSON.stringify(dialogSevere, null, 2)).toEqual([]);
+  await assertAxeClean(page, expect);
   await page.keyboard.press("Escape");
   await expect(tid("settings-dialog")).toHaveCount(0);
 });

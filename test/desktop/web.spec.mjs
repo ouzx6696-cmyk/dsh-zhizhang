@@ -1,10 +1,15 @@
-import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect, test } from "@playwright/test";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fakeModel } from "./fake-model.mjs";
+import {
+  assertAxeClean,
+  attachPageErrorGuard,
+  ensureDockOpen,
+  ensureShelfOpen,
+} from "./helpers.mjs";
 import { assertNoDuplicateTestIds } from "./invariants.mjs";
 
 /**
@@ -59,28 +64,6 @@ let browser, context, page, model, webServer, baseUrl, stateDir, rootDir;
 const pageErrors = [];
 const tid = (id) => page.getByTestId(id);
 
-async function ensureShelfOpen() {
-  if (
-    !(await tid("rail-shelf")
-      .isVisible()
-      .catch(() => false))
-  ) {
-    await tid("shelf-toggle").click();
-  }
-  await expect(tid("rail-shelf")).toBeVisible();
-}
-
-async function ensureDockOpen() {
-  if (
-    !(await tid("agent-panel")
-      .isVisible()
-      .catch(() => false))
-  ) {
-    await tid("dock-toggle").click();
-  }
-  await expect(tid("agent-panel")).toBeVisible();
-}
-
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
@@ -105,10 +88,7 @@ test.beforeAll(async () => {
   browser = await launchBrowser();
   context = await browser.newContext({ viewport: { width: 1360, height: 860 } });
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(message.text());
-  });
+  attachPageErrorGuard(page, pageErrors);
 });
 
 test.afterAll(async () => {
@@ -168,7 +148,7 @@ test("(2) Web 模式连接模型并进入已就绪工作台", async () => {
 });
 
 test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
-  await ensureShelfOpen();
+  await ensureShelfOpen(page, expect);
   await tid("target-switch").click();
   await page.getByTestId("target-menu").getByRole("menuitem", { name: "新建长篇" }).click();
   await tid("new-work-title").fill("雾港档案");
@@ -190,12 +170,12 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   await tid("chapter-edit").click();
   await expect(tid("source-editor-input")).toBeVisible();
 
-  await ensureDockOpen();
+  await ensureDockOpen(page, expect);
   await expect(tid("agent-panel")).toBeVisible();
   await expect(tid("rail-shelf")).toHaveCount(0);
   await tid("dock-close").click();
   await expect(tid("rail-shelf")).toBeVisible();
-  await ensureDockOpen();
+  await ensureDockOpen(page, expect);
   await tid("agent-input").fill("WEB-PROPOSE 新增人物顾青");
   await tid("agent-send").click();
   const card = tid("agent-proposal").first();
@@ -266,20 +246,12 @@ test("(4) SSE 事件流携带单调递增数字 id 并支持 Last-Event-ID 断�
 });
 
 test("(5) Web 模式无障碍扫描：主工作区与设置弹窗无 critical/serious 违规", async () => {
-  const mainResults = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
-  const mainSevere = mainResults.violations.filter(
-    (v) => v.impact === "critical" || v.impact === "serious",
-  );
-  expect(mainSevere, JSON.stringify(mainSevere, null, 2)).toEqual([]);
+  await assertAxeClean(page, expect);
 
   await tid("model-status").click();
   await expect(tid("settings-dialog")).toBeVisible();
   await expect(tid("settings-dialog")).toHaveCSS("opacity", "1");
-  const dialogResults = await new AxeBuilder({ page }).setLegacyMode(true).analyze();
-  const dialogSevere = dialogResults.violations.filter(
-    (v) => v.impact === "critical" || v.impact === "serious",
-  );
-  expect(dialogSevere, JSON.stringify(dialogSevere, null, 2)).toEqual([]);
+  await assertAxeClean(page, expect);
   await page.keyboard.press("Escape");
   await expect(tid("settings-dialog")).toHaveCount(0);
 });

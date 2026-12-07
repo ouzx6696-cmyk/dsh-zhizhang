@@ -1,204 +1,206 @@
 /**
- * 维护层作用域规划：将 git 改动 / 监听文件精准映射到最小必测集合与增量检查清单。
+ * 按 Git 改动文件计算最小闭环校验与目标测试集合。
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { discoverTests } from "../run-tests.mjs";
 
-const IGNORE_PREFIXES = [
-  "node_modules/",
-  ".cache/",
-  "apps/desktop/out/",
-  "apps/desktop/release/",
-  "apps/desktop/resources/",
-  "test-results/",
-  "playwright-report/",
+const CODE_EXT = /\.(?:[cm]?js|tsx?)$/i;
+const PRETTIER_EXT = /\.(?:[cm]?js|tsx?|json|css|md)$/i;
+
+export const PACKAGE_RULES = [
+  {
+    name: "test-support",
+    match: /^test\/support\//,
+    tests: ["all"],
+  },
+  {
+    name: "skills-assets",
+    match: /^packages\/[^/]+\/skills\//,
+    tests: ["test/contract/skills-and-tools.test.mjs", "test/unit/core/skills.test.mjs"],
+    needAssets: true,
+  },
+  {
+    name: "packages-ui",
+    match: /^packages\/ui\//,
+    tests: ["test/unit/ui/"],
+    needInvariants: true,
+    needAssets: true,
+  },
+  {
+    name: "packages-core",
+    match: /^packages\/core\//,
+    tests: ["test/unit/core/", "test/integration/storage/", "test/contract/"],
+  },
+  {
+    name: "packages-agent",
+    match: /^packages\/agent\//,
+    tests: ["test/unit/agent/", "test/integration/agent/"],
+  },
+  {
+    name: "packages-fanqie",
+    match: /^packages\/fanqie\//,
+    tests: ["test/unit/fanqie/", "test/integration/fanqie/", "test/contract/"],
+  },
+  {
+    name: "packages-toutiao",
+    match: /^packages\/toutiao\//,
+    tests: ["test/unit/toutiao/", "test/integration/toutiao/", "test/contract/"],
+  },
+  {
+    name: "desktop-renderer-css",
+    match: /^apps\/desktop\/src\/renderer\/.*\.css$/i,
+    tests: ["test/unit/renderer/", "test/unit/ui/"],
+    needInvariants: true,
+    needAssets: true,
+  },
+  {
+    name: "desktop-renderer",
+    match: /^apps\/desktop\/src\/renderer\//,
+    tests: ["test/unit/renderer/", "test/unit/ui/"],
+  },
+  {
+    name: "desktop-network",
+    match: /^apps\/desktop\/src\/network\.ts$/,
+    tests: ["test/unit/desktop/network.test.mjs", "test/integration/desktop/"],
+  },
+  {
+    name: "desktop-server",
+    match: /^apps\/desktop\/src\/server\//,
+    tests: ["test/integration/desktop/web-server-security.test.mjs"],
+  },
+  {
+    name: "desktop-session",
+    match: /^apps\/desktop\/src\/session\//,
+    tests: ["test/unit/agent/", "test/integration/agent/"],
+  },
+  {
+    name: "desktop-commands",
+    match: /^apps\/desktop\/src\/main\/commands/,
+    tests: [
+      "test/contract/workbench-commands.test.mjs",
+      "test/integration/desktop/runtime-and-rpc.test.mjs",
+    ],
+  },
+  {
+    name: "desktop-main-shared",
+    match: /^apps\/desktop\/src\/(?:main|shared|preload|exports|docx-)/,
+    tests: ["test/integration/desktop/", "test/contract/workbench-commands.test.mjs"],
+  },
+  {
+    name: "scripts-guard",
+    match: /^scripts\/guard(?:-ast)?\.mjs$/,
+    tests: ["test/unit/tooling/guard.test.mjs"],
+  },
+  {
+    name: "scripts-maintain",
+    match: /^scripts\/maintain(?:\.mjs$|\/)/,
+    tests: ["test/unit/tooling/maintain.test.mjs"],
+  },
+  {
+    name: "scripts-backup",
+    match: /^scripts\/backup\.mjs$/,
+    tests: ["test/integration/storage/backup-cli.test.mjs"],
+  },
+  {
+    name: "scripts-runner-assets",
+    match: /^scripts\/(?:run-tests|assets)\.mjs$/,
+    tests: ["all"],
+    needAssets: true,
+  },
 ];
 
-const toPosix = (p) => p.replace(/\\/g, "/");
-
 export function listAllTestFiles(rootDir) {
-  const out = [];
-  for (const dir of ["test/unit", "test/engine"]) {
-    const full = path.join(rootDir, dir);
-    if (!fs.existsSync(full)) continue;
-    for (const name of fs.readdirSync(full).sort()) {
-      if (name.endsWith(".test.mjs")) out.push(`${dir}/${name}`);
-    }
-  }
-  return out;
+  return discoverTests(rootDir);
 }
 
-function unquoteGitPath(raw) {
-  const s = raw.trim();
-  return s.startsWith('"') && s.endsWith('"') ? s.slice(1, -1) : s;
+function runGit(rootDir, args) {
+  try {
+    return execFileSync("git", args, {
+      cwd: rootDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch {
+    return "";
+  }
 }
 
 export function readChangedFiles(rootDir, baseRef) {
-  const set = new Set();
-  const statusOut = execFileSync(
-    "git",
-    ["-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
-    {
-      cwd: rootDir,
-      encoding: "utf8",
-    },
-  );
-  for (const line of statusOut.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const raw = line.slice(3);
-    const arrow = raw.indexOf(" -> ");
-    const file = unquoteGitPath(arrow >= 0 ? raw.slice(arrow + 4) : raw);
-    if (file) set.add(toPosix(file));
-  }
-  if (baseRef) {
-    const diffOut = execFileSync(
-      "git",
-      ["-c", "core.quotepath=false", "diff", "--name-only", `${baseRef}...HEAD`],
-      {
-        cwd: rootDir,
-        encoding: "utf8",
-      },
-    );
-    for (const line of diffOut.split(/\r?\n/)) {
-      if (line.trim()) set.add(toPosix(line.trim()));
+  const files = new Set();
+  const addLines = (out) => {
+    for (const raw of out.split(/\r?\n/)) {
+      const norm = raw.trim().replace(/\\/g, "/");
+      if (norm) files.add(norm);
     }
+  };
+  if (baseRef) {
+    addLines(runGit(rootDir, ["diff", "--name-only", `${baseRef}...HEAD`]));
+  } else {
+    addLines(runGit(rootDir, ["diff", "--name-only"]));
+    addLines(runGit(rootDir, ["diff", "--cached", "--name-only"]));
+    addLines(runGit(rootDir, ["ls-files", "--others", "--exclude-standard"]));
   }
-  return [...set].filter((f) => !IGNORE_PREFIXES.some((prefix) => f.startsWith(prefix))).sort();
+  return [...files].sort();
 }
 
-const PACKAGE_RULES = [
-  {
-    match: (f) => /^test\/(?:unit|engine)\/[^/]+\.test\.mjs$/.test(f),
-    tests: (f) => [f],
-  },
-  {
-    match: (f) => f.startsWith("packages/core/"),
-    tests: () => ["core", "guard", "index-db", "core-storage-and-locks", "desktop-app"],
-  },
-  {
-    match: (f) => f.startsWith("packages/agent/"),
-    tests: () => ["agent-and-pi", "assistant-tools", "desktop-app", "guard"],
-  },
-  {
-    match: (f) => f.startsWith("packages/fanqie/"),
-    tests: () => ["fanqie", "index-db", "fanqie-engine", "assistant-tools", "desktop-app"],
-  },
-  {
-    match: (f) => f.startsWith("packages/toutiao/"),
-    tests: () => ["toutiao", "toutiao-engine", "assistant-tools", "desktop-app"],
-  },
-  {
-    match: (f) => f.startsWith("packages/ui/"),
-    tests: () => ["ui-and-tokens", "renderer-state-and-blindspots"],
-  },
-  {
-    match: (f) => f.startsWith("packages/workbench/"),
-    tests: () => [
-      "workbench-and-editor",
-      "network-and-drafts",
-      "core",
-      "renderer-state-and-blindspots",
-    ],
-  },
-  {
-    match: (f) => f.startsWith("apps/desktop/src/session/"),
-    tests: () => ["agent-and-pi", "assistant-tools", "desktop-app"],
-  },
-  {
-    match: (f) => f.startsWith("apps/desktop/src/server/"),
-    tests: () => ["web-and-security"],
-  },
-  {
-    match: (f) => f.startsWith("apps/desktop/src/renderer/"),
-    tests: () => ["renderer-state-and-blindspots", "workbench-and-editor", "ui-and-tokens"],
-  },
-  {
-    match: (f) =>
-      f.startsWith("apps/desktop/src/main/") || f.startsWith("apps/desktop/src/shared/"),
-    tests: () => [
-      "desktop-app",
-      "core-storage-and-locks",
-      "web-and-security",
-      "assistant-tools",
-      "workbench-and-editor",
-    ],
-  },
-  {
-    match: (f) => /^apps\/desktop\/src\/[^/]+\.ts$/.test(f),
-    tests: (f) =>
-      f.endsWith("/network.ts")
-        ? ["network-and-drafts", "web-and-security"]
-        : ["desktop-app", "web-and-security", "workbench-and-editor"],
-  },
-  { match: (f) => f.startsWith("scripts/guard"), tests: () => ["guard"] },
-  { match: (f) => f.startsWith("scripts/maintain"), tests: () => ["maintain"] },
-  { match: (f) => f === "scripts/backup.mjs", tests: () => ["network-and-drafts"] },
-];
-
-const FULL_SUITE_TRIGGER = (f) =>
-  f === "package.json" ||
-  f.endsWith("/package.json") ||
-  /^tsconfig/.test(path.basename(f)) ||
-  f.startsWith("test/support/");
-
 export function planScope(changedFiles, allTests, rootDir) {
-  const byStem = new Map();
-  for (const t of allTests) {
-    const stem = path.basename(t, ".test.mjs");
-    byStem.set(stem, t);
-  }
-  let fullSuite = false;
-  const matchedTests = new Set();
+  const normFiles = changedFiles.map((f) => String(f).replace(/\\/g, "/"));
+  const testSet = new Set();
+  const lintSet = new Set();
+  const prettierSet = new Set();
   let needAssets = false;
   let needInvariants = false;
-  const lintFiles = [];
-  const prettierFiles = [];
+  let fullTest = false;
 
-  for (const raw of changedFiles) {
-    const f = toPosix(raw);
-    const exists = !rootDir || fs.existsSync(path.join(rootDir, f));
-    if (exists) {
-      if (/\.(?:ts|tsx|mjs|js)$/.test(f)) lintFiles.push(f);
-      if (/\.(?:ts|tsx|mjs|js|css|json|md)$/.test(f)) prettierFiles.push(f);
+  const addMatchingTests = (target) => {
+    if (target === "all") {
+      fullTest = true;
+      for (const t of allTests) testSet.add(t);
+      return;
     }
+    for (const candidate of allTests) {
+      if (candidate === target || candidate.startsWith(target)) {
+        testSet.add(candidate);
+      }
+    }
+  };
+
+  for (const file of normFiles) {
+    const abs = rootDir ? path.join(rootDir, file) : file;
+    const exists = !rootDir || fs.existsSync(abs);
+    if (exists && CODE_EXT.test(file)) lintSet.add(file);
+    if (exists && PRETTIER_EXT.test(file)) prettierSet.add(file);
+
+    if (/^test\/(?:unit|contract|integration)\/.+\.test\.mjs$/.test(file)) {
+      if (exists) testSet.add(file);
+      continue;
+    }
+
     if (
-      /^packages\/[^/]+\/skills\//.test(f) ||
-      f === "scripts/assets.mjs" ||
-      f === "assets/sources.json" ||
-      f === "assets/manifest.json"
+      file === "package.json" ||
+      /^packages\/[^/]+\/package\.json$/.test(file) ||
+      /^assets\//.test(file)
     ) {
       needAssets = true;
     }
-    if (
-      f.startsWith("apps/desktop/src/renderer/") ||
-      f.startsWith("packages/ui/") ||
-      f.startsWith("packages/workbench/") ||
-      /^apps\/desktop\/.*vite/.test(f) ||
-      f === "scripts/maintain/invariants.mjs"
-    ) {
-      needInvariants = true;
-    }
-    if (FULL_SUITE_TRIGGER(f)) {
-      fullSuite = true;
-      continue;
-    }
+
     for (const rule of PACKAGE_RULES) {
-      if (!rule.match(f)) continue;
-      for (const hit of rule.tests(f)) {
-        const resolved = hit.endsWith(".test.mjs") ? hit : byStem.get(hit);
-        if (resolved) matchedTests.add(resolved);
-      }
+      if (!rule.match.test(file)) continue;
+      for (const target of rule.tests) addMatchingTests(target);
+      if (rule.needAssets) needAssets = true;
+      if (rule.needInvariants) needInvariants = true;
     }
   }
 
   return {
-    changedFiles: [...changedFiles].map(toPosix),
-    fullSuite,
-    tests: fullSuite ? [...allTests] : [...matchedTests].sort(),
+    changedFiles: normFiles,
+    tests: [...testSet].sort(),
+    lintFiles: [...lintSet].sort(),
+    prettierFiles: [...prettierSet].sort(),
     needAssets,
     needInvariants,
-    lintFiles: [...new Set(lintFiles)].sort(),
-    prettierFiles: [...new Set(prettierFiles)].sort(),
+    fullTest,
   };
 }

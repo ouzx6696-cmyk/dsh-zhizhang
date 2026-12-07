@@ -17,19 +17,30 @@ import {
   parseTscOutput,
   writeReport,
 } from "./parsers.mjs";
+import { TEST_IMPORT_ARGS } from "../run-tests.mjs";
 import { listAllTestFiles, planScope, readChangedFiles } from "./scope.mjs";
 
-const IS_WIN = process.platform === "win32";
-const npmCmd = () => (IS_WIN ? "npm.cmd" : "npm");
-const npxCmd = () => (IS_WIN ? "npx.cmd" : "npx");
+function resolveNpmCli() {
+  const candidates = [
+    process.env.npm_execpath,
+    path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error("未找到 npm-cli.js 可执行入口");
+}
+
+function resolveBin(rootDir, relSegments) {
+  return path.join(rootDir, "node_modules", ...relSegments);
+}
 
 function runCmd(cmd, args, cwd, extraEnv) {
   return new Promise((resolve) => {
     const t0 = Date.now();
-    const useShell = IS_WIN && cmd !== process.execPath;
     const child = spawn(cmd, args, {
       cwd,
-      shell: useShell,
+      shell: false,
       env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -89,10 +100,15 @@ export async function runDoctor(rootDir, opts = {}) {
     finalizeStage(name, await runCmd(cmd, args, rootDir), parser, fallback);
 
   // tsc 先行，随后无依赖的静态检查并行执行
+  const tscBin = resolveBin(rootDir, ["typescript", "bin", "tsc"]);
+  const eslintBin = resolveBin(rootDir, ["eslint", "bin", "eslint.js"]);
+  const prettierBin = resolveBin(rootDir, ["prettier", "bin", "prettier.cjs"]);
+  const npmCli = resolveNpmCli();
+
   const tscRes = await runStep([
     "tsc",
-    npxCmd(),
-    ["tsc", "-b"],
+    process.execPath,
+    [tscBin, "-b"],
     (t) => parseTscOutput(t, rootDir),
     "TSC_FAIL",
   ]);
@@ -102,15 +118,15 @@ export async function runDoctor(rootDir, opts = {}) {
   const parallelSteps = [
     [
       "eslint",
-      npxCmd(),
-      ["eslint", "--max-warnings=0", "."],
+      process.execPath,
+      [eslintBin, "--max-warnings=0", "."],
       (t) => parseEslintOutput(t, rootDir),
       "ESLINT_FAIL",
     ],
     [
       "prettier",
-      npxCmd(),
-      ["prettier", "--check", "."],
+      process.execPath,
+      [prettierBin, "--check", "."],
       (t) => parsePrettierOutput(t, rootDir),
       "PRETTIER_FAIL",
     ],
@@ -137,7 +153,7 @@ export async function runDoctor(rootDir, opts = {}) {
       ["build-web", "build"],
       ["build-desktop", "desktop:build"],
     ]) {
-      const res = await runCmd(npmCmd(), ["run", script], rootDir);
+      const res = await runCmd(process.execPath, [npmCli, "run", script], rootDir);
       const warnFindings = checkBuildWarnings(res.output, label);
       stages.push({
         name: label,
@@ -168,7 +184,7 @@ export async function runDoctor(rootDir, opts = {}) {
     ]) {
       const r = finalizeStage(
         name,
-        await runCmd(npmCmd(), ["run", script], rootDir),
+        await runCmd(process.execPath, [npmCli, "run", script], rootDir),
         parsePlaywrightOutput,
         "E2E_FAIL",
       );
@@ -181,16 +197,7 @@ export async function runDoctor(rootDir, opts = {}) {
 }
 
 async function runTargetedTests(rootDir, testFiles) {
-  const cacheParent = path.join(rootDir, ".cache", "zhizhang-test");
-  fs.mkdirSync(cacheParent, { recursive: true });
-  const cacheDir = fs.mkdtempSync(path.join(cacheParent, "chg-"));
-  try {
-    return await runCmd(process.execPath, ["--test", ...testFiles], rootDir, {
-      ZHIZHANG_TEST_CACHE: cacheDir,
-    });
-  } finally {
-    fs.rmSync(cacheDir, { recursive: true, force: true });
-  }
+  return runCmd(process.execPath, [...TEST_IMPORT_ARGS, "--test", ...testFiles], rootDir);
 }
 
 export async function runChanged(rootDir, opts = {}) {
@@ -207,9 +214,13 @@ export async function runChanged(rootDir, opts = {}) {
 
   const stages = [];
   const findings = [];
+  const tscBin = resolveBin(rootDir, ["typescript", "bin", "tsc"]);
+  const eslintBin = resolveBin(rootDir, ["eslint", "bin", "eslint.js"]);
+  const prettierBin = resolveBin(rootDir, ["prettier", "bin", "prettier.cjs"]);
+
   const tsc = finalizeStage(
     "tsc",
-    await runCmd(npxCmd(), ["tsc", "-b"], rootDir),
+    await runCmd(process.execPath, [tscBin, "-b"], rootDir),
     (t) => parseTscOutput(t, rootDir),
     "TSC_FAIL",
   );
@@ -219,15 +230,16 @@ export async function runChanged(rootDir, opts = {}) {
   const parallelJobs = [];
   if (scope.lintFiles.length > 0) {
     parallelJobs.push(
-      runCmd(npxCmd(), ["eslint", "--max-warnings=0", ...scope.lintFiles], rootDir).then((res) =>
-        finalizeStage("eslint", res, (t) => parseEslintOutput(t, rootDir), "ESLINT_FAIL"),
+      runCmd(process.execPath, [eslintBin, "--max-warnings=0", ...scope.lintFiles], rootDir).then(
+        (res) => finalizeStage("eslint", res, (t) => parseEslintOutput(t, rootDir), "ESLINT_FAIL"),
       ),
     );
   }
   if (scope.prettierFiles.length > 0) {
     parallelJobs.push(
-      runCmd(npxCmd(), ["prettier", "--check", ...scope.prettierFiles], rootDir).then((res) =>
-        finalizeStage("prettier", res, (t) => parsePrettierOutput(t, rootDir), "PRETTIER_FAIL"),
+      runCmd(process.execPath, [prettierBin, "--check", ...scope.prettierFiles], rootDir).then(
+        (res) =>
+          finalizeStage("prettier", res, (t) => parsePrettierOutput(t, rootDir), "PRETTIER_FAIL"),
       ),
     );
   }

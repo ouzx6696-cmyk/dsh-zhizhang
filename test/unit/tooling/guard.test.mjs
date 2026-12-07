@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeSourceAst, checkModuleSpecifier } from "../../scripts/guard-ast.mjs";
+import { analyzeSourceAst, checkModuleSpecifier } from "../../../scripts/guard-ast.mjs";
 
 const PKG_EXPORTS = new Map([
   ["@zhizhang/core", new Set([".", "./fs", "./errors", "./locks"])],
@@ -94,13 +94,11 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
   assert.ok(violations.some((m) => m.includes("[G-facade]") && m.includes("Cross-package")));
   assert.ok(violations.some((m) => m.includes("[G-pi]")));
 
-  // 合法导出应零报错
   assert.deepEqual(
     checkModuleSpecifier("packages/fanqie/src/ok.ts", "@zhizhang/core/fs", PKG_EXPORTS),
     [],
   );
 
-  // [G-app] session/renderer 相对路径导入 main/ 必拦截
   const appErrs = checkModuleSpecifier(
     "apps/desktop/src/renderer/features/foo.tsx",
     "../../main/services/config.js",
@@ -108,7 +106,6 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
   );
   assert.ok(appErrs.some((m) => m.includes("[G-app]")));
 
-  // [G-core] packages/core/src 禁止非 node: 包与相对路径逃逸
   const coreErrs = [
     ...checkModuleSpecifier("packages/core/src/a.ts", "esbuild", PKG_EXPORTS),
     ...checkModuleSpecifier("packages/core/src/a.ts", "../../fanqie/src/b.ts", PKG_EXPORTS),
@@ -116,7 +113,6 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
   assert.ok(coreErrs.some((m) => m.includes("[G-core]") && m.includes("esbuild")));
   assert.ok(coreErrs.some((m) => m.includes("[G-core]") && m.includes("escapes")));
 
-  // [G-agent] packages/agent/src 仅允许 node: 与 @zhizhang/core，禁止第三方依赖与跨包逃逸
   const agentErrs = [
     ...checkModuleSpecifier("packages/agent/src/a.ts", "@earendil-works/pi-ai", PKG_EXPORTS),
     ...checkModuleSpecifier("packages/agent/src/a.ts", "../../fanqie/src/index.ts", PKG_EXPORTS),

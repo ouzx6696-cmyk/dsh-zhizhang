@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { importTs } from "../support/ts-loader.mjs";
-
-const { WINDOW_BACKGROUND } = await importTs("packages/ui/src/tokens/tokens.ts");
-const { compactPremise } = await importTs("apps/desktop/src/main/services/targets.ts");
+import { WINDOW_BACKGROUND } from "../../../packages/ui/src/tokens/tokens.ts";
+import { REPO_ROOT } from "../../support/harness.mjs";
 
 function parseHex(value) {
   const n = Number.parseInt(value.slice(1), 16);
@@ -25,9 +24,15 @@ function contrastRatio(fgHex, bgRgb) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-test("main-process window background matches palette tokens and highlight is decoupled from decide", () => {
-  const palette = fs.readFileSync("packages/ui/src/tokens/palette.css", "utf8");
-  const semantic = fs.readFileSync("packages/ui/src/tokens/semantic.css", "utf8");
+test("main-process window background matches palette tokens and all surfaces meet WCAG AA contrast", () => {
+  const palette = fs.readFileSync(
+    path.join(REPO_ROOT, "packages/ui/src/tokens/palette.css"),
+    "utf8",
+  );
+  const semantic = fs.readFileSync(
+    path.join(REPO_ROOT, "packages/ui/src/tokens/semantic.css"),
+    "utf8",
+  );
   const raw = (name) => new RegExp(`--zz-raw-${name}:\\s*(#[0-9a-fA-F]{6})`).exec(palette)?.[1];
   const mixRatio = (tone) => {
     const match = new RegExp(`--zz-${tone}-soft:\\s*color-mix\\([^;]*?(\\d+(?:\\.\\d+)?)%`).exec(
@@ -80,20 +85,4 @@ test("main-process window background matches palette tokens and highlight is dec
       `${theme} text2 vs text3 hierarchy collapsed`,
     );
   }
-});
-
-test("compactPremise strips frontmatter, markdown syntax, heading labels, and truncates safely by code points", () => {
-  assert.equal(compactPremise(undefined), undefined);
-  assert.equal(compactPremise("   \n---\n"), undefined);
-  assert.equal(
-    compactPremise(
-      "---\ntitle: 测试\n---\n# 作品简介\n\n> **青崖镇**药铺掌柜[沈砚](http://example.com)守着一口古井。\n- 悬疑志怪",
-    ),
-    "青崖镇药铺掌柜沈砚守着一口古井。 悬疑志怪",
-  );
-  const longEmoji = "🏮".repeat(130);
-  const truncated = compactPremise(longEmoji);
-  assert.ok(truncated);
-  assert.equal(Array.from(truncated).length, 120);
-  assert.equal(truncated.endsWith("…"), true);
 });

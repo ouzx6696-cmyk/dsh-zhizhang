@@ -21,6 +21,7 @@
     "test:e2e:web": "npm run build && playwright test -c apps/desktop/playwright.web.config.mjs",
     "release:verify": "node scripts/verify-release.mjs",
     "build": "node scripts/build-web.mjs",
+    "clean": "node scripts/clean.mjs",
     "mcp": "node scripts/zhizhang-mcp.mjs",
     "assets": "node scripts/assets.mjs",
     "desktop:dev": "npm run dev -w @zhizhang/desktop",

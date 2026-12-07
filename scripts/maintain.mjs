@@ -1,6 +1,8 @@
 /**
  * 织章统合维护层入口：doctor / changed / invariants / watch / logs。
  */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { runChanged, runDoctor, runInvariantsCmd, runLogs, runWatch } from "./maintain/runner.mjs";
 
 const args = process.argv.slice(2);
@@ -21,7 +23,7 @@ if (hasFlag("--help") || hasFlag("-h")) {
   process.exit(0);
 }
 
-const rootDir = process.cwd();
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let code = 0;
 
 if (sub === "doctor") {

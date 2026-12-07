@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 织章 V4.0 内置技能包清单生成与完整性校验脚本（标准 SKILL.md 单源模式）：
+// 织章内置技能包清单生成与完整性校验脚本（标准 SKILL.md 单源模式）：
 //   node scripts/assets.mjs manifest     重新生成 assets/manifest.json
 //   node scripts/assets.mjs check        校验清单 SHA-256、SKILL.md frontmatter 与 references 完整性
 // 通用参数：--root <目录>  在指定仓库副本上执行
