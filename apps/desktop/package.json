@@ -26,7 +26,7 @@
     "@fontsource/noto-serif-sc": "^5.3.1",
     "@playwright/test": "^1.65.0",
     "@zhizhang/ui": "*",
-    "electron": "45.2.3",
+    "electron": "45.6.1",
     "electron-builder": "^26.0.0",
     "electron-vite": "^6.0.0",
     "lucide-react": "^1.72.0",
