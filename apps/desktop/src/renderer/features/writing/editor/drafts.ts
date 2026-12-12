@@ -5,6 +5,8 @@ const PREFIX = "zhizhang:draft:";
 const WORK_PARTS = 3;
 
 export interface DraftEntry {
+  title?: string;
+  cursor?: number;
   text: string;
   savedAt: number;
   baseRevision: string;
@@ -55,6 +57,12 @@ function parseStored(raw: string): DraftEntry | null {
     return {
       text,
       savedAt,
+      ...("title" in value && typeof value.title === "string" ? { title: value.title } : {}),
+      ...("cursor" in value &&
+      typeof value.cursor === "number" &&
+      Number.isSafeInteger(value.cursor)
+        ? { cursor: Math.max(0, Math.min(text.length, value.cursor)) }
+        : {}),
       baseRevision: typeof baseRevision === "string" ? baseRevision : "",
     };
   }
@@ -87,9 +95,13 @@ export function writeDraft(
   text: string,
   baseRevision: string,
   now: () => number = Date.now,
+  extra?: Pick<DraftEntry, "title" | "cursor">,
 ): number {
   const savedAt = now();
-  window.localStorage.setItem(key, JSON.stringify({ text, savedAt, baseRevision }));
+  window.localStorage.setItem(
+    key,
+    JSON.stringify({ text, savedAt, baseRevision, title: extra?.title, cursor: extra?.cursor }),
+  );
   return savedAt;
 }
 

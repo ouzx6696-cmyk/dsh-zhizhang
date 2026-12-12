@@ -41,7 +41,7 @@ export interface SubagentRunnerDeps<TTarget extends ModeTarget = ModeTarget> {
   clock: Clock;
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
-  bindingForTier(tier: ModelTier): SubagentBinding;
+  bindingForTier(tier: ModelTier, targetPath: string): SubagentBinding;
   modeSpec(mode: string): ModeAgentSpec;
   skillRoots(mode: string): SkillRoots;
   baseToolCtx(target: TTarget): ToolCtx;
@@ -96,7 +96,7 @@ export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
           kind: req.kind,
         });
       }
-      const binding = deps.bindingForTier(roleCfg.tier);
+      const binding = deps.bindingForTier(roleCfg.tier, runCtx.target.path);
       const resolvedStylePack = await spec.resolveStylePack?.(runCtx.target).catch(() => undefined);
       const baseCtx: ToolCtx = {
         ...deps.baseToolCtx(runCtx.target),

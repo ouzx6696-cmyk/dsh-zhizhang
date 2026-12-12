@@ -279,6 +279,15 @@ test("Web 预览 Cookie 鉴权、登出吊销、限流/包体上限、导出下�
       assert.ok(backupReply.value.dir && !backupReply.value.dir.includes(dir));
       const backupEntries = await fs.readdir(path.join(stateRoot, "backups"));
       assert.ok(backupEntries.length >= 1);
+      const manifest = JSON.parse(
+        await fs.readFile(
+          path.join(stateRoot, "backups", backupReply.value.dir, "zhizhang-backup-manifest.json"),
+          "utf8",
+        ),
+      );
+      assert.equal(manifest.includeRecovery, true);
+      assert.equal(manifest.roots.length, 1);
+      assert.equal((await rpcCall("backup.start", [true])).json.ok, false);
 
       const logoutRes = await fetch(`${base}/api/auth/logout`, {
         method: "POST",

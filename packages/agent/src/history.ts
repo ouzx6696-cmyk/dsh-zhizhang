@@ -20,7 +20,7 @@ import {
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import type { ConversationItem, SessionNewOptions } from "./contracts.js";
 import { parseConversation, parseKind, parseScopeRef } from "./history-parse.js";
-import { activeMessages } from "./tree.js";
+
 import type { AgentMessage, ConversationFile } from "./types.js";
 
 export {
@@ -52,7 +52,8 @@ export interface ConversationStore<TTarget extends ModeTarget = ModeTarget> {
 }
 
 /** 仅保留活跃分支最近 2 条助手节点的 raw SDK 对象（供思维签名回放），裁剪历史节点冗余 raw。 */
-function stripStaleRawBlobs(conv: ConversationFile): Record<string, AgentMessage> {
+function snapshotBranch(conv: ConversationFile) {
+  let userMessages = 0;
   const keepRawIds = new Set<string>();
   let kept = 0;
   let curId: string | undefined = conv.activeLeafId || undefined;
@@ -61,6 +62,7 @@ function stripStaleRawBlobs(conv: ConversationFile): Record<string, AgentMessage
     visited.add(curId);
     const node: AgentMessage | undefined = conv.nodes[curId];
     if (!node) break;
+    if (node.role === "user") userMessages++;
     if (node.role === "assistant" && node.raw !== undefined && kept < 2) {
       keepRawIds.add(curId);
       kept += 1;
@@ -76,7 +78,7 @@ function stripStaleRawBlobs(conv: ConversationFile): Record<string, AgentMessage
       out[id] = node;
     }
   }
-  return out;
+  return { nodes: out, userMessages };
 }
 
 export function createConversationStore<TTarget extends ModeTarget = ModeTarget>(
@@ -116,23 +118,21 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     };
   }
 
-  const countUsers = (conv: ConversationFile) =>
-    activeMessages(conv).filter((m) => m.role === "user").length;
-
   function toRecord(conv: ConversationFile, targetKeyOverride?: string): StoredConversationRecord {
     const targetKey = targetKeyOverride ?? targetKeyOf(conv.target);
     const { parseWarnings: _ignored, ...rest } = conv;
+    const { nodes, userMessages } = snapshotBranch(conv);
     const persistable = {
       ...rest,
       format: FORMAT_VERSION,
-      nodes: stripStaleRawBlobs(conv),
+      nodes,
     };
     return {
       id: conv.id,
       targetKey,
       title: conv.title,
       updated: conv.updated,
-      userMessages: countUsers(conv),
+      userMessages,
       ...(conv.kind ? { kind: conv.kind } : {}),
       ...(conv.scopeRef ? { scopeRef: JSON.stringify(conv.scopeRef) } : {}),
       ...(conv.archived ? { archived: true } : {}),

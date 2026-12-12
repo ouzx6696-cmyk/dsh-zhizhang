@@ -11,6 +11,7 @@ export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<
         root: ctx.inside(input.root),
         genre: input.genre,
         driver: input.driver,
+        title: input.title,
       },
       ctx.locks,
     );
@@ -18,7 +19,11 @@ export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<
   },
   async "toutiao.article.transition"(input, ctx) {
     const { status } = await toutiao.transitionArticleCommand(
-      { articleDir: ctx.inside(input.articleDir), to: input.to },
+      {
+        articleDir: ctx.inside(input.articleDir),
+        to: input.to,
+        expectedRevision: input.expectedRevision,
+      },
       ctx.locks,
     );
     return { status };

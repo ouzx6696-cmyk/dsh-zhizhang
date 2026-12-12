@@ -2,6 +2,7 @@
  * 今日头条暂存写入与提案原子工具（4 个）：
  * tt_plan_stage / tt_draft_stage / tt_patch_propose / tt_propose_mutation
  */
+import { contentRevision } from "@zhizhang/core/fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
@@ -94,6 +95,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
 
   const ttPlanStageTool = defineTool({
     name: "tt_plan_stage",
+    writesWorkspace: true,
     description: "写入并校验头条立项卡（card.json）与标题矩阵，返回纯 TS 规则校验结果。",
     params: TtPlanStageArgs,
     roles: ["lead", "planner"],
@@ -155,6 +157,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
 
   const ttDraftStageTool = defineTool({
     name: "tt_draft_stage",
+    writesWorkspace: true,
     description: `将起草或精修后的头条正文写入版本化草稿文件（drafts/），自动运行纯内存规则质检（≥${PASS_SCORE}分/零硬闸）并保存 qa-report.json。`,
     params: TtDraftStageArgs,
     roles: ["lead", "drafter"],
@@ -290,6 +293,8 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
           },
         };
       }
+      const latest = await readLatestDraftFile(articleDir);
+      const expectedRevision = latest ? contentRevision(latest.text) : "";
       if (args.kind === "article.transition") {
         if (!args.toStatus) throw new AppError("input.invalid", "article.transition 需要 toStatus");
         return {
@@ -299,14 +304,13 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
             title: `推进文章状态 → ${args.toStatus}`,
             summary: `文章 ${articleId}`,
             fields: [{ label: "目标状态", value: args.toStatus }],
-            payload: { to: args.toStatus },
+            payload: { to: args.toStatus, expectedRevision },
           },
         };
       }
       let resolvedTitle = args.title?.trim() ?? "";
       let resolvedBody = args.content?.trim() ?? "";
       if (!resolvedBody || !resolvedTitle) {
-        const latest = await readLatestDraftFile(articleDir);
         if (latest) {
           const split = splitMarkdownHeading(latest.text);
           if (!resolvedTitle) resolvedTitle = split.title;
@@ -334,7 +338,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
             { label: "交稿标题", value: resolvedTitle },
             { label: "正文字数", value: `${resolvedBody.length} 字` },
           ],
-          payload: { title: resolvedTitle, body: resolvedBody },
+          payload: { title: resolvedTitle, body: resolvedBody, expectedRevision },
         },
       };
     },

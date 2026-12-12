@@ -228,25 +228,25 @@ export async function manageConversation(action: ConversationManageAction): Prom
 
 export async function recordProposalDecision(
   proposalId: string,
-  decision: "pending" | "applied" | "dismissed",
+  decision: "pending" | "applying" | "applied" | "dismissed",
+  target = selectedTarget(),
+  conversationId = chatStore.get().conversationId,
 ): Promise<void> {
-  const target = selectedTarget();
-  const conversationId = chatStore.get().conversationId;
-  chatStore.set((chat) => {
-    const next = { ...chat.proposalDecisions };
-    if (decision === "pending") delete next[proposalId];
-    else next[proposalId] = decision;
-    return { proposalDecisions: next };
+  if (!target || !conversationId || desktopStore.get().workspace?.readonly)
+    throw new Error("请先打开可写会话");
+  await desktop.manageConversation(target, {
+    action: "decide_proposal",
+    conversationId,
+    proposalId,
+    decision,
   });
-  if (!target || !conversationId || desktopStore.get().workspace?.readonly) return;
-  await desktop
-    .manageConversation(target, {
-      action: "decide_proposal",
-      conversationId,
-      proposalId,
-      decision,
-    })
-    .catch(() => undefined);
+  if (chatStore.get().conversationId === conversationId)
+    chatStore.set((chat) => {
+      const next = { ...chat.proposalDecisions };
+      if (decision === "pending") delete next[proposalId];
+      else next[proposalId] = decision;
+      return { proposalDecisions: next };
+    });
 }
 
 export async function handoffConversation(options?: SessionHandoffOptions): Promise<boolean> {

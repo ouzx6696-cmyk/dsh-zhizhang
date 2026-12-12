@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
-import { resolveResourcePath, sha256 } from "@zhizhang/core/fs";
+import { AppError } from "@zhizhang/core/errors";
+import { readCandidate } from "./candidate.js";
+import { readChapter } from "./chapter.js";
+import { readTextIfExists, resolveResourcePath, sha256 } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -23,6 +26,7 @@ export interface StageCandidateInput {
   isPrimary?: boolean;
   review?: ReviewResult;
   derivedFrom?: DerivedFrom;
+  expectedTargetHash?: string | null;
   baselineWords?: number;
   sourceConversationId?: string;
 }
@@ -47,6 +51,22 @@ export async function stageCandidateDraft(
   clock: Clock = systemClock,
 ): Promise<StagedCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
+    if (input.expectedTargetHash !== undefined) {
+      const current = await readTextIfExists(
+        resolveResourcePath(workPath, "chapters", input.chapterId + ".md"),
+      );
+      if ((current === undefined ? null : sha256(current)) !== input.expectedTargetHash)
+        throw new AppError("storage.conflict", "目标章节已修改，请重新装配上下文");
+      const source = input.derivedFrom;
+      if (source) {
+        const original =
+          source.kind === "candidate" && source.candidateId
+            ? await readCandidate(workPath, source.chapterId, source.candidateId)
+            : await readChapter(workPath, source.chapterId);
+        if (sha256(original.body) !== source.sourceHash)
+          throw new AppError("storage.conflict", "承接原稿已变化，请重新装配上下文");
+      }
+    }
     const [workMeta, pace, plan] = await Promise.all([
       readWorkMeta(workPath).catch(() => undefined),
       resolveWorkPace(workPath),

@@ -1,10 +1,11 @@
+import { askConfirm } from "../../state/confirm";
 import React, { useCallback, useEffect, useState } from "react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty } from "@zhizhang/ui/primitives";
 import type { RecoverAction, StorageHealth } from "../../../shared/views";
 import { chooseWorkspace } from "../../state/controller";
-import { desktop } from "../../state/desktop";
+import { desktop, supportsSessionBackup } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { Section } from "./fields";
@@ -12,6 +13,7 @@ import { Section } from "./fields";
 export function WorkspaceTab() {
   const workspace = useDesktop((s) => s.workspace);
   const [health, setHealth] = useState<StorageHealth | null>(null);
+  const [includeSessions, setIncludeSessions] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const inspect = useCallback(async () => setHealth(await desktop.storageHealth()), []);
   useEffect(() => {
@@ -23,7 +25,7 @@ export function WorkspaceTab() {
   const backup = async () => {
     setBackingUp(true);
     try {
-      const result = await desktop.backup();
+      const result = await desktop.backup(includeSessions);
       if (result) notify({ tone: "success", text: C.workspace.backupDone(result.dir) });
     } catch (error) {
       notifyError(error);
@@ -66,10 +68,20 @@ export function WorkspaceTab() {
         ))}
         {health?.pendingIntents.map((intent) => (
           <div key={intent.dir + intent.id} className="zz-row" data-testid="pending-intent">
-            <span>{C.workspace.pendingIntent(intent.dir)}</span>
-            <Button size="sm" onClick={() => recover({ kind: "replay-intents", dir: intent.dir })}>
-              {C.workspace.replay}
-            </Button>
+            <span>
+              {intent.conflict
+                ? "已隔离冲突，请对照备份核对 " + intent.dir
+                : C.workspace.pendingIntent(intent.dir)}{" "}
+              · {intent.id}
+            </span>
+            {!intent.conflict && (
+              <Button
+                size="sm"
+                onClick={() => recover({ kind: "replay-intents", dir: intent.dir })}
+              >
+                {C.workspace.replay}
+              </Button>
+            )}
           </div>
         ))}
         {health?.pendingMerges?.map((merge) => (
@@ -80,6 +92,7 @@ export function WorkspaceTab() {
             <Button
               size="sm"
               variant="primary"
+              disabled={merge.rollbackStarted || !merge.rollback}
               onClick={() =>
                 recover({
                   kind: "resume-merge",
@@ -90,14 +103,43 @@ export function WorkspaceTab() {
             >
               {C.workspace.resumeMerge}
             </Button>
+            {merge.rollback ? (
+              <details>
+                <summary>回滚影响 {merge.rollback.files.length} 项</summary>
+                {merge.rollback.files.map((file) => (
+                  <div key={file}>{file}</div>
+                ))}
+              </details>
+            ) : (
+              <span role="alert">{merge.rollbackError}</span>
+            )}
             <Button
               size="sm"
               variant="ghost"
+              disabled={!merge.rollback}
               onClick={() =>
-                recover({
-                  kind: "rollback-merge",
-                  workPath: merge.workPath,
-                  backupDir: merge.backupDir,
+                run(async () => {
+                  const plan = merge.rollback;
+                  if (
+                    !plan ||
+                    !(await askConfirm({
+                      danger: true,
+                      title: "从合章备份回滚",
+                      message:
+                        "将先在 history 中保存当前变动，再恢复以下文件或目录：" +
+                        (plan.files.join("、") || "仅清理合章标记"),
+                      confirmLabel: "确认回滚",
+                    }))
+                  )
+                    return;
+                  setHealth(
+                    await desktop.recover({
+                      kind: "rollback-merge",
+                      workPath: merge.workPath,
+                      backupDir: merge.backupDir,
+                      revision: plan.revision,
+                    }),
+                  );
                 })
               }
             >
@@ -111,6 +153,17 @@ export function WorkspaceTab() {
       </Section>
       <Section title={C.workspace.backup}>
         <p className="zz-muted">{C.workspace.backupHint}</p>
+        {supportsSessionBackup() ? (
+          <label>
+            <input
+              type="checkbox"
+              checked={includeSessions}
+              disabled={backingUp}
+              onChange={(event) => setIncludeSessions(event.target.checked)}
+            />
+            同时备份本机全部会话（可能包含其他工作区的对话）
+          </label>
+        ) : null}
         <div className="zz-row">
           <Button
             data-testid="backup-start"

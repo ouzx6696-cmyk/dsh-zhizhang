@@ -7,12 +7,14 @@ import type { WorkspaceRoots } from "../shared/views.js";
 import type { SkillDirs } from "./commands-skills.js";
 
 export interface CommandCtx {
+  models?: import("./models.js").ModelServices;
   clock: Clock;
   locks: LockService;
   /** 把输入路径约束在写作文件夹内，返回规范化的绝对路径。 */
   inside(target: string): string;
   /** 当前工作区是否处于只读模式（跳过 SQLite 写入）。 */
   readonly?(): boolean;
+  captureWriteLease?(): <T>(task: () => Promise<T>) => Promise<T>;
   roots(): WorkspaceRoots;
   skills: SkillDirs;
   log?(event: string, data: Record<string, unknown>): void;

@@ -118,6 +118,7 @@ export function useFanqie(workPath?: string) {
           row: saved.row,
           stayEditing: opts?.stayEditing,
         });
+        return saved.revision;
       } finally {
         dispatch({ type: "busy", action: "" });
       }

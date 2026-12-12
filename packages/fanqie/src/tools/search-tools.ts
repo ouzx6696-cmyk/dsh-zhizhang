@@ -1,3 +1,4 @@
+import { recordContext } from "./context-ticket.js";
 /**
  * 番茄长篇检索与上下文构建只读原子工具（2 个，readonly: true）：
  * work_search / context_build
@@ -10,7 +11,7 @@ import { clipText } from "@zhizhang/core/text";
 import { defineTool, type Role, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
 import { listLibrarySources, readLibraryCards } from "../commands/library.js";
-import { assembleChapterContext, previewChapterContext } from "../context/prepare.js";
+import { assembleChapterContext, describePreparedContext } from "../context/prepare.js";
 import {
   BUILTIN_TECHNIQUE_SOURCE_ID,
   isBuiltinLibrarySource,
@@ -117,13 +118,10 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
       const readonlyOpts = ctx.readonly ? { readonly: true } : undefined;
       const rows = await listChapters(work, readonlyOpts);
       const rowMap = new Map(rows.map((r) => [r.id, r]));
-      const ftsIds = await searchChapterIndex(
-        work,
-        queryTerms,
-        limit,
-        parseChapterForIndex,
-        readonlyOpts,
-      ).catch(() => null);
+      const ftsIds = await searchChapterIndex(work, queryTerms, limit, parseChapterForIndex, {
+        ...readonlyOpts,
+        indexAlreadySynced: true,
+      }).catch(() => null);
       const candidates = ftsIds
         ? ftsIds
             .map((id) => rowMap.get(id))
@@ -169,21 +167,18 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
         ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
         ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
       };
-      if (!args.renderText) {
-        return previewChapterContext(work, req, {
-          lock: ctx.lock,
-          libraryRoot,
-          readonly: ctx.readonly,
-        });
-      }
       const prepared = await assembleChapterContext(work, req, {
         lock: ctx.lock,
         libraryRoot,
         readonly: ctx.readonly,
       });
+      const contextId = recordContext(ctx, work, args.chapterId, prepared);
+      const source = { contextId, derivedFrom: prepared.derivedFrom };
+      if (!args.renderText) return { ...source, ...describePreparedContext(req, prepared) };
       const rendered = renderContextPacket(prepared.packet);
       return {
         chapterId: args.chapterId,
+        ...source,
         position: prepared.position,
         title: prepared.existingTitle ?? args.chapterId,
         targetWords: prepared.targetWords,

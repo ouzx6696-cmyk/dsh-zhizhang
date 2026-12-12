@@ -1,3 +1,4 @@
+import { isRecord } from "@zhizhang/core/schema";
 /**
  * Agent 工具执行适配：
  * - toolSpecs 按工具名严格字典序排序，保障 Tier 0 工具清单字节稳定以命中 KV-Cache；
@@ -46,12 +47,71 @@ export function toolSpecs(tools: readonly ToolDefinition[]): AssistantToolSpec[]
 export interface ToolOutcome {
   text: string;
   isError: boolean;
+  hostText?: string;
+  budget?: number;
 }
 
-function clipToolOutput(text: string, maxChars: number): string {
+/** 历史中的完整结果仅供宿主使用，模型只收到符合预算的完整 JSON 或原始短文本。 */
+export function clipToolOutput(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
-  const omitted = text.length - maxChars;
-  return `${text.slice(0, maxChars)}\n…（工具返回已按预算截断，省略 ${omitted} 字符；如需完整细节请用更窄的筛选参数重试）`;
+  const summary: Record<string, unknown> = {
+    truncated: true,
+    originalChars: text.length,
+    message: "工具返回已按预算截断，请缩小范围重试",
+  };
+  try {
+    const value: unknown = JSON.parse(text);
+    if (isRecord(value)) {
+      for (const key of [
+        "ok",
+        "code",
+        "complete",
+        "mechanicalPassed",
+        "hygienePassed",
+        "count",
+        "nextCursor",
+        "candidateId",
+        "chapterId",
+        "revision",
+        "contextId",
+      ]) {
+        const v = value[key];
+        if (
+          typeof v === "boolean" ||
+          typeof v === "number" ||
+          (typeof v === "string" && v.length <= 128)
+        )
+          summary[key] = v;
+      }
+      if (isRecord(value.proposal))
+        summary.proposal = {
+          id: value.proposal.id,
+          kind: value.proposal.kind,
+          requiresConfirmation: true,
+        };
+    }
+  } catch {
+    /* 自定义文本渲染器 */
+  }
+  const encode = (n: number) => JSON.stringify({ ...summary, preview: text.slice(0, n) });
+  if (encode(0).length > maxChars) {
+    for (const fallback of [JSON.stringify(summary), '{"truncated":true}', "{}", "0"])
+      if (fallback.length <= maxChars) return fallback;
+    return "0";
+  }
+  let low = 0,
+    high = Math.min(text.length, maxChars);
+  while (low < high) {
+    const n = Math.ceil((low + high) / 2);
+    if (encode(n).length <= maxChars) low = n;
+    else high = n - 1;
+  }
+  return encode(low);
+}
+
+function outcome(raw: string, maxChars: number, isError: boolean, host = raw): ToolOutcome {
+  const text = clipToolOutput(raw, maxChars);
+  return { text, isError, budget: maxChars, ...(text !== host ? { hostText: host } : {}) };
 }
 
 export async function runTool(
@@ -74,20 +134,22 @@ export async function runTool(
   try {
     const result = await executeTool(def, call.args, ctx);
     if (!result.ok) {
-      return { text: clipToolOutput(JSON.stringify(result), maxChars), isError: true };
+      return outcome(JSON.stringify(result), maxChars, true);
     }
     const { ok: _ok, ...value } = result;
-    const raw = def.render ? def.render(value) : JSON.stringify(value);
-    return { text: clipToolOutput(raw, maxChars), isError: false };
+    const full = JSON.stringify(value);
+    const raw = def.render ? def.render(value) : full;
+    return outcome(raw, maxChars, false, full);
   } catch (err) {
     const appErr = classify(err);
     if (appErr.code === "run.stopped" || ctx.signal?.aborted) {
       throw appErr;
     }
-    return {
-      text: JSON.stringify({ ok: false, code: appErr.code, message: appErr.message }),
-      isError: true,
-    };
+    return outcome(
+      JSON.stringify({ ok: false, code: appErr.code, message: appErr.message }),
+      maxChars,
+      true,
+    );
   }
 }
 
@@ -156,6 +218,7 @@ export async function executeToolBatch(
     if (isReadonly(first.name)) {
       const batch = [first];
       while (
+        batch.length < 8 &&
         idx + batch.length < toolCalls.length &&
         isReadonly(toolCalls[idx + batch.length].name)
       ) {
@@ -174,6 +237,7 @@ export async function executeToolBatch(
       cb.onBatchStart([first.name]);
       cb.onToolStart(first);
       const outcome = await runTool(tools, first, ctx);
+      ctx.signal?.throwIfAborted();
       cb.onToolEnd(first, outcome);
     }
   }

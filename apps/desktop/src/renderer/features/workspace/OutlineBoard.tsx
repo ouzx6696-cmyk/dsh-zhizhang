@@ -40,9 +40,17 @@ export function OutlineBoard({
 }) {
   const rowsRev = useDesktop((s) => s.revisions.rows);
   const [mode, setMode] = useState<BoardMode>("tree");
-  const [plan, setPlan] = useState<WorkPlanView>({ volumes: [], outlines: [] });
+  const [latestPlan, setPlan] = useState<WorkPlanView>({ volumes: [], outlines: [] });
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [editing, setEditing] = useState<OutlineEditTarget | null>(null);
+  const [edit, setEdit] = useState<{
+    target: OutlineEditTarget;
+    plan: WorkPlanView;
+    work: string;
+  } | null>(null);
+  const editing = edit?.work === target.path ? edit.target : null;
+  const plan = edit?.work === target.path ? edit.plan : latestPlan;
+  const setEditing = (entry: OutlineEditTarget | null) =>
+    setEdit(entry ? { target: entry, plan, work: target.path } : null);
   const [busy, setBusy] = useState("");
   const planGuard = useRequestGuard(target.path);
 
@@ -96,19 +104,22 @@ export function OutlineBoard({
   }) => {
     setBusy("save");
     try {
-      const cleanVolumes = patch.volumes?.map((vol) => ({
-        ...vol,
-        acts: (vol.acts ?? []).map((act) => {
-          const copy = { ...act };
-          Reflect.deleteProperty(copy, "volume");
-          Reflect.deleteProperty(copy, "index");
-          return copy;
-        }),
-      }));
+      const cleanVolumes = (volumes: BookVolume[]) =>
+        volumes.map((vol) => ({
+          ...vol,
+          acts: (vol.acts ?? []).map((act) => {
+            const copy = { ...act };
+            Reflect.deleteProperty(copy, "volume");
+            Reflect.deleteProperty(copy, "index");
+            return copy;
+          }),
+        }));
       const updated = await desktop.workbench("fanqie.plan.save", {
         work: target.path,
-        ...(cleanVolumes ? { volumes: cleanVolumes } : {}),
-        ...(patch.outlines ? { outlines: patch.outlines } : {}),
+        ...(patch.volumes
+          ? { volumes: cleanVolumes(patch.volumes), baseVolumes: cleanVolumes(plan.volumes) }
+          : {}),
+        ...(patch.outlines ? { outlines: patch.outlines, baseOutlines: plan.outlines } : {}),
       });
       setPlan(updated);
       setEditing(null);

@@ -2,6 +2,7 @@
  * 浏览器安全的工作室纯 TS 诊断与脉搏出口（零 node:* 依赖）：
  * 供渲染层中栏按幕连读接缝透视、双轨质检、声线基准卡、热态 60 行健康度与大纲看板生命周期脉搏本地 1ms 计算。
  */
+export { openingGuide } from "./domain/opening.js";
 export {
   assessHotStateHealth,
   hotStateAsOf,

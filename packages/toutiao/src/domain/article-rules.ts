@@ -119,7 +119,12 @@ export function verifyClaimsAgainstSources(
       locatedCount += 1;
       return {
         ...cand,
-        status: "supported",
+        status: "located",
+        reviewRequired: true,
+        evidence: matched.text
+          .split(/\r?\n/)
+          .find((line) => hasNormalizedQuote(line, anchor))
+          ?.slice(0, 300),
         sourceId: matched.id,
         sourceHash: matched.hash,
       };

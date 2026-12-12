@@ -58,7 +58,7 @@ export interface DraftPanelProps {
   row: ArticleRowView;
   readonly: boolean;
   revision: number;
-  onTransition: (to: ArticleStatus) => void;
+  onTransition: (to: ArticleStatus, revision: string) => void;
   onDeliver: (title: string, body: string, expectedRevision?: string) => void;
   busy: boolean;
   progress?: React.ReactNode;
@@ -160,7 +160,7 @@ export function ToutiaoDraftPanel({
       articleDir,
       title: nextTitle || undefined,
       body: text,
-      ...(base ? { revision: base } : {}),
+      revision: base,
     });
     setDraft((cur) => ({
       ...cur,
@@ -168,6 +168,7 @@ export function ToutiaoDraftPanel({
       body: opts?.stayEditing ? text : text.trim(),
       revision: saved.revision,
     }));
+
     setSavedTitle(nextTitle);
     if (!opts?.stayEditing) setEditing(false);
   };
@@ -187,11 +188,18 @@ export function ToutiaoDraftPanel({
     setExplicitEnter(true);
     setEditing(true);
   };
+  const draftBlocked =
+    draft.status !== "ready" ||
+    !draft.body.trim() ||
+    !draft.revision ||
+    (isEditing && (editorDirty || title.trim() !== savedTitle.trim()));
+  const transitionBlocked = (to: ArticleStatus) =>
+    readonly || busy || (ARTICLE_TRANSITIONS[to].includes(TOUTIAO_DELIVERED) && draftBlocked);
   const moreItems: MenuItem[] = overflowTransitions.map((to) => ({
     id: `to-${to}`,
     label: C.toutiao.moveTo(statusLabel("toutiao", to)),
-    disabled: readonly || busy,
-    onSelect: () => onTransition(to),
+    disabled: transitionBlocked(to),
+    onSelect: () => onTransition(to, draft.revision),
   }));
   const hasActions = moreItems.length > 0 || Boolean(primaryTransition) || canDeliver;
   const actions = hasActions ? (
@@ -223,8 +231,8 @@ export function ToutiaoDraftPanel({
           variant="primary"
           data-testid="article-transition"
           data-to={primaryTransition}
-          disabled={readonly || busy}
-          onClick={() => onTransition(primaryTransition)}
+          disabled={transitionBlocked(primaryTransition)}
+          onClick={() => onTransition(primaryTransition, draft.revision)}
         >
           {C.toutiao.moveTo(statusLabel("toutiao", primaryTransition))}
         </Button>
@@ -234,7 +242,7 @@ export function ToutiaoDraftPanel({
           size="sm"
           variant="decide"
           data-testid="article-deliver"
-          disabled={readonly || busy || !draft.body}
+          disabled={readonly || busy || draftBlocked}
           onClick={() => onDeliver(shownTitle, draft.body, draft.revision || undefined)}
         >
           <Send size={14} aria-hidden="true" />
@@ -281,13 +289,14 @@ export function ToutiaoDraftPanel({
                     articleDir,
                     title: shownTitle || undefined,
                     body: nextBody,
-                    ...(base ? { revision: base } : {}),
+                    revision: base,
                   });
                   setDraft((cur) => ({
                     ...cur,
                     body: nextBody,
                     revision: saved.revision,
                   }));
+                  return saved.revision;
                 }}
               />
               <SourceEditor
@@ -305,6 +314,7 @@ export function ToutiaoDraftPanel({
                   </div>
                 }
                 initial={draft.body}
+                draftTitle={{ value: title, saved: savedTitle, restore: setTitle }}
                 extraDirty={title.trim() !== savedTitle.trim()}
                 editActions={actions}
                 title={C.toutiao.draft}
@@ -358,13 +368,14 @@ export function ToutiaoDraftPanel({
                         articleDir,
                         title: shownTitle || undefined,
                         body: nextBody,
-                        ...(base ? { revision: base } : {}),
+                        revision: base,
                       });
                       setDraft((cur) => ({
                         ...cur,
                         body: nextBody.trim(),
                         revision: saved.revision,
                       }));
+                      return saved.revision;
                     }}
                   />
                 </>

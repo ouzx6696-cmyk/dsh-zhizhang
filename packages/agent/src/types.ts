@@ -35,13 +35,22 @@ export type AgentMessage =
       role: "tool";
       id: string;
       parentId?: string;
+      hostText?: string;
       callId: string;
       name: string;
       text: string;
       isError: boolean;
       at: number;
     }
-  | { role: "summary"; id: string; parentId?: string; text: string; at: number; replaced: number };
+  | {
+      role: "summary";
+      pendingCards?: unknown[];
+      id: string;
+      parentId?: string;
+      text: string;
+      at: number;
+      replaced: number;
+    };
 
 export interface AssistantToolSpec {
   name: string;
@@ -121,7 +130,7 @@ export interface ConversationFile {
   /** 本会话曾经通过 skill_load 加载过的 Skill id 列表（供结构化压缩保活）。 */
   loadedSkills?: string[];
   /** 已裁决的结构化提案卡决定（随会话持久化，避免依赖易失的浏览器本地存储）。 */
-  proposalDecisions?: Record<string, "applied" | "dismissed">;
+  proposalDecisions?: Record<string, "applying" | "applied" | "dismissed">;
   /** 最近一次结构化纪元压缩账单（增量合并防递归漂移）。 */
   compactionState?: StructuredCompactionState;
   /** 单分支会话顶层认知阶段镜像（多分支以 branches[].cognitivePhase 为准）。 */

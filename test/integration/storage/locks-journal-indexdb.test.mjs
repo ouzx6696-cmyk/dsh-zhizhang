@@ -1,3 +1,6 @@
+import { DatabaseSync } from "node:sqlite";
+import { mapFiles } from "@zhizhang/core/fs";
+import { serializeChapterMarkdown } from "../../../packages/fanqie/src/domain/chapter.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -229,13 +232,24 @@ test("1000 章工作区走 SQLite 索引、同字节更新不陈旧、损坏自�
           : `这是第${i}章的正文内容，林川继续在风雪里赶路。`;
       await fs.writeFile(
         path.join(chaptersDir, `${id}.md`),
-        `---\nid: ${id}\ntitle: 第${i}章\nstatus: drafted\nrevision: rev-${String(i).padStart(4, "0")}\n---\n\n${body}\n`,
+        serializeChapterMarkdown({
+          meta: {
+            id,
+            title: `第${i}章`,
+            status: "drafted",
+            revision: `rev-${String(i).padStart(4, "0")}`,
+          },
+          body,
+        }),
         "utf8",
       );
     }
 
     const firstRows = await listChapters(workPath);
     assert.equal(firstRows.length, 1000);
+    assert.match(firstRows[0].revision, /^rev-v6-[0-9a-f]{24}$/);
+    assert.equal(firstRows[0].title, "第1章");
+    assert.equal(firstRows[0].status, "drafted");
     assert.equal(firstRows[0].id, "ch-0001");
     assert.equal(firstRows[999].id, "ch-1000");
 
@@ -243,9 +257,17 @@ test("1000 章工作区走 SQLite 索引、同字节更新不陈旧、损坏自�
     assert.ok(await fs.stat(sqlitePath));
     assert.equal((await listChapters(workPath)).length, 1000);
 
+    await assert.rejects(saveChapter(workPath, { chapterId: "ch-0001", body: "未带版本" }, lock), {
+      code: "input.invalid",
+    });
     const prevDoc1 = await saveChapter(
       workPath,
-      { chapterId: "ch-0001", body: "甲乙丙丁", title: "第1章" },
+      {
+        chapterId: "ch-0001",
+        expectedRevision: firstRows[0].revision,
+        body: "甲乙丙丁",
+        title: "第1章",
+      },
       lock,
     );
     await saveChapter(
@@ -391,5 +413,88 @@ test("state.sqlite 正确索引 PI 树状 ConversationStore、隔离作品主键
       readConversationPayload(dbPath, "fanqie-b", "shared"),
       '{"id":"shared","side":"B"}',
     );
+  });
+});
+
+test("只读章节元数据隔离、外部等长改稿及增删不写盘", async () => {
+  await withTempDir("zz-ro-", async (root) => {
+    const dir = path.join(root, "chapters");
+    await fs.mkdir(dir);
+    const file = path.join(dir, "ch-001.md");
+    const write = async (revision) =>
+      fs.writeFile(
+        file,
+        serializeChapterMarkdown({
+          meta: { id: "ch-001", title: "开篇", status: "drafting", revision },
+          body: "正文" + revision,
+        }),
+      );
+    const list = () => listChapters(root, { readonly: true });
+    await write("rev-a");
+    const rows = await list();
+    rows[0].title = "污染";
+    assert.equal((await list())[0].title, "开篇");
+    await write("rev-b");
+    await fs.utimes(file, 1700000000, 1700000000);
+    assert.notEqual((await list())[0].revision, rows[0].revision);
+    await fs.writeFile(path.join(dir, "ch-002.md"), "续篇");
+    assert.equal((await list()).length, 2);
+    await fs.unlink(file);
+    assert.deepEqual(
+      (await list()).map((r) => r.id),
+      ["ch-002"],
+    );
+    assert.deepEqual(await fs.readdir(root), ["chapters"]);
+  });
+});
+
+test("文件读取限制并发、保持输入顺序并传播失败", async () => {
+  let active = 0,
+    peak = 0;
+  const values = Array.from({ length: 47 }, (_, i) => i);
+  const result = await mapFiles(values, async (i) => {
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, i % 3));
+    active--;
+    return i;
+  });
+  assert.deepEqual(result, values);
+  assert.equal(peak, 16);
+  await assert.rejects(
+    mapFiles(values, async () => {
+      throw new Error("read failed");
+    }),
+    /read failed/,
+  );
+  assert.deepEqual(await mapFiles([], async (i) => i), []);
+});
+
+test("会话快照完全相同跳过更新，同时间戳内容及元数据变更仍持久化", async () => {
+  await withTempDir("zz-save-", async (root) => {
+    const db = path.join(root, "state.sqlite");
+    const record = {
+      id: "session",
+      targetKey: "work",
+      title: "标题",
+      updated: "2026",
+      userMessages: 1,
+      payload: "{}",
+    };
+    saveConversationRecord(db, record);
+    const observer = new DatabaseSync(db);
+    try {
+      observer.exec(
+        "CREATE TABLE writes (id TEXT); CREATE TRIGGER watch AFTER UPDATE ON conversations BEGIN INSERT INTO writes VALUES(new.id); END;",
+      );
+      saveConversationRecord(db, record);
+      assert.equal(observer.prepare("SELECT count(*) AS n FROM writes").get().n, 0);
+      saveConversationRecord(db, { ...record, payload: '{"v":1}' });
+      saveConversationRecord(db, { ...record, payload: '{"v":1}', archived: true });
+      assert.equal(observer.prepare("SELECT count(*) AS n FROM writes").get().n, 2);
+      assert.equal(readConversationPayload(db, "work", "session"), '{"v":1}');
+    } finally {
+      observer.close();
+      closeAllIndexDbs();
+    }
   });
 });

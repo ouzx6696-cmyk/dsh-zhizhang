@@ -1,11 +1,10 @@
 import { systemClock } from "@zhizhang/core/clock";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { AppError } from "@zhizhang/core/errors";
+import { AppError, isAppError } from "@zhizhang/core/errors";
 import {
   assertRevisionMatch,
   atomicWrite,
-  contentRevision,
   isEnoent,
   resolveResourcePathAsync,
   readJson,
@@ -34,7 +33,7 @@ import {
   reconcileDownstreamCandidates,
   type StaleDownstreamCandidate,
 } from "./candidate-lineage.js";
-import { chapterDocToRow, readChapter } from "./chapter.js";
+import { chapterDocToRow, chapterRevision, readChapter } from "./chapter.js";
 import { saveChapterHistorySnapshot } from "./chapter-history.js";
 
 export type { StaleDownstreamCandidate };
@@ -194,13 +193,18 @@ export async function acceptCandidate(
       `${input.chapterId}.md`,
     );
     const prevRaw = await readTextIfExists(chapterPath);
-    const prev = await readChapter(workPath, input.chapterId).catch(() => undefined);
+    const prev = await readChapter(workPath, input.chapterId).catch((err) => {
+      if (isAppError(err, "input.not_found")) return undefined;
+      throw err;
+    });
     assertRevisionMatch(
       input.expectedRevision,
       prev?.meta.revision ?? "",
       "正文已在别处修改，请刷新后再采纳",
       { allowEmptyExpected: true, requireExpected: true },
     );
+    if (prev?.meta.status === "final")
+      throw new AppError("gate.denied", "请先重开定稿章节再采纳候选");
     const reviewed = await readJson(
       await resolveResourcePathAsync(
         workPath,
@@ -240,7 +244,7 @@ export async function acceptCandidate(
             ? prev?.meta.title || cand.title || input.chapterId
             : cand.title || prev?.meta.title || input.chapterId,
         status: nextStatus,
-        revision: contentRevision(nextBody, { prefix: "rev-", length: 8 }),
+        revision: "",
         outline: prev?.meta.outline,
         scenes: prev?.meta.scenes,
         editorPass: review?.editorPass ?? false,
@@ -258,6 +262,7 @@ export async function acceptCandidate(
       body: nextBody,
     };
 
+    doc.meta.revision = chapterRevision(doc);
     const acceptedPath = await resolveResourcePathAsync(
       workPath,
       "candidates",

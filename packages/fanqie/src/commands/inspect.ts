@@ -1,6 +1,7 @@
 /**
  * 作品级双轨质检、声线基准卡、跨章漂移与逾期伏笔命令（供 fanqie.work.inspect RPC 与 quality_gate 复用）。
  */
+import { mapFiles } from "@zhizhang/core/fs";
 import { systemClock } from "@zhizhang/core/clock";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { createBibleStore } from "../bible/store.js";
@@ -24,6 +25,9 @@ import { listChapters, readChapter } from "./chapter.js";
 import { readWorkPlan } from "./plan.js";
 
 export interface WorkInspectOptions {
+  rows?: Awaited<ReturnType<typeof listChapters>>;
+  signal?: AbortSignal;
+  onBody?: (id: string, body: string) => void;
   chapterIds?: readonly string[];
   actId?: string;
   includeSeams?: boolean;
@@ -42,7 +46,22 @@ export interface ChapterWorkInspectItem {
   report: DualTrackInspectReport;
 }
 
+// 质检期间编辑器仍可写。返回结果前核对本次范围，失效报告只能用于参考。
+export async function changedDuringInspection(
+  work: string,
+  rows: readonly { id: string; revision: string }[],
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if (!rows.length) return [];
+  const latest = await listChapters(work, { readonly: true });
+  signal?.throwIfAborted();
+  const versions = new Map(latest.map((row) => [row.id, row.revision]));
+  return rows.filter((row) => versions.get(row.id) !== row.revision).map((row) => row.id);
+}
 export interface WorkInspectResult {
+  changedIds: string[];
+  failedIds: string[];
   chapterCount: number;
   totalHan: number;
   totalFanqie: number;
@@ -65,7 +84,7 @@ export async function inspectWorkCommand(
 ): Promise<WorkInspectResult> {
   const readonlyOpts = opts.readonly ? { readonly: true } : undefined;
   const [rows, pace, plan, bible] = await Promise.all([
-    listChapters(workPath, readonlyOpts),
+    opts.rows ?? listChapters(workPath, readonlyOpts),
     resolveWorkPace(workPath).catch(() => "fast" as const),
     readWorkPlan(workPath).catch(() => ({
       volumes: [],
@@ -82,12 +101,13 @@ export async function inspectWorkCommand(
   const sortedRows = [...rows].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 
   let targetRows = sortedRows;
-  if (opts.chapterIds && opts.chapterIds.length > 0) {
+  if (opts.chapterIds !== undefined) {
     const wanted = new Set(opts.chapterIds);
     targetRows = sortedRows.filter((r) => wanted.has(r.id));
   } else if (opts.actId) {
     const act = plan.volumes.flatMap((v) => v.acts).find((a) => a.id === opts.actId);
-    if (act) {
+    if (!act) targetRows = [];
+    else {
       targetRows = sortedRows.filter(
         (r) => r.position >= act.startChapter && r.position <= act.endChapter,
       );
@@ -100,12 +120,18 @@ export async function inspectWorkCommand(
   const codeFilter =
     opts.codes && opts.codes.length > 0 ? new Set(opts.codes.map((c) => c.trim())) : null;
 
-  const loadedDocs = await Promise.all(
-    targetRows.map(async (row) => ({
-      row,
-      doc: await readChapter(workPath, row.id).catch(() => undefined),
-    })),
+  const loadedDocs = await mapFiles(
+    targetRows,
+    async (row) => {
+      opts.signal?.throwIfAborted();
+      const doc = await readChapter(workPath, row.id).catch(() => undefined);
+      return { row, doc: doc?.meta.revision === row.revision ? doc : undefined };
+    },
+    8,
   );
+  const failedIds = loadedDocs.filter((item) => !item.doc).map((item) => item.row.id);
+  const present = new Set(targetRows.map((row) => row.id));
+  for (const id of opts.chapterIds ?? []) if (!present.has(id)) failedIds.push(id);
 
   const codeCounts: Record<string, number> = {};
   const chapters: ChapterWorkInspectItem[] = [];
@@ -123,7 +149,9 @@ export async function inspectWorkCommand(
   let vitalityFlagged = 0;
 
   for (const { row, doc } of loadedDocs) {
+    opts.signal?.throwIfAborted();
     if (!doc) continue;
+    opts.onBody?.(row.id, doc.body);
     const rawReport = inspectChapterDualTrack(doc.body, {
       title: doc.meta.title || row.title,
       pace,
@@ -197,7 +225,8 @@ export async function inspectWorkCommand(
 
   let voiceBaseline: VoiceBaselineCard | null | undefined;
   if (opts.includeVoiceBaseline) {
-    const nonZeroRows = sortedRows.filter((r) => r.position > 0);
+    const lastPosition = targetRows.at(-1)?.position ?? 0;
+    const nonZeroRows = sortedRows.filter((r) => r.position > 0 && r.position <= lastPosition);
     if (nonZeroRows.length >= VOICE_BASELINE_MIN_CHAPTERS) {
       const recent = nonZeroRows.slice(-VOICE_BASELINE_WINDOW);
       const bodiesById = new Map<string, string>();
@@ -208,8 +237,9 @@ export async function inspectWorkCommand(
         if (cached !== undefined) {
           vbBodies.push(cached);
         } else {
+          opts.signal?.throwIfAborted();
           const doc = await readChapter(workPath, r.id).catch(() => undefined);
-          if (doc?.body) vbBodies.push(doc.body);
+          if (doc?.body && doc.meta.revision === r.revision) vbBodies.push(doc.body);
         }
       }
       voiceBaseline = computeVoiceBaseline(vbBodies);
@@ -224,7 +254,10 @@ export async function inspectWorkCommand(
     overdueForeshadowing = bible ? findOverdueForeshadowing(bible.threads, maxPos + 1) : [];
   }
 
+  const changedIds = await changedDuringInspection(workPath, targetRows, opts.signal);
   return {
+    changedIds,
+    failedIds,
     chapterCount: chapters.length,
     totalHan,
     totalFanqie,

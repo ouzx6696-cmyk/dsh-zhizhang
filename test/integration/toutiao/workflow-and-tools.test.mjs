@@ -15,6 +15,7 @@ import {
 import { dispatchWorkbenchCommand } from "../../../apps/desktop/src/main/commands.js";
 import {
   listArticleRowsCommand,
+  readDraftCommand,
   saveDraftCommand,
 } from "../../../packages/toutiao/src/commands/article.js";
 import { createRulesBridge } from "../../../packages/toutiao/src/rules/index.js";
@@ -257,7 +258,15 @@ test("toutiao writeDeliverySheet 幂等、listArticleRows 与草稿状态流转�
     );
     const { rows } = await listArticleRowsCommand(dir);
     assert.equal(rows[0].qaScore, 89);
-
+    rows[0].qaScore = 1;
+    const preview = async () => (await listArticleRowsCommand(dir)).rows[0];
+    assert.equal((await preview()).qaScore, 89);
+    const report = path.join(articleDir, "qa-report.json");
+    await fs.writeFile(report + ".tmp", JSON.stringify({ overall: 91 }));
+    await fs.rename(report + ".tmp", report);
+    assert.equal((await preview()).qaScore, 91);
+    await fs.unlink(report);
+    assert.equal((await preview()).qaScore, undefined);
     const articleDir2 = path.join(dir, "tt-002");
     await createArticle(
       articleDir2,
@@ -270,6 +279,15 @@ test("toutiao writeDeliverySheet 幂等、listArticleRows 与草稿状态流转�
       },
       lock,
     );
+    const secondPreview = async () =>
+      (await listArticleRowsCommand(dir)).rows.find((row) => row.id === "tt-002");
+    const cardFile = path.join(articleDir2, "card.json");
+    await fs.writeFile(cardFile, JSON.stringify({ 主标题: "春日" }));
+    assert.equal((await secondPreview()).title, "春日");
+    await fs.writeFile(cardFile, JSON.stringify({ 主标题: "秋日" }));
+    assert.equal((await secondPreview()).title, "秋日");
+
+    await fs.unlink(cardFile);
     const stageTool = toutiaoModule
       .tools("drafter", { mode: "toutiao", path: articleDir2 })
       .find((t) => t.name === "tt_draft_stage");
@@ -293,9 +311,13 @@ test("toutiao writeDeliverySheet 幂等、listArticleRows 与草稿状态流转�
 
     await transitionArticleStatus(articleDir2, "待验收", clock.iso(), lock);
     await transitionArticleStatus(articleDir2, "已验收", clock.iso(), lock);
+    await assert.rejects(saveDraftCommand({ articleDir: articleDir2, body: "未带版本" }, lock), {
+      code: "input.invalid",
+    });
     await saveDraftCommand(
       {
         articleDir: articleDir2,
+        revision: (await readDraftCommand(articleDir2)).revision,
         title: "2026年养老金调整：3类人群每月多领180元，账单明细说清",
         body: [
           "2026 年 3 月起，多地人社局公布新一轮城乡居民养老保险调整细则。据张先生反映：“去年每月到账 310 元，今年加上高龄补贴后达到 490 元，涨幅超过 58%。”",

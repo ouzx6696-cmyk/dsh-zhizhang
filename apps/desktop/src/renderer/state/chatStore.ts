@@ -32,7 +32,7 @@ export interface ChatState {
   scopeRef?: ConversationScopeRef;
   archived: boolean;
   loadedSkills: string[];
-  proposalDecisions: Record<string, "applied" | "dismissed">;
+  proposalDecisions: Record<string, "applying" | "applied" | "dismissed">;
   handoffFrom: ConversationHandoff | null;
   compactionEpoch: number;
   activeLeafId: string;

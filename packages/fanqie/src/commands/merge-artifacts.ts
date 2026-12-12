@@ -1,3 +1,4 @@
+import { AppError } from "@zhizhang/core/errors";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -10,6 +11,7 @@ import {
 export async function copyDirIfExists(srcDir: string, dstDir: string): Promise<void> {
   let entries: string[];
   try {
+    if (!(await fs.lstat(srcDir)).isDirectory()) throw new AppError("storage.io", "候选稿目录异常");
     entries = await fs.readdir(srcDir);
   } catch (err) {
     if (isEnoent(err)) return;
@@ -19,12 +21,12 @@ export async function copyDirIfExists(srcDir: string, dstDir: string): Promise<v
   for (const entry of entries) {
     const src = path.join(srcDir, entry);
     const dst = path.join(dstDir, entry);
-    const st = await fs.stat(src).catch(() => undefined);
+    const st = await fs.lstat(src);
     if (st?.isDirectory()) {
       await copyDirIfExists(src, dst);
     } else if (st?.isFile()) {
       await fs.copyFile(src, dst);
-    }
+    } else throw new AppError("storage.io", "候选稿文件类型异常");
   }
 }
 
@@ -45,7 +47,7 @@ export async function backupMergeExtras(
 
 /**
  * 幂等重建合章后的候选稿目录：
- * 以不可变备份快照 backupDir/candidates 为单一来源，先清空全部受影响章节（含重叠重排目标与历史临时目录），
+ * 以不可变备份快照 backupDir/candidates 为单一来源，先清空全部受影响章节（含重叠重排目标），
  * 再按 renumbered 映射从备份复制，确保中途任意位置中断后重试都不会误删已迁移候选稿。
  */
 export async function remapCandidateDirs(
@@ -58,12 +60,6 @@ export async function remapCandidateDirs(
   for (const item of renumbered) {
     affected.add(item.from);
     affected.add(item.to);
-  }
-  const candidatesRoot = path.join(workPath, "candidates");
-  for (const entry of await fs.readdir(candidatesRoot).catch(() => [])) {
-    if (entry.startsWith(".merge-tmp-")) {
-      await fs.rm(path.join(candidatesRoot, entry), { recursive: true, force: true });
-    }
   }
   for (const id of affected) {
     const dir = await resolveResourcePathAsync(workPath, "candidates", id);

@@ -73,6 +73,11 @@ export const FANQIE_COMMAND_SPECS = {
     access: "write",
     refresh: "chapter",
   }),
+  "fanqie.chapter.reopen": defineCommand<ChapterRowView>()({
+    input: obj({ work: pathField, chapter: idField, base: str({ min: 1, trim: true }) }),
+    access: "write",
+    refresh: "chapter",
+  }),
   "fanqie.chapter.review": defineCommand<{
     status: "reviewed";
     verdict: "pass" | "revise" | "reject";
@@ -88,7 +93,7 @@ export const FANQIE_COMMAND_SPECS = {
     access: "write",
     refresh: "chapter",
   }),
-  "fanqie.chapter.finalize": defineCommand<{ status: "final" }>()({
+  "fanqie.chapter.finalize": defineCommand<{ status: "final"; revision: string }>()({
     input: obj({ work: pathField, chapter: idField, base: str({ min: 1, trim: true }) }),
     access: "write",
     refresh: "chapter",
@@ -122,7 +127,9 @@ export const FANQIE_COMMAND_SPECS = {
     input: obj({
       work: pathField,
       volumes: opt(arr(volumeInputField, { max: 50 })),
+      baseVolumes: opt(arr(volumeInputField, { max: 50 })),
       outlines: opt(arr(outlineInputField, { max: 2000 })),
+      baseOutlines: opt(arr(outlineInputField, { max: 2000 })),
     }),
     access: "write",
     refresh: "rows",
@@ -182,11 +189,20 @@ export const FANQIE_COMMAND_SPECS = {
     access: "write",
     refresh: "chapter",
   }),
+  "fanqie.trial": defineCommand<{ body: string }>()({
+    input: obj({
+      idea: str({ min: 1, max: 2000, trim: true }),
+      pace: lit("fast", "slow", "steady"),
+    }),
+    access: "read",
+  }),
   "fanqie.work.create": defineCommand<{ workPath: string }>()({
     input: obj({
       root: pathField,
       title: str({ min: 1, max: 100, trim: true }),
       premise: str({ max: 20000 }),
+      openingPace: opt(lit("slow", "fast", "steady")),
+      opening: opt(str({ min: 1, max: 20000 })),
       grade: workGradeField,
       scale: opt(workScaleField),
     }),
@@ -206,10 +222,13 @@ export const FANQIE_COMMAND_SPECS = {
     }),
     access: "read",
   }),
-  "fanqie.work.previewLegacy": defineCommand<PreviewLegacyWorkResult>()({
+  "fanqie.work.previewLegacy": defineCommand<
+    PreviewLegacyWorkResult & { snapshotId?: string; sourceHash?: string }
+  >()({
     input: obj({
       root: pathField,
       sourcePath: pathField,
+      upload: opt(str({ min: 1, max: 22400000 })),
       sourceKind: lit("single_txt", "folder"),
       onDuplicate: opt(lit("refuse", "suffix", "sequential")),
       prefaceMode: opt(lit("file", "merge-into-first", "skip")),
@@ -230,6 +249,7 @@ export const FANQIE_COMMAND_SPECS = {
       root: pathField,
       title: str({ min: 1, max: 100, trim: true }),
       sourcePath: pathField,
+      snapshotId: opt(str({ min: 1, max: 64 })),
       sourceKind: lit("single_txt", "folder"),
       grade: opt(workGradeField),
       scale: opt(workScaleField),

@@ -30,7 +30,7 @@ function inside(parent, child) {
   const rel = path.relative(parent, child);
   return rel === "" || (!rel.startsWith(".." + path.sep) && rel !== ".." && !path.isAbsolute(rel));
 }
-async function scan(root) {
+async function scan(root, includeRecovery = false) {
   const entries = [];
   async function visit(dir, rel) {
     const names = (await readdir(dir)).sort();
@@ -39,8 +39,7 @@ async function scan(root) {
       if (
         (relPosix === ".zhizhang" || relPosix.endsWith("/.zhizhang")) &&
         (name === "lease.json" ||
-          name === "trash" ||
-          name === "drafts" ||
+          (!includeRecovery && (name === "trash" || name === "drafts")) ||
           name.startsWith("index.sqlite"))
       ) {
         continue;
@@ -63,7 +62,7 @@ async function scan(root) {
   await visit(root, "");
   return entries;
 }
-async function makeBackup(sources, output) {
+async function makeBackup(sources, output, includeRecovery) {
   if (!sources.length || !output)
     fail("用法：node scripts/backup.mjs --source 目录 [--source 目录 ...] --output 新目录");
   const roots = [];
@@ -85,12 +84,12 @@ async function makeBackup(sources, output) {
     flag: "wx",
     mode: 0o600,
   });
-  const manifest = { version: 1, createdAt: new Date().toISOString(), roots: [] };
+  const manifest = { version: 1, includeRecovery, createdAt: new Date().toISOString(), roots: [] };
   for (let i = 0; i < roots.length; i++) {
     const root = roots[i],
       name = `root-${i + 1}`,
       target = path.join(dest, name);
-    const before = await scan(root);
+    const before = await scan(root, includeRecovery);
     await mkdir(target, { mode: 0o700 });
     for (const entry of before) {
       const from = path.join(root, entry.path),
@@ -98,8 +97,8 @@ async function makeBackup(sources, output) {
       if (entry.type === "directory") await mkdir(to, { mode: 0o700 });
       else if (entry.type === "file") await copyFile(from, to, constants.COPYFILE_EXCL);
     }
-    const after = await scan(root),
-      copied = await scan(target),
+    const after = await scan(root, includeRecovery),
+      copied = await scan(target, includeRecovery),
       expectedCopied = before.filter((entry) => entry.type !== "symlink");
     if (
       JSON.stringify(before) !== JSON.stringify(after) ||
@@ -136,7 +135,10 @@ async function verifyBackup(output) {
     const dir = path.join(dest, root.name);
     if (!(await lstat(dir)).isDirectory()) fail(`备份目录缺失：${root.name}`);
     const expectedCopied = root.entries.filter((entry) => entry.type !== "symlink");
-    if (JSON.stringify(await scan(dir)) !== JSON.stringify(expectedCopied))
+    if (
+      JSON.stringify(await scan(dir, manifest.includeRecovery === true)) !==
+      JSON.stringify(expectedCopied)
+    )
       fail(`校验失败：${root.name} 的文件或目录内容发生变化。`);
   }
   console.log(`备份校验通过：${dest}；符号链接仅核对清单元数据。`);
@@ -144,11 +146,16 @@ async function verifyBackup(output) {
 try {
   const args = process.argv.slice(2),
     sources = [];
+  let includeRecovery = false;
   let output = "",
     verify = "";
   for (let i = 0; i < args.length; i++) {
-    const flag = args[i],
-      value = args[++i];
+    const flag = args[i];
+    if (flag === "--include-recovery") {
+      includeRecovery = true;
+      continue;
+    }
+    const value = args[++i];
     if (!value || value.startsWith("--")) fail(`缺少参数值：${flag}`);
     if (flag === "--source") sources.push(value);
     else if (flag === "--output") output = value;
@@ -156,9 +163,9 @@ try {
     else fail(`未知参数：${flag}`);
   }
   if (verify) {
-    if (sources.length || output) fail("--verify 不能与备份参数同时使用。");
+    if (sources.length || output || includeRecovery) fail("--verify 不能与备份参数同时使用。");
     await verifyBackup(verify);
-  } else await makeBackup(sources, output);
+  } else await makeBackup(sources, output, includeRecovery);
 } catch (err) {
   console.error(`备份失败：${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

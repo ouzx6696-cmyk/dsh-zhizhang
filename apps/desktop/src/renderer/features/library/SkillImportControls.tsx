@@ -47,7 +47,7 @@ export function SkillImportControls({
     try {
       const content = await file.text();
       const skillId = normalizeSkillId(file.name);
-      await desktop.workbench("skills.save", { mode, skillId, content });
+      await desktop.workbench("skills.save", { mode, skillId, operation: "install", content });
       notify({ tone: "success", text: C.warehouse.importSkillDone(skillId, 0) });
       await onImported(skillId);
     } catch (err) {
@@ -66,6 +66,8 @@ export function SkillImportControls({
         notify({ tone: "warning", text: C.warehouse.importSkillMissing });
         return;
       }
+      if (mdFiles.filter((f) => f.name.toUpperCase() === "SKILL.MD").length > 1)
+        throw new Error("一次请选择一个技能包");
       const entryFile =
         mdFiles.find((f) => f.name.toUpperCase() === "SKILL.MD") ??
         mdFiles.find((f) => f.name.toLowerCase() === "readme.md") ??
@@ -83,13 +85,20 @@ export function SkillImportControls({
       for (const f of mdFiles) {
         if (f === entryFile) continue;
         const fullRel = f.webkitRelativePath || f.name;
+        if (rootPrefix && !fullRel.startsWith(rootPrefix)) continue;
         const rel =
           rootPrefix && fullRel.startsWith(rootPrefix) ? fullRel.slice(rootPrefix.length) : f.name;
         const cleanRel = rel.replace(/\\/g, "/").replace(/^\/+/, "");
         if (!cleanRel || cleanRel.includes("..")) continue;
         references.push({ path: cleanRel, content: await f.text() });
       }
-      await desktop.workbench("skills.save", { mode, skillId, content, references });
+      await desktop.workbench("skills.save", {
+        mode,
+        skillId,
+        operation: "install",
+        content,
+        references,
+      });
       notify({ tone: "success", text: C.warehouse.importSkillDone(skillId, references.length) });
       await onImported(skillId);
     } catch (err) {

@@ -131,7 +131,7 @@ export const DESKTOP_SETTINGS_COPY = {
     rollbackMerge: "从备份回滚",
     recheck: "重新检查",
     backup: "离线备份",
-    backupHint: "把写作文件夹完整复制到你选的位置；不含机器本地的状态目录。",
+    backupHint: "备份写作文件夹、磁盘草稿和回收站。请先保存浏览器中的修改，并暂停写入。",
     backupStart: "开始备份",
     backupCancel: "取消备份",
     backupDone: (dir: string) => `备份完成：${dir}`,

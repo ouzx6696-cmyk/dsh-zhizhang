@@ -8,7 +8,8 @@ export interface ClaimCandidate {
   sourceId?: string;
   sourceHash?: string;
   evidence?: string;
-  status: "supported" | "unsupported" | "unlocated";
+  reviewRequired?: boolean;
+  status: "located" | "unsupported" | "unlocated";
 }
 
 export const SURNAME =

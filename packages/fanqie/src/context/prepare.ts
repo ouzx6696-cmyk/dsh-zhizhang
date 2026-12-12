@@ -1,7 +1,14 @@
+import { openingGuide } from "../domain/opening.js";
 import path from "node:path";
 import type { ContextPacket } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
-import { readJson, readTextIfExists, resolveResourcePathAsync, sha256 } from "@zhizhang/core/fs";
+import {
+  mapFiles,
+  readJson,
+  readTextIfExists,
+  resolveResourcePathAsync,
+  sha256,
+} from "@zhizhang/core/fs";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import { createBibleStore } from "../bible/store.js";
@@ -60,6 +67,7 @@ export interface ChapterContextRequest {
 }
 
 export interface PreparedChapter {
+  targetHash: string | null;
   packet: ContextPacket;
   diagnostics: ContextDiagnostics;
   resolvedPlan: ResolvedChapterPlan;
@@ -152,7 +160,7 @@ export async function assembleChapterContext(
     "chapters",
     `${req.chapterId}.md`,
   );
-  const [workMeta, chapterRaw, bible, chapters, plan, referenceCards] = await Promise.all([
+  const [workMeta, chapterRaw, storedBible, chapters, plan, referenceCards] = await Promise.all([
     readJson(path.join(workPath, "work.json"), WorkMetaSchema),
     readTextIfExists(chapterFilePath),
     bibleStore.read(workPath),
@@ -184,7 +192,21 @@ export async function assembleChapterContext(
         ? listedSelf.position
         : idPos > 0
           ? idPos
-          : bible.chapters.length + 1;
+          : storedBible.chapters.length + 1;
+  const previous = preceding(chapters);
+  if (req.previousCandidateId && !previous)
+    throw new AppError("input.not_found", "找不到候选稿对应的前章");
+  const versions = new Map(chapters.map((row) => [row.id, row.revision]));
+  // 过期摘要仍保留在设定集。只有与当前正式稿一致的摘要才可作为写作依据。
+  const bible = {
+    ...storedBible,
+    chapters: storedBible.chapters.filter(
+      (record) =>
+        record.position < position &&
+        versions.get(record.chapter) === record.revision &&
+        !(req.previousCandidateId && record.chapter === previous?.id),
+    ),
+  };
 
   const resolvedPlan = resolveChapterPlan({
     position,
@@ -197,13 +219,15 @@ export async function assembleChapterContext(
   const pace: BookPace = plan.card?.pace ?? fallbackPace;
 
   const view = bibleStore.asOf(bible, position);
-  const prevRecord = bible.chapters
-    .filter((c) => c.position < position)
-    .sort((a, b) => b.position - a.position)[0];
+  function preceding<T extends { position: number }>(items: readonly T[]): T | undefined {
+    let best: T | undefined;
+    for (const item of items) {
+      if (item.position < position && (!best || item.position > best.position)) best = item;
+    }
+    return best;
+  }
+  const prevRecord = preceding(bible.chapters);
 
-  const previous = [...chapters]
-    .filter((chapter) => chapter.position < position)
-    .sort((a, b) => b.position - a.position)[0];
   let previousBody: string | undefined;
   let derivedFrom: DerivedFrom | undefined;
   let useFormalPrevSummary = true;
@@ -272,14 +296,14 @@ export async function assembleChapterContext(
   let appliedCardIds: string[] = [];
 
   // Load current-act prior chapters (for monotonic L2 progressive degradation) & last-10 voice baseline
-  const priorRows = [...chapters]
-    .filter((c) => c.position > 0 && c.position < position)
-    .sort((a, b) => a.position - b.position);
+  // listChapters returns position order for both SQLite and fallback reads.
+  const priorRows = chapters.filter((c) => c.position > 0 && c.position < position);
   const actStart = resolvedPlan.act?.startChapter ?? Math.max(1, position - 6);
   const minActPos = position === actStart && actStart > 1 ? actStart - 1 : actStart;
   const actPriorRows = priorRows.filter((c) => c.position >= minActPos && c.position < position);
-  const voiceRows =
-    priorRows.length >= VOICE_BASELINE_MIN_CHAPTERS ? priorRows.slice(-VOICE_BASELINE_WINDOW) : [];
+  const voiceRows = priorRows
+    .filter((row) => !(req.previousCandidateId && row.id === previous?.id))
+    .slice(-VOICE_BASELINE_WINDOW);
 
   const bodyLoadIds = new Set<string>([
     ...actPriorRows.map((r) => r.id),
@@ -291,12 +315,10 @@ export async function assembleChapterContext(
   }
   const toLoad = [...bodyLoadIds].filter((id) => !loadedBodyMap.has(id));
   if (toLoad.length > 0) {
-    const docs = await Promise.all(
-      toLoad.map(async (id) => ({
-        id,
-        doc: await readChapter(workPath, id).catch(() => undefined),
-      })),
-    );
+    const docs = await mapFiles(toLoad, async (id) => ({
+      id,
+      doc: await readChapter(workPath, id).catch(() => undefined),
+    }));
     for (const { id, doc } of docs) {
       if (doc) loadedBodyMap.set(id, { title: doc.meta.title || id, body: doc.body });
     }
@@ -373,6 +395,7 @@ export async function assembleChapterContext(
     extraTerms: extraRetrievalTerms,
     outlineText,
     existingRows: chapters,
+    indexAlreadySynced: true,
     ...(options.readonly ? { readonly: true } : {}),
   });
 
@@ -385,7 +408,24 @@ export async function assembleChapterContext(
       : {}),
     outlineText,
     outlineSource: resolvedPlan.outlineSource,
-    authorNote: req.note,
+    authorNote:
+      [
+        req.note,
+        req.previousCandidateId
+          ? "前章为未采纳候选稿，仅供本分支试写，不能作为已确认事实。"
+          : undefined,
+        !req.purpose || req.purpose === "draft"
+          ? openingGuide({
+              position,
+              pace,
+              genre: plan.card?.genre,
+              hasSample: voiceSamples.length > 0,
+              continuing: req.continueFromExisting,
+            }).guide
+          : undefined,
+      ]
+        .filter(Boolean)
+        .join("\n") || undefined,
     brief: req.brief,
     previousSummary: prevSummary,
     previousBody,
@@ -452,6 +492,7 @@ export async function assembleChapterContext(
     grade,
     pace,
     appliedCardIds,
+    targetHash: chapterRaw === undefined ? null : sha256(chapterRaw),
     existingPrefix,
     existingTitle: parsedChapter?.meta.title || resolvedPlan.outlineItem?.title || req.chapterId,
     derivedFrom,
@@ -469,6 +510,12 @@ export async function previewChapterContext(
   } = {},
 ): Promise<ContextPreviewResult> {
   const prepared = await assembleChapterContext(workPath, req, options);
+  return describePreparedContext(req, prepared);
+}
+export function describePreparedContext(
+  req: ChapterContextRequest,
+  prepared: PreparedChapter,
+): ContextPreviewResult {
   const { resolvedPlan: rp } = prepared;
   return {
     chapterId: req.chapterId,

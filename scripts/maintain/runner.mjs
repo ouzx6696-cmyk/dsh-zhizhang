@@ -72,7 +72,24 @@ function finalizeStage(name, res, parse, fallbackCode) {
     });
   }
   return {
-    stage: { name, ok: res.ok, durationMs: res.durationMs },
+    stage: {
+      name,
+      ok: res.ok,
+      durationMs: res.durationMs,
+      ...(name === "test" || name.startsWith("e2e-")
+        ? {
+            summary: res.output
+              .split(/\r?\n/)
+              .filter((line) =>
+                /^(?:[ℹ#] (?:tests|pass|fail|skipped) \d+|\s*\d+ (?:passed|failed|skipped)\b)/.test(
+                  line,
+                ),
+              )
+              .join(" ")
+              .trim(),
+          }
+        : {}),
+    },
     findings: parsed,
   };
 }
@@ -83,6 +100,7 @@ function finalizeReport(rootDir, mode, stages, rawFindings) {
   const ok = stages.every((s) => s.ok) && errors === 0;
   const report = {
     at: new Date().toISOString(),
+    runtime: { node: process.version, platform: process.platform, arch: process.arch },
     mode,
     ok,
     stages,
@@ -148,12 +166,18 @@ export async function runDoctor(rootDir, opts = {}) {
   stages.push(testRes.stage);
   findings.push(...testRes.findings);
 
-  if (opts.build) {
+  const built = new Set();
+  if (opts.build || opts.e2e || opts.webE2e) {
     for (const [label, script] of [
       ["build-web", "build"],
       ["build-desktop", "desktop:build"],
     ]) {
-      const res = await runCmd(process.execPath, [npmCli, "run", script], rootDir);
+      if (label === "build-desktop" && !opts.build && !opts.e2e) continue;
+      const res = await runCmd(process.execPath, [npmCli, "run", script], rootDir, {
+        ZZ_DOCTOR_CHECKED: tscRes.stage.ok ? "1" : "0",
+        ZZ_DOCTOR_WORKER: built.has("build-web") ? "1" : "0",
+      });
+      if (res.ok) built.add(label);
       const warnFindings = checkBuildWarnings(res.output, label);
       stages.push({
         name: label,
@@ -177,14 +201,24 @@ export async function runDoctor(rootDir, opts = {}) {
   stages.push({ name: "invariants", ok: invFindings.length === 0, durationMs: Date.now() - inv0 });
   findings.push(...invFindings);
 
-  if (opts.e2e) {
-    for (const [name, script] of [
-      ["e2e-web", "test:e2e:web"],
-      ["e2e-desktop", "test:e2e"],
+  if (opts.e2e || opts.webE2e) {
+    for (const [name, build, config] of [
+      ["e2e-web", "build-web", "playwright.web.config.mjs"],
+      ["e2e-desktop", "build-desktop", "playwright.config.mjs"],
     ]) {
+      if (!built.has(build) || (name === "e2e-desktop" && !opts.e2e)) continue;
       const r = finalizeStage(
         name,
-        await runCmd(process.execPath, [npmCli, "run", script], rootDir),
+        await runCmd(
+          process.execPath,
+          [
+            resolveBin(rootDir, ["@playwright", "test", "cli.js"]),
+            "test",
+            "-c",
+            "apps/desktop/" + config,
+          ],
+          rootDir,
+        ),
         parsePlaywrightOutput,
         "E2E_FAIL",
       );

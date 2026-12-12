@@ -15,11 +15,12 @@ import { replayIntents } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { arr, bool, obj, opt, str } from "@zhizhang/core/schema";
 import { invalidateBibleCache } from "../bible/cache.js";
-import { validateBible } from "../bible/io.js";
+import { serializeBibleDocument, validateBible } from "../bible/io.js";
 import { createBibleStore } from "../bible/store.js";
 import type { Bible } from "../bible/types.js";
 import { listChapters } from "./chapter.js";
-import { copyDirIfExists, remapCandidateDirs } from "./merge-artifacts.js";
+import { checkMergeExtras, verifyBackup, prepareRollback } from "./merge-snapshot.js";
+import { remapCandidateDirs } from "./merge-artifacts.js";
 
 export type MergePostCommitStep =
   "remove_obsolete" | "sync_index" | "remap_candidates" | "replace_bible";
@@ -37,6 +38,10 @@ export interface PendingMergeRecord {
   keptChapterId: string;
   intentId?: string;
   commitDone?: boolean;
+  backupHash?: string;
+  nextBibleHash?: string;
+  rollbackStarted?: boolean;
+  targets?: Array<{ file: string; hash: string }>;
   keptAfterHash?: string;
   removedIds: string[];
   obsoleteIds: string[];
@@ -48,6 +53,9 @@ export interface PendingMergeRecord {
 }
 
 export interface PendingMergeSummary {
+  rollback?: { revision: string; files: string[] };
+  rollbackError?: string;
+  rollbackStarted?: boolean;
   workPath: string;
   backupDir: string;
   keptChapterId: string;
@@ -66,6 +74,10 @@ const PendingMergeSchema = obj({
   keptChapterId: str({ min: 1 }),
   intentId: opt(str({ min: 1 })),
   commitDone: opt(bool),
+  backupHash: opt(str()),
+  nextBibleHash: opt(str()),
+  rollbackStarted: opt(bool),
+  targets: opt(arr(obj({ file: str({ min: 1 }), hash: str({ min: 1 }) }))),
   keptAfterHash: opt(str({ min: 1 })),
   removedIds: arr(str({ min: 1 })),
   obsoleteIds: arr(str({ min: 1 })),
@@ -106,6 +118,49 @@ async function readPendingMerge(backupDir: string): Promise<PendingMergeRecord> 
   return PendingMergeSchema(parsed, PENDING_FILE);
 }
 
+function mergeConflict(record: PendingMergeRecord, file?: string) {
+  return new AppError(
+    "storage.conflict",
+    "合章记录不完整或文件已变化，已停止收尾。请对照备份保留新稿。",
+    { backupDir: record.backupDir, file },
+  );
+}
+
+async function verifyMergeFiles(workPath: string, record: PendingMergeRecord) {
+  if (!record.targets?.length || !record.intentId) throw mergeConflict(record);
+  const conflict = await resolveResourcePathAsync(
+    workPath,
+    ".journal",
+    "conflicts",
+    record.intentId + ".json",
+  );
+  if ((await readTextIfExists(conflict)) !== undefined) throw mergeConflict(record, conflict);
+  const files = new Set<string>();
+  for (const target of record.targets) {
+    const file = await resolveInsideAsync(workPath, target.file);
+    const raw = await readTextIfExists(file);
+    if (raw === undefined || sha256(raw) !== target.hash) throw mergeConflict(record, target.file);
+    files.add(file);
+  }
+  for (const id of record.writtenIds) {
+    const file = await resolveResourcePathAsync(workPath, "chapters", id + ".md");
+    if (!files.has(file)) throw mergeConflict(record, file);
+  }
+  for (const id of record.obsoleteIds) {
+    const file = await resolveResourcePathAsync(workPath, "chapters", id + ".md");
+    const backup = await resolveResourcePathAsync(record.backupDir, "chapters", id + ".md");
+    const current = await readTextIfExists(file);
+    const original = await readTextIfExists(backup);
+    if (
+      files.has(file) ||
+      original === undefined ||
+      (current !== undefined &&
+        (current !== original || record.completedSteps.includes("remove_obsolete")))
+    )
+      throw mergeConflict(record, file);
+  }
+}
+
 /**
  * 幂等执行合章提交后的 4 个收尾步骤：每步完成后更新 pending.json，全部完成后删除标记。
  * 任一步失败均抛出携带 backupDir / completedSteps / failedStep / remainingSteps 的结构化错误。
@@ -118,12 +173,16 @@ export async function executeMergePostCommit(
   clock: Clock,
   hooks?: MergePostCommitHooks,
 ): Promise<void> {
+  await verifyMergeFiles(workPath, record);
+  const nextHash = sha256(serializeBibleDocument(nextBible));
+  await checkMergeExtras(workPath, record, nextHash);
   const completed = new Set(record.completedSteps);
   for (const step of ALL_MERGE_STEPS) {
     if (completed.has(step)) continue;
     try {
       await hooks?.beforeStep?.(step);
       if (step === "remove_obsolete") {
+        await verifyMergeFiles(workPath, record);
         await Promise.all(
           record.obsoleteIds.map(async (id) => {
             const filePath = await resolveResourcePathAsync(workPath, "chapters", `${id}.md`);
@@ -134,8 +193,11 @@ export async function executeMergePostCommit(
         await listChapters(workPath);
         await removeChapterIndexEntries(workPath, record.obsoleteIds);
       } else if (step === "remap_candidates") {
+        await verifyBackup(record);
+        await checkMergeExtras(workPath, record, nextHash);
         await remapCandidateDirs(workPath, record.backupDir, record.removedIds, record.renumbered);
       } else {
+        await checkMergeExtras(workPath, record, nextHash);
         const bibleStore = createBibleStore(lock, clock);
         await bibleStore.replace(workPath, nextBible, {
           operation: "chapter.merge",
@@ -181,17 +243,33 @@ export async function listPendingMerges(workPath: string): Promise<PendingMergeS
     if (raw === undefined) continue;
     try {
       const rec = PendingMergeSchema(JSON.parse(raw), PENDING_FILE);
+      rec.backupDir = backupDir;
+      const preview = await prepareRollback(workPath, rec)
+        .then((plan) => ({ rollback: plan.preview }))
+        .catch((error) => ({
+          rollbackError: error instanceof AppError ? error.message : "无法核验备份，请检查文件权限",
+        }));
       const done = new Set(rec.completedSteps);
       out.push({
         workPath,
         backupDir,
         keptChapterId: rec.keptChapterId,
+        ...preview,
+        rollbackStarted: rec.rollbackStarted,
         completedSteps: rec.completedSteps,
         remainingSteps: ALL_MERGE_STEPS.filter((s) => !done.has(s)),
         createdAt: rec.createdAt,
       });
     } catch {
-      // 忽略损坏的旧标记
+      out.push({
+        workPath,
+        backupDir,
+        keptChapterId: name,
+        completedSteps: [],
+        remainingSteps: [...ALL_MERGE_STEPS],
+        createdAt: "",
+        rollbackError: "合章记录损坏，请保留原稿并手动核对备份",
+      });
     }
   }
   return out;
@@ -217,6 +295,12 @@ export async function resumePendingMerge(
   const safeBackup = await resolveInsideAsync(workPath, path.relative(workPath, backupDir));
   return lock.write({ kind: "work", path: workPath }, async () => {
     const rec = await readPendingMerge(safeBackup);
+    rec.backupDir = safeBackup;
+    if (!rec.targets?.length || rec.rollbackStarted) throw mergeConflict(rec);
+    await verifyBackup(rec);
+    const snapshot = await readTextIfExists(path.join(safeBackup, NEXT_BIBLE_FILE));
+    if (!snapshot || sha256(snapshot) !== rec.nextBibleHash) throw mergeConflict(rec);
+    const nextBible = parseSavedBible(snapshot);
     if (rec.commitDone === false) {
       const journalDir = path.join(workPath, ".journal");
       if (rec.intentId) {
@@ -227,11 +311,12 @@ export async function resumePendingMerge(
         );
         const intentExists = await fs.stat(intentFile).catch(() => undefined);
         if (intentExists?.isFile()) {
-          await replayIntents(journalDir, {
+          const result = await replayIntents(journalDir, {
             allowedRoots: [workPath],
             lock,
             resource: { kind: "work", path: workPath },
           });
+          if (result.conflicts.length) throw mergeConflict(rec);
         }
       }
       const keptPath = await resolveResourcePathAsync(
@@ -247,6 +332,7 @@ export async function resumePendingMerge(
           { backupDir: safeBackup },
         );
       }
+      await verifyMergeFiles(workPath, rec);
       rec.commitDone = true;
       await writePendingMerge(rec);
     }
@@ -260,7 +346,7 @@ export async function resumePendingMerge(
         },
       );
     }
-    const nextBible = parseSavedBible(bibleRaw);
+    if (snapshot !== bibleRaw) throw mergeConflict(rec);
     await executeMergePostCommit(workPath, rec, nextBible, lock, clock, hooks);
   });
 }
@@ -269,81 +355,24 @@ export async function rollbackPendingMerge(
   workPath: string,
   backupDir: string,
   lock: LockService = defaultLockService,
+  revision?: string,
 ): Promise<void> {
   const safeBackup = await resolveInsideAsync(workPath, path.relative(workPath, backupDir));
   return lock.write({ kind: "work", path: workPath }, async () => {
     const rec = await readPendingMerge(safeBackup);
-    const backedSet = new Set(rec.backedUpIds);
-
-    // 0. 清理可能残留的未完成合章意图日志，防止后续误重放
-    if (rec.intentId) {
-      const intentFile = await resolveResourcePathAsync(
-        workPath,
-        ".journal",
-        `${rec.intentId}.json`,
-      );
-      await fs.rm(intentFile, { force: true });
+    rec.backupDir = safeBackup;
+    const plan = await prepareRollback(workPath, rec);
+    if (revision !== undefined && revision !== plan.preview.revision) throw mergeConflict(rec);
+    try {
+      await plan.restore(async () => {
+        rec.rollbackStarted = true;
+        await writePendingMerge(rec);
+      });
+    } finally {
+      invalidateBibleCache(path.join(workPath, "bible"));
     }
-
-    // 1. 删除合章过程中新写出的目标章节（原备份中不存在的章号）
-    for (const id of rec.writtenIds) {
-      if (backedSet.has(id)) continue;
-      const chPath = await resolveResourcePathAsync(workPath, "chapters", `${id}.md`);
-      await fs.rm(chPath, { force: true });
-      const candDir = await resolveResourcePathAsync(workPath, "candidates", id);
-      await fs.rm(candDir, { recursive: true, force: true });
-    }
-
-    // 2. 清理残留的 .merge-tmp-* 候选临时目录
-    const candidatesRoot = await resolveInsideAsync(workPath, "candidates");
-    for (const entry of await fs.readdir(candidatesRoot).catch(() => [])) {
-      if (entry.startsWith(".merge-tmp-")) {
-        await fs.rm(path.join(candidatesRoot, entry), { recursive: true, force: true });
-      }
-    }
-
-    // 3. 还原 chapters/、plan/、bible/、candidates/
-    for (const name of await fs.readdir(path.join(safeBackup, "chapters")).catch(() => [])) {
-      if (!name.endsWith(".md")) continue;
-      const raw = await readTextIfExists(path.join(safeBackup, "chapters", name));
-      if (raw !== undefined) {
-        const dst = await resolveResourcePathAsync(workPath, "chapters", name);
-        await atomicWrite(dst, raw);
-      }
-    }
-    for (const name of await fs.readdir(path.join(safeBackup, "plan")).catch(() => [])) {
-      if (!name.endsWith(".json")) continue;
-      const raw = await readTextIfExists(path.join(safeBackup, "plan", name));
-      if (raw !== undefined) {
-        const dst = await resolveResourcePathAsync(workPath, "plan", name);
-        await atomicWrite(dst, raw);
-      }
-    }
-    const bibleDir = await resolveInsideAsync(workPath, "bible");
-    const backupBibleFiles = (
-      await fs.readdir(path.join(safeBackup, "bible")).catch(() => [])
-    ).filter((name) => name.endsWith(".json"));
-    if (!backupBibleFiles.includes("bible.json")) {
-      await fs.rm(path.join(bibleDir, "bible.json"), { force: true }).catch(() => undefined);
-    }
-    for (const name of backupBibleFiles) {
-      const raw = await readTextIfExists(path.join(safeBackup, "bible", name));
-      if (raw !== undefined) {
-        const dst = await resolveResourcePathAsync(workPath, "bible", name);
-        await atomicWrite(dst, raw);
-      }
-    }
-    invalidateBibleCache(bibleDir);
-    for (const id of rec.backedUpIds) {
-      const srcCand = path.join(safeBackup, "candidates", id);
-      const dstCand = await resolveResourcePathAsync(workPath, "candidates", id);
-      await fs.rm(dstCand, { recursive: true, force: true });
-      await copyDirIfExists(srcCand, dstCand);
-    }
-
-    // 4. 重建章节 SQLite 索引并清除 pending.json
     await listChapters(workPath);
-    await fs.rm(path.join(safeBackup, PENDING_FILE), { force: true });
     await fs.rm(path.join(safeBackup, NEXT_BIBLE_FILE), { force: true });
+    await fs.rm(path.join(safeBackup, PENDING_FILE), { force: true });
   });
 }

@@ -295,6 +295,8 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
 }
 
 export async function createWork(input: {
+  openingPace?: "slow" | "fast" | "steady";
+  opening?: string;
   title: string;
   premise: string;
   grade: "economy" | "standard" | "premium";
@@ -309,6 +311,7 @@ export async function createWork(input: {
 }
 
 export async function previewLegacyWork(input: {
+  upload?: string;
   sourcePath: string;
   sourceKind: "single_txt" | "folder";
   onDuplicate?: "refuse" | "suffix" | "sequential";
@@ -322,6 +325,7 @@ export async function previewLegacyWork(input: {
 }
 
 export async function importLegacyWork(input: {
+  snapshotId?: string;
   title: string;
   sourcePath: string;
   sourceKind: "single_txt" | "folder";
@@ -349,13 +353,8 @@ export async function createArticle(input: { genre: string; driver: string; titl
     root,
     genre: input.genre,
     driver: input.driver,
+    title: input.title?.trim(),
   });
-  const title = input.title?.trim();
-  if (title) {
-    await desktop
-      .workbench("toutiao.draft.save", { articleDir, title, body: "" })
-      .catch(() => undefined);
-  }
   await refreshTargets();
   set({ creating: null });
   await select({ mode: "toutiao", path: articleDir });

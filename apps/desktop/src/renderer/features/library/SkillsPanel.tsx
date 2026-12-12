@@ -86,7 +86,7 @@ export function SkillsPanel() {
     void loadDetail();
   }, [loadDetail, skillsRev]);
 
-  const saveSkill = async () => {
+  const saveSkill = async (restore = false) => {
     if (!detail || detail.skill.source !== "user") return;
     setBusy("save");
     try {
@@ -94,6 +94,7 @@ export function SkillsPanel() {
       await desktop.workbench("skills.save", {
         mode,
         skillId: detail.skill.id,
+        operation: restore ? "restore" : "edit",
         content: frontmatter ? `${frontmatter}${draft}` : draft,
       });
       notify({ tone: "success", text: C.warehouse.savedSkill });
@@ -329,6 +330,15 @@ export function SkillsPanel() {
                     >
                       <Save size={13} aria-hidden="true" />
                       {C.warehouse.saveSkill}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      data-testid="skill-revert-btn"
+                      disabled={readonly || dirty || Boolean(busy)}
+                      onClick={() => void saveSkill(true)}
+                    >
+                      恢复上一版
                     </Button>
                     <Button
                       size="sm"

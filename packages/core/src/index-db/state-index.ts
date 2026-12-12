@@ -49,7 +49,14 @@ const UPSERT_CONVERSATION_SQL = `INSERT INTO conversations
     kind = excluded.kind,
     scope_ref = excluded.scope_ref,
     archived = excluded.archived,
-    payload = excluded.payload`;
+    payload = excluded.payload
+  WHERE conversations.updated IS NOT excluded.updated
+     OR conversations.title IS NOT excluded.title
+     OR conversations.user_messages IS NOT excluded.user_messages
+     OR conversations.kind IS NOT excluded.kind
+     OR conversations.scope_ref IS NOT excluded.scope_ref
+     OR conversations.archived IS NOT excluded.archived
+     OR conversations.payload IS NOT excluded.payload`;
 
 function rowToMeta(row: SqlRow): StoredConversationMeta {
   const kind = strCol(row, "kind");

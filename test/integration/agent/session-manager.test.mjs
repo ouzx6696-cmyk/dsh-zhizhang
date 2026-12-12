@@ -1118,18 +1118,29 @@ test("loopGuard 熔断收束、proposalDecisions 落盘与震荡空白兜底", a
       /已停下重复读取/,
     );
 
+    const claim = {
+      action: "decide_proposal",
+      conversationId: sent.conversationId,
+      proposalId: "prop-1",
+      decision: "applying",
+    };
+    await manager.manage(TARGET, claim);
+    await assert.rejects(manager.manage(TARGET, claim), { code: "storage.conflict" });
+    await manager.manage(TARGET, { ...claim, proposalId: "prop-2" });
     await manager.manage(TARGET, {
       action: "decide_proposal",
       conversationId: sent.conversationId,
       proposalId: "prop-1",
       decision: "applied",
     });
+    await assert.rejects(manager.manage(TARGET, claim), { code: "storage.conflict" });
     await manager.dispose();
 
     const diskConv = await createConversationStore(sessionsDir, clock).open(
       TARGET,
       sent.conversationId,
     );
+    assert.equal(diskConv.proposalDecisions?.["prop-2"], "applying");
     assert.equal(diskConv.proposalDecisions?.["prop-1"], "applied");
   });
 

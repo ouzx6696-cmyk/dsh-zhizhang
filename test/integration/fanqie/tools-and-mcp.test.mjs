@@ -150,10 +150,14 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
     }
     const actGate = await executeTool(
       byName("quality_gate"),
-      { scope: "act", actId: "act-1" },
+      { scope: "act", startPosition: 1, endPosition: 1 },
       ctx,
     );
     assert.equal(actGate.acceptanceFourQuestions.length, 4);
+    assert.equal(
+      (await executeTool(byName("quality_gate"), { scope: "act", actId: "missing" }, ctx)).code,
+      "input.not_found",
+    );
 
     // 提案工具仅产提案卡且不碰盘
     const mutTool = byName("propose_mutation");

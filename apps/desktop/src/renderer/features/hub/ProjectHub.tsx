@@ -1,3 +1,4 @@
+import { TrialDraft } from "./TrialDraft";
 import React, { useMemo, useState } from "react";
 import { ArrowRight, BookOpen, FileText, Library, Plus, Search, Settings2 } from "lucide-react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
@@ -114,6 +115,7 @@ export function ProjectHub() {
         <h1>{C.shell.welcomeTitle}</h1>
         <p>{C.shell.welcomeSetup}</p>
         <div className="zz-row">
+          <TrialDraft />
           <Button variant="primary" onClick={() => openSettings("workspace")}>
             {C.hub.openSettings}
           </Button>
@@ -131,6 +133,7 @@ export function ProjectHub() {
             <p className="zz-muted">{C.hub.subtitle}</p>
           </div>
           <div className="zz-row">
+            <TrialDraft />
             <Button
               variant="ghost"
               data-testid="hub-open-warehouse"

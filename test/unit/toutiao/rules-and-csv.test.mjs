@@ -180,7 +180,8 @@ test("toutiao claim extraction, source verification, and compliance hard gates",
   ]);
   const c1 = verified.claims.find((c) => c.text === "1.2%");
   const c2 = verified.claims.find((c) => c.text === "5.8%");
-  assert.equal(c1?.status, "supported");
+  assert.equal(c1?.status, "located");
+  assert.equal(c1.reviewRequired, true);
   assert.equal(c1?.sourceId, "s1");
   assert.equal(c1?.sourceHash, "hash-s1-v1");
   assert.equal(c2?.status, "unlocated");

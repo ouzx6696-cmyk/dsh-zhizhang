@@ -20,7 +20,7 @@ import { useDesktop } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { applyProposal, readString } from "./proposal-apply";
 
-type ProposalStatus = "pending" | "applied" | "dismissed";
+type ProposalStatus = "pending" | "applying" | "applied" | "dismissed";
 
 export const DESTRUCTIVE_PROPOSALS = new Set<ActionProposal["kind"]>([
   "fanqie.chapter",
@@ -44,6 +44,7 @@ function formatPayloadPreview(payload: Record<string, unknown>): string {
   );
 }
 
+const applying = new Set<string>();
 /** 对话内联提案确认卡：支持全 13 类结构化落盘提案，作者一键确认写入或取消并持久记录决定。 */
 export function ProposalCard({ target, proposal }: { target: Target; proposal: ActionProposal }) {
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
@@ -59,37 +60,48 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
     [showPayload, proposal.payload],
   );
 
+  const conversationId = useChat((c) => c.conversationId);
   const onConfirm = async () => {
-    if (DESTRUCTIVE_PROPOSALS.has(proposal.kind)) {
-      const ok = await askConfirm({
-        message: C.proposal.destructiveConfirm(proposal.title),
-        confirmLabel: C.proposal.confirm,
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    setBusy(true);
+    const key = JSON.stringify([target.path, conversationId, proposal.id]);
+    if (status !== "pending" || applying.has(key)) return;
+    applying.add(key);
     try {
-      const outcome = await applyProposal(target, proposal);
-      void recordProposalDecision(proposal.id, "applied");
-      if (outcome?.jumpBiblePending) setJumpPending(true);
-      notify({
-        tone: outcome?.toastTone ?? "success",
-        text: outcome?.toast ?? C.proposal.appliedToast,
-      });
-    } catch (error) {
-      notifyError(error);
+      if (DESTRUCTIVE_PROPOSALS.has(proposal.kind)) {
+        const ok = await askConfirm({
+          message: C.proposal.destructiveConfirm(proposal.title),
+          confirmLabel: C.proposal.confirm,
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      setBusy(true);
+      try {
+        await recordProposalDecision(proposal.id, "applying", target, conversationId);
+        const outcome = await applyProposal(target, proposal);
+        await recordProposalDecision(proposal.id, "applied", target, conversationId);
+        if (outcome?.jumpBiblePending) setJumpPending(true);
+        notify({
+          tone: outcome?.toastTone ?? "success",
+          text: outcome?.toast ?? C.proposal.appliedToast,
+        });
+      } catch (error) {
+        notifyError(error);
+      } finally {
+        setBusy(false);
+      }
     } finally {
-      setBusy(false);
+      applying.delete(key);
     }
   };
 
   const onDismiss = () => {
-    void recordProposalDecision(proposal.id, "dismissed");
+    void recordProposalDecision(proposal.id, "dismissed", target, conversationId).catch(
+      notifyError,
+    );
   };
 
   const onReopen = () => {
-    void recordProposalDecision(proposal.id, "pending");
+    void recordProposalDecision(proposal.id, "pending", target, conversationId).catch(notifyError);
   };
 
   const openAfterApply = () => {
@@ -161,7 +173,11 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
             ? C.proposal.applied
             : status === "dismissed"
               ? C.proposal.dismissed
-              : C.proposal.badge}
+              : status === "applying"
+                ? busy
+                  ? "执行中"
+                  : "待核对"
+                : C.proposal.badge}
         </span>
       </header>
       {proposal.summary ? <p className="zz-proposal-card__summary">{proposal.summary}</p> : null}
@@ -226,6 +242,22 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
             <RotateCcw size={12} aria-hidden="true" />
             {C.proposal.reopen}
           </Button>
+        ) : status === "applying" && !busy ? (
+          <>
+            <span role="status">执行未确认，请先核对作品。若有缺项，请单独补齐。</span>
+            <Button
+              size="xs"
+              disabled={readonly}
+              onClick={() =>
+                run(async () => {
+                  if (await askConfirm("已核对全部写入结果？此操作只更新记录。"))
+                    await recordProposalDecision(proposal.id, "applied", target, conversationId);
+                })
+              }
+            >
+              仅标记已完成
+            </Button>
+          </>
         ) : status === "applied" && viewLinkLabel ? (
           <button type="button" className="zz-cite-card__link" onClick={openAfterApply}>
             {viewLinkLabel}

@@ -88,11 +88,12 @@ export function SelectionToolbar({
   const reviseSkill = mode === "toutiao" ? "tt-polish" : "revise";
 
   const dispatchAction = async (prompt: string, skillCommand?: string, onlyAttach = false) => {
+    const selection = box.text.slice(0, 1200).replace(/[\uD800-\uDBFF]$/u, "");
     const prev = desktopStore.get().focus;
     desktopStore.set({
       focus: {
         ...prev,
-        selection: { text: box.text.slice(0, 1200) },
+        selection: { text: selection },
       },
       zenMode: false,
     });
@@ -101,7 +102,7 @@ export function SelectionToolbar({
     setBox(null);
 
     if (onlyAttach || !modelReady(settings)) {
-      notify({ tone: "info", text: C.selection.attached(box.text.length) });
+      notify({ tone: "info", text: C.selection.attached(selection.length) });
       return;
     }
     try {

@@ -107,7 +107,7 @@ const sessionManageAction: Parser<ConversationManageAction> = (value, at = "$") 
       action: lit("decide_proposal"),
       conversationId: str({ min: 1, max: 80 }),
       proposalId: str({ min: 1, max: 160 }),
-      decision: lit("pending", "applied", "dismissed"),
+      decision: lit("pending", "applying", "applied", "dismissed"),
     })(value, at);
   }
   return obj({
@@ -145,6 +145,7 @@ const recoverAction: Parser<RecoverAction> = (value, at = "$") => {
   if (head.kind === "rollback-merge")
     return obj({
       kind: lit("rollback-merge"),
+      revision: str({ min: 1 }),
       workPath: str({ min: 1 }),
       backupDir: str({ min: 1 }),
     })(value, at);
@@ -265,7 +266,7 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
       includeDelivery: opt(bool),
     }),
   ),
-  "backup.start": none,
+  "backup.start": one(opt(bool)),
   "backup.cancel": none,
   "diagnostics.export": none,
   "diagnostics.report": one(

@@ -157,19 +157,25 @@ export function extractDeterministicFacts(
   for (const msg of messages) {
     if (msg.role === "user") {
       const taggedPhase = parsePhaseTag(msg.text);
-      if (taggedPhase) cognitivePhase = taggedPhase;
+      if (taggedPhase && taggedPhase !== cognitivePhase) {
+        skills.clear();
+        cognitivePhase = taggedPhase;
+      }
       for (const match of msg.text.matchAll(/<injected_skill\b[^>]*\bid="([^"]+)"/g)) {
         if (match[1]) upsertSkill(skills, match[1]);
       }
       continue;
     }
     if (msg.role !== "tool" || msg.isError) continue;
-    const data = tryJson(msg.text);
+    const data = tryJson(msg.hostText ?? msg.text);
     if (!data) continue;
 
     if (msg.name === "skill_load") {
       const switchedPhase = strVal(data.switchedToPhase);
-      if (switchedPhase) cognitivePhase = switchedPhase;
+      if (switchedPhase && switchedPhase !== cognitivePhase) {
+        skills.clear();
+        cognitivePhase = switchedPhase;
+      }
       if (data.blockedByPhase !== true) {
         upsertSkill(
           skills,

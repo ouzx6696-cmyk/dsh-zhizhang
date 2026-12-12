@@ -1,3 +1,8 @@
+import {
+  title as sampleTitle,
+  body as sampleBody,
+  card as sampleCard,
+} from "../support/article-sample.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -137,6 +142,7 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     const run = (command, input) => dispatchWorkbenchCommand({ command, input }, ctx);
     const expectCode = (promise, code) => assert.rejects(promise, (err) => isAppError(err, code));
 
+    await expectCode(run(mark("fanqie.trial"), { idea: "初雪", pace: "slow" }), "model.auth");
     // 1. 番茄长篇命令
     const created = await run(mark("fanqie.work.create"), {
       root: roots.fanqie,
@@ -224,6 +230,14 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       base: reviewed.revision,
     });
     assert.equal(finalized.status, "final");
+    assert.notEqual(reviewed.revision, chapter.revision);
+    assert.notEqual(finalized.revision, reviewed.revision);
+    for (const base of ["", chapter.revision, reviewed.revision]) {
+      await expectCode(
+        run("fanqie.chapter.save", { work, chapter: "ch-001", base, body: "旧窗口" }),
+        "storage.conflict",
+      );
+    }
 
     const candDir = path.join(work, "candidates", "ch-001");
     await fs.mkdir(candDir, { recursive: true });
@@ -247,11 +261,27 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       }),
       "storage.conflict",
     );
+    const finalInput = { work, chapter: "ch-001", base: finalized.revision };
+    await expectCode(
+      run("fanqie.chapter.save", { ...finalInput, body: "不得改定稿" }),
+      "gate.denied",
+    );
+    await expectCode(
+      run("fanqie.candidate.accept", { ...finalInput, candidateId: "c1" }),
+      "gate.denied",
+    );
+    await expectCode(
+      run("fanqie.chapter.review", { ...finalInput, verdict: "pass" }),
+      "gate.denied",
+    );
+    const reopened = await run(mark("fanqie.chapter.reopen"), finalInput);
+    assert.equal(reopened.status, "drafted");
+    await expectCode(run("fanqie.chapter.reopen", finalInput), "storage.conflict");
     const accepted = await run("fanqie.candidate.accept", {
       work,
       chapter: "ch-001",
       candidateId: "c1",
-      base: reviewed.revision,
+      base: reopened.revision,
     });
     assert.ok(accepted.revision);
     assert.ok(
@@ -433,7 +463,7 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     );
     const { articleDir } = await run("toutiao.article.create", {
       root: roots.toutiao,
-      genre: "短图文",
+      genre: "微头条",
       driver: "账本型",
     });
     assert.equal((await run(mark("toutiao.articles"), { root: roots.toutiao })).rows.length, 1);
@@ -452,14 +482,16 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       body: "",
       revision: "",
     });
+    await fs.writeFile(path.join(articleDir, "card.json"), JSON.stringify(sampleCard));
     const draft1 = await run(mark("toutiao.draft.save"), {
       articleDir,
-      title: "退休金到手多少",
+      title: sampleTitle,
       body: "第一版正文。",
     });
     const draft2 = await run("toutiao.draft.save", {
       articleDir,
-      body: "第二版正文。",
+      title: sampleTitle,
+      body: sampleBody,
       revision: draft1.revision,
     });
     await expectCode(
@@ -472,11 +504,23 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       "gate.denied",
     );
     await run("toutiao.article.transition", { articleDir, to: "待验收" });
-    await run("toutiao.article.transition", { articleDir, to: "已验收" });
+    await expectCode(
+      run("toutiao.article.transition", {
+        articleDir,
+        to: "已验收",
+        expectedRevision: draft1.revision,
+      }),
+      "storage.conflict",
+    );
+    await run("toutiao.article.transition", {
+      articleDir,
+      to: "已验收",
+      expectedRevision: draft2.revision,
+    });
     const draft3 = await run("toutiao.draft.save", {
       articleDir,
-      title: "退休金到手多少",
-      body: "终稿正文。",
+      title: sampleTitle,
+      body: sampleBody.replace("王姐", "李姐"),
       revision: draft2.revision,
     });
     assert.equal(
@@ -486,17 +530,31 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     await expectCode(
       run("toutiao.article.deliver", {
         articleDir,
-        title: "退休金到手多少",
-        body: "终稿正文。",
+        title: sampleTitle,
+        body: sampleBody.replace("王姐", "李姐"),
       }),
       "gate.denied",
     );
     await run("toutiao.article.transition", { articleDir, to: "待验收" });
-    await run("toutiao.article.transition", { articleDir, to: "已验收" });
-    const delivered = await run(mark("toutiao.article.deliver"), {
+    await run("toutiao.article.transition", {
       articleDir,
-      title: "退休金到手多少",
-      body: "终稿正文。",
+      to: "已验收",
+      expectedRevision: draft3.revision,
+    });
+    await expectCode(
+      run("toutiao.article.deliver", {
+        articleDir,
+        title: "替换标题",
+        body: sampleBody.replace("王姐", "李姐"),
+        expectedRevision: draft3.revision,
+      }),
+      "storage.conflict",
+    );
+    const delivered = await run(mark("toutiao.article.deliver"), {
+      expectedRevision: draft3.revision,
+      articleDir,
+      title: sampleTitle,
+      body: sampleBody.replace("王姐", "李姐"),
     });
     assert.match(
       await fs.readFile(delivered.deliveryPath, "utf8"),
@@ -512,7 +570,7 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     );
 
     const ledgerPath = path.join(roots.toutiao, "ledger.csv");
-    assert.equal((await run(mark("toutiao.ledger.show"), { ledgerPath })).total, 0);
+    assert.equal((await run(mark("toutiao.ledger.show"), { ledgerPath })).total, 1);
     const cardPath = path.join(articleDir, "card.json");
     await fs.writeFile(
       cardPath,

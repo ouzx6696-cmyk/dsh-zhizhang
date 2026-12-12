@@ -15,7 +15,7 @@ const flagValue = (flag) => {
 
 if (hasFlag("--help") || hasFlag("-h")) {
   console.log(`用法：node scripts/maintain.mjs <command> [options]
-  doctor [--build] [--e2e]   全量体检并输出 .cache/maintain/report.json
+  doctor [--build] [--web-e2e | --e2e]   全量体检并输出 .cache/maintain/report.json
   changed [--base <ref>]     基于改动文件运行最小闭环回归与静态校验
   invariants                 检查 CSS @layer 源声明与编译产物层序不变量
   watch                      增量监听源码改动并触发最小闭环（Ctrl+C 退出）
@@ -27,7 +27,11 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 let code = 0;
 
 if (sub === "doctor") {
-  code = await runDoctor(rootDir, { build: hasFlag("--build"), e2e: hasFlag("--e2e") });
+  code = await runDoctor(rootDir, {
+    build: hasFlag("--build"),
+    e2e: hasFlag("--e2e"),
+    webE2e: hasFlag("--web-e2e"),
+  });
 } else if (sub === "changed") {
   code = await runChanged(rootDir, { baseRef: flagValue("--base") });
 } else if (sub === "invariants") {

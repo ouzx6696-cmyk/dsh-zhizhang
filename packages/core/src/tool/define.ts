@@ -38,6 +38,7 @@ export interface ToolHost {
 
 export interface ToolCtx {
   workspaceRoot: string;
+  withWriteLease?<T>(task: () => Promise<T>): Promise<T>;
   readonly: boolean;
   sessionId?: string;
   signal?: AbortSignal;
@@ -58,6 +59,7 @@ export interface ToolSpec<A, V extends object> {
   roles: readonly Role[];
   /** 纯只读工具可单轮并发批处理，并自动暴露给无头只读 MCP Server（当 hostOnly 为假时）。 */
   readonly?: boolean;
+  writesWorkspace?: boolean;
   /** 仅限桌面/Web 宿主 UI 会话使用的工具（依赖 host 回调或生成交互提案卡），严禁暴露给无头 MCP Server。 */
   hostOnly?: boolean;
   /** 可选工具结果最大字符数上限，用于 Manus 双态裁剪避免撑爆主上下文。 */

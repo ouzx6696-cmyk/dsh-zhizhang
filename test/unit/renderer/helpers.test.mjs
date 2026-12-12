@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  buildCitationIndex,
+  extractCitation,
+} from "../../../apps/desktop/src/renderer/features/agent/citation.js";
 import { isImeEvent } from "../../../apps/desktop/src/renderer/app/useShortcuts.js";
 import {
   buildInlineDiff,
@@ -211,4 +215,22 @@ test("technique-markdown compiles injection tiers, normalizes fields, and format
     },
   );
   assert.match(md, /# 先亮底牌/);
+});
+
+test("章节引用保留精确 ID、首个同号、序位、标题和引文优先级", () => {
+  const chapters = [
+    { id: "extra-7", title: "旧梦" },
+    { id: "ch-007", title: "归途" },
+    { id: "尾声", title: "雪落" },
+  ];
+  const index = buildCitationIndex(chapters);
+  assert.equal(extractCitation("CH-007", index).ordinal, 2);
+  assert.equal(extractCitation("ch-0007", index).ordinal, 1);
+  assert.equal(extractCitation("第7章", index).ordinal, 1);
+  assert.equal(extractCitation("第3章", index).ordinal, 3);
+  assert.equal(
+    extractCitation("雪落「风雪中他终于回到了故乡」", index).excerpt,
+    "风雪中他终于回到了故乡",
+  );
+  assert.equal(extractCitation("无匹配内容", index), null);
 });

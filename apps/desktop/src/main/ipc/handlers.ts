@@ -49,7 +49,10 @@ export interface MainServices {
   models: ModelServices;
   storage: ReturnType<typeof createStorageHealth>;
   commands: CommandCtx;
-  backup: { start(output: string): Promise<BackupResult>; cancel(): void };
+  backup: {
+    start(output: string, includeSessions?: boolean): Promise<BackupResult>;
+    cancel(): void;
+  };
   diagnostics(file: string): Promise<void>;
   reportDiagnostic?(entry: RendererDiagnosticReport): void;
   updates(action: UpdateAction): Promise<UpdateStatus> | UpdateStatus;
@@ -100,8 +103,9 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
   const handlers: HandlerMap = {
     async "workbench.call"(call) {
       const policy = COMMAND_POLICY[call.command];
-      if (policy.access === "write") s.workspace.assertWritable();
-      const result = await dispatchWorkbenchCommand(call, s.commands);
+      const dispatch = () => dispatchWorkbenchCommand(call, s.commands);
+      const result =
+        policy.access === "write" ? await s.workspace.withWriteLease(dispatch) : await dispatch();
       if (policy.refresh) {
         const rawInput: unknown = call.input;
         const input = isRecord(rawInput) ? rawInput : undefined;
@@ -250,14 +254,14 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
         copy: (text) => s.host.copyText(text),
       });
     },
-    async "backup.start"() {
+    async "backup.start"(includeSessions = false) {
       if (!s.workspace.status().root)
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });
       const output = s.host.pickBackupDir
         ? await s.host.pickBackupDir()
         : await s.host.pickDirectory("选择备份存放位置");
       if (!output) return null;
-      const result = await s.backup.start(output);
+      const result = await s.backup.start(output, includeSessions);
       s.emit({ kind: "notice", code: "backup.done", data: { dir: result.dir } });
       return result;
     },
@@ -283,7 +287,13 @@ export function createRpcHandlers(s: MainServices): RpcDispatcher {
       s.reportDiagnostic?.(entry);
     },
     "storage.health": () => s.storage.inspect(),
-    "storage.recover": (action) => s.storage.recover(action),
+    "storage.recover": (action) => {
+      if (action.kind === "clear-lock") {
+        s.workspace.assertWritable();
+        return s.storage.recover(action);
+      }
+      return s.workspace.withWriteLease(() => s.storage.recover(action));
+    },
     "updates.check": (action) => s.updates(action),
     "dialog.openText": (options) => s.host.openTextFile(options),
     "source.fetch": (url) => readSource(url),

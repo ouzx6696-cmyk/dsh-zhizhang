@@ -9,12 +9,12 @@ export const TOUTIAO_COMMAND_SPECS = {
     access: "read",
   }),
   "toutiao.article.create": defineCommand<{ articleDir: string }>()({
-    input: obj({ root: pathField, genre: idField, driver: idField }),
+    input: obj({ root: pathField, genre: idField, driver: idField, title: opt(str({ max: 200 })) }),
     access: "write",
     refresh: "article",
   }),
   "toutiao.article.transition": defineCommand<{ status: string }>()({
-    input: obj({ articleDir: pathField, to: idField }),
+    input: obj({ articleDir: pathField, to: idField, expectedRevision: opt(str()) }),
     access: "write",
     refresh: "article",
   }),

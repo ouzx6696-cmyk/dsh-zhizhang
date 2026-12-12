@@ -19,14 +19,14 @@ export interface ParsedChapterIndexInput extends ChapterIndexRow {
   body: string;
 }
 
-const SCHEMA_VERSION = "1";
+const SCHEMA_VERSION = "2";
 const WORKSPACE_INDEX_SQL = `
   DROP TABLE IF EXISTS chapter_meta;
   DROP TABLE IF EXISTS chapters_fts;
   CREATE TABLE chapter_meta (
     id TEXT PRIMARY KEY,
     file_name TEXT NOT NULL,
-    mtime_ms REAL NOT NULL,
+    file_stamp TEXT NOT NULL,
     size INTEGER NOT NULL,
     title TEXT NOT NULL,
     position INTEGER NOT NULL,
@@ -50,11 +50,19 @@ function dbPathFor(workPath: string): string {
   return path.join(workPath, WORKSPACE_META_DIR, "index.sqlite");
 }
 
+// Only derived row metadata is retained. Every call still enumerates and stats the files.
+type ChapterParser = (id: string, raw: string) => ParsedChapterIndexInput;
+const readonlyRows = new WeakMap<
+  ChapterParser,
+  Map<string, { stamp: string; row: ChapterIndexRow }>
+>();
+const MAX_READONLY_ROWS = 4096;
+
 interface StatEntry {
+  stamp: string;
   id: string;
   fileName: string;
   filePath: string;
-  mtimeMs: number;
   size: number;
 }
 
@@ -80,7 +88,7 @@ async function statChapterFiles(workPath: string): Promise<StatEntry[]> {
           id: fileName.slice(0, -3),
           fileName,
           filePath,
-          mtimeMs: st.mtimeMs,
+          stamp: [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(":"),
           size: st.size,
         };
       }),
@@ -112,14 +120,32 @@ async function readAllFallback(
   parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
 ): Promise<ChapterIndexRow[]> {
   const rows: ChapterIndexRow[] = [];
+  let cache = readonlyRows.get(parseFile);
+  if (!cache) {
+    cache = new Map();
+    readonlyRows.set(parseFile, cache);
+  }
+  const metadata = cache;
+  // 整批命中时无需为每章再构造异步任务。缓存只提供复制后的行视图。
+  if (entries.length <= metadata.size) {
+    for (const entry of entries) {
+      const match = metadata.get(entry.filePath);
+      if (match?.stamp !== entry.stamp) break;
+      rows.push({ ...match.row });
+    }
+    if (rows.length === entries.length) return sortRows(rows);
+    rows.length = 0;
+  }
   for (let i = 0; i < entries.length; i += PARSE_BATCH) {
     const batch = entries.slice(i, i + PARSE_BATCH);
     const parsed = await Promise.all(
       batch.map(async (entry): Promise<ChapterIndexRow | undefined> => {
+        const cached = metadata.get(entry.filePath);
+        if (entry.stamp && cached?.stamp === entry.stamp) return { ...cached.row };
         const raw = await readTextIfExists(entry.filePath);
         if (raw === undefined) return undefined;
         const item = parseFile(entry.id, raw);
-        return {
+        const row = {
           id: item.id,
           title: item.title,
           position: item.position,
@@ -127,6 +153,13 @@ async function readAllFallback(
           wordCount: item.wordCount,
           revision: item.revision,
         };
+        if (!entry.stamp || i >= MAX_READONLY_ROWS) return row;
+        if (metadata.size >= MAX_READONLY_ROWS && !cached) {
+          const oldest = metadata.keys().next();
+          if (!oldest.done) metadata.delete(oldest.value);
+        }
+        metadata.set(entry.filePath, { stamp: entry.stamp, row });
+        return { ...row };
       }),
     );
     for (const row of parsed) {
@@ -156,23 +189,26 @@ export async function syncChapterIndex(
   const dbPath = dbPathFor(workPath);
 
   try {
-    const currentMap = new Map<string, { mtimeMs: number; size: number }>();
-    withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) => {
-      const rows = db.prepare("SELECT id, mtime_ms, size FROM chapter_meta").all();
+    // A clean index needs only one ordered query. Re-read after writes to include concurrent changes.
+    const pending = new Map(entries.map((entry) => [entry.id, entry]));
+    const removedIds: string[] = [];
+    const current = withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+      const rows = db
+        .prepare(
+          "SELECT id, file_stamp, size, title, position, status, word_count, revision FROM chapter_meta ORDER BY position, id",
+        )
+        .all();
       for (const row of rows) {
-        currentMap.set(strCol(row, "id"), {
-          mtimeMs: numCol(row, "mtime_ms"),
-          size: numCol(row, "size"),
-        });
+        const id = strCol(row, "id");
+        const entry = pending.get(id);
+        if (!entry) removedIds.push(id);
+        else if (entry.stamp === strCol(row, "file_stamp") && entry.size === numCol(row, "size"))
+          pending.delete(id);
       }
+      return rows;
     });
-
-    const entryIds = new Set(entries.map((e) => e.id));
-    const removedIds = [...currentMap.keys()].filter((id) => !entryIds.has(id));
-    const dirty = entries.filter((entry) => {
-      const prev = currentMap.get(entry.id);
-      return !prev || prev.mtimeMs !== entry.mtimeMs || prev.size !== entry.size;
-    });
+    if (!pending.size && !removedIds.length) return current.map(rowToIndexRow);
+    const dirty = [...pending.values()];
 
     const updates: Array<{ stat: StatEntry; parsed: ParsedChapterIndexInput }> = [];
     for (let i = 0; i < dirty.length; i += PARSE_BATCH) {
@@ -201,7 +237,7 @@ export async function syncChapterIndex(
           }
           const upsertMeta = db.prepare(
             `INSERT OR REPLACE INTO chapter_meta
-             (id, file_name, mtime_ms, size, title, position, status, word_count, revision)
+             (id, file_name, file_stamp, size, title, position, status, word_count, revision)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           );
           const insFts = db.prepare(
@@ -211,7 +247,7 @@ export async function syncChapterIndex(
             upsertMeta.run(
               parsed.id,
               stat.fileName,
-              stat.mtimeMs,
+              stat.stamp,
               stat.size,
               parsed.title,
               parsed.position,
@@ -258,12 +294,12 @@ export async function upsertChapterIndexEntry(
       try {
         db.prepare(
           `INSERT OR REPLACE INTO chapter_meta
-           (id, file_name, mtime_ms, size, title, position, status, word_count, revision)
+           (id, file_name, file_stamp, size, title, position, status, word_count, revision)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           entry.id,
           fileName,
-          st.mtimeMs,
+          [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(":"),
           st.size,
           entry.title,
           entry.position,
@@ -326,12 +362,12 @@ export async function searchChapterIndex(
   terms: readonly string[],
   limit: number,
   parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
-  options?: IndexAccessOptions & { beforePosition?: number },
+  options?: IndexAccessOptions & { beforePosition?: number; indexAlreadySynced?: boolean },
 ): Promise<string[] | null> {
   if (options?.readonly) return null;
   const ftsQuery = buildCjkFtsQuery(terms);
   if (!ftsQuery) return null;
-  await syncChapterIndex(workPath, parseFile);
+  if (!options?.indexAlreadySynced) await syncChapterIndex(workPath, parseFile);
   try {
     const dbPath = dbPathFor(workPath);
     const beforePosition = options?.beforePosition;

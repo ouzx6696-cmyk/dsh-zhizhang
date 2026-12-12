@@ -84,6 +84,7 @@ async function writeLedgerFile(
   filePath: string,
   rows: Array<Record<string, string>>,
   existingHeader: readonly string[] = [],
+  commit?: (text: string) => Promise<void>,
 ): Promise<void> {
   const fields: string[] = [...LEDGER_FIELDS, ...LEDGER_METRIC_FIELDS];
   if (rows.some((r) => Boolean(r["文章ID"])) || existingHeader.includes("文章ID")) {
@@ -103,7 +104,9 @@ async function writeLedgerFile(
     const cells = fields.map((field) => formatCsvCell(escapeCsvFormula(row[field] ?? "")));
     lines.push(cells.join(","));
   }
-  await atomicWrite(filePath, `\uFEFF${lines.join("\r\n")}\r\n`);
+  const text = `\uFEFF${lines.join("\r\n")}\r\n`;
+  if (commit) await commit(text);
+  else await atomicWrite(filePath, text);
 }
 
 async function withLedgerLock<T>(
@@ -165,6 +168,7 @@ export async function runLedgerShow(args: { ledger: string; last?: number }): Pr
 export async function runLedgerAdd(args: {
   card: string;
   ledger: string;
+  commitDelivery?: (text: string) => Promise<void>;
   articleId?: string;
   status?: string;
   date?: string;
@@ -220,11 +224,12 @@ export async function runLedgerAdd(args: {
       if (existing) {
         existing["主标题"] = row["主标题"];
         if (identity) existing["文章ID"] = identity;
-        await writeLedgerFile(args.ledger, rows, header);
+        if (args.commitDelivery) Object.assign(existing, row);
+        await writeLedgerFile(args.ledger, rows, header, args.commitDelivery);
         return { ok: true, rules_version: RULES_VERSION, row: existing, existing: true };
       }
       rows.push(row);
-      await writeLedgerFile(args.ledger, rows, header);
+      await writeLedgerFile(args.ledger, rows, header, args.commitDelivery);
       return { ok: true, rules_version: RULES_VERSION, row };
     },
     args.lock,

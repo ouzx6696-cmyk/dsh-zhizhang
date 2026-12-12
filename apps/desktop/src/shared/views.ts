@@ -168,11 +168,15 @@ export interface BackupResult {
 }
 
 export interface PendingIntentView {
+  conflict?: boolean;
   dir: string;
   id: string;
 }
 
 export interface PendingMergeView {
+  rollback?: { revision: string; files: string[] };
+  rollbackError?: string;
+  rollbackStarted?: boolean;
   workPath: string;
   backupDir: string;
   keptChapterId: string;
@@ -192,7 +196,7 @@ export type RecoverAction =
   | { kind: "clear-lock"; lockDir: string }
   | { kind: "replay-intents"; dir: string }
   | { kind: "resume-merge"; workPath: string; backupDir: string }
-  | { kind: "rollback-merge"; workPath: string; backupDir: string };
+  | { kind: "rollback-merge"; revision: string; workPath: string; backupDir: string };
 
 export interface OpenedText {
   path: string;

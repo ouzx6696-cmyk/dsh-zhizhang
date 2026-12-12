@@ -40,6 +40,8 @@ export interface WorkspaceService {
   open(root: string): Promise<WorkspaceStatus>;
   takeOver(owner: string): Promise<WorkspaceStatus>;
   assertWritable(): void;
+  captureWriteLease(): WorkspaceService["withWriteLease"];
+  withWriteLease<T>(task: () => Promise<T>): Promise<T>;
   /** 目标路径必须位于写作文件夹内。 */
   assertInside(target: string): string;
   release(): Promise<void>;
@@ -117,7 +119,12 @@ export function createWorkspaceService(deps: {
     status: () => state,
     async open(input) {
       const root = path.resolve(input);
-      if (lease && normalizePathKey(lease.root) === normalizePathKey(root)) return state;
+      if (
+        lease &&
+        lease.currentOwner() === lease.owner &&
+        normalizePathKey(lease.root) === normalizePathKey(root)
+      )
+        return state;
       const previous = lease;
       const exists = await fs
         .stat(root)
@@ -148,9 +155,38 @@ export function createWorkspaceService(deps: {
       }
       return next;
     },
+    captureWriteLease() {
+      const expected = lease;
+      return async (task) => {
+        if (!expected || expected !== lease)
+          throw new AppError("storage.locked", "后台任务的工作区租约已失效");
+        return this.withWriteLease(task);
+      };
+    },
+    async withWriteLease(task) {
+      const expected = lease;
+      if (!expected) {
+        this.assertWritable();
+        throw new AppError("storage.locked", "写作文件夹已关闭");
+      }
+      // 与接管共用工作区锁。排队期间即使重新打开同一路径，也必须持有原租约。
+      return deps.locks.write({ kind: "work", path: expected.root }, async () => {
+        if (lease !== expected)
+          throw new AppError("storage.locked", "工作区已切换，请重新打开稿件");
+        this.assertWritable();
+        return task();
+      });
+    },
     assertWritable() {
       if (!state.configured) {
         throw new AppError("input.invalid", "请先选择写作文件夹", { field: "workspaceRoot" });
+      }
+      if (!state.readonly) {
+        const owner = lease?.currentOwner();
+        if (!lease || owner !== lease.owner) {
+          state = { ...state, readonly: true, owner };
+          lease = undefined;
+        }
       }
       if (state.readonly) {
         throw new AppError("storage.locked", "写作文件夹已被另一个织章实例打开，当前为只读模式", {

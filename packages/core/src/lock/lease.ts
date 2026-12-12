@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -13,6 +14,7 @@ import { isPidAlive, withWriteLock, type ResourceKey } from "./write-lock.js";
 export interface Lease {
   readonly root: string;
   readonly owner: string;
+  currentOwner(): string | undefined;
   release(): Promise<void>;
 }
 
@@ -75,6 +77,13 @@ export async function acquireLease(
   return {
     root,
     owner,
+    currentOwner() {
+      try {
+        return LeaseSchema(JSON.parse(readFileSync(file, "utf8")), file).owner;
+      } catch {
+        return undefined;
+      }
+    },
     async release() {
       await withWriteLock(resource, clock, async () => {
         const current = await readLeaseSafe(file);

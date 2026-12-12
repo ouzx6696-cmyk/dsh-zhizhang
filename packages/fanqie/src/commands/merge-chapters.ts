@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { backupDigest } from "./merge-snapshot.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   atomicWrite,
-  contentRevision,
   readJson,
   readTextIfExists,
   resolveResourcePathAsync,
@@ -24,7 +24,7 @@ import {
 import { BookVolumeSchema, ChapterOutlineSchema } from "../domain/plan-schemas.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
-import { listChapters, readChapter } from "./chapter.js";
+import { listChapters, chapterRevision, readChapter } from "./chapter.js";
 import { buildRemappedReferencesJson } from "./library.js";
 import { backupMergeExtras } from "./merge-artifacts.js";
 import {
@@ -130,6 +130,7 @@ export async function mergeChapters(
     await fs.mkdir(path.join(backupDir, "plan"), { recursive: true });
     await fs.mkdir(path.join(backupDir, "bible"), { recursive: true });
 
+    await fs.mkdir(path.join(backupDir, "candidates"));
     const toBackup = renumber ? [...mergedRows, ...subRows] : mergedRows;
     const mergedDocs = await Promise.all(mergedRows.map((r) => readChapter(workPath, r.id)));
     const subDocs = renumber
@@ -140,9 +141,8 @@ export async function mergeChapters(
       toBackup.map(async (row) => {
         const src = await resolveResourcePathAsync(workPath, "chapters", `${row.id}.md`);
         const raw = await readTextIfExists(src);
-        if (raw !== undefined) {
-          await atomicWrite(path.join(backupDir, "chapters", `${row.id}.md`), raw);
-        }
+        if (raw === undefined) throw new AppError("storage.conflict", "备份时章节已变化");
+        await atomicWrite(path.join(backupDir, "chapters", `${row.id}.md`), raw);
       }),
     );
 
@@ -152,10 +152,11 @@ export async function mergeChapters(
       if (raw !== undefined) await atomicWrite(path.join(backupDir, "plan", file), raw);
     }
     const bibleDir = path.join(workPath, "bible");
-    for (const name of await fs.readdir(bibleDir).catch(() => [])) {
+    for (const name of await fs.readdir(bibleDir)) {
       if (!name.endsWith(".json")) continue;
       const raw = await readTextIfExists(path.join(bibleDir, name));
-      if (raw !== undefined) await atomicWrite(path.join(backupDir, "bible", name), raw);
+      if (raw === undefined) throw new AppError("storage.conflict", "备份时设定集已变化");
+      await atomicWrite(path.join(backupDir, "bible", name), raw);
     }
     await backupMergeExtras(
       workPath,
@@ -168,16 +169,9 @@ export async function mergeChapters(
       .filter(Boolean)
       .join("\n\n");
     const nextTitle = input.title?.trim() || mergedDocs[0].meta.title || keptRow.id;
-    const nextRev = contentRevision(
-      JSON.stringify({
-        title: nextTitle,
-        outline: mergedDocs[0].meta.outline ?? null,
-        body: mergedBody,
-      }),
-      { prefix: "rev-", length: 8 },
-    );
-    const nextMeta = mergeChapterFrontMatter(mergedDocs, keptRow.id, nextTitle, nextRev);
+    const nextMeta = mergeChapterFrontMatter(mergedDocs, keptRow.id, nextTitle, "");
     const keptDoc: ChapterDocument = { meta: nextMeta, body: mergedBody };
+    keptDoc.meta.revision = chapterRevision(keptDoc);
     const keptPath = await resolveResourcePathAsync(workPath, "chapters", `${keptRow.id}.md`);
 
     const writes: IntentWrite[] = [
@@ -206,6 +200,7 @@ export async function mergeChapters(
         const doc = subDocs[i];
         const updatedDoc: ChapterDocument = { meta: { ...doc.meta, id: nextId }, body: doc.body };
         const dstPath = await resolveResourcePathAsync(workPath, "chapters", `${nextId}.md`);
+        updatedDoc.meta.revision = chapterRevision(updatedDoc);
         writes.push(await makeIntentWrite(dstPath, serializeChapterMarkdown(updatedDoc)));
         writtenDocs.push({ filePath: dstPath, doc: updatedDoc, id: nextId });
         writtenIds.add(nextId);
@@ -255,7 +250,13 @@ export async function mergeChapters(
       keptChapterId: keptRow.id,
       intentId,
       commitDone: false,
+      backupHash: await backupDigest(backupDir),
+      nextBibleHash: sha256(JSON.stringify(nextBible, null, 2)),
       keptAfterHash,
+      targets: writes.map((w) => ({
+        file: path.relative(workPath, w.path),
+        hash: sha256(w.after),
+      })),
       removedIds,
       obsoleteIds,
       writtenIds: [...writtenIds],

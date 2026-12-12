@@ -175,17 +175,35 @@ export async function executeManageAction<TTarget extends ModeTarget = ModeTarge
   }
   const state = await host.resolveSlot(target, action.conversationId);
   if (action.action === "decide_proposal") {
-    const nextMap: Record<string, "applied" | "dismissed"> = {
+    const nextMap: Record<string, "applying" | "applied" | "dismissed"> = {
       ...(state.conversation.proposalDecisions ?? {}),
     };
+    const previous = state.conversation.proposalDecisions;
+    const current = Object.hasOwn(nextMap, action.proposalId)
+      ? nextMap[action.proposalId]
+      : "pending";
+    if (current === action.decision && current !== "applying") return host.listWithRuntime(target);
+    if (
+      action.proposalId === "__proto__" ||
+      current === "applied" ||
+      (current === "applying" && action.decision !== "applied") ||
+      (current === "dismissed" && action.decision !== "pending") ||
+      (current === "pending" && Object.keys(nextMap).length >= 2000)
+    ) {
+      throw new AppError(
+        "storage.conflict",
+        "提案状态已变化或会话记录已满，请刷新并核对作品，避免重复执行",
+      );
+    }
     delete nextMap[action.proposalId];
     if (action.decision !== "pending") nextMap[action.proposalId] = action.decision;
-    const keys = Object.keys(nextMap);
-    if (keys.length > 2000) {
-      for (const drop of keys.slice(0, keys.length - 2000)) delete nextMap[drop];
+    state.conversation.proposalDecisions = Object.keys(nextMap).length ? nextMap : undefined;
+    try {
+      await host.deps.store.save(state.conversation);
+    } catch (error) {
+      state.conversation.proposalDecisions = previous;
+      throw error;
     }
-    state.conversation.proposalDecisions = Object.keys(nextMap).length > 0 ? nextMap : undefined;
-    await host.deps.store.save(state.conversation);
     return host.listWithRuntime(target);
   }
   assertSlotIdle(state, action.action === "rename" ? "重命名" : "归档");

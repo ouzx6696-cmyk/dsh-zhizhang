@@ -38,11 +38,18 @@ function parseMessage(value: unknown): AgentMessage | undefined {
     case "user":
       return { role: "user", ...base, text: text(value.text) };
     case "summary":
-      return { role: "summary", ...base, text: text(value.text), replaced: num(value.replaced) };
+      return {
+        role: "summary",
+        ...(Array.isArray(value.pendingCards) ? { pendingCards: value.pendingCards } : {}),
+        ...base,
+        text: text(value.text),
+        replaced: num(value.replaced),
+      };
     case "tool":
       return {
         role: "tool",
         ...base,
+        ...(typeof value.hostText === "string" ? { hostText: value.hostText } : {}),
         callId: text(value.callId),
         name: text(value.name),
         text: text(value.text),
@@ -177,13 +184,13 @@ function findDeepestLeafId(nodes: Record<string, AgentMessage>): string {
 
 function parseProposalDecisions(
   value: unknown,
-): Record<string, "applied" | "dismissed"> | undefined {
+): Record<string, "applying" | "applied" | "dismissed"> | undefined {
   if (!isRecord(value)) return undefined;
-  const out: Record<string, "applied" | "dismissed"> = {};
+  const out: Record<string, "applying" | "applied" | "dismissed"> = {};
   let count = 0;
   for (const [k, v] of Object.entries(value)) {
     if (!k) continue;
-    if (v === "applied" || v === "dismissed") {
+    if (v === "applying" || v === "applied" || v === "dismissed") {
       out[k] = v;
       count += 1;
       if (count >= 2000) break;

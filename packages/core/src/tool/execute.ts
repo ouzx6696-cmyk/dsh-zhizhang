@@ -16,7 +16,14 @@ export async function executeTool<A, V extends object>(
       assertWorkspaceWritable(true);
     }
     const parsed = def.params(rawArgs, "$");
-    const value = await def.run(parsed, ctx);
+    const execute = async () => {
+      if (ctx.signal?.aborted) throw new AppError("run.stopped", "请求已中止");
+      return def.run(parsed, ctx);
+    };
+    const value =
+      def.writesWorkspace && ctx.withWriteLease
+        ? await ctx.withWriteLease(execute)
+        : await execute();
     return { ...value, ok: true };
   } catch (err) {
     const appErr = isAppError(err) ? err : classify(err);

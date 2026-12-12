@@ -9,6 +9,7 @@ import type { HostPlatform } from "../platform.js";
 
 export function createBackupController(opts: {
   getRoot(): string;
+  sessionsRoot?: string;
   backupScriptPath: string;
   host: HostPlatform;
   clock: Clock;
@@ -17,7 +18,7 @@ export function createBackupController(opts: {
   let backupController: AbortController | undefined;
 
   return {
-    async start(output: string) {
+    async start(output: string, includeSessions = false) {
       if (backupController) throw new AppError("gate.denied", "已有备份正在进行");
       const root = opts.getRoot();
       const realRoot = await fs.realpath(root).catch(() => path.resolve(root));
@@ -30,28 +31,31 @@ export function createBackupController(opts: {
       const stamp = opts.clock.iso().replace(/[-:.]/g, "").replace("T", "-").replace("Z", "");
       const nonce = randomBytes(3).toString("hex");
       const dir = path.join(output, `zhizhang-backup-${stamp}-${nonce}`);
-      const existedBefore = await fs
-        .lstat(dir)
-        .then(() => true)
-        .catch(() => false);
+      if (backupController) throw new AppError("gate.denied", "已有备份正在进行");
       const controller = new AbortController();
       backupController = controller;
       try {
+        const sources = [root];
+        if (includeSessions) {
+          if (opts.host.kind === "web") throw new AppError("gate.denied", "仅桌面端可备份本机会话");
+          if (!opts.sessionsRoot) throw new AppError("input.not_found", "未配置会话目录");
+          const sessions = await fs.realpath(opts.sessionsRoot);
+          if (!isPathInside(realRoot, sessions)) sources.push(sessions);
+        }
         await opts.host.runBackup(
           opts.backupScriptPath,
-          ["--source", root, "--output", dir],
+          [
+            ...sources.flatMap((source) => ["--source", source]),
+            "--include-recovery",
+            "--output",
+            dir,
+          ],
           controller.signal,
         );
         opts.onDone();
         return opts.host.kind === "web"
           ? { dir: path.basename(dir), sources: [path.basename(root)] }
-          : { dir, sources: [root] };
-      } catch (err) {
-        const existsErr = err instanceof Error && /\bEEXIST\b|already exists/i.test(err.message);
-        if (!existedBefore && !existsErr) {
-          await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
-        }
-        throw err;
+          : { dir, sources };
       } finally {
         backupController = undefined;
       }

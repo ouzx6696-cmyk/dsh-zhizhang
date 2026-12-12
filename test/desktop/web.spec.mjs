@@ -147,6 +147,45 @@ test("(2) Web 模式连接模型并进入已就绪工作台", async () => {
   await expect(tid("model-status")).toHaveAttribute("data-ready", "true");
 });
 
+test("免建档试写退出清空，明确保存后生成第一章", async () => {
+  await ensureShelfOpen(page, expect);
+  await tid("view-hub").click();
+  await tid("trial-open").click();
+  await tid("trial-body").fill("临时写下的段落");
+  await page.getByRole("button", { name: "舍弃并退出" }).click();
+  await tid("trial-open").click();
+  await expect(tid("trial-body")).toHaveValue("");
+  await tid("trial-idea").fill("初雪");
+  await tid("trial-generate").click();
+  await page.getByRole("button", { name: "采用第 1 段" }).click();
+  await expect(tid("trial-body")).toHaveValue(/Web 预览模式助手已收到/);
+  await tid("trial-title").fill("冬日来信");
+  await tid("trial-body").fill("窗缝里塞进来一封信。");
+  await tid("trial-save").click();
+  await expect(tid("target-label")).toContainText("冬日来信");
+  await expect(tid("chapter-item")).toHaveCount(1);
+  await tid("chapter-item").first().click();
+  await expect(tid("source-editor-input")).toHaveValue(/窗缝里塞进来一封信/);
+});
+
+test("Web 导入本机旧书，按预览的两章保存", async () => {
+  await ensureShelfOpen(page, expect);
+  await tid("target-switch").click();
+  await tid("target-menu").getByRole("menuitem", { name: "新建长篇" }).click();
+  await page.getByText("导入旧书接管", { exact: true }).first().click();
+  await tid("new-work-title").fill("旧城来信");
+  await tid("import-upload").setInputFiles({
+    name: "旧城.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第一章 初雪\n\n" + BODY + "\n\n第二章 黄昏\n\n" + BODY),
+  });
+  await tid("import-preview-btn").click();
+  await expect(tid("import-preview-result")).toBeVisible();
+  await tid("new-work-submit").click();
+  await expect(tid("target-label")).toContainText("旧城来信");
+  await expect(tid("chapter-item")).toHaveCount(2);
+});
+
 test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   await ensureShelfOpen(page, expect);
   await tid("target-switch").click();

@@ -29,13 +29,14 @@ function statusOf({
 }: {
   dirty: boolean;
   saving: boolean;
-  stash: { failure: string; stashed: string };
+  stash: { failure: string; stashed: string; titleStashed: boolean };
   text: string;
 }) {
   if (saving) return { state: "saving", label: c.saving };
   if (stash.failure) return { state: "failed", label: c.statusStashFailed, title: stash.failure };
   if (!dirty) return { state: "saved", label: c.statusSaved };
-  if (stash.stashed === text) return { state: "stashed", label: c.statusStashed };
+  if (stash.stashed === text && stash.titleStashed)
+    return { state: "stashed", label: c.statusStashed };
   return { state: "dirty", label: c.statusDirty };
 }
 
@@ -52,6 +53,7 @@ export interface SourceEditorProps {
     placeholder?: string;
     onChange: (next: string) => void;
   };
+  draftTitle?: { value: string; saved: string; restore: (value: string) => void };
   extraDirty?: boolean;
   note?: string;
   hint?: string;
@@ -79,6 +81,7 @@ export function SourceEditor({
   extra,
   editActions,
   titleEditable,
+  draftTitle,
   extraDirty = false,
   note,
   hint = "",
@@ -104,7 +107,15 @@ export function SourceEditor({
   const surfaceRef = useRef<TextareaSurface | null>(null);
 
   const deferred = useDeferredValue(text);
-  const stash = useDraftStash(draftKey, savedText, text, baseRevision);
+  const stash = useDraftStash(
+    draftKey,
+    savedText,
+    text,
+    baseRevision,
+    draftTitle?.value,
+    draftTitle?.saved,
+    () => field.current?.selectionStart,
+  );
   const { find, matches, active, replaced, step, replaceCurrent, replaceAll } = useSourceFind(
     deferred,
     surfaceRef,
@@ -189,7 +200,7 @@ export function SourceEditor({
     setSaving(true);
     setError("");
     try {
-      await onSave(text, stash.base || baseRevision, {
+      await onSave(text, stash.base, {
         stayEditing,
         ...(clearingBody ? { allowEmpty: true } : {}),
       });
@@ -325,7 +336,14 @@ export function SourceEditor({
             size="sm"
             variant="primary"
             onClick={() => {
+              if (offer.title !== undefined) draftTitle?.restore(offer.title);
               setText(stash.restore());
+              const cursor = offer.cursor;
+              if (cursor !== undefined)
+                requestAnimationFrame(() => {
+                  field.current?.focus();
+                  field.current?.setSelectionRange(cursor, cursor);
+                });
               setDiscard(false);
             }}
           >

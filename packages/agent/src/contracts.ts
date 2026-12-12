@@ -159,7 +159,7 @@ export type ConversationManageAction =
       action: "decide_proposal";
       conversationId: string;
       proposalId: string;
-      decision: "pending" | "applied" | "dismissed";
+      decision: "pending" | "applying" | "applied" | "dismissed";
     };
 
 export interface SessionHandoffOptions {
@@ -212,7 +212,7 @@ export interface SessionView {
   scopeRef?: ConversationScopeRef;
   archived?: boolean;
   loadedSkills?: string[];
-  proposalDecisions?: Record<string, "applied" | "dismissed">;
+  proposalDecisions?: Record<string, "applying" | "applied" | "dismissed">;
   handoffFrom?: ConversationHandoff;
   compactionEpoch?: number;
   cognitivePhase?: CognitivePhaseId;

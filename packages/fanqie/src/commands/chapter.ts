@@ -17,6 +17,7 @@ import {
   chapterPositionFromId,
   countChineseWords,
   parseChapterMarkdown,
+  ChapterFrontMatterSchema,
   serializeChapterMarkdown,
   type ChapterDocument,
   type ChapterFrontMatter,
@@ -31,6 +32,18 @@ import { alignTwoLevel, classifyHunks, createLearningStore } from "../learning/i
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { findExistingChapterId, saveChapterHistorySnapshot } from "./chapter-history.js";
+
+// 用同一字段顺序计算读写版本，避免对象属性顺序影响校验。
+export function chapterRevision(doc: ChapterDocument): string {
+  const meta = ChapterFrontMatterSchema({ ...doc.meta, revision: "" }, "chapter.frontmatter");
+  return contentRevision(JSON.stringify([meta, doc.body]), { prefix: "rev-v6-", length: 24 });
+}
+
+function parseStoredChapter(raw: string): ChapterDocument {
+  const doc = parseChapterMarkdown(raw);
+  doc.meta.revision = chapterRevision(doc);
+  return doc;
+}
 
 const CHAPTER_STATUS_SET = new Set<string>(CHAPTER_STATUSES);
 
@@ -56,7 +69,7 @@ export function chapterDocToRow(doc: ChapterDocument, fallbackId = doc.meta.id):
 }
 
 export function parseChapterForIndex(id: string, raw: string): ParsedChapterIndexInput {
-  const doc = parseChapterMarkdown(raw);
+  const doc = parseStoredChapter(raw);
   return { ...chapterDocToRow(doc, id), body: doc.body };
 }
 
@@ -81,7 +94,7 @@ export async function readChapter(workPath: string, chapterId: string): Promise<
   if (raw === undefined) {
     throw new AppError("input.not_found", `未找到章节：${chapterId}`, { chapterId });
   }
-  const doc = parseChapterMarkdown(raw);
+  const doc = parseStoredChapter(raw);
   if (!doc.meta.id) doc.meta.id = chapterId;
   return doc;
 }
@@ -112,7 +125,7 @@ export async function saveChapter(
 
     const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
     const existingRaw = await readTextIfExists(filePath);
-    const prev = existingRaw !== undefined ? parseChapterMarkdown(existingRaw) : undefined;
+    const prev = existingRaw !== undefined ? parseStoredChapter(existingRaw) : undefined;
 
     if ((prev || collision) && input.createOnly) {
       throw new AppError("storage.conflict", "章节已存在，不能按新建写入", {
@@ -131,37 +144,36 @@ export async function saveChapter(
       });
     }
 
-    if (prev) {
-      assertRevisionMatch(
-        input.expectedRevision,
-        prev.meta.revision,
-        "章节版本已变更，请刷新后重试",
-      );
-    }
-
-    const bodyChanged = !prev || prev.body !== input.body;
-    if (prev && prev.body.trim().length > 0 && bodyChanged) {
-      await saveChapterHistorySnapshot(workPath, input.chapterId, prev, systemClock);
-    }
-    const nextStatus: ChapterStatus =
-      input.status ??
-      (prev ? (bodyChanged ? downgradeOnEdit(prev.meta.status) : prev.meta.status) : "drafted");
-    const nextTitle = input.title ?? prev?.meta.title ?? input.chapterId;
-    const nextOutline = input.outline ?? prev?.meta.outline;
-    const nextRevision = contentRevision(
-      JSON.stringify({ title: nextTitle, outline: nextOutline ?? null, body: input.body }),
-      { prefix: "rev-", length: 8 },
+    assertRevisionMatch(
+      input.expectedRevision,
+      prev?.meta.revision ?? "",
+      "章节版本已变更，请刷新后重试",
+      { allowEmptyExpected: true, requireExpected: Boolean(prev) },
     );
 
+    if (prev?.meta.status === "final")
+      throw new AppError("gate.denied", "本章已定稿，请先重开为草稿");
+    const bodyChanged = !prev || prev.body !== input.body;
+    const nextTitle = input.title ?? prev?.meta.title ?? input.chapterId;
+    const nextOutline = input.outline ?? prev?.meta.outline;
+    const changed =
+      bodyChanged ||
+      prev?.meta.title !== nextTitle ||
+      JSON.stringify(prev?.meta.outline) !== JSON.stringify(nextOutline);
+    if (prev && changed)
+      await saveChapterHistorySnapshot(workPath, input.chapterId, prev, systemClock);
+    const nextStatus: ChapterStatus =
+      input.status ??
+      (prev ? (changed ? downgradeOnEdit(prev.meta.status) : prev.meta.status) : "drafted");
     const meta: ChapterFrontMatter = {
       id: input.chapterId,
       title: nextTitle,
       status: nextStatus,
-      revision: nextRevision,
+      revision: "",
       outline: nextOutline,
       scenes: prev?.meta.scenes,
-      review: prev?.meta.review,
-      editorPass: bodyChanged ? false : prev?.meta.editorPass,
+      review: changed ? undefined : prev?.meta.review,
+      editorPass: changed ? false : prev?.meta.editorPass,
       editorRejections: prev?.meta.editorRejections,
       ...(nextStatus === "final"
         ? { finalizedAt: prev?.meta.finalizedAt ?? systemClock.iso() }
@@ -169,12 +181,50 @@ export async function saveChapter(
     };
 
     const doc: ChapterDocument = { meta, body: input.body };
+    doc.meta.revision = chapterRevision(doc);
     await atomicWrite(filePath, serializeChapterMarkdown(doc));
     await upsertChapterIndexEntry(workPath, filePath, {
       ...chapterDocToRow(doc, input.chapterId),
       body: doc.body,
     });
     return doc;
+  });
+}
+
+export async function reopenChapter(
+  workPath: string,
+  chapterId: string,
+  expectedRevision: string,
+  lock: LockService = defaultLockService,
+) {
+  return lock.write({ kind: "work", path: workPath }, async () => {
+    const doc = await readChapter(workPath, chapterId);
+    assertRevisionMatch(expectedRevision, doc.meta.revision, "稿件已更新，请刷新后重新确认", {
+      requireExpected: true,
+    });
+    if (doc.meta.status !== "final") throw new AppError("gate.denied", "仅已定稿章节可重开");
+    const file = await resolveResourcePathAsync(workPath, "chapters", chapterId + ".md");
+    await saveChapterHistorySnapshot(workPath, chapterId, doc, systemClock);
+    const next: ChapterDocument = {
+      body: doc.body,
+      meta: {
+        ...doc.meta,
+        status: "drafted",
+        editorPass: false,
+        review: undefined,
+        finalizedAt: undefined,
+        editorRejections: 0,
+      },
+    };
+    next.meta.revision = chapterRevision(next);
+    const current = await readChapter(workPath, chapterId);
+    assertRevisionMatch(expectedRevision, current.meta.revision, "保存历史期间稿件发生变化", {
+      requireExpected: true,
+    });
+    await atomicWrite(file, serializeChapterMarkdown(next));
+    const row = chapterDocToRow(next);
+    await upsertChapterIndexEntry(workPath, file, { ...row, body: next.body });
+    return row;
   });
 }
 
@@ -194,6 +244,7 @@ export async function reviewChapter(
       requireExpected: true,
     });
 
+    if (doc.meta.status === "final") throw new AppError("gate.denied", "定稿章节需先重开再审读");
     const round = (doc.meta.review?.round ?? 0) + 1;
     const updated: ChapterDocument = {
       meta: {
@@ -211,6 +262,7 @@ export async function reviewChapter(
     };
 
     const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
+    updated.meta.revision = chapterRevision(updated);
     await atomicWrite(filePath, serializeChapterMarkdown(updated));
     await upsertChapterIndexEntry(workPath, filePath, {
       ...chapterDocToRow(updated, input.chapterId),
@@ -250,6 +302,7 @@ export async function finalizeChapter(
     };
 
     const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
+    updated.meta.revision = chapterRevision(updated);
     await atomicWrite(filePath, serializeChapterMarkdown(updated));
     await upsertChapterIndexEntry(workPath, filePath, {
       ...chapterDocToRow(updated, input.chapterId),

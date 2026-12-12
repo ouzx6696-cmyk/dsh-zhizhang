@@ -187,10 +187,15 @@ export function CompareView({ request }: { request: CompareRequest }) {
     }
   };
 
-  const finishAdopt = (text: string, tone: "success" | "warning" = "success") => {
+  const finishAdopt = (
+    afterRevision: string,
+    text: string,
+    tone: "success" | "warning" = "success",
+  ) => {
     if (sides) {
       desktopStore.set({
         adoptedUndo: {
+          afterRevision,
           target: request.target,
           chapter: request.chapter,
           title: sides.official.title,
@@ -214,6 +219,7 @@ export function CompareView({ request }: { request: CompareRequest }) {
       });
       const stale = res.staleDownstreamCandidates?.length ?? 0;
       finishAdopt(
+        res.revision,
         stale > 0 ? C.compare.staleDownstream(stale) : C.rail.adoptedUndoHint,
         stale > 0 ? "warning" : "success",
       );
@@ -242,7 +248,7 @@ export function CompareView({ request }: { request: CompareRequest }) {
   const savePartial = () => {
     if (!sides || !diff || !activeCandidateId) return;
     void runBusy(async () => {
-      await desktop.workbench("fanqie.chapter.save", {
+      const saved = await desktop.workbench("fanqie.chapter.save", {
         work: request.target.path,
         chapter: request.chapter,
         base: sides.official.revision,
@@ -257,7 +263,7 @@ export function CompareView({ request }: { request: CompareRequest }) {
           reason: "partial-merge",
         })
         .catch(() => undefined);
-      finishAdopt(C.compare.mergeSaved);
+      finishAdopt(saved.revision, C.compare.mergeSaved);
     });
   };
 

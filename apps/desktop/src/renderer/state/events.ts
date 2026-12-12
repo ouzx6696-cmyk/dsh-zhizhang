@@ -61,10 +61,12 @@ function createStreamBuffer() {
   };
   return {
     pushText(nextKey: string, delta: string) {
+      if (!delta) return;
       schedule(nextKey);
       pendingText += delta;
     },
     pushThinking(nextKey: string, delta: string) {
+      if (!delta) return;
       schedule(nextKey);
       pendingThinking += delta;
     },
@@ -81,11 +83,12 @@ function createStreamBuffer() {
 }
 
 function updateBackgroundBusy(conversationId: string, busy: boolean): void {
-  chatStore.set((current) => ({
-    conversations: current.conversations.map((item) =>
-      item.id === conversationId ? { ...item, ...(busy ? { busy: true } : { busy: false }) } : item,
-    ),
-  }));
+  const { conversations } = chatStore.get();
+  const i = conversations.findIndex((item) => item.id === conversationId);
+  if (i < 0 || conversations[i].busy === busy) return;
+  const next = conversations.slice();
+  next[i] = { ...next[i], busy };
+  chatStore.set({ conversations: next });
 }
 
 function handleSession(

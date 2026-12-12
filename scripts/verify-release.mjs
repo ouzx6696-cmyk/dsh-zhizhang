@@ -5,13 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const npmCli = path.join(
-  path.dirname(process.execPath),
-  "node_modules",
-  "npm",
-  "bin",
-  "npm-cli.js",
-);
+const npmCli =
+  process.env.npm_execpath ??
+  path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
 const electronBuilderCli = path.join(root, "node_modules", "electron-builder", "cli.js");
 
 if (!fs.existsSync(npmCli)) {
@@ -30,12 +26,7 @@ const npm = (args, cwd = root) =>
 if (process.platform !== "win32")
   throw new Error("发行验证请在 Windows 执行，不能以 Linux 构建代替原生交付。");
 
-npm(["run", "check"]);
-npm(["run", "assets", "--", "check"]);
-npm(["test"]);
-npm(["run", "test:e2e:web"]);
-npm(["run", "test:e2e"]);
-npm(["run", "maintain", "--", "invariants"]);
+npm(["run", "maintain", "--", "doctor", "--build", "--e2e"]);
 execFileSync(
   process.execPath,
   [electronBuilderCli, "--win", "nsis", "zip", "--x64", "--publish", "never"],

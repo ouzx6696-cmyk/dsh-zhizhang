@@ -27,6 +27,7 @@ const IntentSchema: Parser<Intent> = obj(
 
 interface ReplayIntentsOptions {
   allowedRoots?: readonly string[];
+  allowExtraFile?: (intent: Intent, file: string) => Promise<boolean>;
   lock?: LockService;
   resource?: ResourceKey;
 }
@@ -44,6 +45,7 @@ async function quarantineConflict(
 async function replayIntentsUnlocked(
   journalDir: string,
   allowedRoots: readonly string[],
+  allowExtraFile?: ReplayIntentsOptions["allowExtraFile"],
 ): Promise<{ resumed: string[]; conflicts: string[] }> {
   const resumed: string[] = [];
   const conflicts: string[] = [];
@@ -74,10 +76,15 @@ async function replayIntentsUnlocked(
       continue;
     }
 
-    let conflict = false;
+    let conflict =
+      intent.writes.length === 0 ||
+      new Set(intent.writes.map((w) => path.resolve(w.path))).size !== intent.writes.length;
     const pendingWrites: Array<{ path: string; after: string }> = [];
     for (const w of intent.writes) {
-      if (!(await isPathInsideAnyRootAsync(w.path, allowedRoots))) {
+      if (
+        !(await isPathInsideAnyRootAsync(w.path, allowedRoots)) &&
+        !(await allowExtraFile?.(intent, w.path))
+      ) {
         conflict = true;
         break;
       }
@@ -129,8 +136,8 @@ export async function replayIntents(
       : [path.dirname(path.resolve(journalDir))];
   if (options?.lock && options?.resource) {
     return options.lock.write(options.resource, () =>
-      replayIntentsUnlocked(journalDir, allowedRoots),
+      replayIntentsUnlocked(journalDir, allowedRoots, options.allowExtraFile),
     );
   }
-  return replayIntentsUnlocked(journalDir, allowedRoots);
+  return replayIntentsUnlocked(journalDir, allowedRoots, options?.allowExtraFile);
 }

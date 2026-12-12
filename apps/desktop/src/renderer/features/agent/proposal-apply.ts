@@ -163,7 +163,11 @@ export async function applyProposal(
       }
       if (added === 0) failMissing(proposal.kind, "有效章纲条目为空");
       const merged = [...map.values()].sort((a, b) => a.position - b.position);
-      await desktop.workbench("fanqie.plan.save", { work: target.path, outlines: merged });
+      await desktop.workbench("fanqie.plan.save", {
+        work: target.path,
+        outlines: merged,
+        baseOutlines: currentPlan.outlines,
+      });
       return;
     }
     case "fanqie.plan.promote": {
@@ -201,14 +205,14 @@ export async function applyProposal(
         title: existing.title,
         body: existing.body,
       };
-      await desktop.workbench("fanqie.chapter.save", {
+      const saved = await desktop.workbench("fanqie.chapter.save", {
         work: target.path,
         chapter,
         base,
         body: readString(payload, "body"),
         title: title || undefined,
       });
-      desktopStore.set({ adoptedUndo: undoSnapshot });
+      desktopStore.set({ adoptedUndo: { ...undoSnapshot, afterRevision: saved.revision } });
       await navigate({ kind: "writing", chapterId: chapter });
       return;
     }
@@ -362,19 +366,17 @@ export async function applyProposal(
     case "toutiao.transition": {
       const to = readString(payload, "to");
       if (!to) failMissing(proposal.kind, "目标状态 to");
-      await desktop.workbench("toutiao.article.transition", { articleDir: target.path, to });
+      await desktop.workbench("toutiao.article.transition", {
+        articleDir: target.path,
+        to,
+        expectedRevision: readString(payload, "expectedRevision"),
+      });
       return;
     }
     case "toutiao.deliver": {
-      let title = readString(payload, "title");
-      let body = readString(payload, "body");
-      let expectedRevision: string | undefined;
-      if (!title || !body) {
-        const latest = await desktop.workbench("toutiao.draft.get", { articleDir: target.path });
-        if (!title) title = latest.title;
-        if (!body) body = latest.body;
-        if (latest.revision) expectedRevision = latest.revision;
-      }
+      const title = readString(payload, "title");
+      const body = readString(payload, "body");
+      const expectedRevision = readString(payload, "expectedRevision");
       if (!title || !body) failMissing(proposal.kind, "交稿标题或正文为空，请先起草正文");
       await desktop.workbench("toutiao.article.deliver", {
         articleDir: target.path,

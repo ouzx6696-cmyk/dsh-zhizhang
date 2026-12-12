@@ -1,6 +1,8 @@
 # 织章（Zhizhang）
 
-> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · **v5.4.0** · **浮岛工坊 5.0** 界面体系 · 磁盘格式：`zhizhang/5.0`
+> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · **v5.5.0** · **浮岛工坊 5.0** 界面体系 · 磁盘格式：`zhizhang/5.0`
+
+**V6.0 内部候选** · 保留 5.5.0 包版本。试写入口在作品首页，作品级模型去向在引擎设置。旧作品请先复制并备份，操作见[使用指南](docs/USER-GUIDE.md)，验证范围见[项目状态](docs/STATUS.md)。
 
 织章以 **Lead Agent + 三态认知隔离（`构盘`/`写手`/`审改`）+ 标准渐进式 `SKILL.md` + 5 类专家子代理 + 正交原子工具集** 为统一创作内核，围绕 **4 层字节稳定 KV-Cache 前缀引擎**、**双轨 16 码确定性诊断**、**单调 L0–L4 上下文装配与近 10 章声线基准卡**、**同书多会话并发运行槽** 与 **以「幕」为单元的长篇呼吸节奏** 构建低摩擦本地协作工作台；同时严守 **「AI 起草与暂存，作者裁决落盘」** 原则——所有沙箱候选稿采纳、逐段合并、规划晋升、定稿、合章与 13 类结构化提案卡写入均由作者显式确认。
 
@@ -25,7 +27,7 @@
 
 ### 环境要求
 
-- **Node.js**：`>= 22.13.0`（支持原生 `node:sqlite`，CI 使用 Node `24`）
+- **Node.js**：`>= 22.19.0`（支持原生 `node:sqlite`，CI 测试 Node `22.19.0` 和 `24`）
 - **轻依赖纯 TypeScript 内核**：`@zhizhang/core`、`@zhizhang/agent`、`@zhizhang/fanqie`、`@zhizhang/toutiao` 零外部运行时依赖；桌面端 `.docx` 导出使用 `docx`，界面与客户端依赖 React / Electron
 
 ### 常用命令
@@ -48,7 +50,10 @@ npm run maintain -- invariants          # 校验跨层不变量与编译 CSS @la
 npm run maintain -- logs                # 聚合运行期诊断日志异常事件
 
 # 3. 自动化测试
-npm test                                # 运行全部 22 份单元、契约与集成测试套件（92+ 用例）
+npm run verify                          # 集中验收，静态检查、测试、双端构建和 Web E2E 各一次
+npm run bench:chapters                  # 千章索引与只读列表基准
+npm run bench:workflows                 # 长会话保存及文章列表基准
+npm test                                # 运行全部 24 份单元、契约与集成测试套件（124 用例）
 npm run test:coverage                   # 附带 V8 覆盖率报告
 npm run test:e2e:web                    # Web 预览 Playwright E2E + axe-core 无障碍测试
 npm run test:e2e                        # Electron 桌面端 Playwright E2E + axe-core 无障碍测试
@@ -58,7 +63,7 @@ npm run build                           # 构建 Web 预览与 MCP 产物（构�
 npm run desktop:build                   # 暂存并构建 Electron 桌面端产物
 npm run desktop:pack                    # 构建并打包 Windows NSIS 安装包
 npm run desktop:portable                # 构建并打包 Windows 便携 ZIP 包
-npm run clean                           # 清理本地构建产物、tsbuildinfo 与缓存（默认保留 apps/desktop/release）
+npm run clean                           # 清理本地构建产物、tsbuildinfo 与缓存（始终保留 Web 工作区，默认保留 apps/desktop/release）
 npm run clean -- --release              # 连同 apps/desktop/release 与 release-artifacts 一并清理
 npm run release:verify                  # Windows 原生发行前总检（门禁 + 资产 + 单测 + 双端 E2E + 打包冒烟）
 
@@ -89,5 +94,5 @@ npm run mcp -- --work <番茄作品目录>     # 启动番茄长篇只读 stdio 
 | 创作者 / 日常使用者 | [使用指南](docs/USER-GUIDE.md) | 桌面端与 Web 预览部署/环境变量、浮岛工坊 5.0 布局、2-Tier 模型配置、双模式创作流、快捷键与只读 MCP |
 | 创作者 / 提示词工程师 | [写作方法论与创作内核](docs/WRITING.md) | 四大创作原则、标准 `SKILL.md` 三级渐进披露、番茄/头条原子工具与工艺协议、单源质量规则与资产维护 |
 | 开发者 / 架构师 | [系统架构与工程基线](docs/ARCHITECTURE.md) | Monorepo L0–L3 分层与源码地图、KV-Cache 与多会话运行时不变量、安全边界矩阵、前端规范与**后续开发指引** |
-| 维护者 / 发布官 | [项目状态](docs/STATUS.md) | `v5.4.0` **当前状态基线**（代码量/资产快照、25 项守卫与 `as=0` 类型基线、本地/CI 验证矩阵、已盘点待办 Backlog） |
+| 维护者 / 发布官 | [项目状态](docs/STATUS.md) | `v5.5.0` **当前状态基线**（代码量/资产快照、25 项守卫与 `as=0` 类型基线、本地/CI 验证矩阵、已盘点待办 Backlog） |
 | 全部读者 | [更新日志](CHANGELOG.md) | 按语义版本记录的完整变更历史（同步作为 GitHub Release 自动提取来源） |

@@ -8,7 +8,7 @@ import {
   readTextIfExists,
   sha256,
 } from "@zhizhang/core/fs";
-import { commitIntent } from "@zhizhang/core/journal";
+import { commitIntent, type IntentWrite } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, type Infer, lit, obj, opt, str } from "@zhizhang/core/schema";
@@ -49,7 +49,14 @@ export const SourceRecordSchema = obj(
 
 export async function createArticle(
   articleDir: string,
-  input: { id: string; genre: string; driver: string; rulesVersion: string; nowIso: string },
+  input: {
+    id: string;
+    genre: string;
+    driver: string;
+    title?: string;
+    rulesVersion: string;
+    nowIso: string;
+  },
   lock: LockService,
 ): Promise<ArticleMeta> {
   return lock.write({ kind: "article", path: articleDir }, async () => {
@@ -65,7 +72,7 @@ export async function createArticle(
       pinned: undefined,
       archived: undefined,
       status: "初稿待改",
-      chosenTitle: undefined,
+      chosenTitle: input.title?.trim() || undefined,
       acceptedRevision: undefined,
       deliveredRevision: undefined,
       rulesVersion: input.rulesVersion,
@@ -187,6 +194,7 @@ export async function writeDeliverySheet(
   nowIso: string,
   lock: LockService,
   deliveredRevision?: string,
+  ledgerWrite?: IntentWrite,
 ): Promise<string> {
   return lock.write({ kind: "article", path: articleDir }, async () => {
     const metaFile = path.join(articleDir, "meta.json");
@@ -219,13 +227,14 @@ export async function writeDeliverySheet(
             beforeHash: previous === undefined ? null : sha256(previous),
             after: content,
           },
+          ...(ledgerWrite ? [ledgerWrite] : []),
           {
             path: metaFile,
             beforeHash: sha256((await readTextIfExists(metaFile)) ?? ""),
             after: JSON.stringify(next, null, 2),
           },
         ],
-        meta: { operation: "delivery" },
+        meta: { operation: "delivery", acceptedRevision: meta.acceptedRevision ?? "" },
       },
       lock,
       { kind: "article", path: articleDir },

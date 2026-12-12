@@ -4,7 +4,7 @@ import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton } from "@zhizhang/ui/primitives";
 import type { Target } from "../../../shared/views";
-import { desktop } from "../../state/desktop";
+import { undoAdoption } from "../../state/undo-adoption";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { buildInlineDiff } from "../canvas/compare-diff";
@@ -22,7 +22,7 @@ export interface InlinePatchBannerProps {
   dirty: boolean;
   readonly: boolean;
   onJumpDoc?: (id: string) => void;
-  onSaveDoc: (body: string, base: string) => Promise<void>;
+  onSaveDoc: (body: string, base: string) => Promise<string | undefined>;
 }
 
 /**
@@ -66,55 +66,19 @@ export function InlinePatchBanner({
     if (!match || !match.ok || noChange || dirty || readonly) return;
     setBusy(true);
     try {
-      desktopStore.set({
-        adoptedUndo: {
-          target,
-          chapter: docId,
-          title: docTitle,
-          body: docBody,
-        },
-      });
-      await onSaveDoc(match.nextBody, docRevision);
-      desktopStore.set({ pendingPatch: null });
+      const afterRevision = await onSaveDoc(match.nextBody, docRevision);
+      if (!afterRevision) return;
+      const snapshot = { target, chapter: docId, title: docTitle, body: docBody, afterRevision };
+      desktopStore.set({ pendingPatch: null, adoptedUndo: snapshot });
       notify({
         tone: "success",
         text: C.patch.applied,
         action: {
           label: C.patch.undoAction,
           run: () => {
-            const snap = desktopStore.get().adoptedUndo;
-            if (!snap || snap.chapter !== docId) return;
-            const undoPromise =
-              snap.target.mode === "toutiao"
-                ? desktop
-                    .workbench("toutiao.draft.get", { articleDir: snap.target.path })
-                    .then((cur) =>
-                      desktop.workbench("toutiao.draft.save", {
-                        articleDir: snap.target.path,
-                        title: snap.title || undefined,
-                        body: snap.body,
-                        ...(cur.revision ? { revision: cur.revision } : {}),
-                      }),
-                    )
-                : desktop
-                    .workbench("fanqie.chapter.get", {
-                      work: snap.target.path,
-                      chapter: snap.chapter,
-                    })
-                    .then((cur) =>
-                      desktop.workbench("fanqie.chapter.save", {
-                        work: snap.target.path,
-                        chapter: snap.chapter,
-                        base: cur.revision,
-                        body: snap.body,
-                        title: snap.title || undefined,
-                        allowEmpty: true,
-                      }),
-                    );
-            void undoPromise
-              .then(() => {
-                desktopStore.set({ adoptedUndo: null });
-                notify({ tone: "info", text: C.patch.undoApplied });
+            void undoAdoption(snapshot)
+              .then((done) => {
+                if (done) notify({ tone: "info", text: C.patch.undoApplied });
               })
               .catch(notifyError);
           },

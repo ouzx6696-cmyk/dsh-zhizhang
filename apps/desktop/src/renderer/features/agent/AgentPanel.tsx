@@ -198,7 +198,10 @@ export function AgentPanel({
       ? chapterTrack1
       : null;
   const branchValue = activeBranchId || branches.find((b) => b.active)?.id || "";
-  const visibleConversations = conversations.filter((c) => !c.archived || c.id === conversationId);
+  const visibleConversations = useMemo(
+    () => conversations.filter((c) => !c.archived || c.id === conversationId),
+    [conversations, conversationId],
+  );
   const moreItems = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [];
     if (branches.length > 1) {

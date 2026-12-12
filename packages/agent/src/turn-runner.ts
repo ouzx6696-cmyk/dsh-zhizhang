@@ -43,7 +43,7 @@ import { bumpRevisionRound, findPhasePolicy } from "./phase.js";
 import { contextTokens, toChatMessages } from "./projection.js";
 import { resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
 import type { SubagentRunner } from "./subagent-runner.js";
-import { toAssistantRecord, toolSpecs } from "./tools.js";
+import { clipToolOutput, toAssistantRecord, toolSpecs } from "./tools.js";
 import type { AssistantPort, AssistantTurnAnswer, ConversationFile } from "./types.js";
 import { createUniversalTools } from "./universal-tools.js";
 
@@ -65,7 +65,7 @@ export interface SessionDeps<TTarget extends ModeTarget = ModeTarget> {
   store: ConversationStore<TTarget>;
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
-  bindingForTier(tier: ModelTier): AgentBinding;
+  bindingForTier(tier: ModelTier, targetPath: string): AgentBinding;
   modeSpec(mode: string): ModeAgentSpec;
   skillRoots(mode: string): SkillRoots;
   toolCtx(target: TTarget): ToolCtx;
@@ -88,6 +88,7 @@ export interface TargetState<TTarget extends ModeTarget = ModeTarget> {
   task?: TaskState;
   activeSubagents: Map<string, SubagentTraceView>;
   steeringQueue: string[];
+  closing?: boolean;
   controller?: AbortController;
   pending?: Promise<void>;
 }
@@ -133,6 +134,7 @@ async function invokeRound<TTarget extends ModeTarget>(
       port: deps.port(),
       scope,
       signal,
+      contextWindow: binding.contextWindow,
       request: {
         connection: binding.connection,
         model: binding.model,
@@ -223,6 +225,7 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
       getActivePhase: () => resolveBranchCognitivePhase(conv),
       onPhaseChanged(next) {
         const nextPolicy = findPhasePolicy(modeSpec.phases, next.phase);
+        conv.loadedSkills = [];
         setBranchCognitivePhase(conv, next.phase);
         if (!nextPolicy?.maxRevisionRounds) {
           setBranchRevisionRounds(conv, undefined);
@@ -316,7 +319,7 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
   };
 
   try {
-    const binding = deps.bindingForTier("primary");
+    const binding = deps.bindingForTier("primary", state.target.path);
     const staticTokens =
       estimateTokensRaw(system, binding.model) +
       (specs.length ? estimateTokensRaw(JSON.stringify(specs), binding.model) : 0);
@@ -390,7 +393,7 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
           if (maxRounds !== undefined && maxRounds > 0) {
             let parsedObj: Record<string, unknown> | undefined;
             try {
-              const rawParsed: unknown = JSON.parse(outcome.text);
+              const rawParsed: unknown = JSON.parse(outcome.hostText ?? outcome.text);
               if (isRecord(rawParsed)) parsedObj = rawParsed;
             } catch {
               parsedObj = undefined;
@@ -446,7 +449,8 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
           id: host.nextId("r"),
           callId: call.id,
           name: call.name,
-          text: recordedText,
+          text: clipToolOutput(recordedText, outcome.budget ?? 24000),
+          ...(outcome.hostText ? { hostText: outcome.hostText } : {}),
           isError: outcome.isError,
           at: deps.clock.now(),
         });
@@ -509,6 +513,8 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
       },
     });
 
+    state.closing = true;
+    drainSteering(binding.model);
     task.endedAt = deps.clock.now();
     conv.updated = deps.clock.iso();
     await deps.store.save(conv);
@@ -525,6 +531,8 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
     host.emit(state, { type: "task", task: { ...task } });
     host.emit(state, { type: "end", reason: "done" });
   } catch (err) {
+    state.closing = true;
+    drainSteering();
     task.endedAt = deps.clock.now();
     conv.updated = deps.clock.iso();
     await deps.store.save(conv).catch(() => undefined);
@@ -537,7 +545,7 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
     );
   } finally {
     state.activeSubagents.clear();
-    state.steeringQueue.length = 0;
+    state.closing = false;
     state.stream = "";
     state.thinkingStream = "";
     state.controller = undefined;

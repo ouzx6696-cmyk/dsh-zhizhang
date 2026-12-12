@@ -19,6 +19,7 @@ export function ProposalBatchBar({
   proposals: readonly ActionProposal[];
 }) {
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
+  const conversationId = useChat((c) => c.conversationId);
   const decisions = useChat((c) => c.proposalDecisions);
   const [busy, setBusy] = useState(false);
 
@@ -38,8 +39,9 @@ export function ProposalBatchBar({
     try {
       for (const item of pending) {
         try {
+          await recordProposalDecision(item.id, "applying", target, conversationId);
           const outcome = await applyProposal(target, item);
-          await recordProposalDecision(item.id, "applied");
+          await recordProposalDecision(item.id, "applied", target, conversationId);
           applied += 1;
           if (outcome?.toastTone === "warning" || outcome?.jumpBiblePending) {
             hasWarning = true;

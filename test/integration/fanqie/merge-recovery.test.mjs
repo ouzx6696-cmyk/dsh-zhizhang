@@ -237,7 +237,22 @@ test("合章后处理中断留下 pending.json，支持续尾、回滚、预提�
         return isAppError(err, "storage.io");
       },
     );
-    await rollbackPendingMerge(workB, rollbackBackup, lock);
+    const [item] = await listPendingMerges(workB);
+    assert.ok(item.rollback.files.length);
+    await assert.rejects(rollbackPendingMerge(workB, rollbackBackup, lock, "stale"), {
+      code: "storage.conflict",
+    });
+    const source = path.join(rollbackBackup, "bible");
+    await fs.rename(source, source + "-held");
+    await assert.rejects(rollbackPendingMerge(workB, rollbackBackup, lock), {
+      code: "storage.conflict",
+    });
+    assert.ok((await listPendingMerges(workB))[0].rollbackError);
+    await fs.rename(source + "-held", source);
+    await rollbackPendingMerge(workB, rollbackBackup, lock, item.rollback.revision);
+    assert.ok(
+      (await fs.readdir(path.join(workB, "history"))).some((n) => n.startsWith("before-rollback-")),
+    );
     assert.equal((await listPendingMerges(workB)).length, 0);
     assert.deepEqual(
       (await listChapters(workB)).map((c) => c.id),
@@ -365,5 +380,45 @@ test("合章后处理中断留下 pending.json，支持续尾、回滚、预提�
       () => readChapterHistorySnapshot(workD, "ch-1", ch10Hist[0].fileName),
       (err) => isAppError(err, "input.invalid"),
     );
+  });
+});
+
+test("合章重排中断后目标被另存，重复续尾均保留原稿和新稿", async () => {
+  await withTempDir("zz-merge-interrupted-", async (root) => {
+    const work = path.join(root, "book");
+    await createWork(work, { id: "book", title: "合章恢复", grade: "standard" });
+    for (const i of [1, 2, 3])
+      await saveChapter(work, { chapterId: "ch-00" + i, title: "雨" + i, body: "原稿" + i });
+    const file2 = path.join(work, "chapters", "ch-002.md");
+    const rename = fs.rename;
+    fs.rename = async (a, b) => {
+      if (b === file2) throw Object.assign(new Error("模拟断写"), { code: "EIO" });
+      return rename(a, b);
+    };
+    try {
+      await assert.rejects(
+        mergeChapters(work, { chapterIds: ["ch-001", "ch-002"], renumberSubsequent: true }),
+      );
+    } finally {
+      fs.rename = rename;
+    }
+    const [pending] = await listPendingMerges(work);
+    const old = await readChapter(work, "ch-002");
+    await saveChapter(work, {
+      chapterId: "ch-002",
+      body: "中断后新稿",
+      expectedRevision: old.meta.revision,
+    });
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(rollbackPendingMerge(work, pending.backupDir), {
+        code: "storage.conflict",
+      });
+      await assert.rejects(resumePendingMerge(work, pending.backupDir), {
+        code: "storage.conflict",
+      });
+      assert.equal((await readChapter(work, "ch-002")).body.trim(), "中断后新稿");
+      assert.equal((await readChapter(work, "ch-003")).body.trim(), "原稿3");
+      assert.equal((await listPendingMerges(work)).length, 1);
+    }
   });
 });

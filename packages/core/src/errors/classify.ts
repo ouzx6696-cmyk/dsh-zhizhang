@@ -64,6 +64,9 @@ export function classify(err: unknown, hint?: { provider?: boolean }): AppError 
     return new AppError(HTTP_STATUS_MAP[status], msg, { status });
   }
 
+  if (hint?.provider && status !== undefined && status >= 400 && status < 500) {
+    return new AppError("input.invalid", msg, { status });
+  }
   if (hint?.provider) {
     return new AppError("model.unavailable", msg);
   }

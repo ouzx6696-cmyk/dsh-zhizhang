@@ -346,6 +346,15 @@ export function toChatMessages(
         text: stripInjectedSkillTags(msg.text),
         at: msg.at,
       });
+      if (msg.pendingCards?.length) {
+        turnId = msg.id + "-proposals";
+        turnAt = msg.at;
+        for (const raw of msg.pendingCards) {
+          const card = parseRawProposal(raw, allowedProposalKinds);
+          if (card) proposals.push(card);
+        }
+        flush();
+      }
     } else if (msg.role === "assistant") {
       if (!hasTurnStart) {
         hasTurnStart = true;
@@ -362,7 +371,7 @@ export function toChatMessages(
       turnId = msg.id;
       let parsed: unknown;
       try {
-        parsed = JSON.parse(msg.text);
+        parsed = JSON.parse(msg.hostText ?? msg.text);
       } catch {
         parsed = undefined;
       }

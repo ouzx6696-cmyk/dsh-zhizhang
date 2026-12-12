@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { readTextIfExists, resolveResourcePathAsync } from "@zhizhang/core/fs";
+import { sha256, readTextIfExists, resolveResourcePathAsync } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
 import { bool, desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { clipText } from "@zhizhang/core/text";
@@ -63,7 +63,9 @@ const ChapterReadArgs = obj({
   ),
   chapterId: desc(opt(str({ min: 1 })), "章节 ID，例如 ch-003"),
   candidateId: desc(opt(str({ min: 1 })), "候选 ID（candidate/diff 必填）"),
-  maxChars: desc(opt(int({ min: 200, max: 40000 })), "正文最多返回字符数，默认 8000"),
+  offset: desc(opt(int({ min: 0 })), "续读时传上页 nextOffset"),
+  expectedRevision: desc(opt(str()), "续读时传上页 revision"),
+  maxChars: desc(opt(int({ min: 200, max: 40000 })), "每页最多 8000 字符，按 nextOffset 续读"),
 });
 
 const BibleQueryArgs = obj({
@@ -280,19 +282,33 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
           field: "chapterId",
         });
       }
+      const page = (raw: string, revision: string) => {
+        const offset = args.offset ?? 0;
+        if (args.expectedRevision !== undefined && args.expectedRevision !== revision)
+          throw new AppError("storage.conflict", "正文已变化，请从头读取");
+        if (offset > raw.length || (offset > 0 && !args.expectedRevision))
+          throw new AppError("input.invalid", "续读需要有效位置和上一页版本");
+        const part = clipText(raw.slice(offset), Math.min(args.maxChars ?? 8000, 8000));
+        return {
+          body: part.text,
+          revision,
+          offset,
+          totalChars: raw.length,
+          truncated: part.truncated,
+          nextOffset: part.truncated ? offset + part.text.length : null,
+        };
+      };
       if (args.scope === "chapter") {
         const doc = await readChapter(work, chapterId);
-        const body = clipText(doc.body, args.maxChars ?? 8000);
+        const body = page(doc.body, doc.meta.revision);
         return {
           id: doc.meta.id,
           title: doc.meta.title,
           status: doc.meta.status,
-          revision: doc.meta.revision,
           wordCount: countChineseWords(doc.body),
           outline: doc.meta.outline ?? null,
           review: doc.meta.review ?? null,
-          body: body.text,
-          truncated: body.truncated,
+          ...body,
         };
       }
       const candidateId = args.candidateId?.trim();
@@ -303,8 +319,7 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
       }
       if (args.scope === "candidate") {
         const cand = await readCandidate(work, chapterId, candidateId);
-        const body = clipText(cand.body, args.maxChars ?? 8000);
-        return { ...cand, body: body.text, truncated: body.truncated };
+        return { ...cand, ...page(cand.body, sha256(cand.body)) };
       }
       const [official, cand] = await Promise.all([
         readChapter(work, chapterId).catch(() => null),

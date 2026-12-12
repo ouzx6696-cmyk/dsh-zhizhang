@@ -99,6 +99,7 @@ export function createUniversalTools(
       if (!ctx.skillRoots) {
         throw new AppError("input.invalid", "当前上下文未配置技能目录");
       }
+      let commitSwitch: (() => void) | undefined;
       let switchedToPhase: CognitivePhaseId | undefined;
       const activePolicy = findPhasePolicy(spec.phases, hooks?.getActivePhase?.());
       if (activePolicy) {
@@ -119,12 +120,13 @@ export function createUniversalTools(
             !isReferenceBlockedInPhase(targetPolicy, input.reference);
           if (canSwitch && targetPolicy) {
             switchedToPhase = targetPolicy.id;
-            hooks?.onPhaseChanged?.({
-              phase: targetPolicy.id,
-              label: targetPolicy.label,
-              previousPhase: activePolicy.id,
-              reason: "switch",
-            });
+            commitSwitch = () =>
+              hooks?.onPhaseChanged?.({
+                phase: targetPolicy.id,
+                label: targetPolicy.label,
+                previousPhase: activePolicy.id,
+                reason: "switch",
+              });
           } else {
             return {
               blockedByPhase: true,
@@ -152,6 +154,8 @@ export function createUniversalTools(
             ...(input.sections ? { sections: input.sections } : {}),
           },
         );
+        ctx.signal?.throwIfAborted();
+        commitSwitch?.();
         return {
           skillId: ref.skillId,
           reference: ref.reference,
@@ -165,6 +169,8 @@ export function createUniversalTools(
         ...(stylePack ? { stylePack } : {}),
         ...(input.sections ? { sections: input.sections } : {}),
       });
+      ctx.signal?.throwIfAborted();
+      commitSwitch?.();
       hooks?.onSkillLoaded?.(loaded.id, loaded.name);
       return {
         skillId: loaded.id,

@@ -15,7 +15,7 @@ import { isRecord } from "@zhizhang/core/schema";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import { runAgentLoop } from "./loop.js";
 import { resolveTurnCost, runAssistantRound } from "./round.js";
-import type { toolSpecs } from "./tools.js";
+import { clipToolOutput, type toolSpecs } from "./tools.js";
 import type { AgentMessage, AssistantPort, AssistantTurnAnswer } from "./types.js";
 
 export interface SubagentBinding {
@@ -82,9 +82,7 @@ function extractToolProposal(text: string): unknown | undefined {
 }
 
 function capSubagentToolOutput(text: string): string {
-  if (text.length <= SUBAGENT_TOOL_RESULT_SOFT_CAP) return text;
-  const omitted = text.length - SUBAGENT_TOOL_RESULT_SOFT_CAP;
-  return `${text.slice(0, SUBAGENT_TOOL_RESULT_SOFT_CAP)}\n…（子代理工具载荷已软裁剪 ${omitted} 字，防止触发上下文窗口溢出）`;
+  return clipToolOutput(text, SUBAGENT_TOOL_RESULT_SOFT_CAP);
 }
 
 async function invokeSubagentRound(
@@ -101,6 +99,7 @@ async function invokeSubagentRound(
     scope: opts.scope,
     signal: opts.signal,
     stallMessage: "子代理模型流式响应超时",
+    contextWindow: opts.binding.contextWindow,
     request: {
       connection: opts.binding.connection,
       model: opts.binding.model,
@@ -202,7 +201,7 @@ export async function runSubagentBranch(
       },
       onToolEnd(call, outcome) {
         if (!outcome.isError) {
-          const proposal = extractToolProposal(outcome.text);
+          const proposal = extractToolProposal(outcome.hostText ?? outcome.text);
           if (proposal !== undefined) branchProposals.push(proposal);
         }
         messages.push({

@@ -60,6 +60,17 @@ const RolesSchema = obj({
 export type RoleBindings = Infer<typeof RolesSchema>;
 
 export const EngineSchema = obj({
+  modelPolicies: opt(
+    arr(
+      obj({
+        path: str({ min: 1, max: 4096 }),
+        policy: lit("local", "primary", "allowed"),
+        primary: opt(str({ max: 2048 })),
+        fast: opt(str({ max: 2048 })),
+      }),
+      { max: 2000 },
+    ),
+  ),
   grade: lit("economy", "standard", "premium"),
   collaborationMode: opt(lit(...COLLABORATION_MODES)),
   concurrency: obj({

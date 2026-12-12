@@ -1,8 +1,9 @@
+import { chapterRevision } from "./chapter.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, resolveInsideAsync, sha256 } from "@zhizhang/core/fs";
+import { atomicWrite, resolveInsideAsync } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -51,6 +52,7 @@ export interface ImportLegacyWorkInput {
   workId: string;
   title: string;
   sourcePath: string;
+  sourceBytes?: Uint8Array;
   sourceKind: "single_txt" | "folder";
   allowedRoot?: string;
   grade?: WorkMeta["grade"];
@@ -66,6 +68,7 @@ export interface ImportLegacyWorkInput {
 
 export interface PreviewLegacyWorkInput {
   sourcePath: string;
+  sourceBytes?: Uint8Array;
   sourceKind: "single_txt" | "folder";
   allowedRoot?: string;
   onDuplicate?: LegacyDuplicateStrategy;
@@ -201,7 +204,7 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
   let garbleCount = 0;
 
   if (input.sourceKind === "single_txt") {
-    const rawBuf = await readBoundedFile(resolvedSource);
+    const rawBuf = input.sourceBytes ?? (await readBoundedFile(resolvedSource));
     const decoded = decodeTextBufferWithEncoding(rawBuf);
     encoding = decoded.encoding;
     rawBackups.push({ filename: path.basename(resolvedSource), rawBytes: rawBuf });
@@ -451,11 +454,12 @@ export async function importLegacyWork(
           id: chapterId,
           title: chunk.title,
           status: chapterStatus,
-          revision: `rev-${sha256(chunk.body).slice(0, 8)}`,
+          revision: "",
           ...(chapterStatus === "final" ? { finalizedAt: nowIso } : {}),
         },
         body: chunk.body,
       };
+      doc.meta.revision = chapterRevision(doc);
       writes.push(
         await makeIntentWrite(
           path.join(workPath, "chapters", `${chapterId}.md`),

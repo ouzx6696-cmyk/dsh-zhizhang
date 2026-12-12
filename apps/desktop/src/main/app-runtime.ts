@@ -129,9 +129,11 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   };
 
   const commands: CommandCtx = {
+    models,
     clock,
     locks,
     inside: (target) => workspace.assertInside(target),
+    captureWriteLease: () => workspace.captureWriteLease(),
     readonly: () => workspace.status().readonly,
     roots: () => workspace.status().roots,
     skills: skillDirs,
@@ -180,7 +182,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     ),
     limiter: () => models.limiter(),
     port: () => models.port(),
-    bindingForTier: (tier) => models.bindingForTier(tier),
+    bindingForTier: (tier, path) => models.bindingForTier(tier, path),
     modeSpec: (mode) => ModeRegistry.get(mode),
     skillRoots: (mode) => {
       if (!isMode(mode)) {
@@ -201,6 +203,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       };
       return {
         workspaceRoot: workspace.status().root,
+        withWriteLease: workspace.captureWriteLease(),
         readonly: workspace.status().readonly,
         skillRoots: skillRootsFor(skillDirs, typedTarget.mode),
         libraryRoot: workspace.status().roots.library,
@@ -226,6 +229,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
 
   const workspaceSerial = createSerialRunner();
   const backup = createBackupController({
+    sessionsRoot: path.join(opts.stateRoot, "sessions"),
     getRoot: () => workspace.status().root,
     backupScriptPath: opts.backupScriptPath,
     host: opts.host,

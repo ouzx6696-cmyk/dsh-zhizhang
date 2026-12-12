@@ -29,7 +29,7 @@ import {
   type ConversationStore,
 } from "./history.js";
 import { findPhasePolicy, isSkillBlockedInPhase } from "./phase.js";
-import { contextTokens, messageTokens } from "./projection.js";
+import { contextTokens, messageTokens, toChatMessages } from "./projection.js";
 import { COMPACT_SYSTEM, stripInjectedSkillTags } from "./prompt.js";
 import { resolveTurnCost, runAssistantRound } from "./round.js";
 import type { AgentMessage, AssistantPort, AssistantToolSpec, ConversationFile } from "./types.js";
@@ -47,7 +47,7 @@ export interface CompactCtx {
   store: ConversationStore;
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
-  binding(): CompactBinding;
+  binding(path: string): CompactBinding;
   context(): ContextSettings;
   modeSpec?(mode: string): ModeAgentSpec;
   skillRoots?(mode: string): SkillRoots;
@@ -195,7 +195,7 @@ async function synthesizeCompaction(
   messagesToSummarize: readonly AgentMessage[],
   options: { instructions?: string; signal?: AbortSignal },
 ): Promise<{ state: StructuredCompactionState; markdown: string }> {
-  const binding = ctx.binding();
+  const binding = ctx.binding(conversation.target.path);
   const prevState = resolveBranchCompactionState(conversation);
   const facts = extractDeterministicFacts(messagesToSummarize, prevState);
   const lines = messagesToSummarize.map(formatMessageForTranscript);
@@ -207,6 +207,7 @@ async function synthesizeCompaction(
     port: ctx.port(),
     scope,
     signal: options.signal ?? controller.signal,
+    contextWindow: binding.contextWindow,
     request: {
       connection: binding.connection,
       model: binding.model,
@@ -318,7 +319,7 @@ export async function compactConversation(
   system: string,
   options: CompactOptions = {},
 ): Promise<CompactResult> {
-  const binding = ctx.binding();
+  const binding = ctx.binding(conversation.target.path);
   const estimateModel = options.model ?? binding.model;
   const messages = activeMessages(conversation);
   const tokensBefore = contextTokens(system, messages, options.tools, estimateModel);
@@ -330,9 +331,17 @@ export async function compactConversation(
   }
 
   const keptSuffix = messages.slice(keepFrom);
+  const pendingCards = [
+    ...new Map(
+      toChatMessages(older)
+        .flatMap((message) => message.proposals ?? [])
+        .filter((card) => !conversation.proposalDecisions?.[card.id])
+        .map((card) => [card.id, card]),
+    ).values(),
+  ];
   const { state, markdown } = await synthesizeCompaction(ctx, conversation, scope, older, options);
   const orderedLoadedSkills = [
-    ...new Set([...(conversation.loadedSkills ?? []), ...state.loadedSkills.map((s) => s.skillId)]),
+    ...new Set(conversation.loadedSkills ?? state.loadedSkills.map((s) => s.skillId)),
   ];
   conversation.loadedSkills = orderedLoadedSkills;
   const summaryAt = ctx.clock.now();
@@ -403,6 +412,7 @@ export async function compactConversation(
       role: "summary",
       id: ctx.nextId("s"),
       text: summaryText,
+      ...(pendingCards.length ? { pendingCards } : {}),
       at: summaryAt,
       replaced: older.length,
     },

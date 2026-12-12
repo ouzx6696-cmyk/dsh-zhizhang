@@ -122,6 +122,13 @@ export const SKILLS_HANDLERS: { [K in CommandGroup<"skills">]: CommandHandler<K>
       throw new AppError("input.invalid", "技能正文不能为空", { field: "content" });
     }
     const roots = skillRootsFor(ctx.skills, input.mode);
+    if (input.operation === "install") {
+      const existing = await listSkillsWithDiagnostics(input.mode, roots, {
+        includeDisabled: true,
+      });
+      if (existing.skills.some((s) => s.id === parsed.meta.id || s.id === input.skillId))
+        throw new AppError("storage.conflict", "同名技能已存在，请先改名");
+    }
     const saved = await saveUserSkill(
       ctx.skills.userDir,
       input.mode,
@@ -129,6 +136,7 @@ export const SKILLS_HANDLERS: { [K in CommandGroup<"skills">]: CommandHandler<K>
       input.content,
       input.references,
       roots.nativeToolNames,
+      input.operation,
     );
     return { skill: toSkillView(saved) };
   },

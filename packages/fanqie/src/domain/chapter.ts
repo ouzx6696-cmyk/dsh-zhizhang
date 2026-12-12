@@ -31,7 +31,7 @@ export interface ChapterFrontMatter {
   finalizedAt?: string;
 }
 
-const ChapterFrontMatterSchema: Parser<ChapterFrontMatter> = obj(
+export const ChapterFrontMatterSchema: Parser<ChapterFrontMatter> = obj(
   {
     id: str(),
     title: str(),
@@ -63,7 +63,7 @@ export interface ChapterDocument {
 }
 
 export function parseChapterMarkdown(raw: string): ChapterDocument {
-  const match = /^<!--\s*zhizhang:meta\s*\n([\s\S]*?)\n-->\s*\n?([\s\S]*)$/.exec(raw);
+  const match = /^<!--\s*zhizhang:meta\s*\n([\s\S]*?)\n-->[ \t]*\r?\n?([\s\S]*)$/.exec(raw);
   if (!match) {
     return {
       meta: { id: "", title: "", status: "drafting", revision: "rev-0" },

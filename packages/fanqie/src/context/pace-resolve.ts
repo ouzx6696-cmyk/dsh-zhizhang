@@ -18,5 +18,12 @@ export async function resolveWorkPace(workPath: string): Promise<BookPace> {
     () => undefined,
   );
   if (card?.pace) return card.pace;
+  if (!card?.genre) {
+    const initial = await readJson(
+      path.join(workPath, "plan", "opening.json"),
+      CardPaceSchema,
+    ).catch(() => undefined);
+    if (initial?.pace) return initial.pace;
+  }
   return inferPaceFromGenre(card?.genre);
 }

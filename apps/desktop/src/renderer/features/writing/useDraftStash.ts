@@ -14,10 +14,20 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function openDraft(key: string, initial: string): { offer: DraftEntry | null; failure: string } {
+function openDraft(
+  key: string,
+  initial: string,
+  title?: string,
+): { offer: DraftEntry | null; failure: string } {
   try {
     const draft = readDraft(key);
-    return { offer: draft && draft.text !== initial ? draft : null, failure: "" };
+    return {
+      offer:
+        draft && (draft.text !== initial || (draft.title !== undefined && draft.title !== title))
+          ? draft
+          : null,
+      failure: "",
+    };
   } catch (error) {
     return { offer: null, failure: messageOf(error) };
   }
@@ -46,29 +56,48 @@ function isQuotaError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "QuotaExceededError";
 }
 
-export function useDraftStash(key: string, initial: string, text: string, baseRevision: string) {
-  const [opened] = useState(() => openDraft(key, initial));
+export function useDraftStash(
+  key: string,
+  initial: string,
+  text: string,
+  baseRevision: string,
+  title?: string,
+  savedTitle?: string,
+  cursor?: () => number | undefined,
+) {
+  const [opened] = useState(() => openDraft(key, initial, savedTitle));
   const [offer, setOffer] = useState<DraftEntry | null>(opened.offer);
   const [failure, setFailure] = useState(opened.failure);
   const [base, setBase] = useState(baseRevision);
   const [stashed, setStashed] = useState(initial);
+  const [storedTitle, setStoredTitle] = useState(savedTitle);
   const settled = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ text, offer, stashed, base });
-  latest.current = { text, offer, stashed, base };
+  const latest = useRef({ text, offer, stashed, base, title, savedTitle, storedTitle, cursor });
+  latest.current = { text, offer, stashed, base, title, savedTitle, storedTitle, cursor };
 
   useEffect(() => {
-    if (!latest.current.offer && latest.current.text === initial) {
+    if (
+      !latest.current.offer &&
+      latest.current.text === initial &&
+      latest.current.title === latest.current.savedTitle
+    ) {
       setBase(baseRevision);
     }
-  }, [baseRevision, initial]);
+  }, [baseRevision, initial, savedTitle]);
 
   const store = useCallback(
     (value: string) => {
       if (settled.current) return;
       try {
-        if (value === initial) clearDraft(key);
-        else writeDraft(key, value, latest.current.base);
+        const current = latest.current;
+        if (value === initial && current.title === current.savedTitle) clearDraft(key);
+        else
+          writeDraft(key, value, current.base, Date.now, {
+            title: current.title,
+            cursor: current.cursor?.(),
+          });
+        setStoredTitle(current.title);
         setStashed(value);
         setFailure("");
       } catch (error) {
@@ -83,7 +112,10 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
   const scheduleStash = useCallback(
     (nextText: string) => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      if (latest.current.offer || nextText === latest.current.stashed) {
+      if (
+        latest.current.offer ||
+        (nextText === latest.current.stashed && latest.current.storedTitle === latest.current.title)
+      ) {
         timerRef.current = null;
         return;
       }
@@ -97,7 +129,7 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
 
   useEffect(() => {
     scheduleStash(text);
-  }, [text, offer, stashed, scheduleStash]);
+  }, [text, title, storedTitle, offer, stashed, scheduleStash]);
 
   useEffect(() => {
     const flush = () => {
@@ -106,7 +138,11 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
         timerRef.current = null;
       }
       const current = latest.current;
-      if (!current.offer && current.text !== current.stashed) store(current.text);
+      if (
+        !current.offer &&
+        (current.text !== current.stashed || current.title !== current.storedTitle)
+      )
+        store(current.text);
     };
     window.addEventListener("pagehide", flush);
     return () => {
@@ -137,6 +173,7 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
       try {
         clearDraft(key);
         setStashed(savedText);
+        setStoredTitle(latest.current.title);
         setFailure("");
       } catch (error) {
         setFailure(messageOf(error));
@@ -149,6 +186,7 @@ export function useDraftStash(key: string, initial: string, text: string, baseRe
     offer,
     failure,
     stashed,
+    titleStashed: storedTitle === title,
     base,
     restore: useCallback(() => {
       const draft = latest.current.offer;

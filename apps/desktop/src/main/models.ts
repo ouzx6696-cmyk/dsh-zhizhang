@@ -4,6 +4,8 @@
  *  - 构造 ModelGateway（端口由 PI 适配器实现），默认 cacheRetention = "long"；
  *  - 连接测试与模型目录。设置变更后由组合根调用 rebuild 重建网关。
  */
+import { normalizePathKey } from "@zhizhang/core/fs";
+import { modelDestination } from "../shared/roles.js";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { createConcurrencyLimiter, type ConcurrencyLimiter } from "@zhizhang/core/model";
@@ -27,6 +29,14 @@ import { assertPublicEndpoint, createPinnedPublicFetch } from "../network.js";
 import type { LookupAddress } from "node:dns";
 import type { ConfigService } from "./services/config.js";
 
+export function isLocalModel(baseUrl: string) {
+  const host = new URL(baseUrl).hostname.toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "[::1]" ||
+    (/^127\./.test(host) && /^\d+\.\d+\.\d+\.\d+$/.test(host))
+  );
+}
 const NOT_CONFIGURED = "请先在设置里配置主模型连接";
 
 export function resolveConnection(
@@ -63,7 +73,7 @@ export interface ModelServices {
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   rebuild(): void;
-  bindingForTier(tier: ModelTier): AgentBinding;
+  bindingForTier(tier: ModelTier, targetPath?: string): AgentBinding;
   test(input: ModelTestInput): Promise<ModelTestResult>;
   catalog(request: ModelCatalogRequest): Promise<ModelCatalogView>;
 }
@@ -110,9 +120,40 @@ export function createModelServices(deps: {
       invalidatePiRuntime();
       limiter = build();
     },
-    bindingForTier(tier: ModelTier) {
+    bindingForTier(tier: ModelTier, targetPath?: string) {
       const settings = config.settings();
-      const binding = bindingFor(settings.models.roles, tier);
+      let binding = bindingFor(settings.models.roles, tier);
+      const primary = settings.models.roles.primary;
+      const rule = targetPath
+        ? settings.engine.modelPolicies?.find(
+            (p) => normalizePathKey(p.path) === normalizePathKey(targetPath),
+          )
+        : undefined;
+      if (rule?.policy === "primary") binding = primary;
+      if (
+        rule?.policy === "local" &&
+        (!primary || !isLocalModel(config.connection(primary.connection).baseUrl))
+      )
+        throw new AppError("gate.denied", "本作品仅允许本机模型，请选择本机主模型");
+      if (
+        rule?.policy === "allowed" &&
+        (rule.primary !== modelDestination(settings.models, "primary") ||
+          rule.fast !== modelDestination(settings.models, "fast"))
+      )
+        throw new AppError(
+          "gate.denied",
+          "本作品允许的模型或服务地址已变化，请在引擎设置中重新选择",
+        );
+      if (
+        rule?.policy !== "allowed" &&
+        tier === "fast" &&
+        primary &&
+        binding &&
+        primary.connection !== binding.connection &&
+        isLocalModel(config.connection(primary.connection).baseUrl) &&
+        !isLocalModel(config.connection(binding.connection).baseUrl)
+      )
+        binding = primary;
       if (!binding) throw new AppError("model.auth", NOT_CONFIGURED, { tier });
       const conn = config.connection(binding.connection);
       return {

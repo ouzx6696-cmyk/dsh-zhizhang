@@ -68,3 +68,42 @@ test("scripts/backup.mjs creates verified backups, checks containment, and does 
     );
   });
 });
+
+test("完整备份演练：工作区与会话分根，恢复副本核对摘要，源目录不变", async () => {
+  await withTempDir("zz-rehearse-", async (dir) => {
+    const run = (...args) =>
+      execFileAsync(process.execPath, [path.join(REPO_ROOT, "scripts", "backup.mjs"), ...args]);
+    const roots = ["works", "sessions"].map((name) => path.join(dir, name));
+    const backup = path.join(dir, "backup"),
+      copy = path.join(dir, "recovered");
+    const entries = [
+      "book/chapters/ch-001.md",
+      "book/.journal/conflict.json",
+      "book/.zhizhang/merge/pending.json",
+      ".zhizhang/trash/旧稿.md",
+      ".zhizhang/drafts/未保存.json",
+      "skills/demo/SKILL.md",
+    ];
+    for (const [index, root] of roots.entries()) {
+      for (const entry of index ? ["conversation.json"] : entries) {
+        const file = path.join(root, entry);
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, "样本：" + entry);
+      }
+    }
+    await run("--include-recovery", "--source", roots[0], "--source", roots[1], "--output", backup);
+    await run("--verify", backup);
+    await fs.cp(backup, copy, { recursive: true, force: false, errorOnExist: true });
+    await run("--verify", copy);
+    for (const entry of entries)
+      assert.equal(await fs.readFile(path.join(copy, "root-1", entry), "utf8"), "样本：" + entry);
+    assert.equal(
+      await fs.readFile(path.join(copy, "root-2", "conversation.json"), "utf8"),
+      "样本：conversation.json",
+    );
+    await fs.writeFile(path.join(copy, "root-1", entries[3]), "变更");
+    await assert.rejects(run("--verify", copy), /校验失败/);
+    assert.equal(await fs.readFile(path.join(roots[0], entries[3]), "utf8"), "样本：" + entries[3]);
+    await run("--verify", backup);
+  });
+});

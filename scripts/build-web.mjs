@@ -8,7 +8,7 @@ import {
   runTscBuild,
 } from "./build-shared.mjs";
 
-runTscBuild();
+if (process.env.ZZ_DOCTOR_CHECKED !== "1") runTscBuild();
 
 const { build: viteBuild } = await loadVite();
 await Promise.all([

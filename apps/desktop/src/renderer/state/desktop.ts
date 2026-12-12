@@ -34,3 +34,7 @@ export const desktop = {
   ...rawDesktop,
   workbench: workbenchWithCacheInvalidation,
 };
+
+export function supportsSessionBackup() {
+  return Boolean(window.zhizhangBridge);
+}

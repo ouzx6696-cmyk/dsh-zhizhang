@@ -34,6 +34,7 @@ export const SKILL_COMMAND_SPECS = {
       skillId,
       content: str({ min: 1, max: 200_000 }),
       references: opt(arr(skillReference, { max: 40 })),
+      operation: opt(lit("edit", "install", "restore")),
     }),
     access: "write",
     refresh: "skills",

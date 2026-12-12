@@ -19,6 +19,7 @@ export function BibleVoiceCard({
     chapterRev: s.revisions.chapter,
   }));
   const [open, setOpen] = useState(false);
+  const [warning, setWarning] = useState("");
   const [baseline, setBaseline] = useState<VoiceBaselineCard | null>(null);
   const [drift, setDrift] = useState<DriftTrendReport | null>(null);
   const guard = useRequestGuard(workPath);
@@ -32,14 +33,31 @@ export function BibleVoiceCard({
     })
       .then((res) => {
         if (!isCurrent()) return;
+        const messages = [
+          res.changedIds.length ? "报告已过期，检查期间有修改：" + res.changedIds.join("、") : "",
+          res.failedIds.length ? "未能检查：" + res.failedIds.join("、") : "",
+        ].filter(Boolean);
+        setWarning(messages.join("。"));
+        if (messages.length) {
+          setBaseline(null);
+          setDrift(null);
+          return;
+        }
         setBaseline(res.voiceBaseline ?? null);
         setDrift(res.driftTrend ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (isCurrent()) {
+          setWarning("体检失败，请重新打开作品后再试");
+          setBaseline(null);
+          setDrift(null);
+        }
+      });
   }, [workPath, rowsRev, chapterRev, guard]);
 
   return (
     <section className="zz-voice-card" data-testid="bible-voice-card">
+      {warning ? <p role="alert">{warning}</p> : null}
       <div className="zz-voice-card__head">
         <button
           type="button"

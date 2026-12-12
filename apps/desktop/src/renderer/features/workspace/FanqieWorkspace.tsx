@@ -255,6 +255,34 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     };
   }, [target.path, chapterRev, rowsRev]);
 
+  const reopen =
+    current?.status === "final" ? (
+      <Button
+        size="sm"
+        data-testid="chapter-reopen"
+        disabled={readonly || editorDirty || Boolean(state.busyAction)}
+        onClick={() =>
+          run(async () => {
+            if (
+              !(await askConfirm({
+                message: "重开后将保留本次定稿的历史快照，正文不变，修改后需要重新审读。",
+                confirmLabel: "重开为草稿",
+              }))
+            )
+              return;
+            await desktop.workbench("fanqie.chapter.reopen", {
+              work: target.path,
+              chapter: current.id,
+              base: current.revision,
+            });
+            await fanqie.refresh();
+          })
+        }
+      >
+        重开为草稿
+      </Button>
+    ) : null;
+
   const handleFinalize = useCallback(
     (chapterId: string) =>
       run(async () => {
@@ -326,7 +354,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                   docRevision={state.chapter.revision || current.revision}
                   docReady={state.chapter.status === "ready"}
                   dirty={editorDirty}
-                  readonly={readonly}
+                  readonly={readonly || current.status === "final"}
                   onJumpDoc={(id) => void selectChapter(id)}
                   onSaveDoc={(body, base) => fanqie.saveChapter(body, base, { stayEditing: true })}
                 />
@@ -335,9 +363,11 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 state={state}
                 view={view}
                 dispatch={dispatch}
-                readonly={readonly}
+                readonly={readonly || current?.status === "final"}
                 jumpLine={jumpLine}
-                onSaveChapter={(body, base, opts) => fanqie.saveChapter(body, base, opts)}
+                onSaveChapter={async (body, base, opts) => {
+                  await fanqie.saveChapter(body, base, opts);
+                }}
                 onEditState={handleEditState}
                 actions={
                   current && current.status === "reviewed" ? (
@@ -352,7 +382,9 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                       <Check size={14} aria-hidden="true" />
                       {COPY["fanqie.action.finalize"]}
                     </Button>
-                  ) : null
+                  ) : (
+                    reopen
+                  )
                 }
                 editActions={
                   current && current.status === "reviewed" ? (
@@ -367,7 +399,9 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                       <Check size={14} aria-hidden="true" />
                       {COPY["fanqie.action.finalize"]}
                     </Button>
-                  ) : null
+                  ) : (
+                    reopen
+                  )
                 }
               />
             </div>

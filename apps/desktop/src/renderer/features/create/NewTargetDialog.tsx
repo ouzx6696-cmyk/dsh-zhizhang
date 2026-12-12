@@ -37,6 +37,8 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const [premise, setPremise] = useState("");
   const [scale, setScale] = useState<WorkScale>("long");
   const [sourceKind, setSourceKind] = useState<LegacySourceKind>("single_txt");
+  const [upload, setUpload] = useState<File | null>(null);
+  const webFile = !window.zhizhangBridge && sourceKind === "single_txt";
   const [sourcePath, setSourcePath] = useState("");
   const [chapterStatus, setChapterStatus] = useState<LegacyChapterStatus>("drafted");
   const [onDuplicate, setOnDuplicate] = useState<LegacyDuplicateStrategy>("sequential");
@@ -54,7 +56,9 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const fanqie = kind === "fanqie";
   const valid = fanqie
     ? mode === "import"
-      ? title.trim() !== "" && sourcePath.trim() !== ""
+      ? title.trim() !== "" &&
+        sourcePath.trim() !== "" &&
+        (!webFile || Boolean(preview?.snapshotId))
       : title.trim() !== ""
     : genre.trim() !== "" && driver.trim() !== "";
   const runPreview = async () => {
@@ -62,9 +66,20 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
     if (!trimmed) return;
     setPreviewing(true);
     try {
+      let encoded: string | undefined;
+      if (webFile) {
+        if (!upload || upload.size === 0 || upload.size > 16 * 1024 * 1024)
+          throw new Error("请选择不超过 16 MB 的非空文件");
+        const bytes = new Uint8Array(await upload.arrayBuffer());
+        const chunks: string[] = [];
+        for (let i = 0; i < bytes.length; i += 8192)
+          chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+        encoded = btoa(chunks.join(""));
+      }
       setPreview(
         await previewLegacyWork({
           sourcePath: trimmed,
+          upload: encoded,
           sourceKind,
           onDuplicate,
           prefaceMode,
@@ -86,6 +101,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
         await importLegacyWork({
           title: title.trim(),
           sourcePath: sourcePath.trim(),
+          snapshotId: preview?.snapshotId,
           sourceKind,
           grade,
           chapterStatus,
@@ -170,21 +186,41 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                 ]}
                 onChange={(next) => {
                   setSourceKind(next);
+                  setUpload(null);
+                  setSourcePath("");
                   setPreview(null);
                 }}
               />
-              <TextField
-                label={C.create.importSourcePath}
-                value={sourcePath}
-                onChange={(next) => {
-                  setSourcePath(next);
-                  setPreview(null);
-                }}
-                testId="import-source-path"
-                required
-                placeholder={C.create.importSourcePlaceholder}
-                hint={C.create.importSourceHint}
-              />
+              {webFile ? (
+                <label className="zz-stack">
+                  选择 TXT 或 Markdown 文件（最多 16 MB，预览后 15 分钟内导入）
+                  <input
+                    data-testid="import-upload"
+                    type="file"
+                    disabled={previewing || busy}
+                    accept=".txt,.md"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] ?? null;
+                      setUpload(file);
+                      setSourcePath(file?.name ?? "");
+                      setPreview(null);
+                    }}
+                  />
+                </label>
+              ) : (
+                <TextField
+                  label={C.create.importSourcePath}
+                  value={sourcePath}
+                  onChange={(next) => {
+                    setSourcePath(next);
+                    setPreview(null);
+                  }}
+                  testId="import-source-path"
+                  required
+                  placeholder={C.create.importSourcePlaceholder}
+                  hint={C.create.importSourceHint}
+                />
+              )}
               <Segmented<LegacyChapterStatus>
                 label={C.create.importStatusLabel}
                 testId="import-chapter-status"
@@ -250,7 +286,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                 <span>{C.create.importStripNotes}</span>
               </label>
               <div className="zz-row">
-                {sourceKind === "single_txt" ? (
+                {sourceKind === "single_txt" && !webFile ? (
                   <Button
                     size="sm"
                     data-testid="import-pick-file"

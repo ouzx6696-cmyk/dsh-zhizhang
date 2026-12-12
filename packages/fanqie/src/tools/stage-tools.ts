@@ -4,6 +4,7 @@
  * - plan_stage：写入 plan/proposals/<id>/ 全书/卷幕/滚动章纲提案；
  * - patch_propose：逐字锚定推送原地红删绿增局部修改建议（hostOnly）。
  */
+import { contextForDraft } from "./context-ticket.js";
 import { randomBytes } from "node:crypto";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
@@ -26,6 +27,7 @@ import {
 } from "../domain/plan-schemas.js";
 
 const DraftStageArgs = obj({
+  contextId: desc(opt(str({ min: 1 })), "context_build 返回的上下文 ID，多路线时必填"),
   chapterId: desc(str({ min: 1 }), "目标章节 ID，例如 ch-003"),
   title: desc(str({ min: 1, max: 120 }), "章节标题"),
   body: desc(str({ min: 50, max: 60_000 }), "完整候选正文段落（不含 # 标题行）"),
@@ -55,6 +57,7 @@ const PatchProposeArgs = obj({
 export function fanqieStageTools(work: string): ToolDefinition[] {
   const draftStageTool = defineTool({
     name: "draft_stage",
+    writesWorkspace: true,
     description:
       "将起草或修订后的章节正文写入候选暂存区（candidates/），自动运行机械质检并通知中栏开启 Diff 对照，绝不覆盖正式正文。",
     params: DraftStageArgs,
@@ -62,10 +65,13 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
     async run(args: Infer<typeof DraftStageArgs>, ctx: ToolCtx) {
       assertWorkspaceWritable(ctx.readonly);
       const clock = ctx.clock ?? systemClock;
+      const ticket = contextForDraft(ctx, work, args.chapterId, args.contextId);
       const staged = await stageCandidateDraft(
         work,
         {
           chapterId: args.chapterId,
+          derivedFrom: ticket?.derivedFrom,
+          expectedTargetHash: ticket?.targetHash,
           title: args.title,
           body: args.body,
           ...(args.routeGroup ? { routeGroup: args.routeGroup } : {}),
@@ -100,6 +106,7 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
 
   const planStageTool = defineTool({
     name: "plan_stage",
+    writesWorkspace: true,
     description:
       "将全书立项书卡、创作基石、卷幕结构或批量滚动章纲暂存到 plan/proposals/，不直接覆盖正式规划；后续请配合 propose_mutation(kind: 'plan.promote') 供作者确认晋升。",
     params: PlanStageArgs,

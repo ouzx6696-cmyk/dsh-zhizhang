@@ -14,10 +14,7 @@ import { ProposalBatchBar } from "./ProposalBatchBar";
 import { ProposalCard } from "./ProposalCard";
 import { SubagentTraceCard } from "./SubagentTraceCard";
 
-interface ChapterLike {
-  readonly id: string;
-  readonly title: string;
-}
+import { buildCitationIndex, extractCitation, type CitationMatch } from "./citation";
 
 const Markdown = lazy(() => import("@zhizhang/ui/markdown").then((m) => ({ default: m.Markdown })));
 
@@ -89,52 +86,6 @@ function StreamingRich({ text }: { text: string }) {
 }
 
 const openExternalLink = (href: string) => run(() => desktop.openExternal(href));
-
-interface CitationMatch {
-  chapter: ChapterLike;
-  ordinal: number;
-  excerpt: string;
-}
-
-function extractCitation(text: string, chapters: readonly ChapterLike[]): CitationMatch | null {
-  if (!chapters.length || !text) return null;
-  let chapterIndex = -1;
-  const idMatch = /\b(ch-0*(\d+))\b/i.exec(text);
-  if (idMatch) {
-    const rawId = idMatch[1].toLowerCase();
-    chapterIndex = chapters.findIndex((c) => c.id.toLowerCase() === rawId);
-    if (chapterIndex < 0) {
-      const targetNum = Number(idMatch[2]);
-      chapterIndex = chapters.findIndex((c) => {
-        const m = /(\d+)$/.exec(c.id);
-        return m ? Number(m[1]) === targetNum : false;
-      });
-    }
-  }
-  if (chapterIndex < 0) {
-    const cnMatch = /第\s*(\d+)\s*章/.exec(text);
-    if (cnMatch) {
-      const n = Number(cnMatch[1]);
-      chapterIndex = chapters.findIndex((c) => {
-        const m = /(\d+)$/.exec(c.id);
-        return m ? Number(m[1]) === n : false;
-      });
-      if (chapterIndex < 0 && n >= 1 && n <= chapters.length) chapterIndex = n - 1;
-    }
-  }
-  if (chapterIndex < 0) {
-    chapterIndex = chapters.findIndex(
-      (ch) => ch.title && ch.title.length >= 2 && text.includes(ch.title),
-    );
-  }
-  if (chapterIndex < 0) return null;
-  const quoteMatch = /[「“]([^」”]{10,120})[」”]/.exec(text);
-  return {
-    chapter: chapters[chapterIndex],
-    ordinal: chapterIndex + 1,
-    excerpt: quoteMatch ? quoteMatch[1] : "",
-  };
-}
 
 function CitationCard({
   match,
@@ -213,13 +164,13 @@ function ToolEvidence({ tools }: { tools: readonly ToolCallView[] }) {
 const MessageItem = React.memo(function MessageItem({
   target,
   message,
-  chapters,
+  citations,
   canFork,
   onContinuityAudit,
 }: {
   target: Target;
   message: ChatMessage;
-  chapters: readonly ChapterLike[];
+  citations: ReturnType<typeof buildCitationIndex>;
   canFork: boolean;
   onContinuityAudit?: () => void;
 }) {
@@ -230,8 +181,10 @@ const MessageItem = React.memo(function MessageItem({
   const proposals = message.proposals ?? [];
   const citation = useMemo(
     () =>
-      message.role === "assistant" && message.text ? extractCitation(message.text, chapters) : null,
-    [message.role, message.text, chapters],
+      message.role === "assistant" && message.text
+        ? extractCitation(message.text, citations)
+        : null,
+    [message.role, message.text, citations],
   );
 
   const phaseBadge = message.cognitivePhase ? C.agent.phaseLabel(message.cognitivePhase) : "";
@@ -325,7 +278,7 @@ function AgentStreamBubble() {
   );
 }
 
-export function AgentMessages({
+export const AgentMessages = React.memo(function AgentMessages({
   target,
   messages,
   busy,
@@ -337,6 +290,7 @@ export function AgentMessages({
   onContinuityAudit?: () => void;
 }) {
   const chapters = useDesktop((s) => s.chapters);
+  const citations = useMemo(() => buildCitationIndex(chapters), [chapters]);
   return (
     <ol className="zz-messages" data-testid="agent-messages" aria-label={C.agent.log}>
       {messages.map((message) => (
@@ -344,7 +298,7 @@ export function AgentMessages({
           key={message.id}
           target={target}
           message={message}
-          chapters={chapters}
+          citations={citations}
           canFork={!busy}
           onContinuityAudit={onContinuityAudit}
         />
@@ -352,4 +306,4 @@ export function AgentMessages({
       <AgentStreamBubble />
     </ol>
   );
-}
+});

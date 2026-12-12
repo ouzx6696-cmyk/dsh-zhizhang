@@ -107,7 +107,7 @@ export interface IpcMap {
   "targets.select": { args: [Target]; result: TargetItem };
 
   "export.save": { args: [Target, ExportRequest]; result: ExportResult };
-  "backup.start": { args: []; result: BackupResult | null };
+  "backup.start": { args: [includeSessions?: boolean]; result: BackupResult | null };
   "backup.cancel": { args: []; result: void };
   "diagnostics.export": { args: []; result: DiagnosticsResult };
   "diagnostics.report": { args: [RendererDiagnosticReport]; result: void };
@@ -190,7 +190,7 @@ export interface DesktopApi {
   select(target: Target): Promise<TargetItem>;
 
   exportFile(target: Target, request: ExportRequest): Promise<ExportResult>;
-  backup(): Promise<BackupResult | null>;
+  backup(includeSessions?: boolean): Promise<BackupResult | null>;
   cancelBackup(): Promise<void>;
   diagnostics(): Promise<DiagnosticsResult>;
   reportDiagnostic(entry: RendererDiagnosticReport): Promise<void>;
@@ -259,7 +259,7 @@ export function createDesktopApi(bridge: () => DesktopBridge): DesktopApi {
     targets: () => call("targets.list"),
     select: (target) => call("targets.select", target),
     exportFile: (target, request) => call("export.save", target, request),
-    backup: () => call("backup.start"),
+    backup: (includeSessions = false) => call("backup.start", includeSessions),
     cancelBackup: () => call("backup.cancel"),
     diagnostics: () => call("diagnostics.export"),
     reportDiagnostic: (entry) => call("diagnostics.report", entry),

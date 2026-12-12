@@ -52,11 +52,49 @@ export async function readWorkPlan(workPath: string): Promise<WorkPlanView> {
   };
 }
 
+function byPosition(rows: ChapterOutlineItem[]) {
+  const result = new Map(rows.map((row) => [row.position, row]));
+  if (result.size !== rows.length) throw new AppError("input.invalid", "章纲包含重复章号");
+  return result;
+}
+
+function mergeOutlines(
+  base: ChapterOutlineItem[],
+  draft: ChapterOutlineItem[],
+  current: ChapterOutlineItem[],
+) {
+  const original = byPosition(base),
+    local = byPosition(draft),
+    merged = byPosition(current);
+  for (const position of new Set([...original.keys(), ...local.keys()])) {
+    const before = original.get(position),
+      after = local.get(position),
+      disk = merged.get(position);
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    if (
+      JSON.stringify(disk) !== JSON.stringify(before) &&
+      JSON.stringify(disk) !== JSON.stringify(after)
+    ) {
+      throw new AppError("storage.conflict", `第 ${position} 章章纲已被修改，请重新核对`, {
+        position,
+        before,
+        after,
+        disk,
+      });
+    }
+    if (after) merged.set(position, after);
+    else merged.delete(position);
+  }
+  return [...merged.values()];
+}
+
 export async function saveWorkPlan(
   workPath: string,
   input: {
     volumes?: BookVolume[];
     outlines?: ChapterOutlineItem[];
+    baseVolumes?: BookVolume[];
+    baseOutlines?: ChapterOutlineItem[];
   },
   lock: LockService = defaultLockService,
   clock: Clock = systemClock,
@@ -69,6 +107,14 @@ export async function saveWorkPlan(
     const writes: IntentWrite[] = [];
 
     if (input.volumes) {
+      if (input.baseVolumes) {
+        const base = normalizeVolumes(arr(BookVolumeSchema)(input.baseVolumes, "baseVolumes"));
+        const current = normalizeVolumes(
+          (await readJson(path.join(planDir, "structure.json"), arr(BookVolumeSchema))) ?? [],
+        );
+        if (JSON.stringify(base) !== JSON.stringify(current))
+          throw new AppError("storage.conflict", "卷幕结构已有改动，请保留当前编辑并重新核对");
+      }
       const validated = arr(BookVolumeSchema)(input.volumes, "volumes");
       const normalized = normalizeVolumes(validated);
       writes.push(
@@ -81,7 +127,17 @@ export async function saveWorkPlan(
 
     if (input.outlines) {
       const validated = arr(ChapterOutlineSchema)(input.outlines, "outlines");
-      const sorted = [...validated].sort((a, b) => a.position - b.position);
+      const current =
+        (await readJson(path.join(planDir, "outline.json"), arr(ChapterOutlineSchema))) ?? [];
+      const next = input.baseOutlines
+        ? mergeOutlines(
+            arr(ChapterOutlineSchema)(input.baseOutlines, "baseOutlines"),
+            validated,
+            current,
+          )
+        : validated;
+      byPosition(next);
+      const sorted = [...next].sort((a, b) => a.position - b.position);
       writes.push(
         await makeIntentWrite(path.join(planDir, "outline.json"), JSON.stringify(sorted, null, 2)),
       );

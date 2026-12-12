@@ -118,6 +118,7 @@ export function ChapterReader({
         autoFocus={explicitEnter}
         kicker={W.reader.chapterKicker(ordinal || 1)}
         title={editTitle || title}
+        draftTitle={{ value: editTitle, saved: savedTitle, restore: setEditTitle }}
         titleEditable={{
           value: editTitle,
           placeholder: title,

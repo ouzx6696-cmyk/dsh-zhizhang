@@ -48,6 +48,7 @@ export interface PendingPatch {
 }
 
 export interface AdoptedUndo {
+  afterRevision: string;
   target: Target;
   chapter: string;
   title: string;

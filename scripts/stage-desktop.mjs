@@ -39,5 +39,9 @@ function resolveFontLicense(family) {
 for (const family of ["noto-serif-sc"]) {
   await cp(resolveFontLicense(family), path.join(out, "licenses", `${family}-LICENSE`));
 }
-await buildDocxWorker();
+if (
+  process.env.ZZ_DOCTOR_WORKER !== "1" ||
+  !existsSync(path.join(root, "apps/desktop/out/worker/docx-worker.js"))
+)
+  await buildDocxWorker();
 console.log("桌面写作资源已准备");

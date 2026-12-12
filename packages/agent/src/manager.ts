@@ -140,6 +140,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
   }
 
   function setBusy(state: TargetState<TTarget>, busy: boolean): void {
+    if (busy) states.set(slotKeyOf(state.target, state.conversation.id), state);
     state.busy = busy;
     if (busy) state.since = deps.clock.iso();
     emit(state, { type: "busy", busy });
@@ -171,7 +172,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
     store: deps.store,
     limiter: deps.limiter,
     port: deps.port,
-    binding: () => deps.bindingForTier("fast"),
+    binding: (path: string) => deps.bindingForTier("fast", path),
     context: deps.context,
     modeSpec: deps.modeSpec,
     skillRoots: deps.skillRoots,
@@ -246,7 +247,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
             busy: true,
           });
         }
-        deps.bindingForTier("primary");
+        deps.bindingForTier("primary", target.path);
         const conv = state.conversation;
         activeByTarget.set(keyOf(target), conv.id);
         const earlyStop = cancelIfStopped(conv.id);
@@ -314,6 +315,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
         const resetRevisionRounds = Boolean(
           phaseResolution.changed && !phaseResolution.policy?.maxRevisionRounds,
         );
+        if (phaseResolution.changed) conv.loadedSkills = [];
         stampConversationTurnMeta(
           conv,
           send,
@@ -374,7 +376,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
       if (!clean) throw new AppError("input.invalid", "纠偏指令不能为空", { field: "text" });
       const id = conversationId || activeByTarget.get(keyOf(target));
       const state = id ? states.get(slotKeyOf(target, id)) : undefined;
-      if (!state || !state.busy) return { queued: false };
+      if (!state || !state.busy || state.closing) return { queued: false };
       state.steeringQueue.push(clean);
       return { queued: true };
     },
@@ -448,7 +450,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
 
     async usage(target: TTarget, conversationId?: string): Promise<ContextUsageView> {
       const state = await resolveSlot(target, conversationId);
-      const binding = deps.bindingForTier("primary");
+      const binding = deps.bindingForTier("primary", target.path);
       const msgs = activeMessages(state.conversation);
       const system = await previewSystemPrompt(prefixDeps, state.conversation);
       const tokens = contextTokens(system, msgs, leadToolSpecs(target), binding.model);
@@ -469,7 +471,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
       const state = await resolveSlot(target, conversationId);
       return serial(slotKeyOf(target, state.conversation.id), async () => {
         assertSlotIdle(state, "压缩");
-        const binding = deps.bindingForTier("primary");
+        const binding = deps.bindingForTier("primary", target.path);
         const { system } = await buildStableSystemPrompt(prefixDeps, state.conversation);
         return runCompact(state, system, {
           ...(instructions ? { instructions } : {}),

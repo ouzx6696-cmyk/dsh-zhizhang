@@ -237,6 +237,13 @@ export async function bindReferenceCards(
   await lock.write({ kind: "work", path: workPath }, async () => {
     const existing = await readJson(file, ReferenceBindingsSchema);
     const bindings = existing?.bindings ?? [];
+    const matching = bindings.filter(
+      (b) =>
+        b.sourceId === input.sourceId &&
+        (b.scope ?? "work") === scope &&
+        (b.chapterId ?? "") === (input.chapterId ?? ""),
+    );
+    const combined = [...new Set([...matching.flatMap((b) => b.cardIds), ...wanted])];
     const next = [
       ...bindings.filter(
         (b) =>
@@ -248,7 +255,7 @@ export async function bindReferenceCards(
       ),
       {
         sourceId: input.sourceId,
-        cardIds: wanted,
+        cardIds: combined,
         scope,
         ...(input.chapterId ? { chapterId: input.chapterId } : {}),
         boundAt: nowIso,

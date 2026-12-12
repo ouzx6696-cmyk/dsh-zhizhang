@@ -24,11 +24,17 @@ export function createSlotRegistry<TTarget extends ModeTarget = ModeTarget>(
   const loadingSlots = new Map<string, Promise<TargetState<TTarget>>>();
   const loadingCurrent = new Map<string, Promise<TargetState<TTarget>>>();
 
-  function evictIdleSlots(): void {
+  function evictIdleSlots(keep: string): void {
     if (states.size <= MAX_CACHED_SLOTS) return;
     for (const [k, s] of states) {
       if (states.size <= MAX_CACHED_SLOTS) break;
-      if (!s.busy && activeByTarget.get(keyOf(s.target)) !== s.conversation.id) states.delete(k);
+      if (
+        k !== keep &&
+        !s.busy &&
+        !s.pending &&
+        activeByTarget.get(keyOf(s.target)) !== s.conversation.id
+      )
+        states.delete(k);
     }
   }
 
@@ -47,7 +53,7 @@ export function createSlotRegistry<TTarget extends ModeTarget = ModeTarget>(
       steeringQueue: [],
     };
     states.set(sKey, slot);
-    evictIdleSlots();
+    evictIdleSlots(sKey);
     return slot;
   }
 

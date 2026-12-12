@@ -104,7 +104,9 @@ export function ToutiaoWorkspace({ target, readonly }: { target: Target; readonl
             progress={
               <ArticleProgress selected={selected} lastDeliveryPath={state.lastDeliveryPath} />
             }
-            onTransition={(to) => run(() => toutiao.transitionArticle(target.path, to))}
+            onTransition={(to, revision) =>
+              run(() => toutiao.transitionArticle(target.path, to, revision))
+            }
             onDeliver={(title, body, expectedRevision) =>
               toutiao.deliverArticle(target.path, title, body, expectedRevision).catch(notifyError)
             }

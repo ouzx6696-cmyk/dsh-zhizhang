@@ -42,6 +42,7 @@ export async function loadEarlyChaptersForContext(opts: {
   outlineText: string;
   maxChapters?: number;
   readonly?: boolean;
+  indexAlreadySynced?: boolean;
   existingRows?: readonly { id: string; position: number }[];
 }): Promise<EarlyChapterDoc[]> {
   const cutoff = opts.position - DEFAULT_EARLY_WINDOW;
@@ -85,6 +86,7 @@ export async function loadEarlyChaptersForContext(opts: {
     const ftsIds = await searchChapterIndex(opts.workPath, terms, 16, parseChapterForIndex, {
       ...(readonlyOpts ?? {}),
       beforePosition: cutoff,
+      indexAlreadySynced: opts.indexAlreadySynced === true,
     }).catch(() => null);
     if (ftsIds) {
       for (const id of ftsIds) {

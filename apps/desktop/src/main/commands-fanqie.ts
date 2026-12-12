@@ -1,3 +1,7 @@
+import { legacySnapshot, previewUpload } from "./services/import-snapshot.js";
+import { AppError } from "@zhizhang/core/errors";
+import { runAssistantRound } from "@zhizhang/agent";
+import { openingGuide } from "@zhizhang/fanqie/studio";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite, normalizePathKey, readTextIfExists, sha256 } from "@zhizhang/core/fs";
@@ -5,6 +9,9 @@ import { commands as fanqie, previewChapterContext } from "@zhizhang/fanqie";
 import { computeSerialBuffer } from "@zhizhang/fanqie/view";
 import { safeId, workDirName, type CommandGroup, type CommandHandler } from "./commands-shared.js";
 
+import { AsyncResource } from "node:async_hooks";
+// 后台学习必须独立排队，不继承保存命令的可重入锁。
+const learningScope = new AsyncResource("edit-learning");
 const learningTailByWork = new Map<string, Promise<void>>();
 
 function scheduleEditLearning(work: string, task: () => Promise<void>): void {
@@ -66,8 +73,8 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     return fanqie.saveWorkPlan(
       ctx.inside(input.work),
       {
-        ...(input.volumes ? { volumes: input.volumes } : {}),
-        ...(input.outlines ? { outlines: input.outlines } : {}),
+        ...(input.volumes ? { volumes: input.volumes, baseVolumes: input.baseVolumes } : {}),
+        ...(input.outlines ? { outlines: input.outlines, baseOutlines: input.baseOutlines } : {}),
       },
       ctx.locks,
       ctx.clock,
@@ -178,7 +185,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
         chapterId: chapter,
         body: input.body,
         ...(input.title ? { title: input.title } : {}),
-        ...(input.base ? { expectedRevision: input.base } : {}),
+        expectedRevision: input.base,
         ...(input.createOnly ? { createOnly: true } : {}),
         ...(input.allowEmpty ? { allowEmpty: true } : {}),
       },
@@ -189,7 +196,8 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       const locks = ctx.locks;
       const beforeBody = before.body;
       const afterBody = doc.body;
-      scheduleEditLearning(work, () =>
+      const lease = ctx.captureWriteLease?.();
+      const learn = () =>
         fanqie
           .recordChapterEditLearning(
             work,
@@ -202,17 +210,28 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
             },
             locks,
           )
-          .then(() => undefined)
-          .catch((err: unknown) => {
+          .then(() => undefined);
+      learningScope.runInAsyncScope(() =>
+        scheduleEditLearning(work, () =>
+          (lease ? lease(learn) : learn()).catch((err: unknown) => {
             ctx.log?.("learning_record_failed", {
               chapter,
               message: err instanceof Error ? err.message : String(err),
             });
           }),
+        ),
       );
     }
     const row = fanqie.chapterDocToRow(doc, chapter);
     return { revision: doc.meta.revision, row };
+  },
+  async "fanqie.chapter.reopen"(input, ctx) {
+    return fanqie.reopenChapter(
+      ctx.inside(input.work),
+      safeId(input.chapter, "chapter"),
+      input.base,
+      ctx.locks,
+    );
   },
   async "fanqie.chapter.review"(input, ctx) {
     const doc = await fanqie.reviewChapter(
@@ -232,7 +251,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     };
   },
   async "fanqie.chapter.finalize"(input, ctx) {
-    await fanqie.finalizeChapter(
+    const doc = await fanqie.finalizeChapter(
       ctx.inside(input.work),
       {
         chapterId: input.chapter,
@@ -240,7 +259,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       },
       ctx.locks,
     );
-    return { status: "final" };
+    return { status: "final", revision: doc.meta.revision };
   },
   async "fanqie.chapter.merge"(input, ctx) {
     return fanqie.mergeChapters(
@@ -285,6 +304,40 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       ctx.locks,
     );
   },
+  async "fanqie.trial"(input, ctx) {
+    if (!ctx.models) throw new AppError("model.auth", "请先配置主模型");
+    const binding = ctx.models.bindingForTier("primary");
+    const { guide } = openingGuide({
+      position: 1,
+      pace: input.pace,
+      genre: input.pace === "steady" ? "现实" : "",
+      trial: true,
+    });
+    const answer = await runAssistantRound({
+      port: ctx.models.port(),
+      limiter: ctx.models.limiter(),
+      clock: ctx.clock,
+      scope: "trial",
+      signal: AbortSignal.timeout(90000),
+      contextWindow: binding.contextWindow,
+      request: {
+        connection: binding.connection,
+        model: binding.model,
+        system: guide,
+        messages: [{ role: "user", id: "idea", at: ctx.clock.now(), text: input.idea }],
+        tools: [],
+        maxOutput: Math.min(700, binding.maxTokens),
+        cacheRetention: "none",
+      },
+    });
+    const body = answer.text
+      .trim()
+      .split(/\r?\n/)
+      .find((line) => line.trim() && !line.startsWith("#"))
+      ?.trim();
+    if (!body) throw new AppError("model.output_invalid", "模型未返回试写正文");
+    return { body };
+  },
   async "fanqie.work.create"(input, ctx) {
     const root = ctx.inside(input.root);
     const workPath = path.join(root, workDirName(input.title));
@@ -301,6 +354,17 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     if (input.premise.trim()) {
       await atomicWrite(path.join(workPath, "plan", "premise.md"), `${input.premise.trim()}\n`);
     }
+    if (input.opening && input.openingPace)
+      await atomicWrite(
+        path.join(workPath, "plan", "opening.json"),
+        JSON.stringify({ pace: input.openingPace }),
+      );
+    if (input.opening)
+      await fanqie.saveChapter(
+        workPath,
+        { chapterId: "ch-001", title: "第一章", body: input.opening, createOnly: true },
+        ctx.locks,
+      );
     return { workPath };
   },
   async "fanqie.work.inspect"(input, ctx) {
@@ -327,7 +391,8 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     );
   },
   async "fanqie.work.previewLegacy"(input, ctx) {
-    ctx.inside(input.root);
+    const root = ctx.inside(input.root);
+    if (input.upload) return previewUpload(root, input);
     const sourcePath = ctx.inside(input.sourcePath);
     return fanqie.previewLegacyWork({
       sourcePath,
@@ -340,10 +405,14 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
   },
   async "fanqie.work.importLegacy"(input, ctx) {
     const worksRoot = ctx.inside(input.root);
-    const sourcePath = ctx.inside(input.sourcePath);
+    const snapshot = input.snapshotId
+      ? legacySnapshot(worksRoot, input.snapshotId, input)
+      : undefined;
+    const sourcePath = snapshot?.path ?? ctx.inside(input.sourcePath);
     const result = await fanqie.importLegacyWork(
       {
         worksRoot,
+        sourceBytes: snapshot?.bytes,
         workId: workDirName(input.title),
         title: input.title,
         sourcePath,

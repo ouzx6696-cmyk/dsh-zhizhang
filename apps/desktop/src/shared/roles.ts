@@ -6,3 +6,15 @@ export function bindingFor(roles: RoleBindings, tier: ModelTier): RoleBinding | 
   if (tier === "fast") return roles.fast ?? roles.primary;
   return roles.primary;
 }
+
+export function modelDestination(
+  models: {
+    roles: RoleBindings;
+    connections: readonly { id: string; provider: string; baseUrl: string }[];
+  },
+  tier: ModelTier,
+) {
+  const role = bindingFor(models.roles, tier);
+  const connection = models.connections.find((c) => c.id === role?.connection);
+  return JSON.stringify([role?.connection, role?.model, connection?.provider, connection?.baseUrl]);
+}

@@ -279,3 +279,26 @@ test("core/skills 支持 4 层覆盖、能力槽位、用户技能 CRUD、派生
     );
   });
 });
+
+test("技能整包安装校验引用、拒绝覆盖，失败不换包且可恢复上一版", async () => {
+  await withTempDir("zz-pack-", async (root) => {
+    const raw =
+      "---\nid: winter\nmode: fanqie\nname: 冬日\ndescription: 描写初雪\nreferences:\n  - snow.md\n---\n\n";
+    const save = (op, text, refs = []) =>
+      saveUserSkill(root, "fanqie", "winter", raw + text, refs, undefined, op);
+    const current = path.join(root, "fanqie", "winter");
+    const read = () => fs.readFile(path.join(current, "SKILL.md"), "utf8");
+    const ref = { path: "references/snow.md", content: "清晨" };
+    await assert.rejects(save("install", "初雪"), /缺少技能参考/);
+    await save("install", "初雪", [ref]);
+    await assert.rejects(save("install", "重复", [ref]), /已存在/);
+    await assert.rejects(save("edit", "坏包", [ref, { path: "../escape.md", content: "无效" }]));
+    assert.equal(await read(), raw + "初雪");
+    await save("edit", "雪停", [{ ...ref, content: "黄昏" }]);
+    await save("restore", "");
+    assert.equal(await read(), raw + "初雪");
+    assert.equal(await fs.readFile(path.join(current, ref.path), "utf8"), "清晨");
+    await deleteUserSkill(root, "fanqie", "winter");
+    await assert.rejects(save("restore", ""), /没有可恢复/);
+  });
+});

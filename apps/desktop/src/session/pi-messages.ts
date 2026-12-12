@@ -42,6 +42,8 @@ export function answerError(message: AssistantMessage, contextWindow: number): A
       status: 413,
     });
   if (status === 429) return new AppError("model.rate_limited", text, { status: 429 });
+  if (status !== undefined && status >= 400 && status < 500)
+    return new AppError("input.invalid", text || "请检查模型参数", { status });
   if (isRetryableAssistantError(message)) return new AppError("model.unavailable", text);
   return new AppError("model.unavailable", text || "模型请求失败");
 }

@@ -164,6 +164,8 @@ export function formatSummary(report) {
     .map((s) => `${s.name}:${s.ok ? "OK" : "FAIL"}(${s.durationMs}ms)`)
     .join(" | ");
   lines.push(`[maintain:${report.mode}] ${stagesText}`);
+  for (const stage of report.stages)
+    if (stage.summary) lines.push(stage.name + " " + stage.summary);
   const errs = report.findings.filter((f) => f.severity === "error");
   const warns = report.findings.filter((f) => f.severity === "warning");
   lines.push(`错误 ${errs.length} 项 | 警告 ${warns.length} 项`);

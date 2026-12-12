@@ -1,21 +1,25 @@
 {
   "name": "zhizhang",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "private": true,
   "description": "织章：本地优先的中文写作桌面工作台（番茄长篇与今日头条）",
   "type": "module",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "node scripts/dev-web.mjs",
     "start": "node apps/desktop/out/server/web-server.mjs",
     "lint": "eslint --max-warnings=0 .",
     "check": "tsc -b && eslint --max-warnings=0 . && prettier --check . && node scripts/guard.mjs",
+    "verify": "node scripts/maintain.mjs doctor --build --web-e2e",
     "maintain": "node scripts/maintain.mjs",
     "maintain:changed": "node scripts/maintain.mjs changed",
     "maintain:watch": "node scripts/maintain.mjs watch",
     "test": "node scripts/run-tests.mjs",
+    "bench:context": "node --import ./test/support/register-ts.mjs scripts/bench-context.mjs",
+    "bench:chapters": "node --import ./test/support/register-ts.mjs scripts/bench-chapters.mjs",
+    "bench:workflows": "node --import ./test/support/register-ts.mjs scripts/bench-workflows.mjs",
     "test:coverage": "node scripts/run-tests.mjs --coverage",
     "test:e2e": "npm run build -w @zhizhang/desktop && playwright test -c apps/desktop/playwright.config.mjs",
     "test:e2e:web": "npm run build && playwright test -c apps/desktop/playwright.web.config.mjs",

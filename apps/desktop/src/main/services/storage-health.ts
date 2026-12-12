@@ -1,3 +1,4 @@
+import { commands as toutiao } from "@zhizhang/toutiao";
 /**
  * 存储健康：遗留写锁（原进程已退出）与未完成的多文件写入意图。
  * 恢复动作只针对本次巡检列出的条目，并且都需要作者在界面上确认后才会发起。
@@ -35,10 +36,17 @@ async function pendingIntents(status: WorkspaceStatus): Promise<PendingIntentVie
   const nested = await Promise.all(
     resources.map(async (resource) => {
       const dir = path.join(resource, ".journal");
-      const names: string[] = await fs.readdir(dir).catch(() => []);
-      return names
-        .filter((name) => name.endsWith(".json"))
-        .map((name) => ({ dir, id: name.slice(0, -5) }));
+      const list = async (folder: string, conflict: boolean) => {
+        const names: string[] = await fs.readdir(folder).catch(() => []);
+        return names
+          .filter((name) => name.endsWith(".json"))
+          .map((name) => ({
+            dir: folder,
+            id: name.slice(0, -5),
+            ...(conflict ? { conflict: true } : {}),
+          }));
+      };
+      return [...(await list(dir, false)), ...(await list(path.join(dir, "conflicts"), true))];
     }),
   );
   return nested.flat();
@@ -51,6 +59,9 @@ async function pendingMerges(status: WorkspaceStatus): Promise<PendingMergeView[
   return lists.flat().map((item) => ({
     workPath: item.workPath,
     backupDir: item.backupDir,
+    rollback: item.rollback,
+    rollbackError: item.rollbackError,
+    rollbackStarted: item.rollbackStarted,
     keptChapterId: item.keptChapterId,
     remainingSteps: item.remainingSteps,
     createdAt: item.createdAt,
@@ -132,14 +143,19 @@ export function createStorageHealth(deps: {
         if (action.kind === "resume-merge") {
           await fanqie.resumePendingMerge(hit.workPath, hit.backupDir, deps.locks, deps.clock);
         } else {
-          await fanqie.rollbackPendingMerge(hit.workPath, hit.backupDir, deps.locks);
+          await fanqie.rollbackPendingMerge(
+            hit.workPath,
+            hit.backupDir,
+            deps.locks,
+            action.revision,
+          );
         }
       } else {
         const targetIntentKey = normalizePathKey(path.resolve(action.dir));
         const intentHit = health.pendingIntents.find(
           (i) => normalizePathKey(path.resolve(i.dir)) === targetIntentKey,
         );
-        if (!intentHit) {
+        if (!intentHit || intentHit.conflict) {
           throw new AppError("input.not_found", "没有待恢复的写入意图", { dir: action.dir });
         }
         const status = deps.workspace();
@@ -151,11 +167,14 @@ export function createStorageHealth(deps: {
             : isPathInside(status.roots.toutiao, resourceRoot, { strict: true })
               ? "article"
               : "work";
-        const result = await replayIntents(intentHit.dir, {
-          allowedRoots: [resourceRoot],
-          lock: deps.locks,
-          resource: { kind: resourceKind, path: resourceRoot },
-        });
+        const result =
+          resourceKind === "article"
+            ? await toutiao.recoverArticleWrites(resourceRoot, deps.locks)
+            : await replayIntents(intentHit.dir, {
+                allowedRoots: [resourceRoot],
+                lock: deps.locks,
+                resource: { kind: resourceKind, path: resourceRoot },
+              });
         if (result.conflicts.length > 0) {
           throw new AppError("storage.conflict", "部分写入意图与当前文件冲突，未自动恢复", {
             conflicts: result.conflicts,

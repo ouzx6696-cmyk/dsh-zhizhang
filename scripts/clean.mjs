@@ -30,7 +30,7 @@ function dirSize(targetPath) {
 }
 
 const targets = [
-  ".cache",
+  ".cache/maintain",
   "test-results",
   "playwright-report",
   "tsconfig.tsbuildinfo",

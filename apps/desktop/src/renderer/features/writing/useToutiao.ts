@@ -53,10 +53,14 @@ export function useToutiao(rootPath?: string) {
   }, [refresh, activeRoot]);
 
   const transitionArticle = useCallback(
-    async (articleDir: string, to: ArticleStatus) => {
+    async (articleDir: string, to: ArticleStatus, expectedRevision?: string) => {
       dispatch({ type: "busy", action: "transition" });
       try {
-        const res = await desktop.workbench("toutiao.article.transition", { articleDir, to });
+        const res = await desktop.workbench("toutiao.article.transition", {
+          articleDir,
+          to,
+          expectedRevision,
+        });
         await refresh();
         return res;
       } finally {

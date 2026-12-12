@@ -4,6 +4,7 @@
  * 18 项节奏指标、近 10 章声线基准卡、跨章漂移趋势、接缝直连与起收同质(seam)、
  * 面板数值单调性追踪(panels)、文风 X 光片(profile_compare)、溢出与悬空引用审计(audit_refs)与按幕验收(act)。
  */
+import { mapFiles } from "@zhizhang/core/fs";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { createLockService } from "@zhizhang/core/lock";
@@ -14,7 +15,7 @@ import { seamTimeJumpWarning } from "../bible/view.js";
 import { readCandidate } from "../commands/candidate.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
 import { preflightBookExport } from "../commands/export-preflight.js";
-import { inspectWorkCommand } from "../commands/inspect.js";
+import { changedDuringInspection, inspectWorkCommand } from "../commands/inspect.js";
 import { readWorkPlan } from "../commands/plan.js";
 import { resolveWorkPace } from "../context/pace-resolve.js";
 import {
@@ -68,6 +69,35 @@ const QualityGateArgs = obj({
   ),
   summaryOnly: desc(opt(bool), "是否仅返回汇总统计与诊断码计数（省 token）"),
 });
+
+function coverage(
+  start: number,
+  end: number,
+  requested: { id: string; position: number }[],
+  failedIds: string[],
+  changedIds: string[],
+) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start)
+    throw new AppError("input.invalid", "请检查起止章号");
+  const failed = new Set([...failedIds, ...changedIds]);
+  const checked = requested.filter((row) => !failed.has(row.id));
+  const positions = new Set(requested.map((row) => row.position));
+  const missingPositions: number[] = [];
+  for (let i = start; i <= end && missingPositions.length < 100; i++)
+    if (!positions.has(i)) missingPositions.push(i);
+  const missingCount = end - start + 1 - positions.size;
+  return {
+    start,
+    end,
+    requestedCount: end - start + 1,
+    checkedIds: checked.map((row) => row.id),
+    failedIds,
+    changedIds,
+    missingPositions,
+    missingCount,
+    complete: missingCount === 0 && failed.size === 0 && checked.length === positions.size,
+  };
+}
 
 export function fanqieGateTools(work: string): ToolDefinition[] {
   const qualityGateTool = defineTool({
@@ -199,14 +229,12 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
       if (args.scope === "panels") {
         const start = args.startPosition ?? 1;
         const end = args.endPosition ?? start + 49;
-        const picked = rows.filter((r) => r.position >= start && r.position <= end).slice(0, 50);
-        const docs = await Promise.all(
-          picked.map(async (r) => ({
-            chapterId: r.id,
-            position: r.position,
-            body: (await readChapter(work, r.id)).body,
-          })),
-        );
+        const picked = rows.filter((r) => r.position >= start && r.position <= end);
+        const docs = await mapFiles(picked, async (r) => ({
+          chapterId: r.id,
+          position: r.position,
+          body: (await readChapter(work, r.id)).body,
+        }));
         return tracePanels(docs);
       }
 
@@ -217,18 +245,16 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           args.baselineEnd ?? Math.max(baseStart, Math.min(baseStart + 19, maxPos || baseStart));
         const recentEnd = args.endPosition ?? maxPos;
         const recentStart = args.startPosition ?? Math.max(1, recentEnd - 9);
-        const baseRows = rows
-          .filter((r) => r.position >= baseStart && r.position <= baseEnd)
-          .slice(0, 30);
-        const recentRows = rows
-          .filter((r) => r.position >= recentStart && r.position <= recentEnd)
-          .slice(0, 30);
+        const baseRows = rows.filter((r) => r.position >= baseStart && r.position <= baseEnd);
+        const recentRows = rows.filter((r) => r.position >= recentStart && r.position <= recentEnd);
         const [baseDocs, recentDocs, workInspect] = await Promise.all([
-          Promise.all(baseRows.map((r) => readChapter(work, r.id).then((d) => d.body))),
-          Promise.all(recentRows.map((r) => readChapter(work, r.id).then((d) => d.body))),
+          mapFiles(baseRows, (r) => readChapter(work, r.id).then((d) => d.body)),
+          mapFiles(recentRows, (r) => readChapter(work, r.id).then((d) => d.body)),
           inspectWorkCommand(
             work,
             {
+              rows,
+              signal: ctx.signal,
               chapterIds: recentRows.map((r) => r.id),
               includeVoiceBaseline: true,
               readonly: ctx.readonly,
@@ -247,12 +273,27 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         const act = args.actId
           ? plan.volumes.flatMap((v) => v.acts).find((a) => a.id === args.actId)
           : undefined;
+        if (args.actId && !act) throw new AppError("input.not_found", "未找到指定幕");
         const start = args.startPosition ?? act?.startChapter ?? 1;
         const end = args.endPosition ?? act?.endChapter ?? start + 14;
-        const picked = rows.filter((r) => r.position >= start && r.position <= end).slice(0, 20);
-        const docs = await Promise.all(
-          picked.map(async (r) => ({ row: r, doc: await readChapter(work, r.id) })),
+        const picked = rows.filter((r) => r.position >= start && r.position <= end);
+        const loaded = await mapFiles(
+          picked,
+          async (row) => {
+            ctx.signal?.throwIfAborted();
+            const doc = await readChapter(work, row.id).catch(() => undefined);
+            return { row, doc };
+          },
+          8,
         );
+        ctx.signal?.throwIfAborted();
+        const docs = loaded.flatMap(({ row, doc }) =>
+          doc && doc.meta.revision === row.revision ? [{ row, doc }] : [],
+        );
+        const failed = loaded
+          .filter(({ row, doc }) => !doc || doc.meta.revision !== row.revision)
+          .map(({ row }) => row.id);
+
         const bible = await createBibleStore(lock, ctx.clock ?? systemClock)
           .read(work)
           .catch(() => undefined);
@@ -290,6 +331,8 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
             body: doc.body,
           })),
         );
+        const changed = await changedDuringInspection(work, picked, ctx.signal);
+        const checked = coverage(start, end, picked, failed, changed);
         return {
           act: act
             ? {
@@ -302,12 +345,16 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
                 stateLockOut: act.stateLockOut ?? null,
               }
             : null,
+          coverage: checked,
+          complete: checked.complete,
           range: { start, end, chapterCount: docs.length },
           mechanicalPassed:
+            checked.complete &&
             docs.length > 0 &&
-            qaChapters.every((c) => c.passed) &&
+            qaChapters.every((c) => c.passed && c.hygienePassed) &&
             panels.monotonicAlerts.length === 0,
-          hygienePassed: docs.length > 0 && qaChapters.every((c) => c.hygienePassed),
+          hygienePassed:
+            checked.complete && docs.length > 0 && qaChapters.every((c) => c.hygienePassed),
           ...(docs.length === 0 ? { note: "当前验收范围内尚无可检章节正文。" } : {}),
           qaFailures: qaChapters.filter((c) => !c.passed || !c.hygienePassed),
           seamIssues: radar.seamIssues,
@@ -329,13 +376,11 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
       const picked =
         args.scope === "chapter"
           ? rows.filter((r) => r.id === args.chapterId)
-          : rows
-              .filter(
-                (r) =>
-                  r.position >= (args.startPosition ?? 1) &&
-                  r.position <= (args.endPosition ?? (args.startPosition ?? 1) + 29),
-              )
-              .slice(0, 30);
+          : rows.filter(
+              (r) =>
+                r.position >= (args.startPosition ?? 1) &&
+                r.position <= (args.endPosition ?? (args.startPosition ?? 1) + 29),
+            );
 
       if (args.scope === "chapter" && picked.length === 0) {
         throw new AppError("input.not_found", `未找到章节：${args.chapterId ?? ""}`, {
@@ -343,9 +388,13 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         });
       }
 
+      const bodies = new Map<string, string>();
       const workInspect = await inspectWorkCommand(
         work,
         {
+          rows,
+          signal: ctx.signal,
+          onBody: (id, body) => bodies.set(id, body),
           chapterIds: picked.map((r) => r.id),
           includeSeams: args.scope === "range",
           includeVoiceBaseline: args.scope === "range",
@@ -356,32 +405,36 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         lock,
       );
 
-      const chapters = await Promise.all(
-        workInspect.chapters.map(async (item) => {
-          const doc = await readChapter(work, item.chapterId);
-          const legacy = inspectChapterText(doc.body, {
-            title: item.title,
-            pace,
-            genre,
-            expectedPosition: item.position,
-          });
-          return {
-            chapterId: item.chapterId,
-            position: item.position,
-            title: item.title,
-            status: item.status,
-            passed: item.report.passed,
-            hygienePassed: item.report.hygienePassed,
-            metrics: legacy.metrics,
-            rhythm: item.report.rhythm,
-            hardIssues: item.report.hardIssues,
-            softHints: legacy.softHints,
-            track1: item.report.track1,
-            track2: item.report.track2,
-          };
-        }),
+      const chapters = workInspect.chapters.map((item) => {
+        const legacy = inspectChapterText(bodies.get(item.chapterId) ?? "", {
+          title: item.title,
+          pace,
+          genre,
+          expectedPosition: item.position,
+        });
+        return {
+          chapterId: item.chapterId,
+          position: item.position,
+          title: item.title,
+          status: item.status,
+          passed: item.report.passed,
+          hygienePassed: item.report.hygienePassed,
+          metrics: legacy.metrics,
+          rhythm: item.report.rhythm,
+          hardIssues: item.report.hardIssues,
+          softHints: legacy.softHints,
+          track1: item.report.track1,
+          track2: item.report.track2,
+        };
+      });
+      const start = args.scope === "chapter" ? picked[0].position : (args.startPosition ?? 1);
+      const checked = coverage(
+        start,
+        args.scope === "chapter" ? start : (args.endPosition ?? start + 29),
+        picked,
+        workInspect.failedIds,
+        workInspect.changedIds,
       );
-
       const count = chapters.length;
       const avgHanCount =
         count > 0 ? Math.round(chapters.reduce((s, c) => s + c.metrics.hanCount, 0) / count) : 0;
@@ -395,6 +448,9 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         pace,
         genre: genre || null,
         count,
+        coverage: checked,
+        complete: checked.complete,
+        mechanicalPassed: checked.complete && chapters.every((c) => c.passed && c.hygienePassed),
         avgHanCount,
         avgDialogueRatio,
         hygieneFlagged: workInspect.hygieneFlagged,

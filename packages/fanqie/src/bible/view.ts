@@ -47,7 +47,11 @@ function isThreadOpenAt(thread: Thread, position: number): boolean {
 
 function normalizeStatesAt(states: readonly StateEntry[], position: number): StateEntry[] {
   const active = states.filter(
-    (s) => s.since <= position && (s.until === undefined || position < s.until),
+    (s) =>
+      s.since <= position &&
+      (s.until === undefined || position < s.until) &&
+      (s.evidence?.chapter ?? 0) <= position &&
+      (s.provenance.source !== "ledger" || (s.provenance.chapter ?? 0) <= position),
   );
   const replaceWinners = new Map<string, { entry: StateEntry; index: number }>();
   const addSeen = new Set<string>();
@@ -92,7 +96,7 @@ function normalizeKnowledgeAt(
   const latest = new Map<string, { row: KnowledgeRow; index: number }>();
   for (let i = 0; i < knowledge.length; i++) {
     const row = knowledge[i];
-    if (row.since > position) continue;
+    if (row.since > position || (row.evidence?.chapter ?? 0) > position) continue;
     const key = `${row.holder}\0${row.fact}`;
     const prev = latest.get(key);
     if (!prev || row.since >= prev.row.since) {
@@ -125,7 +129,11 @@ export function asOfBible(bible: Bible, position: number): BibleView {
       .filter((t) => isThreadOpenAt(t, position))
       .map((t) => ({
         ...t,
-        beats: t.beats.filter((b) => b.chapter <= position),
+        status: "open",
+        closedAt: undefined,
+        beats: t.beats.filter(
+          (b) => b.chapter <= position && (b.evidence?.chapter ?? 0) <= position,
+        ),
       })),
     knowledge: normalizeKnowledgeAt(bible.knowledge, position),
     rollups: activeRollupsBefore(bible.rollups ?? [], position),

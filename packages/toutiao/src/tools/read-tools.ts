@@ -279,7 +279,9 @@ export function toutiaoReadTools(articleDir: string): ToolDefinition[] {
           total: claims.claims.length,
           located: claims.locatedCount,
           unlocated: claims.unlocatedCount,
-          unlocatedSamples: claims.claims.filter((c) => c.status !== "supported").slice(0, 10),
+          note: "仅定位原文。主体、时间、范围及因果关系仍需作者核对。",
+          locatedSamples: claims.claims.filter((c) => c.status === "located").slice(0, 10),
+          unlocatedSamples: claims.claims.filter((c) => c.status !== "located").slice(0, 10),
         },
         ...(antigaming ? { antigaming } : {}),
       };

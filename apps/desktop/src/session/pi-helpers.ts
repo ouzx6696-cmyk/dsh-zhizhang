@@ -133,7 +133,7 @@ export function extractStatusCode(message: object, text: string): number | undef
   const direct =
     typeof status === "number" ? status : typeof statusCode === "number" ? statusCode : undefined;
   if (direct !== undefined) return direct;
-  const matched = /\b(40[1238]|413|429|50[0234])\b/.exec(text)?.[1];
+  const matched = /\b(4\d{2}|50[0234])\b/.exec(text)?.[1];
   return matched ? Number(matched) : undefined;
 }
 

@@ -109,7 +109,7 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
   }
 
   async function listResources() {
-    const chapters = await listChapters(workPath).catch(() => []);
+    const chapters = await listChapters(workPath, { readonly: true }).catch(() => []);
     return {
       resources: [
         { uri: "zhizhang://work/meta", name: "作品元信息与章节索引", mimeType: "application/json" },
@@ -134,7 +134,10 @@ export function createFanqieMcpServer(options: FanqieMcpOptions): {
     }
     const uri = params.uri.trim();
     if (uri === "zhizhang://work/meta") {
-      const [meta, chapters] = await Promise.all([readWorkMeta(workPath), listChapters(workPath)]);
+      const [meta, chapters] = await Promise.all([
+        readWorkMeta(workPath),
+        listChapters(workPath, { readonly: true }),
+      ]);
       return {
         ok: true as const,
         value: {
