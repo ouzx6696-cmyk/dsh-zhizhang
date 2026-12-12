@@ -124,7 +124,7 @@ export async function createConfigService(opts: {
   }
 
   async function writeSettingsDisk(next: AppSettings): Promise<void> {
-    await atomicWrite(settingsFile, `${JSON.stringify(next, null, 2)}\n`);
+    await atomicWrite(settingsFile, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
   }
 
   async function persistSettings(next: AppSettings): Promise<void> {
