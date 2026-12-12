@@ -57,6 +57,7 @@ function toSkillView(s: SkillSummary): SkillSummaryView {
     command: s.command,
     description: s.description,
     mode: s.mode,
+    ...(s.phase ? { phase: s.phase } : {}),
     ...(s.when ? { when: s.when } : {}),
     ...(s.defaultSubagent ? { defaultSubagent: s.defaultSubagent } : {}),
     styleOverlay: s.styleOverlay,

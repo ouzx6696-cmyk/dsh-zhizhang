@@ -64,7 +64,13 @@ export async function stageCandidateDraft(
     }
     const gate = gateDraft(
       { title: cleanTitle, body: normalizedBody },
-      { targetWords, baselineWords: input.baselineWords, pace, rhythmIntent },
+      {
+        targetWords,
+        baselineWords: input.baselineWords,
+        pace,
+        genre: plan?.card?.genre,
+        rhythmIntent,
+      },
     );
     const candidateId = input.candidateId?.trim()
       ? input.candidateId.trim()

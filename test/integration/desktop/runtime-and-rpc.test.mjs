@@ -17,6 +17,7 @@ import {
   workspaceRoots,
 } from "../../../apps/desktop/src/main/services/workspace.js";
 import { createUpdaterAdapter } from "../../../apps/desktop/src/main/updater.js";
+import { isDesktopEvent, isWorkspaceStatus } from "../../../apps/desktop/src/shared/events.js";
 import { DEFAULT_SETTINGS, parseSettings } from "../../../apps/desktop/src/shared/settings.js";
 import { createFakeClock } from "../../support/clock.mjs";
 import { withTempDir } from "../../support/fixtures.mjs";
@@ -289,6 +290,44 @@ test("AppRuntime 生命周期、diagnostics.report IPC 与 createRpcHandlers 只
       assert.equal(workCreated.ok, true);
       assert.ok(emitted.some((ev) => ev.kind === "workspace.changed"));
 
+      const workPath = workCreated.value.workPath;
+      const inspectRpc = await rpc.invoke("workbench.call", [
+        {
+          command: "fanqie.work.inspect",
+          input: {
+            work: workPath,
+            includeSeams: true,
+            includeVoiceBaseline: true,
+            includeOverdueForeshadowing: true,
+          },
+        },
+      ]);
+      assert.equal(inspectRpc.ok, true);
+      assert.equal(inspectRpc.value.chapterCount, 0);
+
+      // session.new / session.handoff 支持透传 cognitivePhase
+      const newSess = await rpc.invoke("session.new", [
+        { mode: "fanqie", path: workPath },
+        { cognitivePhase: "plan" },
+      ]);
+      assert.equal(newSess.ok, true);
+      assert.equal(newSess.value.cognitivePhase, "plan");
+
+      const handoffSess = await rpc.invoke("session.handoff", [
+        { mode: "fanqie", path: workPath },
+        { cognitivePhase: "edit", instructions: "交接进入审改态" },
+      ]);
+      assert.equal(handoffSess.ok, true);
+      assert.equal(handoffSess.value.conversation.cognitivePhase, "edit");
+
+      // session.send 参数校验合法/非法 cognitivePhase（在无模型配置时合法 phase 走到模型未配置，非法 phase 报 input.invalid）
+      const badPhaseSend = await rpc.invoke("session.send", [
+        { mode: "fanqie", path: workPath },
+        { text: "测试", cognitivePhase: 123 },
+      ]);
+      assert.equal(badPhaseSend.ok, false);
+      assert.equal(badPhaseSend.error.code, "input.invalid");
+
       const outsideTarget = await rpc.invoke("session.view", [
         { mode: "fanqie", path: path.join(base, "outside-work") },
       ]);
@@ -327,6 +366,14 @@ test("AppRuntime 生命周期、diagnostics.report IPC 与 createRpcHandlers 只
         { command: "skills.list", input: { mode: "fanqie" } },
       ]);
       assert.equal(readAllowed.ok, true);
+
+      // 只读模式下 fanqie.work.inspect 同样放行且不触写盘
+      const roWorkRes = await rpc.invoke("workbench.call", [
+        { command: "fanqie.work.inspect", input: { work: workPath } },
+      ]);
+      // workPath 属于旧工作区，在切换至 roWsDir 后应被路径沙箱拦截
+      assert.equal(roWorkRes.ok, false);
+      assert.equal(roWorkRes.error.code, "input.invalid");
 
       // 接管租约后恢复可写
       const taken = await runtime.services.workspace.takeOver(open2.owner ?? "");
@@ -437,4 +484,45 @@ test("StorageHealth、ModeRegistry、WorkspaceService、describeTarget、Updater
   const docxBuf = await wordDocument("夜航船", "第一段正文。\n\n第二段正文。");
   assert.ok(Buffer.isBuffer(docxBuf) && docxBuf.length > 200);
   assert.equal(docxBuf.subarray(0, 2).toString("utf8"), "PK");
+
+  // isWorkspaceStatus / isDesktopEvent 零 as 运行时守卫
+  const validWs = {
+    root: "/ws",
+    configured: true,
+    readonly: false,
+    roots: { fanqie: "/ws/fq", toutiao: "/ws/tt", library: "/ws/lib" },
+  };
+  assert.equal(isWorkspaceStatus(validWs), true);
+  assert.equal(isWorkspaceStatus({ ...validWs, roots: null }), false);
+  assert.equal(isWorkspaceStatus({ ...validWs, owner: 123 }), false);
+
+  assert.equal(isDesktopEvent({ kind: "workspace.status", status: validWs }), true);
+  assert.equal(
+    isDesktopEvent({
+      kind: "session",
+      target: { mode: "fanqie", path: "/ws/fq/book" },
+      conversationId: "c1",
+      event: { type: "phase_changed", from: "write", to: "edit" },
+    }),
+    true,
+  );
+  assert.equal(
+    isDesktopEvent({
+      kind: "workspace.changed",
+      target: { mode: "fanqie", path: "/ws/fq/book" },
+      revision: "r1",
+      scope: "chapter",
+    }),
+    true,
+  );
+  assert.equal(
+    isDesktopEvent({
+      kind: "workspace.changed",
+      target: { mode: "fanqie", path: "/ws/fq/book" },
+      revision: "r1",
+      scope: "invalid_scope",
+    }),
+    false,
+  );
+  assert.equal(isDesktopEvent({ kind: "unknown.kind" }), false);
 });

@@ -1,5 +1,5 @@
 /** 番茄章节与头条草稿共用的只读稿纸外壳（查找栏、阅读位置、双击进编与底栏状态条）。 */
-import React from "react";
+import React, { useEffect } from "react";
 import { Search } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Skeleton } from "@zhizhang/ui/primitives";
@@ -28,6 +28,7 @@ export interface ManuscriptPaneProps {
   banner?: React.ReactNode;
   footer: React.ReactNode;
   reading: ReadingPositionHandle<HTMLDivElement>;
+  jumpLine?: { line: number; nonce: number } | null;
   ready: boolean;
   loading?: boolean;
   text: string;
@@ -50,6 +51,7 @@ export function ManuscriptPane({
   banner,
   footer,
   reading,
+  jumpLine,
   ready,
   loading = false,
   text,
@@ -60,6 +62,26 @@ export function ManuscriptPane({
   onDoubleClick,
 }: ManuscriptPaneProps) {
   const find = useReaderFind(reading.body, ready, text);
+
+  useEffect(() => {
+    if (!jumpLine || !ready) return;
+    const host = reading.body.current;
+    if (!host) return;
+    const targetIdx = Math.max(0, jumpLine.line - 1);
+    let el = host.querySelector<HTMLElement>(`[data-line="${targetIdx}"]`);
+    if (!el) {
+      const nodes = [...host.querySelectorAll<HTMLElement>("[data-line]")];
+      el = nodes.findLast((n) => Number(n.dataset.line) <= targetIdx) ?? nodes[0] ?? null;
+    }
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.setAttribute("data-jump-flash", "true");
+    const timer = setTimeout(() => el.removeAttribute("data-jump-flash"), 1400);
+    return () => {
+      clearTimeout(timer);
+      el.removeAttribute("data-jump-flash");
+    };
+  }, [jumpLine, ready, reading.body]);
 
   return (
     <div className={className ? `zz-reader ${className}` : "zz-reader"} data-testid={testId}>

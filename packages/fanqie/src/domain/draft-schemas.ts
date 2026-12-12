@@ -1,5 +1,5 @@
 import { arr, bool, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
-import type { ChapterInspectMetrics } from "./inspect.js";
+import type { ChapterInspectMetrics, DualTrackDiagnostic, RhythmMetrics } from "./inspect.js";
 
 export const WritingBriefSchema = obj({
   goal: opt(str({ max: 600 })),
@@ -49,10 +49,14 @@ export interface ReviewResult {
 
 export interface GateReport {
   passed: boolean;
+  hygienePassed?: boolean;
   wordCount: number;
   reasons: string[];
   hits: string[];
   metrics?: ChapterInspectMetrics;
+  rhythm?: RhythmMetrics;
+  track1?: DualTrackDiagnostic[];
+  track2?: DualTrackDiagnostic[];
   hints?: string[];
 }
 

@@ -41,9 +41,10 @@ export type Reply<T> =
   | { ok: true; value: T }
   | { ok: false; error: { code: ErrorCode; message: string; data?: Record<string, unknown> } };
 
-export type WorkbenchCall = {
-  [K in WorkbenchCommand]: { command: K; input: CommandInput<K> };
-}[WorkbenchCommand];
+export interface WorkbenchCall<K extends WorkbenchCommand = WorkbenchCommand> {
+  command: K;
+  input: unknown;
+}
 
 export interface ModelCatalogRequest {
   connectionId: string;
@@ -128,6 +129,10 @@ export type IpcResult<K extends IpcChannel> = IpcMap[K]["result"];
 /** preload 暴露的最小桥：只有类型化调用与事件订阅。 */
 export interface DesktopBridge {
   invoke<K extends IpcChannel>(channel: K, ...args: IpcArgs<K>): Promise<Reply<IpcResult<K>>>;
+  invokeWorkbench<K extends WorkbenchCommand>(
+    command: K,
+    input: CommandInput<K>,
+  ): Promise<Reply<CommandResult<K>>>;
   subscribe(callback: (event: DesktopEvent) => void): () => void;
 }
 
@@ -207,8 +212,7 @@ export function createDesktopApi(bridge: () => DesktopBridge): DesktopApi {
   return {
     subscribe: (callback) => bridge().subscribe(callback),
     async workbench<K extends WorkbenchCommand>(command: K, input: CommandInput<K>) {
-      const payload = { command, input } as WorkbenchCall;
-      return (await call("workbench.call", payload)) as CommandResult<K>;
+      return unwrapReply(await bridge().invokeWorkbench(command, input));
     },
     sessionView: (target, options = {}) => call("session.view", target, options),
     send: (target, message) => call("session.send", target, message),

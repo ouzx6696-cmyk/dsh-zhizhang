@@ -377,3 +377,119 @@
   color: var(--zz-decide);
   font-size: var(--zz-text-caption);
 }
+
+/* —— 双轨出稿自检（轨 1 红线 / 轨 2 生命力雷达 / 行号跳定位 / 伴写红点） —— */
+.zz-companion__alert-dot {
+  display: inline-block;
+  width: var(--zz-status-dot);
+  height: var(--zz-status-dot);
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--zz-bad);
+  vertical-align: middle;
+}
+
+.zz-track-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--zz-radius-pill);
+  background: var(--zz-surface-2);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-micro);
+  font-weight: var(--zz-weight-medium);
+  white-space: nowrap;
+}
+
+.zz-track-pill--ok {
+  background: var(--zz-ok-soft);
+  color: var(--zz-ok);
+}
+
+.zz-track-pill--warn {
+  background: var(--zz-warn-soft);
+  color: var(--zz-warn);
+}
+
+.zz-track-pill--bad {
+  background: var(--zz-bad-soft);
+  color: var(--zz-bad);
+}
+
+.zz-ref-item--bad {
+  border-color: color-mix(in srgb, var(--zz-bad) 26%, transparent);
+  background: var(--zz-bad-soft);
+}
+
+.zz-ref-item--bad strong {
+  color: var(--zz-bad);
+}
+
+.zz-ref-item--warn {
+  border-color: color-mix(in srgb, var(--zz-warn) 26%, transparent);
+  background: var(--zz-warn-soft);
+}
+
+.zz-ref-item--warn strong {
+  color: var(--zz-warn);
+}
+
+.zz-diag-code {
+  font-family: var(--zz-font-mono);
+  font-size: var(--zz-text-micro);
+  font-weight: var(--zz-weight-medium);
+}
+
+.zz-line-jump {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-paper);
+  color: var(--zz-text-2);
+  font-family: var(--zz-font-mono);
+  font-size: var(--zz-text-micro);
+  cursor: pointer;
+  transition:
+    border-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-line-jump:hover {
+  border-color: var(--zz-accent);
+  color: var(--zz-text-1);
+}
+
+.zz-preflight-track2 {
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-paper);
+}
+
+.zz-preflight-track2__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  padding: var(--zz-space-2) var(--zz-space-3);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  font-weight: var(--zz-weight-medium);
+  cursor: pointer;
+  list-style: none;
+}
+
+.zz-preflight-track2__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zz-preflight-track2__body {
+  padding: 0 var(--zz-space-3) var(--zz-space-3);
+}

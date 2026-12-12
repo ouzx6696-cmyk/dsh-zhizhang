@@ -4,11 +4,18 @@ import { renderContextPacket } from "@zhizhang/core/agent";
 import { createLockService } from "@zhizhang/core/lock";
 import { createBibleStore } from "../../../packages/fanqie/src/bible/index.js";
 import { detectOpConflict } from "../../../packages/fanqie/src/bible/audit.js";
-import { applyBibleOp, asOfBible } from "../../../packages/fanqie/src/bible/view.js";
+import {
+  applyBibleOp,
+  asOfBible,
+  matchBibleEntities,
+} from "../../../packages/fanqie/src/bible/view.js";
 import {
   buildChapterContext,
   buildChapterContextWithDiagnostics,
+  detectAiCollapsedCastNames,
   extractMatchExcerpt,
+  extractMeaningfulTail,
+  lintL0NativeSamples,
   retrieveEarlyChapters,
 } from "../../../packages/fanqie/src/context/index.js";
 import { retrieveEarlyChaptersWithIdf } from "../../../packages/fanqie/src/context/retrieval.js";
@@ -920,4 +927,160 @@ test("自然呼吸意图门禁、四层信息墙、被动不变量、60 行热�
   assert.equal(serialPulse.runwayDays, 7);
   assert.ok(serialPulse.reminders.some((r) => r.kind === "settlement"));
   assert.ok(serialPulse.reminders.some((r) => r.kind === "milestone_chapters"));
+});
+
+test("v5.6.0 L0-L4 单调装包：L2 幕正文渐进末段降级、noProse、L3 单字防误匹配、L0 旧书豁免与逾期伏笔", () => {
+  // 1. L3 单字实体不触发子串误匹配，仅在独立分隔 token 时命中
+  const prov = { source: "author", at: "2026-12-01T00:00:00Z" };
+  const singleCharEnt = {
+    id: "e-single",
+    kind: "character",
+    name: "林",
+    aliases: ["白"],
+    summary: "单字别名测试角色",
+    locked: [],
+    provenance: prov,
+  };
+  const normalEnt = {
+    id: "e-normal",
+    kind: "character",
+    name: "沈砚",
+    aliases: [],
+    summary: "正常双字角色",
+    locked: [],
+    provenance: prov,
+  };
+  const viewForMatch = {
+    position: 5,
+    entities: [singleCharEnt, normalEnt],
+    states: [],
+    threads: [],
+    knowledge: [],
+  };
+  const noFalseHits = matchBibleEntities(viewForMatch, ["沈砚穿过松林看见白雾散开"]);
+  assert.deepEqual(
+    noFalseHits.map((h) => h.entity.id),
+    ["e-normal"],
+  );
+  const exactTokenHits = matchBibleEntities(viewForMatch, ["出场：沈砚、林"]);
+  assert.deepEqual(exactTokenHits.map((h) => h.entity.id).sort(), ["e-normal", "e-single"]);
+
+  // 2. extractMeaningfulTail 剥离分隔线与末尾作者话（PS / 求月票）
+  const tailBody = [
+    "前面是长段铺垫内容。",
+    "沈砚将铜铃扣在案上，门外忽然响起三声轻叩。",
+    "---",
+    "PS：今天两更，求月票！",
+  ].join("\n");
+  const tail = extractMeaningfulTail(tailBody, 60);
+  assert.ok(tail.includes("门外忽然响起三声轻叩"));
+  assert.equal(tail.includes("求月票"), false);
+
+  // 3. lintL0NativeSamples：新书报二阶词，旧书（isTakeover=true / published>=20）豁免二阶词；仍拦一阶/对称句
+  const sampleWithSec2 = "他猛地推开门，骤然看见桌上那封信。";
+  const newBookNotes = lintL0NativeSamples([sampleWithSec2], { isTakeover: false });
+  assert.ok(newBookNotes.some((n) => n.includes("二阶套词")));
+  const takeoverNotes = lintL0NativeSamples([sampleWithSec2], { isTakeover: true });
+  assert.equal(
+    takeoverNotes.some((n) => n.includes("二阶套词")),
+    false,
+  );
+  const foSampleNotes = lintL0NativeSamples(["他指节发白，不是怕输，而是不甘。"], {
+    isTakeover: true,
+  });
+  assert.equal(foSampleNotes.length, 2);
+
+  // 4. detectAiCollapsedCastNames 支持 ignoreNames 与陆沉典故豁免
+  const castCollapsed = detectAiCollapsedCastNames(
+    [
+      { ...normalEnt, id: "c1", name: "沈砚", aliases: ["林渊"] },
+      { ...normalEnt, id: "c2", name: "神州陆沉" },
+    ],
+    ["苏清雪"],
+    ["林渊"],
+  );
+  assert.deepEqual(castCollapsed, ["苏清雪", "沈砚"]);
+
+  // 5. L0 voiceBaseline + L2 actChapters 紧预算渐进降级（幕首降为末段摘录，不拿旧纲覆盖事实）+ 逾期伏笔 + noProse
+  const actChapters = [
+    {
+      chapterId: "ch-001",
+      position: 1,
+      title: "雨夜开端",
+      body: `${"第一章大段铺垫描写雨水与青石街道细节。".repeat(35)}\n第一章真正结尾钩子：柜台下露出一枚带血铜铃。\nPS：求催更！`,
+    },
+    {
+      chapterId: "ch-002",
+      position: 2,
+      title: "暗流渐起",
+      body: `${"第二章继续推进账房查账的往来对话与动作。".repeat(35)}\n第二章结尾：门栓被铁钩轻轻拨开。`,
+    },
+  ];
+  const bibleWithOverdue = {
+    ...emptyBible(),
+    threads: [
+      {
+        id: "th-late",
+        title: "失踪船契",
+        kind: "foreshadow",
+        opened: 1,
+        plannedPayoff: 2,
+        beats: [{ chapter: 1, kind: "plant", note: "船契缺页" }],
+        status: "open",
+      },
+    ],
+  };
+  const degradedPacket = buildChapterContext({
+    chapterId: "ch-003",
+    position: 3,
+    outlineText: "第三章细纲：追查门栓铁钩来历。",
+    actChapters,
+    maxActHan: 600,
+    voiceBaseline: {
+      windowChapters: 10,
+      avgParaHan: 38.5,
+      ge80ParaPct: 4.2,
+      dialogueParaPct: 48.0,
+      bareDialoguePct: 22.0,
+      exclPer1k: 2.1,
+      structColloqPer1k: 52.0,
+      summaryLine: "段均 38.5 字",
+    },
+    bible: bibleWithOverdue,
+    view: {
+      position: 3,
+      entities: [],
+      states: [],
+      threads: bibleWithOverdue.threads,
+      knowledge: [],
+    },
+    hits: [],
+    recentSummaries: [],
+    budget: 2600,
+    previousTextMode: { kind: "tail", chars: 400 },
+  });
+  const degradedRendered = renderContextPacket(degradedPacket);
+  assert.ok(degradedRendered.system.includes("声线基准（近10章实测）"));
+  assert.ok(degradedRendered.user.includes("带血铜铃"));
+  assert.equal(degradedRendered.user.includes("求催更"), false);
+  assert.ok(
+    `${degradedRendered.system}\n${degradedRendered.user}`.includes("失踪船契"),
+    "应包含逾期伏笔提醒",
+  );
+
+  // noProse 清单模式：不拼入正文章节全文
+  const noProsePacket = buildChapterContext({
+    chapterId: "ch-003",
+    position: 3,
+    outlineText: "第三章细纲：仅清单核对。",
+    actChapters,
+    noProse: true,
+    bible: emptyBible(),
+    view: { position: 3, entities: [], states: [], threads: [], knowledge: [] },
+    hits: [],
+    recentSummaries: [],
+    budget: 2600,
+    previousTextMode: { kind: "tail", chars: 400 },
+  });
+  assert.equal(renderContextPacket(noProsePacket).user.includes("第一章大段铺垫描写"), false);
 });

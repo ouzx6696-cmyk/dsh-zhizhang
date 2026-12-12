@@ -463,3 +463,117 @@
   gap: 6px;
   padding-top: 2px;
 }
+
+/* —— 三态认知隔离切换条、审改止损徽标与跨态交接条 —— */
+.zz-phase-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+}
+
+.zz-phase-strip__seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-btn-radius);
+  background: var(--zz-surface-2);
+}
+
+.zz-phase-strip__btn {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--zz-radius-xs);
+  background: transparent;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  font-weight: var(--zz-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-phase-strip__btn:hover:not(:disabled) {
+  color: var(--zz-text-1);
+}
+
+.zz-phase-strip__btn[aria-selected="true"] {
+  background: var(--zz-paper);
+  color: var(--zz-text-1);
+  font-weight: var(--zz-weight-strong);
+  box-shadow: var(--zz-shadow-1);
+}
+
+.zz-phase-strip__btn[aria-selected="true"][data-phase="plan"] {
+  color: var(--zz-warn);
+}
+
+.zz-phase-strip__btn[aria-selected="true"][data-phase="edit"] {
+  color: var(--zz-decide);
+}
+
+.zz-phase-strip__cap {
+  padding: 2px 7px;
+  border-radius: var(--zz-radius-pill);
+  background: var(--zz-surface-2);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-micro);
+  font-weight: var(--zz-weight-medium);
+  white-space: nowrap;
+}
+
+.zz-phase-strip__cap[data-cap="reached"] {
+  background: var(--zz-warn-soft);
+  color: var(--zz-warn);
+}
+
+.zz-agent__handoff {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--zz-bad) 26%, transparent);
+  border-radius: var(--zz-radius-md);
+  background: var(--zz-bad-soft);
+  color: var(--zz-bad);
+  font-size: var(--zz-text-caption);
+  font-weight: var(--zz-weight-medium);
+}
+
+.zz-agent__handoff-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.zz-slash-phase,
+.zz-phase-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-surface-2);
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-micro);
+  font-weight: var(--zz-weight-medium);
+}
+
+.zz-slash-phase[data-phase="plan"],
+.zz-phase-badge[data-phase="plan"] {
+  background: var(--zz-warn-soft);
+  color: var(--zz-warn);
+}
+
+.zz-slash-phase[data-phase="edit"],
+.zz-phase-badge[data-phase="edit"] {
+  background: var(--zz-decide-soft);
+  color: var(--zz-decide);
+}

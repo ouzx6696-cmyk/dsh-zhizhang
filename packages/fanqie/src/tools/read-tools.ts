@@ -26,6 +26,8 @@ import { isBuiltinLibrarySource } from "../domain/builtin-techniques.js";
 import { countChineseWords } from "../domain/chapter.js";
 import { stratifiedSampleSource } from "../domain/dissect.js";
 import { computeWorkLifecyclePulse } from "../domain/lifecycle.js";
+import { VOICE_BASELINE_MIN_CHAPTERS, VOICE_BASELINE_WINDOW } from "../domain/rules.js";
+import { computeVoiceBaseline } from "../domain/voice-baseline.js";
 import { alignParagraphs, createLearningStore } from "../learning/index.js";
 import { readWorkMeta } from "../storage/work.js";
 
@@ -113,9 +115,25 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
           dailyTargetChars: meta.dailyTargetChars,
           voiceSamplesCount: bible?.style.voiceSamples.length ?? 0,
           hotState: bible?.hotState,
+          threads: bible?.threads,
           volumesCount: plan.volumes.length,
           lastHealthUpTo,
         });
+        const nonZeroRows = [...chapters]
+          .filter((c) => c.position > 0)
+          .sort((a, b) => a.position - b.position);
+        let voiceBaseline = null;
+        if (nonZeroRows.length >= VOICE_BASELINE_MIN_CHAPTERS) {
+          const recent = nonZeroRows.slice(-VOICE_BASELINE_WINDOW);
+          const bodies = await Promise.all(
+            recent.map((r) =>
+              readChapter(work, r.id)
+                .then((d) => d.body)
+                .catch(() => ""),
+            ),
+          );
+          voiceBaseline = computeVoiceBaseline(bodies);
+        }
         return {
           title: meta.title,
           grade: meta.grade,
@@ -131,6 +149,8 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
           pendingBible: bible?.pending.length ?? 0,
           rollupsCount: bible?.rollups?.length ?? 0,
           voiceSamplesCount: bible?.style.voiceSamples.length ?? 0,
+          overdueForeshadowingCount: lifecyclePulse.overdueForeshadowing.length,
+          voiceBaseline,
           hotStateHealth: lifecyclePulse.hotStateHealth,
           lifecyclePulse,
           card: plan.card ?? null,

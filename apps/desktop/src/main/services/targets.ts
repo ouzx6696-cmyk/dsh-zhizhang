@@ -73,7 +73,7 @@ async function enrichWork(
     label: work.title,
     ...(premise ? { premise } : {}),
     kind: "work",
-    updated: work.created,
+    updated: work.updatedAt ?? work.created,
     wordCount,
     chapterCount: chapters.length,
     finalCount,
@@ -127,6 +127,7 @@ export async function describeTarget(
         archived: meta.archived,
         targetTotalWords: meta.targetTotalWords,
         created: meta.created,
+        ...(meta.updatedAt ? { updatedAt: meta.updatedAt } : {}),
       },
       options,
     );

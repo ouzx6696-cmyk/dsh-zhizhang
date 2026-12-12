@@ -2,11 +2,12 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Check } from "lucide-react";
 import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Empty } from "@zhizhang/ui/primitives";
+import { inspectChapterDualTrack } from "@zhizhang/fanqie/studio";
 import type { Target } from "../../../shared/views";
 import { askConfirm } from "../../state/confirm";
 import { canLeave, trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop } from "../../state/store";
+import { desktopStore, useDesktopShallow } from "../../state/store";
 import { notifyError, run } from "../../format";
 import { ChapterReader } from "../writing/ChapterReader";
 import type { EditorGuardSnapshot } from "../writing/guard";
@@ -58,15 +59,29 @@ function sameChapterSummary(
 export function FanqieWorkspace({ target, readonly }: { target: Target; readonly: boolean }) {
   const fanqie = useFanqie(target.path);
   const { state, view, dispatch, refresh } = fanqie;
-  const route = useDesktop((s) => s.route);
-  const rowsRev = useDesktop((s) => s.revisions.rows);
-  const chapterRev = useDesktop((s) => s.revisions.chapter);
-  const workTitle = useDesktop((s) => s.selected?.label ?? "");
-  const zenMode = useDesktop((s) => s.zenMode);
-  const splitRefOpen = useDesktop((s) => s.splitRefOpen);
+  const {
+    route,
+    rowsRev,
+    chapterRev,
+    workTitle,
+    workGenre,
+    zenMode,
+    splitRefOpen,
+    creating,
+    jumpLine,
+  } = useDesktopShallow((s) => ({
+    route: s.route,
+    rowsRev: s.revisions.rows,
+    chapterRev: s.revisions.chapter,
+    workTitle: s.selected?.label ?? "",
+    workGenre: s.selected?.genre,
+    zenMode: s.zenMode,
+    splitRefOpen: s.splitRefOpen,
+    creating: s.newChapterOpen,
+    jumpLine: s.jumpLine,
+  }));
   const actRead = route.kind === "act-read" ? route.request : null;
   const jumpChapterId = route.kind === "writing" ? (route.chapterId ?? "") : "";
-  const creating = useDesktop((s) => s.newChapterOpen);
   const pendingSelect = useRef("");
   const centerRef = useRef<HTMLElement | null>(null);
   const aliveRef = useRef(true);
@@ -172,10 +187,37 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   useEffect(
     () => () => {
       trackEditor(null);
-      set({ newChapterOpen: false });
+      set({ newChapterOpen: false, chapterTrack1: null, jumpLine: null });
     },
     [],
   );
+
+  // 本地 1ms 双轨计算当前章轨 1 红线，供 Agent 跨态提示与伴写出稿红点共用
+  useEffect(() => {
+    const chId = currentChapterId;
+    const chTitle = state.chapter.title || currentChapterTitle || "";
+    const body = state.chapter.status === "ready" ? state.chapter.body : "";
+    if (!chId || !body.trim()) {
+      set({ chapterTrack1: null });
+      return;
+    }
+    const dt = inspectChapterDualTrack(body, { title: chTitle, genre: workGenre });
+    const count = dt.hardIssues.length + dt.track1.length;
+    const codes = [...new Set(dt.track1.map((d) => d.code))];
+    const lines = [
+      ...new Set(
+        dt.track1.map((d) => d.line).filter((n): n is number => typeof n === "number" && n > 0),
+      ),
+    ];
+    set({ chapterTrack1: count > 0 ? { chapterId: chId, count, codes, lines } : null });
+  }, [
+    currentChapterId,
+    currentChapterTitle,
+    state.chapter.status,
+    state.chapter.title,
+    state.chapter.body,
+    workGenre,
+  ]);
 
   const chapterIdRef = useRef(state.chapterId);
   chapterIdRef.current = state.chapterId;
@@ -294,6 +336,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 view={view}
                 dispatch={dispatch}
                 readonly={readonly}
+                jumpLine={jumpLine}
                 onSaveChapter={(body, base, opts) => fanqie.saveChapter(body, base, opts)}
                 onEditState={handleEditState}
                 actions={
@@ -303,7 +346,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                       variant="primary"
                       data-testid="chapter-finalize"
                       disabled={readonly || editorDirty || Boolean(state.busyAction)}
-                      title={editorDirty ? "请先保存当前正文再定稿" : undefined}
+                      title={editorDirty ? C.fanqie.saveBeforeFinalize : undefined}
                       onClick={() => handleFinalize(current.id)}
                     >
                       <Check size={14} aria-hidden="true" />
@@ -318,7 +361,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                       variant="primary"
                       data-testid="chapter-finalize"
                       disabled={readonly || editorDirty || Boolean(state.busyAction)}
-                      title={editorDirty ? "请先保存当前正文再定稿" : undefined}
+                      title={editorDirty ? C.fanqie.saveBeforeFinalize : undefined}
                       onClick={() => handleFinalize(current.id)}
                     >
                       <Check size={14} aria-hidden="true" />

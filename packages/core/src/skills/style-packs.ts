@@ -21,7 +21,7 @@ export async function listStylePacks(mode: string, roots: SkillRoots): Promise<S
   const byId = new Map<string, StylePackSummary>();
   const scanStyles = async (stylesDir: string, source: "builtin" | "user") => {
     const entries = await fs.readdir(stylesDir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of entries.sort((a, b) => cmpAscii(a.name, b.name))) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
       const full = path.join(stylesDir, entry.name);
       const raw = await readTextIfExists(full);

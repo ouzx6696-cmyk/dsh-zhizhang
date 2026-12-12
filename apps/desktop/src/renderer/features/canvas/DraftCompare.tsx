@@ -3,8 +3,9 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, IconButton, Notice, Skeleton } from "@zhizhang/ui/primitives";
+import { inspectChapterDualTrack } from "@zhizhang/fanqie/studio";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktop, type CompareRequest } from "../../state/store";
+import { desktopStore, useDesktopShallow, type CompareRequest } from "../../state/store";
 import { errorCode, errorText, notifyError } from "../../format";
 import { buildParagraphDiff, computeDiffStats, mergeParagraphChoices } from "./compare-diff";
 import { CompareSheets } from "./CompareSheets";
@@ -70,7 +71,10 @@ export function CompareView({ request }: { request: CompareRequest }) {
   const [choices, setChoices] = useState<Record<number, "official" | "candidate">>({});
   const [cursor, setCursor] = useState(0);
   const hunkRefs = useRef<Record<number, HTMLElement | null>>({});
-  const pendingBible = useDesktop((s) => s.selected?.pendingBible ?? 0);
+  const { pendingBible, workGenre } = useDesktopShallow((s) => ({
+    pendingBible: s.selected?.pendingBible ?? 0,
+    workGenre: s.selected?.genre,
+  }));
   const close = () => desktopStore.set({ route: { kind: "writing" } });
 
   useEffect(() => {
@@ -137,6 +141,23 @@ export function CompareView({ request }: { request: CompareRequest }) {
     [sides],
   );
   const stats = useMemo(() => (diff ? computeDiffStats(diff) : null), [diff]);
+  const dualTrackDelta = useMemo(() => {
+    if (!sides) return null;
+    const off = inspectChapterDualTrack(sides.official.body, {
+      title: sides.official.title,
+      genre: workGenre,
+    });
+    const cand = inspectChapterDualTrack(sides.candidate.body, {
+      title: sides.candidate.title,
+      genre: workGenre,
+    });
+    return {
+      beforeT1: off.hardIssues.length + off.track1.length,
+      afterT1: cand.hardIssues.length + cand.track1.length,
+      beforeT2: off.track2.length,
+      afterT2: cand.track2.length,
+    };
+  }, [sides, workGenre]);
   const changeCount = diff?.changeIndices.length ?? 0;
   const activeRow = diff && changeCount > 0 ? (diff.changeIndices[cursor % changeCount] ?? -1) : -1;
   const hunkNumberByRow = useMemo(() => {
@@ -312,6 +333,27 @@ export function CompareView({ request }: { request: CompareRequest }) {
               {stats.removedChars > 0 ? (
                 <span className="zz-dchip zz-dchip--bad">
                   {C.rail.removedChars(stats.removedChars)}
+                </span>
+              ) : null}
+              {dualTrackDelta ? (
+                <span
+                  className={
+                    dualTrackDelta.afterT1 === 0
+                      ? "zz-dchip zz-dchip--ok"
+                      : dualTrackDelta.afterT1 <= dualTrackDelta.beforeT1
+                        ? "zz-dchip zz-dchip--neutral"
+                        : "zz-dchip zz-dchip--warn"
+                  }
+                  data-testid="compare-hygiene-delta"
+                >
+                  {dualTrackDelta.beforeT1 === 0 && dualTrackDelta.afterT1 === 0
+                    ? C.compare.hygieneClean
+                    : C.compare.hygieneDelta(dualTrackDelta.beforeT1, dualTrackDelta.afterT1)}
+                </span>
+              ) : null}
+              {dualTrackDelta && (dualTrackDelta.beforeT2 > 0 || dualTrackDelta.afterT2 > 0) ? (
+                <span className="zz-dchip zz-dchip--neutral" data-testid="compare-vitality-delta">
+                  {C.compare.vitalityDelta(dualTrackDelta.beforeT2, dualTrackDelta.afterT2)}
                 </span>
               ) : null}
               {pendingBible > 0 ? (

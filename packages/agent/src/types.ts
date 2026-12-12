@@ -2,7 +2,7 @@
  * 会话层自己的类型：PI Tree Session 持久化格式与“可调用工具的模型端口”。
  * PI SDK 的类型不出 pi-adapter.ts；这里的接口由 pi-adapter 实现，测试用假端口实现。
  */
-import type { AgentUsage, ModeTarget } from "@zhizhang/core/agent";
+import type { AgentUsage, CognitivePhaseId, ModeTarget } from "@zhizhang/core/agent";
 import type { TokenUsage } from "@zhizhang/core/model";
 import type { FormatVersion } from "@zhizhang/core/paths";
 import type { ConversationHandoff, ConversationKind, ConversationScopeRef } from "./contracts.js";
@@ -103,6 +103,10 @@ export interface ConversationBranchMeta {
   lastDeltaSnapshot?: string;
   /** 本分支专属的结构化纪元压缩账单，确保分叉间互不污染。 */
   compactionState?: StructuredCompactionState;
+  /** 本分支当前激活的认知阶段标识（如 plan / write / edit）。 */
+  cognitivePhase?: CognitivePhaseId;
+  /** 本分支按对象作用域记录的当前阶段审改轮次计数。 */
+  revisionRounds?: Record<string, number>;
 }
 
 /** PI Tree Session 持久化记录：含冻结前缀锚点、树状节点与累计缓存遥测。 */
@@ -120,6 +124,10 @@ export interface ConversationFile {
   proposalDecisions?: Record<string, "applied" | "dismissed">;
   /** 最近一次结构化纪元压缩账单（增量合并防递归漂移）。 */
   compactionState?: StructuredCompactionState;
+  /** 单分支会话顶层认知阶段镜像（多分支以 branches[].cognitivePhase 为准）。 */
+  cognitivePhase?: CognitivePhaseId;
+  /** 单分支会话顶层审改轮次镜像（多分支以 branches[].revisionRounds 为准）。 */
+  revisionRounds?: Record<string, number>;
   /** 若由上一会话沉淀交接而来，记录交接胶囊与来源 id。 */
   handoffFrom?: ConversationHandoff;
   /** 仅内存态：解析磁盘会话时检测到的局部损坏告警（保存时剥离）。 */

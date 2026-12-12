@@ -1,4 +1,5 @@
 import type { ContextBlock, ContextPacket } from "@zhizhang/core/agent";
+import { findOverdueForeshadowing } from "../domain/voice-baseline.js";
 import {
   fitItemsByBudget,
   formatEntityLine,
@@ -8,8 +9,8 @@ import {
   type ContextDiagnostics,
 } from "./format.js";
 import {
+  buildActProseBlockWithQuota,
   buildL0TaskBlock,
-  buildL1BlockWithQuota,
   buildL3Block,
   buildPlanArcBlock,
   buildStaticCoreText,
@@ -30,7 +31,7 @@ export {
   type PreviousTextMode,
   type ReferenceCardContext,
 } from "./format.js";
-export { type ChapterContextInput } from "./layers.js";
+export { type ActProseChapter, type ChapterContextInput } from "./layers.js";
 export {
   extractMatchExcerpt,
   retrieveEarlyChapters,
@@ -46,7 +47,8 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
   const l0Block = buildL0TaskBlock(input);
   const l3Block = buildL3Block(input);
   const baseRequiredTokens = l0Block.tokens + (l3Block?.tokens ?? 0);
-  const l1Block = buildL1BlockWithQuota(input, baseRequiredTokens, omitted);
+  const actProseRes = buildActProseBlockWithQuota(input, baseRequiredTokens, omitted);
+  const l1Block = actProseRes.block;
 
   const usedCore = (l1Block?.tokens ?? 0) + baseRequiredTokens;
   let remaining = Math.max(0, input.budget - usedCore);
@@ -303,6 +305,9 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
   const suffixTokens = suffix.reduce((sum, b) => sum + b.tokens, 0);
   const estimate = prefixTokens + suffixTokens;
 
+  const overdueForeshadowing = findOverdueForeshadowing(input.view.threads, input.position);
+  const coldStart = (input.bible.style.voiceSamples ?? []).filter((s) => s.trim()).length === 0;
+
   input.onIncludedCards?.(includedCardIds);
   if (input.onDiagnostics) {
     input.onDiagnostics({
@@ -331,6 +336,13 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
       appliedCardIds: includedCardIds,
       ...(input.outlineSource ? { outlineSource: input.outlineSource } : {}),
       hasLookahead: Boolean(l0LookaheadBlock),
+      ...(input.voiceBaseline !== undefined ? { voiceBaseline: input.voiceBaseline } : {}),
+      overdueForeshadowing,
+      ...(input.compileWarnings ? { warnings: input.compileWarnings } : {}),
+      degraded: actProseRes.degraded,
+      includedChapters: actProseRes.includedChapters,
+      summarizedChapters: actProseRes.summarizedChapters,
+      coldStart,
     });
   }
 

@@ -65,7 +65,9 @@ export async function exportTarget(
       onlyFinal: finalOnly,
       ...(request.numberFormat ? { numberFormat: request.numberFormat } : {}),
       ...(request.strict !== undefined ? { strict: request.strict } : {}),
+      ...(request.strictHygiene !== undefined ? { strictHygiene: request.strictHygiene } : {}),
       ...(request.preview !== undefined ? { preview: request.preview } : {}),
+      ...(request.includeExtras !== undefined ? { includeExtras: request.includeExtras } : {}),
     };
     const result = await fanqie.exportWorkTxt(work, exportOpts);
     if (request.format === "copy") {

@@ -2,66 +2,6 @@
  * 语义令牌：「织章 · 浮岛工坊 5.0」日间宣纸书案 / 夜间松烟暗房 + 字阶、间距、圆角、阴影、动效。
  * 一种颜色一种意思：accent 墨（主操作、选中）；decide 朱砂/古金（品牌印章、作者裁决与点睛）；run 蓝（机器在跑）；ok 绿（完成/新增）；bad 红（错误/删除）；warn 琥珀（留意）。
  */
-[data-theme="night"] {
-  color-scheme: dark;
-  --zz-bg: var(--zz-raw-night-bg);
-  --zz-surface: var(--zz-raw-night-surface);
-  --zz-surface-1: var(--zz-raw-night-s1);
-  --zz-surface-2: var(--zz-raw-night-s2);
-  --zz-surface-3: var(--zz-raw-night-s3);
-  --zz-paper: var(--zz-raw-night-paper);
-  --zz-desk: var(--zz-raw-night-desk);
-  --zz-rail-dock: var(--zz-raw-night-rail-dock);
-  --zz-sheet-edge: var(--zz-raw-night-sheet-edge);
-  --zz-well-shadow: inset 0 2px 4px var(--zz-raw-night-well);
-  --zz-btn-shadow: 0 1px 3px var(--zz-raw-night-shadow-1), inset 0 1px 0 var(--zz-raw-night-bevel);
-  --zz-paper-ambient: radial-gradient(
-    ellipse 72% 28% at 50% 0%,
-    var(--zz-raw-night-ambient),
-    transparent 70%
-  );
-  --zz-brand-bg: linear-gradient(145deg, var(--zz-raw-brand-night-a), var(--zz-raw-brand-night-b));
-  --zz-brand-fg: var(--zz-raw-decide-night-ink);
-  --zz-brand-shadow:
-    0 3px 10px -2px var(--zz-raw-night-shadow-2), inset 0 1px 0 var(--zz-raw-decide-inset-night);
-  --zz-border: var(--zz-raw-night-border);
-  --zz-border-strong: var(--zz-raw-night-border-strong);
-  --zz-hover: var(--zz-raw-night-hover);
-  --zz-active: var(--zz-raw-night-active);
-  --zz-mask: var(--zz-raw-night-mask);
-  --zz-ink: var(--zz-raw-night-ink);
-
-  --zz-text-1: var(--zz-raw-night-text1);
-  --zz-text-2: var(--zz-raw-night-text2);
-  --zz-text-3: var(--zz-raw-night-text3);
-  --zz-title: var(--zz-raw-night-title);
-
-  --zz-decide: var(--zz-raw-decide-night);
-  --zz-decide-hover: var(--zz-raw-decide-night-hover);
-  --zz-on-decide: var(--zz-raw-decide-night-ink);
-  --zz-run: var(--zz-raw-run-night);
-  --zz-ok: var(--zz-raw-ok-night);
-  --zz-warn: var(--zz-raw-warn-night);
-  --zz-bad: var(--zz-raw-bad-night);
-  --zz-accent: var(--zz-raw-accent-night);
-  --zz-accent-hover: var(--zz-raw-accent-night-hover);
-  --zz-on-accent: var(--zz-raw-accent-ink-night);
-  --zz-highlight: var(--zz-raw-highlight-night);
-  --zz-focus: var(--zz-accent);
-
-  --zz-shadow-1: 0 1px 2px var(--zz-raw-night-shadow-1);
-  --zz-shadow-2: 0 12px 28px -8px var(--zz-raw-night-shadow-2);
-  --zz-shadow-3: 0 32px 72px -16px var(--zz-raw-night-shadow-3);
-  --zz-paper-shadow:
-    0 0 0 1px var(--zz-raw-night-sheet-edge), 0 20px 52px -18px var(--zz-raw-night-paper-shadow-b),
-    inset 0 1px 0 var(--zz-raw-night-bevel);
-  --zz-card-shadow: 0 8px 24px -12px var(--zz-raw-night-shadow-2);
-  --zz-elev-1: var(--zz-card-shadow);
-  --zz-elev-2: var(--zz-shadow-2);
-  --zz-elev-3: var(--zz-shadow-3);
-  --zz-decide-inset: var(--zz-raw-decide-inset-night);
-}
-
 :root,
 [data-theme="day"] {
   color-scheme: light;
@@ -123,6 +63,66 @@
   --zz-elev-2: var(--zz-shadow-2);
   --zz-elev-3: var(--zz-shadow-3);
   --zz-decide-inset: var(--zz-raw-decide-inset-day);
+}
+
+[data-theme="night"] {
+  color-scheme: dark;
+  --zz-bg: var(--zz-raw-night-bg);
+  --zz-surface: var(--zz-raw-night-surface);
+  --zz-surface-1: var(--zz-raw-night-s1);
+  --zz-surface-2: var(--zz-raw-night-s2);
+  --zz-surface-3: var(--zz-raw-night-s3);
+  --zz-paper: var(--zz-raw-night-paper);
+  --zz-desk: var(--zz-raw-night-desk);
+  --zz-rail-dock: var(--zz-raw-night-rail-dock);
+  --zz-sheet-edge: var(--zz-raw-night-sheet-edge);
+  --zz-well-shadow: inset 0 2px 4px var(--zz-raw-night-well);
+  --zz-btn-shadow: 0 1px 3px var(--zz-raw-night-shadow-1), inset 0 1px 0 var(--zz-raw-night-bevel);
+  --zz-paper-ambient: radial-gradient(
+    ellipse 72% 28% at 50% 0%,
+    var(--zz-raw-night-ambient),
+    transparent 70%
+  );
+  --zz-brand-bg: linear-gradient(145deg, var(--zz-raw-brand-night-a), var(--zz-raw-brand-night-b));
+  --zz-brand-fg: var(--zz-raw-decide-night-ink);
+  --zz-brand-shadow:
+    0 3px 10px -2px var(--zz-raw-night-shadow-2), inset 0 1px 0 var(--zz-raw-decide-inset-night);
+  --zz-border: var(--zz-raw-night-border);
+  --zz-border-strong: var(--zz-raw-night-border-strong);
+  --zz-hover: var(--zz-raw-night-hover);
+  --zz-active: var(--zz-raw-night-active);
+  --zz-mask: var(--zz-raw-night-mask);
+  --zz-ink: var(--zz-raw-night-ink);
+
+  --zz-text-1: var(--zz-raw-night-text1);
+  --zz-text-2: var(--zz-raw-night-text2);
+  --zz-text-3: var(--zz-raw-night-text3);
+  --zz-title: var(--zz-raw-night-title);
+
+  --zz-decide: var(--zz-raw-decide-night);
+  --zz-decide-hover: var(--zz-raw-decide-night-hover);
+  --zz-on-decide: var(--zz-raw-decide-night-ink);
+  --zz-run: var(--zz-raw-run-night);
+  --zz-ok: var(--zz-raw-ok-night);
+  --zz-warn: var(--zz-raw-warn-night);
+  --zz-bad: var(--zz-raw-bad-night);
+  --zz-accent: var(--zz-raw-accent-night);
+  --zz-accent-hover: var(--zz-raw-accent-night-hover);
+  --zz-on-accent: var(--zz-raw-accent-ink-night);
+  --zz-highlight: var(--zz-raw-highlight-night);
+  --zz-focus: var(--zz-accent);
+
+  --zz-shadow-1: 0 1px 2px var(--zz-raw-night-shadow-1);
+  --zz-shadow-2: 0 12px 28px -8px var(--zz-raw-night-shadow-2);
+  --zz-shadow-3: 0 32px 72px -16px var(--zz-raw-night-shadow-3);
+  --zz-paper-shadow:
+    0 0 0 1px var(--zz-raw-night-sheet-edge), 0 20px 52px -18px var(--zz-raw-night-paper-shadow-b),
+    inset 0 1px 0 var(--zz-raw-night-bevel);
+  --zz-card-shadow: 0 8px 24px -12px var(--zz-raw-night-shadow-2);
+  --zz-elev-1: var(--zz-card-shadow);
+  --zz-elev-2: var(--zz-shadow-2);
+  --zz-elev-3: var(--zz-shadow-3);
+  --zz-decide-inset: var(--zz-raw-decide-inset-night);
 }
 
 :root {

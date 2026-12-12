@@ -5,6 +5,7 @@ import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { isRecord } from "@zhizhang/core/schema";
 import type { ConversationHandoff, ConversationKind, ConversationScopeRef } from "./contracts.js";
 import { parseCompactionState } from "./compaction-state.js";
+import { normalizeRevisionRounds } from "./phase.js";
 import type {
   AgentMessage,
   AgentToolCall,
@@ -86,6 +87,8 @@ function parseBranches(value: unknown): ConversationBranchMeta[] {
   for (const item of value) {
     if (!isRecord(item) || typeof item.id !== "string" || typeof item.leafId !== "string") continue;
     const compactionState = parseCompactionState(item.compactionState);
+    const cognitivePhase = text(item.cognitivePhase).trim() || undefined;
+    const revisionRounds = normalizeRevisionRounds(item.revisionRounds);
     out.push({
       id: item.id,
       label: text(item.label) || "主线",
@@ -95,6 +98,8 @@ function parseBranches(value: unknown): ConversationBranchMeta[] {
         ? { lastDeltaSnapshot: item.lastDeltaSnapshot }
         : {}),
       ...(compactionState ? { compactionState } : {}),
+      ...(cognitivePhase ? { cognitivePhase } : {}),
+      ...(revisionRounds ? { revisionRounds } : {}),
     });
   }
   return out;
@@ -257,6 +262,8 @@ export function parseConversation(
     ? data.loadedSkills.filter((s): s is string => typeof s === "string" && s.length > 0)
     : undefined;
   const compactionState = parseCompactionState(data.compactionState);
+  const cognitivePhase = text(data.cognitivePhase).trim() || undefined;
+  const revisionRounds = normalizeRevisionRounds(data.revisionRounds);
   const handoffFrom = parseHandoff(data.handoffFrom);
   const proposalDecisions = parseProposalDecisions(data.proposalDecisions);
   return {
@@ -270,6 +277,8 @@ export function parseConversation(
     ...(loadedSkills?.length ? { loadedSkills } : {}),
     ...(proposalDecisions ? { proposalDecisions } : {}),
     ...(compactionState ? { compactionState } : {}),
+    ...(cognitivePhase ? { cognitivePhase } : {}),
+    ...(revisionRounds ? { revisionRounds } : {}),
     ...(handoffFrom ? { handoffFrom } : {}),
     ...(warnings.length ? { parseWarnings: warnings } : {}),
     created: text(data.created),

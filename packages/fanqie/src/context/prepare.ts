@@ -11,16 +11,33 @@ import { readWorkPlan } from "../commands/plan.js";
 import { chapterPositionFromId, parseChapterMarkdown } from "../domain/chapter.js";
 import { DEFAULT_TARGET_WORDS, resolvePreviousTextMode } from "../domain/draft-rules.js";
 import type { DerivedFrom, WritingBrief } from "../domain/draft-schemas.js";
+import { parsePublishedPosition } from "../domain/lifecycle.js";
 import type { BookPace } from "../domain/pace.js";
 import { resolveChapterPlan, type ResolvedChapterPlan } from "../domain/plan.js";
+import {
+  TAKEOVER_PUBLISHED_MIN,
+  VOICE_BASELINE_MIN_CHAPTERS,
+  VOICE_BASELINE_WINDOW,
+} from "../domain/rules.js";
+import {
+  computeVoiceBaseline,
+  findOverdueForeshadowing,
+  type VoiceBaselineCard,
+} from "../domain/voice-baseline.js";
 import { WorkMetaSchema } from "../storage/work.js";
 import {
   buildChapterContextWithDiagnostics,
   formatHandoffNatural,
+  type ActProseChapter,
   type BookPlanContext,
   type ContextDiagnostics,
 } from "./builder.js";
 import { loadEarlyChaptersForContext } from "./early-retrieval.js";
+import {
+  detectAiCollapsedCastNames,
+  lintL0NativeSamples,
+  type ContextCompileWarnings,
+} from "./l0-lint.js";
 import { resolveWorkPace } from "./pace-resolve.js";
 import { loadChapterReferenceCards } from "./prepare-refs.js";
 
@@ -35,6 +52,9 @@ export interface ChapterContextRequest {
   note?: string;
   brief?: Partial<WritingBrief>;
   targetWords?: number;
+  budgetTokens?: number;
+  maxActHan?: number;
+  noProse?: boolean;
   continueFromExisting?: boolean;
   previousCandidateId?: string;
 }
@@ -238,7 +258,7 @@ export async function assembleChapterContext(
   const targetWords = req.targetWords ?? workMeta?.settings.targetWords ?? DEFAULT_TARGET_WORDS;
   const grade = req.grade ?? workMeta?.grade ?? "standard";
   const prevModeSetting = workMeta?.settings.previousTextMode ?? "auto";
-  const contextTokens = options.contextTokens ?? DEFAULT_CONTEXT_TOKENS;
+  const contextTokens = req.budgetTokens ?? options.contextTokens ?? DEFAULT_CONTEXT_TOKENS;
   const continueText = existingPrefix
     ? [
         "【半章断点续写指令】",
@@ -250,6 +270,98 @@ export async function assembleChapterContext(
   const continueTokens = continueText ? estimateTokensRaw(continueText) : 0;
   const contextBudget = Math.max(800, contextTokens - continueTokens);
   let appliedCardIds: string[] = [];
+
+  // Load current-act prior chapters (for monotonic L2 progressive degradation) & last-10 voice baseline
+  const priorRows = [...chapters]
+    .filter((c) => c.position > 0 && c.position < position)
+    .sort((a, b) => a.position - b.position);
+  const actStart = resolvedPlan.act?.startChapter ?? Math.max(1, position - 6);
+  const minActPos = position === actStart && actStart > 1 ? actStart - 1 : actStart;
+  const actPriorRows = priorRows.filter((c) => c.position >= minActPos && c.position < position);
+  const voiceRows =
+    priorRows.length >= VOICE_BASELINE_MIN_CHAPTERS ? priorRows.slice(-VOICE_BASELINE_WINDOW) : [];
+
+  const bodyLoadIds = new Set<string>([
+    ...actPriorRows.map((r) => r.id),
+    ...voiceRows.map((r) => r.id),
+  ]);
+  const loadedBodyMap = new Map<string, { title: string; body: string }>();
+  if (previous && previousBody !== undefined) {
+    loadedBodyMap.set(previous.id, { title: previous.title, body: previousBody });
+  }
+  const toLoad = [...bodyLoadIds].filter((id) => !loadedBodyMap.has(id));
+  if (toLoad.length > 0) {
+    const docs = await Promise.all(
+      toLoad.map(async (id) => ({
+        id,
+        doc: await readChapter(workPath, id).catch(() => undefined),
+      })),
+    );
+    for (const { id, doc } of docs) {
+      if (doc) loadedBodyMap.set(id, { title: doc.meta.title || id, body: doc.body });
+    }
+  }
+
+  const actChapters: ActProseChapter[] = [];
+  for (const r of actPriorRows) {
+    const loaded = loadedBodyMap.get(r.id);
+    if (loaded && loaded.body.trim().length > 0) {
+      actChapters.push({
+        chapterId: r.id,
+        position: r.position,
+        title: loaded.title || r.title,
+        body: loaded.body,
+      });
+    }
+  }
+  let voiceBaseline: VoiceBaselineCard | null = null;
+  if (voiceRows.length >= VOICE_BASELINE_MIN_CHAPTERS) {
+    const vbBodies = voiceRows
+      .map((r) => loadedBodyMap.get(r.id)?.body ?? "")
+      .filter((b) => b.trim().length > 0);
+    voiceBaseline = computeVoiceBaseline(vbBodies);
+  }
+
+  // L0 self-check & dangling reference lint
+  const publishedPos = parsePublishedPosition(workMeta?.publishedThrough, chapters);
+  const isTakeover = publishedPos >= TAKEOVER_PUBLISHED_MIN;
+  const voiceSamples = (bible.style.voiceSamples ?? []).filter((s) => s.trim().length > 0);
+  const entityNameSet = new Set<string>();
+  for (const e of view.entities) {
+    entityNameSet.add(e.id.toLowerCase());
+    if (e.name.trim()) entityNameSet.add(e.name.trim().toLowerCase());
+    for (const a of e.aliases) {
+      if (a.trim()) entityNameSet.add(a.trim().toLowerCase());
+    }
+  }
+  const threadKeySet = new Set<string>();
+  for (const t of view.threads) {
+    threadKeySet.add(t.id.toLowerCase());
+    if (t.title.trim()) threadKeySet.add(t.title.trim().toLowerCase());
+  }
+  const missingCharacters = resolvedPlan.involvedEntities.filter(
+    (name) => name.trim() && !entityNameSet.has(name.trim().toLowerCase()),
+  );
+  const missingForeshadowing = resolvedPlan.payoffThreads.filter(
+    (tid) => tid.trim() && !threadKeySet.has(tid.trim().toLowerCase()),
+  );
+  const missingOutline =
+    resolvedPlan.outlineSource === "none"
+      ? [`未在规划中找到第 ${position} 章（${req.chapterId}）章纲，建议先在构盘态排本幕轻章纲`]
+      : [];
+  const overdueForeshadowing = findOverdueForeshadowing(view.threads, position);
+  const sampleHygiene = lintL0NativeSamples(voiceSamples, { isTakeover });
+  const aiCollapsedNames = detectAiCollapsedCastNames(view.entities, resolvedPlan.involvedEntities);
+  const compileWarnings: ContextCompileWarnings = {
+    missingOutline,
+    missingCharacters,
+    missingForeshadowing,
+    overdueForeshadowing,
+    sampleHygiene,
+    aiCollapsedNames,
+    coldStart: voiceSamples.length === 0,
+    takeoverPublishedHint: chapters.length >= TAKEOVER_PUBLISHED_MIN && publishedPos === 0,
+  };
 
   const extraRetrievalTerms = [...resolvedPlan.involvedEntities, ...resolvedPlan.payoffThreads];
   const earlyChapters = await loadEarlyChaptersForContext({
@@ -277,6 +389,11 @@ export async function assembleChapterContext(
     brief: req.brief,
     previousSummary: prevSummary,
     previousBody,
+    ...(actChapters.length > 0 ? { actChapters } : {}),
+    ...(req.maxActHan !== undefined ? { maxActHan: req.maxActHan } : {}),
+    ...(req.noProse ? { noProse: true } : {}),
+    voiceBaseline,
+    compileWarnings,
     bookPlan: buildBookPlanContext(workMeta?.title, plan, resolvedPlan, pace),
     referenceCards,
     previousHandoff: prevHandoff,

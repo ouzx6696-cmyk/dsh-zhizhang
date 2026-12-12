@@ -3,9 +3,10 @@ import { ArrowUpRight, CheckCircle2, Edit3, Plus, RotateCcw } from "lucide-react
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Button, Dialog, Empty, Segmented } from "@zhizhang/ui/primitives";
 import type { Thread } from "@zhizhang/fanqie/bible";
+import { findOverdueForeshadowing } from "@zhizhang/fanqie/studio";
 
 const C = DESKTOP_COPY;
-type ThreadFilter = "all" | "open" | "closed";
+type ThreadFilter = "all" | "open" | "overdue" | "closed";
 const THREAD_KINDS: readonly Thread["kind"][] = ["foreshadow", "mystery", "promise", "debt"];
 
 function isThreadKind(value: string): value is Thread["kind"] {
@@ -163,13 +164,29 @@ export function BibleThreadsTab({
   const [filter, setFilter] = useState<ThreadFilter>("all");
   const [editing, setEditing] = useState<{ open: boolean; value: Thread | null } | null>(null);
 
+  const overdueMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (maxChapter <= 0) return map;
+    for (const item of findOverdueForeshadowing(threads, maxChapter + 1)) {
+      map.set(item.threadId, Math.max(1, item.overdueBy));
+    }
+    return map;
+  }, [threads, maxChapter]);
+
   const visible = useMemo(() => {
-    return threads.filter((t) => {
+    const filtered = threads.filter((t) => {
       if (filter === "open") return t.status === "open";
+      if (filter === "overdue") return overdueMap.has(t.id);
       if (filter === "closed") return t.status !== "open";
       return true;
     });
-  }, [threads, filter]);
+    return [...filtered].sort((a, b) => {
+      const aOver = overdueMap.get(a.id) ?? 0;
+      const bOver = overdueMap.get(b.id) ?? 0;
+      if (aOver !== bOver) return bOver - aOver;
+      return a.opened - b.opened;
+    });
+  }, [threads, filter, overdueMap]);
 
   const toggleStatus = (thread: Thread) => {
     const nextStatus: Thread["status"] = thread.status === "open" ? "paid" : "open";
@@ -195,6 +212,13 @@ export function BibleThreadsTab({
           options={[
             { value: "all", label: C.bibleCenter.threadFilterAll },
             { value: "open", label: C.bibleCenter.threadOpen },
+            {
+              value: "overdue",
+              label:
+                overdueMap.size > 0
+                  ? `${C.bibleCenter.threadFilterOverdue} (${overdueMap.size})`
+                  : C.bibleCenter.threadFilterOverdue,
+            },
             { value: "closed", label: C.bibleCenter.threadClosed },
           ]}
           onChange={setFilter}
@@ -216,11 +240,25 @@ export function BibleThreadsTab({
         <div className="zz-card-grid">
           {visible.map((thread) => {
             const latestNote = thread.beats.at(-1)?.note;
+            const overdueBy = overdueMap.get(thread.id) ?? 0;
             return (
-              <article key={thread.id} className="zz-entity-card" data-status={thread.status}>
+              <article
+                key={thread.id}
+                className="zz-entity-card"
+                data-status={thread.status}
+                data-overdue={overdueBy > 0 ? "true" : undefined}
+              >
                 <header className="zz-entity-card__head">
                   <strong>{thread.title}</strong>
                   <div className="zz-row">
+                    {overdueBy > 0 ? (
+                      <span
+                        className="zz-track-pill zz-track-pill--warn zz-tabular"
+                        data-testid={`thread-overdue-${thread.id}`}
+                      >
+                        {C.bibleCenter.threadOverdueBadge(overdueBy)}
+                      </span>
+                    ) : null}
                     <span className="zz-meta-tag">
                       {C.bibleCenter.threadKindLabel(thread.kind)}
                     </span>

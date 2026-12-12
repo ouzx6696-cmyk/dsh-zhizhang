@@ -4,13 +4,20 @@ import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, Empty } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { Bible } from "@zhizhang/fanqie/bible";
-import { inspectSeam, seamTimeJumpWarning, type SeamDiagnostic } from "@zhizhang/fanqie/studio";
+import {
+  inspectActRadar,
+  inspectSeam,
+  seamTimeJumpWarning,
+  type SeamDiagnostic,
+} from "@zhizhang/fanqie/studio";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
+import type { CognitivePhaseId } from "../../../shared/views";
 import { notifyError } from "../../format";
-import { dispatchSkill } from "../../state/controller";
+import { dispatchSkill, setCognitivePhase } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { getCachedBible } from "../../state/resourceCache";
-import { useDesktop, type ActReadRequest } from "../../state/store";
+import { useDesktopShallow, type ActReadRequest } from "../../state/store";
+import { ActDriftRadar } from "./ActDriftRadar";
 
 export type { ActReadRequest };
 
@@ -37,7 +44,10 @@ export function ActContinuousReader({
   onClose: () => void;
   onOpenChapter: (id: string) => void;
 }) {
-  const bibleRev = useDesktop((s) => s.revisions.bible);
+  const { bibleRev, workGenre } = useDesktopShallow((s) => ({
+    bibleRev: s.revisions.bible,
+    workGenre: s.selected?.genre,
+  }));
   const [docs, setDocs] = useState<LoadedActChapter[]>([]);
   const [bible, setBible] = useState<Bible | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -126,16 +136,53 @@ export function ActContinuousReader({
     return map;
   }, [docs, bible]);
 
-  const totalWords = docs.reduce((sum, d) => sum + d.row.wordCount, 0);
-  const totalIssues = [...seams.values()].reduce((sum, s) => sum + s.issues.length, 0);
+  const radar = useMemo(() => {
+    if (docs.length < 2) return null;
+    return inspectActRadar(
+      docs.map((item) => ({
+        chapterId: item.row.id,
+        position: item.row.position,
+        title: item.row.title,
+        body: item.body,
+        timeJumpWarning: seamTimeJumpWarning(bible, item.row.position),
+      })),
+      { genre: workGenre },
+    );
+  }, [docs, bible, workGenre]);
 
-  const dispatchPrompt = async (prompt: string, skill: string) => {
+  const totalWords = docs.reduce((sum, d) => sum + d.row.wordCount, 0);
+  const totalIssues =
+    [...seams.values()].reduce((sum, s) => sum + s.issues.length, 0) +
+    (radar?.homogeneityAlerts.length ?? 0);
+
+  const dispatchPrompt = async (
+    prompt: string,
+    skill: string,
+    cognitivePhase?: CognitivePhaseId,
+  ) => {
     try {
-      await dispatchSkill(prompt, skill);
+      if (cognitivePhase) setCognitivePhase(cognitivePhase);
+      await dispatchSkill(prompt, skill, cognitivePhase ? { cognitivePhase } : undefined);
     } catch (err) {
       notifyError(err);
     }
   };
+
+  const triggerActSettlement =
+    request.actId && request.volume && !readonly
+      ? () =>
+          void dispatchPrompt(
+            C.outlineBoard.actAcceptPrompt(
+              request.volume ?? 1,
+              request.actId ?? "",
+              request.title,
+              request.startChapter,
+              request.endChapter,
+            ),
+            "ledger",
+            "plan",
+          )
+      : undefined;
 
   return (
     <section className="zz-act-reader" data-testid="act-continuous-reader">
@@ -171,23 +218,12 @@ export function ActContinuousReader({
             {showMarks ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} />}
             {showMarks ? C.outlineBoard.actReaderHideMarks : C.outlineBoard.actReaderShowMarks}
           </Button>
-          {request.actId && request.volume && !readonly ? (
+          {triggerActSettlement ? (
             <Button
               size="sm"
               variant="primary"
               data-testid="act-reader-accept"
-              onClick={() =>
-                void dispatchPrompt(
-                  C.outlineBoard.actAcceptPrompt(
-                    request.volume ?? 1,
-                    request.actId ?? "",
-                    request.title,
-                    request.startChapter,
-                    request.endChapter,
-                  ),
-                  "review",
-                )
-              }
+              onClick={triggerActSettlement}
             >
               <CheckCircle2 size={13} aria-hidden="true" />
               {C.outlineBoard.acceptAct}
@@ -196,6 +232,14 @@ export function ActContinuousReader({
         </div>
       </header>
       {request.goal ? <p className="zz-act-reader__goal zz-muted">{request.goal}</p> : null}
+      {radar ? (
+        <ActDriftRadar
+          radar={radar}
+          readonly={readonly}
+          onOpenChapter={onOpenChapter}
+          onSettleAct={triggerActSettlement}
+        />
+      ) : null}
       <div className="zz-act-reader__body">
         {loading && docs.length === 0 ? (
           <p className="zz-muted zz-act-reader__loading">{C.outlineBoard.actReaderLoading}</p>
@@ -263,6 +307,7 @@ export function ActContinuousReader({
                                       seam.issues.map((x) => x.detail).join("；"),
                                     ),
                                     "revise",
+                                    "edit",
                                   )
                                 }
                               >

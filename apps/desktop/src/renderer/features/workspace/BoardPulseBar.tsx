@@ -19,6 +19,7 @@ const SKILL_SLASH_COMMAND: Record<string, string> = {
   "extract-ledger": "ledger",
   "book-health": "health",
   "write-chapter": "write",
+  "plan-outline": "plan-outline",
 };
 
 /** 大纲看板顶部：发布进度/存稿续航胶囊 + 非侵入式生命周期脉搏提示条 + 发布设置弹窗。 */
@@ -46,6 +47,7 @@ export function BoardPulseBar({
     buffer?.dailyTargetChars ?? 4000,
   );
   const [editing, setEditing] = useState(false);
+  const [showAllReminders, setShowAllReminders] = useState(false);
   const [pubInput, setPubInput] = useState("");
   const [dailyInput, setDailyInput] = useState("4000");
   const [saving, setSaving] = useState(false);
@@ -73,6 +75,7 @@ export function BoardPulseBar({
         dailyTargetChars,
         voiceSamplesCount: bible?.style.voiceSamples.length ?? 0,
         hotState: bible?.hotState,
+        threads: bible?.threads,
         volumesCount,
       }),
     [chapters, publishedThrough, dailyTargetChars, bible, volumesCount],
@@ -114,6 +117,7 @@ export function BoardPulseBar({
   };
 
   const topReminder = pulse.reminders[0];
+  const extraReminders = pulse.reminders.slice(1);
 
   return (
     <div className="zz-board-pulse" data-testid="board-pulse">
@@ -139,26 +143,67 @@ export function BoardPulseBar({
       </div>
 
       {topReminder ? (
-        <div className="zz-board-pulse__reminder" data-testid="board-pulse-reminder">
-          <span className="zz-board-pulse__text">
-            <strong>{topReminder.label}</strong>
-            <span className="zz-muted">{topReminder.detail}</span>
-          </span>
-          {!readonly && topReminder.kind !== "voice_lock" ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                onTriggerSkill(
-                  topReminder.suggestedSkill,
-                  `/${SKILL_SLASH_COMMAND[topReminder.suggestedSkill] ?? topReminder.suggestedSkill} ${topReminder.detail}`,
-                )
-              }
-            >
-              <Sparkles size={12} aria-hidden="true" />
-              {C.outlineBoard.pulseAction}
-            </Button>
-          ) : null}
+        <div className="zz-board-pulse__reminders">
+          <div className="zz-board-pulse__reminder" data-testid="board-pulse-reminder">
+            <span className="zz-board-pulse__text">
+              <strong>{topReminder.label}</strong>
+              <span className="zz-muted">{topReminder.detail}</span>
+            </span>
+            <div className="zz-row">
+              {extraReminders.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid="board-pulse-more"
+                  onClick={() => setShowAllReminders((v) => !v)}
+                >
+                  {showAllReminders
+                    ? C.outlineBoard.pulseCollapse
+                    : C.outlineBoard.pulseMoreCount(extraReminders.length)}
+                </Button>
+              ) : null}
+              {!readonly && topReminder.kind !== "voice_lock" ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    onTriggerSkill(
+                      topReminder.suggestedSkill,
+                      `/${SKILL_SLASH_COMMAND[topReminder.suggestedSkill] ?? topReminder.suggestedSkill} ${topReminder.detail}`,
+                    )
+                  }
+                >
+                  <Sparkles size={12} aria-hidden="true" />
+                  {C.outlineBoard.pulseAction}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          {showAllReminders
+            ? extraReminders.map((rem, idx) => (
+                <div key={`${rem.kind}-${idx}`} className="zz-board-pulse__reminder">
+                  <span className="zz-board-pulse__text">
+                    <strong>{rem.label}</strong>
+                    <span className="zz-muted">{rem.detail}</span>
+                  </span>
+                  {!readonly && rem.kind !== "voice_lock" ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        onTriggerSkill(
+                          rem.suggestedSkill,
+                          `/${SKILL_SLASH_COMMAND[rem.suggestedSkill] ?? rem.suggestedSkill} ${rem.detail}`,
+                        )
+                      }
+                    >
+                      <Sparkles size={12} aria-hidden="true" />
+                      {C.outlineBoard.pulseAction}
+                    </Button>
+                  ) : null}
+                </div>
+              ))
+            : null}
         </div>
       ) : null}
 

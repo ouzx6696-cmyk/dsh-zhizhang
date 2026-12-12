@@ -101,6 +101,10 @@ export interface DesktopState {
   adoptedUndo: AdoptedUndo | null;
   /** Agent 提出的行内局部改写建议（非破坏性，支持番茄与头条）。 */
   pendingPatch: PendingPatch | null;
+  /** 当前番茄章节的轨 1 卫生红线摘要（1ms 本地计算，供 Agent 跨态提示与伴写红点共用）。 */
+  chapterTrack1: { chapterId: string; count: number; codes: string[]; lines: number[] } | null;
+  /** 稿纸/编辑器一次性行号定位意图（由伴写出稿自检点击行号触发）。 */
+  jumpLine: { line: number; nonce: number } | null;
 }
 
 export const initialRevisions: Revisions = {
@@ -144,6 +148,8 @@ export const desktopStore = createStore<DesktopState>({
   lastSavedAt: "",
   adoptedUndo: null,
   pendingPatch: null,
+  chapterTrack1: null,
+  jumpLine: null,
 });
 
 export function useDesktop<R>(selector: (state: DesktopState) => R): R {

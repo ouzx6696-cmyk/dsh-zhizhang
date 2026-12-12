@@ -5,16 +5,24 @@
  *  3. canvas_focus       — 引导界面画布跳转（hostOnly，MCP 自动过滤）
  *  4. session_checkpoint — Manus 复述检查点（长任务中刷新目标与进度，防止目标漂移）
  */
-import type { ModeAgentSpec } from "@zhizhang/core/agent";
+import type { CognitivePhaseId, ModeAgentSpec } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, desc, int, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
 import {
   loadSkill,
   readSkillReference,
   renderCompatBridge,
+  resolveSkillSlot,
   type LoadedSkill,
 } from "@zhizhang/core/skills";
 import { defineTool, type SubagentKind, type ToolDefinition } from "@zhizhang/core/tool";
+import {
+  findPhasePolicy,
+  isReferenceBlockedInPhase,
+  isSkillBlockedInPhase,
+  resolvePhaseForSkill,
+  type PhaseTransitionReason,
+} from "./phase.js";
 import { totalUsageTokens } from "./round.js";
 
 const SUBAGENT_KINDS: readonly [SubagentKind, ...SubagentKind[]] = [
@@ -27,6 +35,15 @@ const SUBAGENT_KINDS: readonly [SubagentKind, ...SubagentKind[]] = [
 
 export interface UniversalToolHooks {
   onSkillLoaded?(skillId: string, title: string): void;
+  getActivePhase?(): CognitivePhaseId | undefined;
+  onPhaseChanged?(next: {
+    phase: CognitivePhaseId;
+    label: string;
+    previousPhase?: CognitivePhaseId;
+    reason: PhaseTransitionReason;
+  }): void;
+  /** 为真时锁定当前认知阶段，禁止通过 switchPhase 切态（用于专职隔离子代理）。 */
+  lockPhase?: boolean;
 }
 
 /** 对 adapted 兼容态外部/用户 Skill 自动前置当前模式的工具映射桥。 */
@@ -40,7 +57,7 @@ export function renderAdaptedSkillBody(
 
 export type UniversalToolModeSpec = Pick<
   ModeAgentSpec,
-  "mode" | "compatToolMap" | "canvasFocusParams"
+  "mode" | "compatToolMap" | "canvasFocusParams" | "phases"
 >;
 
 export function createUniversalTools(
@@ -71,10 +88,59 @@ export function createUniversalTools(
       includeStylePack: opt(
         desc(bool, "可选：加载 SKILL.md 时是否自动叠加作品绑定的风格包（默认 true）"),
       ),
+      switchPhase: opt(
+        desc(
+          bool,
+          "可选：目标技能属于另一认知阶段时显式切换阶段（默认 false，遵守单阶段清场隔离）",
+        ),
+      ),
     }),
     async run(input, ctx) {
       if (!ctx.skillRoots) {
         throw new AppError("input.invalid", "当前上下文未配置技能目录");
+      }
+      let switchedToPhase: CognitivePhaseId | undefined;
+      const activePolicy = findPhasePolicy(spec.phases, hooks?.getActivePhase?.());
+      if (activePolicy) {
+        const slot = await resolveSkillSlot(spec.mode, input.skillId, ctx.skillRoots).catch(
+          () => undefined,
+        );
+        const resolvedId = slot?.id ?? input.skillId;
+        const resolvedCmd = slot?.command ?? input.skillId;
+        const skillBlocked = isSkillBlockedInPhase(activePolicy, resolvedId, resolvedCmd);
+        const refBlocked = isReferenceBlockedInPhase(activePolicy, input.reference);
+        if (skillBlocked || refBlocked) {
+          const targetPolicy = resolvePhaseForSkill(spec.phases, resolvedId, slot?.phase);
+          const canSwitch =
+            input.switchPhase === true &&
+            !hooks?.lockPhase &&
+            Boolean(targetPolicy) &&
+            targetPolicy?.id !== activePolicy.id &&
+            !isReferenceBlockedInPhase(targetPolicy, input.reference);
+          if (canSwitch && targetPolicy) {
+            switchedToPhase = targetPolicy.id;
+            hooks?.onPhaseChanged?.({
+              phase: targetPolicy.id,
+              label: targetPolicy.label,
+              previousPhase: activePolicy.id,
+              reason: "switch",
+            });
+          } else {
+            return {
+              blockedByPhase: true,
+              activePhase: activePolicy.id,
+              activePhaseLabel: activePolicy.label,
+              requestedSkillId: resolvedId,
+              ...(input.reference ? { requestedReference: input.reference } : {}),
+              ...(targetPolicy
+                ? { targetPhase: targetPolicy.id, targetPhaseLabel: targetPolicy.label }
+                : {}),
+              suggestion: hooks?.lockPhase
+                ? `当前专职代理锁定在「${activePolicy.label}」，严禁混载跨阶段手册或参考。`
+                : `当前处于「${activePolicy.label}」，禁止混载跨阶段手册或参考；请先完成当前阶段工作，确需切态时在 skill_load 显式传 switchPhase: true。`,
+            };
+          }
+        }
       }
       if (input.reference) {
         const ref = await readSkillReference(
@@ -89,6 +155,7 @@ export function createUniversalTools(
         return {
           skillId: ref.skillId,
           reference: ref.reference,
+          ...(switchedToPhase ? { switchedToPhase } : {}),
           content: ref.text,
           ...(ref.omitted.length ? { omitted: ref.omitted } : {}),
         };
@@ -105,6 +172,7 @@ export function createUniversalTools(
         source: loaded.source,
         compat: loaded.compat,
         references: loaded.references,
+        ...(switchedToPhase ? { switchedToPhase } : {}),
         ...(loaded.appliedStyle ? { appliedStyle: loaded.appliedStyle } : {}),
         ...(loaded.omitted.length ? { omitted: loaded.omitted } : {}),
         content: renderAdaptedSkillBody(spec.compatToolMap, loaded),

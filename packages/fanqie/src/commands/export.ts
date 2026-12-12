@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
@@ -29,6 +30,8 @@ export interface ExportOptions {
   outPath?: string;
   numberFormat?: "chinese" | "arabic";
   strict?: boolean;
+  strictHygiene?: boolean;
+  includeExtras?: boolean;
   preview?: boolean;
 }
 
@@ -167,7 +170,7 @@ export async function assembleBookExport(
   let rows: ChapterRowView[];
   let cachedDocs: Map<string, ChapterDocument> | undefined;
 
-  if (opts.strict && !opts.preview) {
+  if ((opts.strict || opts.strictHygiene) && !opts.preview) {
     const bundle = await preflightBookExportInternal(workPath, opts);
     if (!bundle.report.ok) {
       const summary = bundle.report.issues
@@ -256,6 +259,22 @@ export async function assembleBookExport(
   const textParts: string[] = [`《${meta.title}》`];
   for (const ch of chapters) {
     textParts.push(`${ch.heading}\n\n${ch.text}`);
+  }
+  if (opts.includeExtras) {
+    const extrasDir = path.join(workPath, "extras");
+    const extraNames = await fs
+      .readdir(extrasDir)
+      .then((names) => names.filter((n) => /\.(?:md|txt)$/i.test(n)).sort())
+      .catch((): string[] => []);
+    for (const name of extraNames) {
+      const rawExtra = await readTextIfExists(path.join(extrasDir, name));
+      if (!rawExtra?.trim()) continue;
+      const cleanedExtra = stripExportMarkers(rawExtra);
+      if (cleanedExtra) {
+        const stem = name.replace(/\.(?:md|txt)$/i, "");
+        textParts.push(`${stem}\n\n${cleanedExtra}`);
+      }
+    }
   }
   const text = textParts.join("\n\n") + "\n";
 

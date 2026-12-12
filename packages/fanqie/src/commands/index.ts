@@ -9,6 +9,7 @@ export {
 } from "./chapter-history.js";
 export * from "./export.js";
 export * from "./import.js";
+export * from "./inspect.js";
 export * from "./library.js";
 export * from "./merge-chapters.js";
 export {

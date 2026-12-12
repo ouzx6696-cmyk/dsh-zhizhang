@@ -1,7 +1,8 @@
 /** SessionManager 辅助操作：视图构建、类型推断、实时列表合并、会话治理与跨会话交接。 */
-import { computeCacheTelemetry, type ModeTarget } from "@zhizhang/core/agent";
+import { computeCacheTelemetry, type ModeAgentSpec, type ModeTarget } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import type {
+  CognitivePhaseId,
   ContextUsageView,
   ConversationItem,
   ConversationManageAction,
@@ -17,25 +18,45 @@ import {
   appendMessage,
   listBranches,
   resolveActiveBranch,
+  resolveBranchCognitivePhase,
   resolveBranchCompactionState,
+  resolveBranchRevisionRounds,
   selectBranch,
   selectLeaf,
+  setBranchCognitivePhase,
+  setBranchRevisionRounds,
 } from "./history.js";
 import { parseKind } from "./history-parse.js";
+import { findPhasePolicy } from "./phase.js";
 import { toChatMessages } from "./projection.js";
 import { buildUserTurnText, type HostInjectedSkill } from "./prompt.js";
 import type { SessionDeps, TargetState } from "./turn-runner.js";
 import type { ConversationFile } from "./types.js";
 
+function currentRevisionRoundForView(conv: ConversationFile): number | undefined {
+  const rounds = resolveBranchRevisionRounds(conv);
+  if (!rounds) return undefined;
+  const preferredKey = conv.scopeRef?.chapterId ?? conv.scopeRef?.articleId;
+  if (preferredKey && rounds[preferredKey] !== undefined) return rounds[preferredKey];
+  const values = Object.values(rounds);
+  return values.length > 0 ? values[values.length - 1] : undefined;
+}
+
 export function buildSessionViewFromSlot<TTarget extends ModeTarget = ModeTarget>(
   state: TargetState<TTarget>,
   limit = 80,
-  proposalKinds?: readonly string[],
+  modeSpec?: Pick<ModeAgentSpec, "proposalKinds" | "phases">,
 ): SessionView {
   const conv = state.conversation;
+  const proposalKinds = modeSpec?.proposalKinds;
   const all = toChatMessages(activeMessages(conv), proposalKinds ? { proposalKinds } : undefined);
   const activeBranch = resolveActiveBranch(conv);
   const branchCompaction = resolveBranchCompactionState(conv);
+  const cognitivePhase = resolveBranchCognitivePhase(conv);
+  const phasePolicy = findPhasePolicy(modeSpec?.phases, cognitivePhase);
+  const maxRevisionRounds = phasePolicy?.maxRevisionRounds;
+  const revisionRound =
+    maxRevisionRounds !== undefined ? currentRevisionRoundForView(conv) : undefined;
   return {
     conversationId: conv.id,
     ...(conv.title ? { title: conv.title } : {}),
@@ -46,6 +67,10 @@ export function buildSessionViewFromSlot<TTarget extends ModeTarget = ModeTarget
     ...(conv.proposalDecisions ? { proposalDecisions: { ...conv.proposalDecisions } } : {}),
     ...(conv.handoffFrom ? { handoffFrom: conv.handoffFrom } : {}),
     ...(branchCompaction ? { compactionEpoch: branchCompaction.epoch } : {}),
+    ...(cognitivePhase ? { cognitivePhase } : {}),
+    ...(phasePolicy?.label ? { cognitivePhaseLabel: phasePolicy.label } : {}),
+    ...(revisionRound !== undefined ? { revisionRound } : {}),
+    ...(maxRevisionRounds !== undefined ? { maxRevisionRounds } : {}),
     activeLeafId: conv.activeLeafId,
     ...(activeBranch ? { activeBranchId: activeBranch.id } : {}),
     branches: listBranches(conv),
@@ -72,18 +97,27 @@ export async function listSlotsWithRuntime<TTarget extends ModeTarget = ModeTarg
   const items = await deps.store.list(target);
   const activeId = activeByTarget.get(tKey);
   const busyIds = new Set<string>();
+  const phaseById = new Map<string, CognitivePhaseId>();
   for (const s of states.values()) {
-    if (keyOf(s.target) === tKey && s.busy) busyIds.add(s.conversation.id);
+    if (keyOf(s.target) !== tKey) continue;
+    if (s.busy) busyIds.add(s.conversation.id);
+    const phase = resolveBranchCognitivePhase(s.conversation);
+    if (phase) phaseById.set(s.conversation.id, phase);
   }
   const existingIds = new Set(items.map((i) => i.id));
-  const merged = items.map((item) => ({
-    ...item,
-    current: activeId ? item.id === activeId : item.current,
-    ...(busyIds.has(item.id) ? { busy: true } : {}),
-  }));
+  const merged = items.map((item) => {
+    const phase = phaseById.get(item.id) ?? item.cognitivePhase;
+    return {
+      ...item,
+      current: activeId ? item.id === activeId : item.current,
+      ...(phase ? { cognitivePhase: phase } : {}),
+      ...(busyIds.has(item.id) ? { busy: true } : {}),
+    };
+  });
   for (const s of states.values()) {
     if (keyOf(s.target) !== tKey || existingIds.has(s.conversation.id)) continue;
     const conv = s.conversation;
+    const phase = resolveBranchCognitivePhase(conv);
     merged.unshift({
       id: conv.id,
       title: conv.title,
@@ -92,6 +126,7 @@ export async function listSlotsWithRuntime<TTarget extends ModeTarget = ModeTarg
       current: activeId ? conv.id === activeId : false,
       ...(conv.kind ? { kind: conv.kind } : {}),
       ...(conv.scopeRef ? { scopeRef: conv.scopeRef } : {}),
+      ...(phase ? { cognitivePhase: phase } : {}),
       ...(conv.archived ? { archived: true } : {}),
       ...(s.busy ? { busy: true } : {}),
     });
@@ -184,10 +219,12 @@ export async function executeHandoff<TTarget extends ModeTarget = ModeTarget>(
     (source.conversation.title ? `${source.conversation.title}（续）` : "承接新会话");
   const nextKind = options.kind ?? source.conversation.kind;
   const nextScope = options.scopeRef ?? source.conversation.scopeRef;
+  const nextPhase = options.cognitivePhase ?? resolveBranchCognitivePhase(source.conversation);
   const created = await host.deps.store.create(target, {
     title: nextTitle,
     ...(nextKind ? { kind: nextKind } : {}),
     ...(nextScope ? { scopeRef: nextScope } : {}),
+    ...(nextPhase ? { cognitivePhase: nextPhase } : {}),
     handoffFrom: { fromConversationId: source.conversation.id, summary, at },
   });
   appendMessage(created, {
@@ -224,7 +261,7 @@ export async function applyViewSelection<TTarget extends ModeTarget = ModeTarget
     selectLeaf(state.conversation, options.leafId);
     await deps.store.save(state.conversation);
   }
-  return buildSessionViewFromSlot(state, options.limit, deps.modeSpec(target.mode).proposalKinds);
+  return buildSessionViewFromSlot(state, options.limit, deps.modeSpec(target.mode));
 }
 
 export function stampConversationTurnMeta(
@@ -236,6 +273,12 @@ export function stampConversationTurnMeta(
   clock: SessionDeps["clock"],
   inferKind?: (skillCommand: string) => string | undefined,
   injectedSkill?: HostInjectedSkill,
+  turnMeta?: {
+    deltaSnapshot?: string;
+    cognitivePhase?: CognitivePhaseId;
+    phaseDirective?: string;
+    resetRevisionRounds?: boolean;
+  },
 ): void {
   if (!conv.title) {
     conv.title = (send.skillCommand ? `/${send.skillCommand} ` : "") + text.slice(0, 22);
@@ -254,6 +297,17 @@ export function stampConversationTurnMeta(
       ...(send.focus.article ? { articleId: send.focus.article } : {}),
     };
   }
+  if (turnMeta?.deltaSnapshot !== undefined) {
+    const activeBranch = resolveActiveBranch(conv);
+    conv.lastDeltaSnapshot = turnMeta.deltaSnapshot;
+    if (activeBranch) activeBranch.lastDeltaSnapshot = turnMeta.deltaSnapshot;
+  }
+  if (turnMeta?.cognitivePhase !== undefined) {
+    setBranchCognitivePhase(conv, turnMeta.cognitivePhase);
+  }
+  if (turnMeta?.resetRevisionRounds) {
+    setBranchRevisionRounds(conv, undefined);
+  }
   appendMessage(conv, {
     role: "user",
     id: nextId("u"),
@@ -261,6 +315,7 @@ export function stampConversationTurnMeta(
       text,
       ...(send.skillCommand ? { skillCommand: send.skillCommand } : {}),
       ...(injectedSkill ? { injectedSkill } : {}),
+      ...(turnMeta?.phaseDirective ? { phaseDirective: turnMeta.phaseDirective } : {}),
       ...(send.focus ? { focus: send.focus } : {}),
       ...(workspaceDelta ? { workspaceDelta } : {}),
     }),
@@ -270,14 +325,16 @@ export function stampConversationTurnMeta(
 }
 
 export function buildConversationItem(conv: ConversationFile): ConversationItem {
+  const phase = resolveBranchCognitivePhase(conv);
   return {
     id: conv.id,
     title: conv.title,
     updated: conv.updated,
-    messages: 0,
+    messages: activeMessages(conv).filter((m) => m.role === "user").length,
     current: true,
     ...(conv.kind ? { kind: conv.kind } : {}),
     ...(conv.scopeRef ? { scopeRef: conv.scopeRef } : {}),
+    ...(phase ? { cognitivePhase: phase } : {}),
   };
 }
 

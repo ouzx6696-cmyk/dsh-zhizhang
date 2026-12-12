@@ -16,6 +16,7 @@ import type {
   ToolCallView,
 } from "./contracts.js";
 import type { AgentMessage, AssistantToolSpec } from "./types.js";
+import { parsePhaseTag } from "./phase.js";
 import { stripInjectedSkillTags } from "./prompt.js";
 
 const PROPOSAL_KIND_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
@@ -233,6 +234,11 @@ function summarizeToolOutput(raw: string, parsed?: unknown): string {
         : 0;
       return `检查点：${parsed.checkpoint.goal}（已完成 ${doneCount} 项 · 待办 ${nextCount} 项）`;
     }
+    if (parsed.blockedByPhase === true) {
+      const target =
+        typeof parsed.requestedSkillId === "string" ? parsed.requestedSkillId : "跨阶段技能";
+      return `阶段隔离拦截：${target}`;
+    }
     if (typeof parsed.skillId === "string") {
       const ref = typeof parsed.reference === "string" ? ` / ${parsed.reference}` : "";
       return `Skill: ${parsed.skillId}${ref}`;
@@ -275,6 +281,7 @@ export function toChatMessages(
   let turnParentId: string | undefined;
   let hasTurnStart = false;
   let turnAt = 0;
+  let activePhase: string | undefined;
 
   const flush = () => {
     if (
@@ -297,6 +304,7 @@ export function toChatMessages(
       role: "assistant",
       text: texts.join("\n\n"),
       at: turnAt,
+      ...(activePhase ? { cognitivePhase: activePhase } : {}),
       ...(thinkings.length ? { thinking: thinkings.join("\n\n") } : {}),
       ...(skillsLoaded.length ? { skillsLoaded: [...new Set(skillsLoaded)] } : {}),
       ...(cleanTools.length ? { tools: cleanTools } : {}),
@@ -319,12 +327,15 @@ export function toChatMessages(
   for (const msg of messages) {
     if (msg.role === "user") {
       flush();
+      const taggedPhase = parsePhaseTag(msg.text);
+      if (taggedPhase) activePhase = taggedPhase;
       out.push({
         id: msg.id,
         ...(msg.parentId ? { parentId: msg.parentId } : {}),
         role: "user",
         text: stripInjectedSkillTags(msg.text),
         at: msg.at,
+        ...(taggedPhase ? { cognitivePhase: taggedPhase } : {}),
       });
     } else if (msg.role === "summary") {
       flush();
@@ -364,13 +375,17 @@ export function toChatMessages(
         if (summary) hit.summary = summary;
       }
       if (!msg.isError && parsed !== undefined) {
-        if (
-          msg.name === "skill_load" &&
-          isRecord(parsed) &&
-          typeof parsed.skillId === "string" &&
-          parsed.skillId
-        ) {
-          skillsLoaded.push(parsed.skillId);
+        if (msg.name === "skill_load" && isRecord(parsed)) {
+          if (typeof parsed.switchedToPhase === "string" && parsed.switchedToPhase) {
+            activePhase = parsed.switchedToPhase;
+          }
+          if (
+            parsed.blockedByPhase !== true &&
+            typeof parsed.skillId === "string" &&
+            parsed.skillId
+          ) {
+            skillsLoaded.push(parsed.skillId);
+          }
         }
         const sub = parseSubagentResult(parsed, msg.id, allowedProposalKinds);
         if (sub) {

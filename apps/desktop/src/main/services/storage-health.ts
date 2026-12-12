@@ -117,8 +117,12 @@ export function createStorageHealth(deps: {
           allowedRoots,
         );
       } else if (action.kind === "resume-merge" || action.kind === "rollback-merge") {
+        const targetWorkKey = normalizePathKey(path.resolve(action.workPath));
+        const targetBackupKey = normalizePathKey(path.resolve(action.backupDir));
         const hit = (health.pendingMerges ?? []).find(
-          (m) => m.workPath === action.workPath && m.backupDir === action.backupDir,
+          (m) =>
+            normalizePathKey(path.resolve(m.workPath)) === targetWorkKey &&
+            normalizePathKey(path.resolve(m.backupDir)) === targetBackupKey,
         );
         if (!hit) {
           throw new AppError("input.not_found", "没有待收尾的合章记录", {
@@ -131,11 +135,15 @@ export function createStorageHealth(deps: {
           await fanqie.rollbackPendingMerge(hit.workPath, hit.backupDir, deps.locks);
         }
       } else {
-        if (!health.pendingIntents.some((i) => i.dir === action.dir)) {
+        const targetIntentKey = normalizePathKey(path.resolve(action.dir));
+        const intentHit = health.pendingIntents.find(
+          (i) => normalizePathKey(path.resolve(i.dir)) === targetIntentKey,
+        );
+        if (!intentHit) {
           throw new AppError("input.not_found", "没有待恢复的写入意图", { dir: action.dir });
         }
         const status = deps.workspace();
-        const resourceRoot = path.dirname(path.resolve(action.dir));
+        const resourceRoot = path.dirname(path.resolve(intentHit.dir));
         const resourceKey = normalizePathKey(resourceRoot);
         const resourceKind =
           resourceKey === normalizePathKey(status.roots.library)
@@ -143,7 +151,7 @@ export function createStorageHealth(deps: {
             : isPathInside(status.roots.toutiao, resourceRoot, { strict: true })
               ? "article"
               : "work";
-        const result = await replayIntents(action.dir, {
+        const result = await replayIntents(intentHit.dir, {
           allowedRoots: [resourceRoot],
           lock: deps.locks,
           resource: { kind: resourceKind, path: resourceRoot },

@@ -2,6 +2,7 @@
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import type {
+  CognitivePhaseId,
   ConversationManageAction,
   SessionHandoffOptions,
   SessionNewOptions,
@@ -39,6 +40,13 @@ function applyConversationView(
     messages: view.messages,
     total: view.total,
     cacheTelemetry: view.cacheTelemetry,
+    cognitivePhase: view.cognitivePhase ?? null,
+    cognitivePhaseLabel: view.cognitivePhaseLabel ?? "",
+    revisionRound: view.revisionRound ?? 0,
+    maxRevisionRounds: view.maxRevisionRounds ?? 1,
+    revisionCapReached:
+      (view.maxRevisionRounds ?? 0) > 0 &&
+      (view.revisionRound ?? 0) >= (view.maxRevisionRounds ?? 1),
     ...extra,
   });
   if (view.parseWarnings?.length) {
@@ -106,7 +114,18 @@ export async function loadChat(
 
 let localId = 0;
 
-export async function sendMessage(text: string, skillCommand?: string): Promise<boolean> {
+export function setCognitivePhase(phase: CognitivePhaseId | null): void {
+  chatStore.set({
+    cognitivePhase: phase,
+    revisionCapReached: false,
+  });
+}
+
+export async function sendMessage(
+  text: string,
+  skillCommand?: string,
+  cognitivePhase?: CognitivePhaseId,
+): Promise<boolean> {
   const target = selectedTarget();
   const value = text.trim();
   if (!target || !value) return false;
@@ -117,11 +136,13 @@ export async function sendMessage(text: string, skillCommand?: string): Promise<
   const focus = desktopStore.get().focus;
   const cursor = captureCursor(target);
   const currentConvId = cursor.conversationId || undefined;
+  const effectivePhase = cognitivePhase ?? chatStore.get().cognitivePhase ?? undefined;
   const optimisticId = `local-${++localId}`;
   setDock(true);
   chatStore.set((chat) => ({
     busy: true,
     ended: null,
+    ...(cognitivePhase ? { cognitivePhase, revisionCapReached: false } : {}),
     messages: [...chat.messages, { id: optimisticId, role: "user", text: value, at: Date.now() }],
     total: chat.total + 1,
   }));
@@ -131,6 +152,7 @@ export async function sendMessage(text: string, skillCommand?: string): Promise<
       focus,
       ...(currentConvId ? { conversationId: currentConvId } : {}),
       ...(skillCommand ? { skillCommand } : {}),
+      ...(effectivePhase ? { cognitivePhase: effectivePhase } : {}),
     });
     if (isSameConversation(cursor)) chatStore.set({ conversationId });
     return true;

@@ -2,7 +2,8 @@
  * Web 预览传输桥（DesktopBridge 的浏览器实现）：
  * 当 Electron preload（window.zhizhangBridge）不存在时，通过同源 HttpOnly Cookie + HTTP RPC + SSE 连接后端。
  */
-import type { DesktopEvent } from "../../shared/events.js";
+import { isDesktopEvent, isWorkspaceStatus, type DesktopEvent } from "../../shared/events.js";
+import type { CommandInput, CommandResult, WorkbenchCommand } from "../../shared/contract/index.js";
 import type { DesktopBridge, IpcArgs, IpcChannel, IpcResult, Reply } from "../../shared/ipc.js";
 import type { OpenedText } from "../../shared/views.js";
 
@@ -180,20 +181,15 @@ export function getWebDesktopBridge(): DesktopBridge {
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((reply: unknown) => {
-          if (
-            typeof reply === "object" &&
-            reply !== null &&
-            Reflect.get(reply, "ok") === true &&
-            Reflect.get(reply, "value")
-          ) {
-            const event: DesktopEvent = {
-              kind: "workspace.status",
-              status: Reflect.get(reply, "value") as Extract<
-                DesktopEvent,
-                { kind: "workspace.status" }
-              >["status"],
-            };
-            for (const fn of listeners) fn(event);
+          if (typeof reply === "object" && reply !== null && Reflect.get(reply, "ok") === true) {
+            const value: unknown = Reflect.get(reply, "value");
+            if (isWorkspaceStatus(value)) {
+              const event: DesktopEvent = {
+                kind: "workspace.status",
+                status: value,
+              };
+              for (const fn of listeners) fn(event);
+            }
           }
         })
         .catch(() => undefined)
@@ -213,8 +209,10 @@ export function getWebDesktopBridge(): DesktopBridge {
     };
     source.onmessage = (msg) => {
       try {
-        const parsed = JSON.parse(msg.data) as DesktopEvent;
-        for (const fn of listeners) fn(parsed);
+        const parsed: unknown = JSON.parse(msg.data);
+        if (isDesktopEvent(parsed)) {
+          for (const fn of listeners) fn(parsed);
+        }
       } catch {
         // 忽略格式不合法的事件帧
       }
@@ -236,54 +234,62 @@ export function getWebDesktopBridge(): DesktopBridge {
     }
   }
 
+  async function postRpc<T>(channel: IpcChannel, args: readonly unknown[]): Promise<Reply<T>> {
+    try {
+      const timeoutMs = LONG_CHANNELS.has(channel) ? 300_000 : 60_000;
+      const res = await fetch(`/api/rpc/${encodeURIComponent(channel)}`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        credentials: "same-origin",
+        body: JSON.stringify({ args }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body: unknown = await res.json().catch(() => null);
+      if (isValidReply<T>(body)) {
+        return body;
+      }
+      return {
+        ok: false,
+        error: {
+          code: "network.proxy",
+          message: res.ok ? "本地服务返回格式无效" : `本地服务返回 HTTP ${res.status}`,
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: {
+          code: "network.proxy",
+          message: err instanceof Error ? err.message : "无法连接到本地服务",
+        },
+      };
+    }
+  }
+
+  const localHandlers: {
+    [K in IpcChannel]?: (...args: IpcArgs<K>) => Promise<Reply<IpcResult<K>>>;
+  } = {
+    async "dialog.openText"(options) {
+      const value = await pickBrowserTextFile(options ?? {});
+      return { ok: true, value };
+    },
+  };
+
   cachedBridge = {
     async invoke<K extends IpcChannel>(
       channel: K,
       ...args: IpcArgs<K>
     ): Promise<Reply<IpcResult<K>>> {
-      if (channel === "dialog.openText") {
-        const raw: unknown = args[0];
-        const rawObj = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
-        const titleRaw = Reflect.get(rawObj, "title");
-        const extRaw = Reflect.get(rawObj, "extensions");
-        const options = {
-          ...(typeof titleRaw === "string" ? { title: titleRaw } : {}),
-          ...(Array.isArray(extRaw)
-            ? { extensions: extRaw.filter((v): v is string => typeof v === "string") }
-            : {}),
-        };
-        const value = await pickBrowserTextFile(options);
-        return { ok: true, value: value as IpcResult<K> };
-      }
-      try {
-        const timeoutMs = LONG_CHANNELS.has(channel) ? 300_000 : 60_000;
-        const res = await fetch(`/api/rpc/${encodeURIComponent(channel)}`, {
-          method: "POST",
-          headers: authHeaders({ "Content-Type": "application/json" }),
-          credentials: "same-origin",
-          body: JSON.stringify({ args }),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        const body: unknown = await res.json().catch(() => null);
-        if (isValidReply<IpcResult<K>>(body)) {
-          return body;
-        }
-        return {
-          ok: false,
-          error: {
-            code: "network.proxy",
-            message: res.ok ? "本地服务返回格式无效" : `本地服务返回 HTTP ${res.status}`,
-          },
-        };
-      } catch (err) {
-        return {
-          ok: false,
-          error: {
-            code: "network.proxy",
-            message: err instanceof Error ? err.message : "无法连接到本地服务",
-          },
-        };
-      }
+      const local = localHandlers[channel];
+      if (local) return local(...args);
+      return postRpc<IpcResult<K>>(channel, args);
+    },
+
+    async invokeWorkbench<K extends WorkbenchCommand>(
+      command: K,
+      input: CommandInput<K>,
+    ): Promise<Reply<CommandResult<K>>> {
+      return postRpc<CommandResult<K>>("workbench.call", [{ command, input }]);
     },
 
     subscribe(callback: (event: DesktopEvent) => void): () => void {

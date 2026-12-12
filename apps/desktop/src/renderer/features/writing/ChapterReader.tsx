@@ -21,6 +21,7 @@ export interface ChapterReaderProps {
   ) => Promise<void>;
   onEditState?: (snapshot: EditorGuardSnapshot | null) => void;
   readonly?: boolean;
+  jumpLine?: { line: number; nonce: number } | null;
   actions?: React.ReactNode;
   editActions?: React.ReactNode;
 }
@@ -40,6 +41,7 @@ export function ChapterReader({
   onSaveChapter,
   onEditState,
   readonly = false,
+  jumpLine,
   actions,
   editActions,
 }: ChapterReaderProps) {
@@ -128,6 +130,7 @@ export function ChapterReader({
         baseRevision={state.chapter.revision || current.revision}
         emptyConfirm={W.editor.confirmClearChapter}
         position={reading.position}
+        jumpLine={jumpLine}
         onSave={async (body, base, opts) => {
           const nextTitle = editTitle.trim();
           await onSaveChapter(body, base, {
@@ -174,6 +177,7 @@ export function ChapterReader({
         ) : null
       }
       reading={reading}
+      jumpLine={jumpLine}
       ready={!isEditing && state.chapter.status === "ready"}
       loading={state.chapter.status === "loading"}
       text={state.chapter.body}

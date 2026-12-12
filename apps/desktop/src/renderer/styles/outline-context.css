@@ -339,3 +339,140 @@
   border-color: var(--zz-accent);
   box-shadow: 0 0 0 1px var(--zz-accent);
 }
+
+/* —— 按幕连读漂移与起收同质雷达 —— */
+.zz-act-radar {
+  border-bottom: 1px solid var(--zz-border);
+  background: var(--zz-surface-1);
+}
+
+.zz-act-radar__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  padding: 7px 20px;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  cursor: pointer;
+  list-style: none;
+}
+
+.zz-act-radar__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--zz-text-1);
+}
+
+.zz-act-radar__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-3);
+  padding: 0 20px var(--zz-space-3);
+}
+
+.zz-act-radar__sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-1);
+}
+
+.zz-act-radar__sec h4 {
+  margin: 0;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+}
+
+/* —— 看板多提醒折叠容器 —— */
+.zz-board-pulse__reminders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  width: 100%;
+}
+
+/* —— L0 创作基因与近 10 章声线基准卡 —— */
+.zz-voice-card {
+  padding: var(--zz-space-3) var(--zz-space-4);
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-card-radius);
+  background: var(--zz-surface-1);
+}
+
+.zz-voice-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+}
+
+.zz-voice-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-3);
+  margin-top: var(--zz-space-3);
+  padding-top: var(--zz-space-3);
+  border-top: 1px solid var(--zz-border);
+}
+
+.zz-voice-card__sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+}
+
+.zz-voice-card__sec h4 {
+  margin: 0;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+}
+
+.zz-voice-samples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zz-voice-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--zz-space-2);
+  margin: 0;
+}
+
+.zz-voice-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border: 1px solid var(--zz-border);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-paper);
+}
+
+.zz-voice-metrics dt {
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-micro);
+}
+
+.zz-voice-metrics dd {
+  margin: 0;
+  color: var(--zz-title);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-strong);
+}
+
+@media (max-width: 959px) {
+  .zz-voice-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.zz-entity-card[data-overdue="true"] {
+  border-color: color-mix(in srgb, var(--zz-warn) 34%, transparent);
+}

@@ -94,6 +94,8 @@ export function gateDraft(
     maxRatio?: number;
     baselineWords?: number;
     pace?: BookPace;
+    genre?: string;
+    ignoreNames?: readonly string[];
     rhythmIntent?: ChapterRhythmIntent;
   } = {},
 ): GateReport {
@@ -136,7 +138,12 @@ export function gateDraft(
     }
   }
 
-  const inspected = inspectChapterText(draft.body, { pace: opts.pace });
+  const inspected = inspectChapterText(draft.body, {
+    title: draft.title,
+    pace: opts.pace,
+    genre: opts.genre,
+    ignoreNames: opts.ignoreNames,
+  });
   for (const issue of inspected.hardIssues) {
     if (issue.code === "empty") continue;
     const dupTodo = issue.code === "residue_todo" && /\b(?:TODO|TBD|XXX)\b/i.test(issue.label);
@@ -146,14 +153,20 @@ export function gateDraft(
     hits.push(`机械:${issue.label}`);
     reasons.push(issue.detail);
   }
-  const hints = inspected.softHints.map((h) => `${h.label}：${h.detail}`);
+  const dual = inspected.dualTrack;
+  const hints = [
+    ...inspected.softHints.map((h) => `${h.label}：${h.detail}`),
+    ...(dual?.track2.map((d) => `[生命力/${d.code}] ${d.message}`) ?? []),
+  ];
 
   return {
     passed: reasons.length === 0,
+    ...(dual ? { hygienePassed: dual.hygienePassed } : {}),
     wordCount,
     reasons,
     hits,
     metrics: inspected.metrics,
+    ...(dual ? { rhythm: dual.rhythm, track1: dual.track1, track2: dual.track2 } : {}),
     ...(hints.length > 0 ? { hints } : {}),
   };
 }

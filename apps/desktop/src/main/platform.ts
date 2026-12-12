@@ -31,14 +31,21 @@ export interface HostPlatform {
   runBackup(script: string, args: string[], signal: AbortSignal): Promise<void>;
 }
 
-/** 文本文件解码：优先严格 UTF-8（去 BOM），失败回落 GBK/GB18030。 */
+/** 文本文件解码：自动识别 UTF-16LE/BE、UTF-8（去 BOM 与零宽字符）与 GB18030/GBK。 */
 export function decodeTextBuffer(bytes: Buffer): {
   content: string;
   encoding: OpenedText["encoding"];
 } {
   const decoded = decodeTextBytes(bytes);
+  const rawEnc: string = decoded.encoding;
+  const encoding: OpenedText["encoding"] =
+    rawEnc === "gb18030"
+      ? "gbk"
+      : rawEnc === "utf-16le" || rawEnc === "utf-16be" || rawEnc === "big5"
+        ? rawEnc
+        : "utf-8";
   return {
     content: decoded.text,
-    encoding: decoded.encoding === "gb18030" ? "gbk" : "utf-8",
+    encoding,
   };
 }

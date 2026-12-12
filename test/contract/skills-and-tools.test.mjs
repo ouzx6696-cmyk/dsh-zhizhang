@@ -57,6 +57,24 @@ test("builtin fanqie and toutiao SKILL.md packs validate cleanly with style over
     }
 
     if (mode === "fanqie") {
+      assert.equal(skills.length, 9, "fanqie should have 9 upgraded skills");
+      const allowedPhases = new Set(["plan", "write", "edit"]);
+      for (const skill of skills) {
+        assert.ok(
+          skill.phase && allowedPhases.has(skill.phase),
+          `fanqie skill ${skill.id} 必须声明合法 phase: plan|write|edit（实际：${skill.phase}）`,
+        );
+      }
+      const reviseSkill = skills.find((s) => s.id === "revise-chapter");
+      assert.ok(reviseSkill, "缺少 revise-chapter 技能");
+      const goldenExamples = reviseSkill.references.filter((r) =>
+        /(?:^|\/)examples-[^/]+\.md$/.test(r),
+      );
+      assert.equal(
+        goldenExamples.length,
+        4,
+        `revise-chapter 应包含 4 份跨题材黄金样章参考（实际：${goldenExamples.join(", ")}）`,
+      );
       const styles = await listStylePacks(mode, roots);
       assert.ok(styles.length >= 3, "fanqie should have style packs");
       assert.ok(

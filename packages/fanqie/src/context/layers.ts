@@ -4,6 +4,13 @@ import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import { hotStateAsOf } from "../bible/view.js";
 import { PACE_LABELS } from "../domain/pace.js";
 import { RHYTHM_INTENT_LABELS, type ChapterRhythmIntent } from "../domain/plan-fields.js";
+import { countHan } from "../domain/rules.js";
+import {
+  findOverdueForeshadowing,
+  formatVoiceBaseline,
+  type OverdueForeshadowing,
+  type VoiceBaselineCard,
+} from "../domain/voice-baseline.js";
 import {
   fitItemsByBudget,
   formatRollupLine,
@@ -14,10 +21,19 @@ import {
   type PreviousTextMode,
   type ReferenceCardContext,
 } from "./format.js";
+import { extractMeaningfulTail, type ContextCompileWarnings } from "./l0-lint.js";
 import { selectL3Knowledge, selectL3Threads } from "./l3-rank.js";
 import type { EarlyChapterDoc } from "./retrieval.js";
 
 export type ContextPurpose = "draft" | "review" | "revise" | "plan";
+
+export interface ActProseChapter {
+  chapterId: string;
+  position: number;
+  title: string;
+  body: string;
+  hanCount?: number;
+}
 
 export interface ChapterContextInput {
   chapterId: string;
@@ -36,6 +52,14 @@ export interface ChapterContextInput {
   previousBody?: string;
   previousHandoff?: string;
   previousSummary?: string;
+  /** 本幕先序连续正文（从幕首起至上一章）；启用后按预算从幕首逐章渐进降级为正文末段摘录。 */
+  actChapters?: ActProseChapter[];
+  maxActHan?: number;
+  noProse?: boolean;
+  /** 近 10 章声线基准卡（满 10 章且 >=3000 汉字时注入 L0 作漂移对照）。 */
+  voiceBaseline?: VoiceBaselineCard | null;
+  /** 装包 L0 体检、悬空引用与逾期伏笔告警。 */
+  compileWarnings?: ContextCompileWarnings;
   bible: Bible;
   view: BibleView;
   hits: EntityHit[];
@@ -123,6 +147,11 @@ export function buildStaticCoreText(input: ChapterContextInput): string {
     styleLines.push(`${lockNote}\n${samples.map((s) => `> ${s}`).join("\n")}`);
   }
   if (styleLines.length > 0) sections.push(`【叙事风格与文风锚点】\n${styleLines.join("\n")}`);
+  if (input.voiceBaseline) {
+    sections.push(
+      `【声线基准（近${input.voiceBaseline.windowChapters}章实测）】\n> ${formatVoiceBaseline(input.voiceBaseline)}（近章漂移对照；固定创作基因与原生样段优先）`,
+    );
+  }
   return sections.join("\n\n");
 }
 
@@ -280,6 +309,16 @@ export function buildL3Block(input: ChapterContextInput): ContextBlock | undefin
     );
   }
   const threads = selectL3Threads(input);
+  const overdue: OverdueForeshadowing[] = findOverdueForeshadowing(
+    input.view.threads,
+    input.position,
+  );
+  if (overdue.length > 0) {
+    l3Parts.push(
+      "【逾期未收伏笔提醒（规划回收章已过，请核实是否在本章推进或回构盘调整）】\n" +
+        overdue.map((o) => `- ${o.message}`).join("\n"),
+    );
+  }
   if (threads.length > 0) {
     l3Parts.push(
       "【有效伏笔/线索（到期项优先推进或回收）】\n" +
@@ -302,6 +341,127 @@ export function buildL3Block(input: ChapterContextInput): ContextBlock | undefin
         ref: "constraints",
       })
     : undefined;
+}
+
+export interface ActProseBuildResult {
+  block?: ContextBlock;
+  degraded: boolean;
+  includedChapters: string[];
+  summarizedChapters: string[];
+}
+
+/**
+ * 构建 L2 本幕连续正文：按 maxActHan 与 token 预算从幕首逐章渐进降级为「正文末段摘录」，
+ * 绝不以旧纲覆盖既成事实，且有正文时至少保留最近 1 章完整或尾段。
+ */
+export function buildActProseBlockWithQuota(
+  input: ChapterContextInput,
+  baseRequiredTokens: number,
+  omitted: { id: string; why: string }[],
+): ActProseBuildResult {
+  const actChapters = input.actChapters;
+  if (!actChapters || actChapters.length === 0) {
+    const fallback = buildL1BlockWithQuota(input, baseRequiredTokens, omitted);
+    return {
+      block: fallback,
+      degraded: false,
+      includedChapters: fallback && input.position > 1 ? [`pos:${input.position - 1}`] : [],
+      summarizedChapters: [],
+    };
+  }
+
+  const ordered = [...actChapters].sort((a, b) => a.position - b.position);
+  const items = ordered.map((ch) => ({
+    ...ch,
+    han: ch.hanCount ?? countHan(ch.body),
+    formatted: `# 第${ch.position}章 ${ch.title}\n\n${ch.body.trim()}`,
+  }));
+
+  const hardAvailable = Math.max(0, input.budget - baseRequiredTokens);
+  const softQuota = input.budget >= 1200 ? Math.floor(input.budget * 0.48) : hardAvailable;
+  const targetBudget = Math.min(hardAvailable, softQuota);
+  const maxActHan = input.maxActHan ?? 24_000;
+
+  if (input.noProse) {
+    const manifestLines = items.map(
+      (c) => `- ${c.chapterId}（第${c.position}章 ${c.title}，${c.han} 汉字）`,
+    );
+    const text = `【本幕已写正文清单（纯结构模式，按需 chapter_read 实读）】\n${manifestLines.join("\n")}`;
+    return {
+      block: makeBlock("l1-continuity", 1, text, false, "本幕正文清单（noProse）", {
+        kind: "chapter",
+        ref: `act:${items[0]?.chapterId ?? "start"}-${items.at(-1)?.chapterId ?? "end"}`,
+      }),
+      degraded: false,
+      includedChapters: items.map((c) => c.chapterId),
+      summarizedChapters: [],
+    };
+  }
+
+  const kept = [...items];
+  const dropped: typeof items = [];
+  let degraded = false;
+
+  const overBudget = (list: typeof items): boolean => {
+    const totalHan = list.reduce((s, c) => s + c.han, 0);
+    if (totalHan > maxActHan) return true;
+    const est = list.reduce((s, c) => s + estimateTokensRaw(c.formatted), 0);
+    return est > targetBudget;
+  };
+
+  while (kept.length > 1 && overBudget(kept)) {
+    degraded = true;
+    const earliest = kept.shift();
+    if (earliest) dropped.push(earliest);
+  }
+
+  const summaryLines = dropped.map((c) => {
+    const tail = extractMeaningfulTail(c.body, 80);
+    return `- ${c.chapterId} ${c.title}（${c.han} 汉字）｜正文末段（非完整事实摘要）：${tail}`;
+  });
+  const summarySection =
+    summaryLines.length > 0
+      ? `【本幕前段已渐进降级摘录（超预算）】\n${summaryLines.join("\n")}`
+      : "";
+
+  const proseSection = kept.map((c) => c.formatted).join("\n\n");
+  const handoffParts = [
+    input.previousSummary ? `【前章摘要】\n${input.previousSummary}` : "",
+    input.previousHandoff ? `【章末交接】\n${input.previousHandoff}` : "",
+    summarySection,
+    proseSection ? `【本幕连续正文】\n${proseSection}` : "",
+  ].filter(Boolean);
+
+  let block =
+    handoffParts.length > 0
+      ? makeBlock("l1-continuity", 1, handoffParts.join("\n\n"), true, "本幕连续正文与前章交接", {
+          kind: "chapter",
+          ref: `act:${kept[0]?.chapterId ?? "start"}-${kept.at(-1)?.chapterId ?? "end"}`,
+        })
+      : undefined;
+
+  if (block && block.tokens > hardAvailable) {
+    // Last single chapter still exceeds budget: fall back to sentence-snapped tail on latest chapter
+    degraded = true;
+    const fallback = buildL1BlockWithQuota(
+      { ...input, previousBody: kept.at(-1)?.body ?? input.previousBody },
+      baseRequiredTokens,
+      omitted,
+    );
+    block = fallback;
+  } else if (dropped.length > 0) {
+    omitted.push({
+      id: "l1-continuity:act-degrade",
+      why: `本幕正文超预算，已从幕首渐进降级 ${dropped.length} 章为正文末段摘录`,
+    });
+  }
+
+  return {
+    block,
+    degraded,
+    includedChapters: kept.map((c) => c.chapterId),
+    summarizedChapters: dropped.map((c) => c.chapterId),
+  };
 }
 
 export function buildL1BlockWithQuota(

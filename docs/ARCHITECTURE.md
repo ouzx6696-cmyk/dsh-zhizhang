@@ -12,35 +12,35 @@
 
 ```text
 L3   apps/desktop (@zhizhang/desktop)
-       ├── main/       宿主无关组合根（app-runtime）、宿主抽象、51 条命令实现、模式插件分发（ModeRegistry）与单一复用 zhizhang:rpc 通道
+       ├── main/       宿主无关组合根（app-runtime）、宿主抽象、52 条命令实现、模式插件分发（ModeRegistry）与单一复用 zhizhang:rpc 通道
        ├── server/     Web 预览宿主（127.0.0.1 HTTP RPC + SSE 单调重放/撤销/背压 + Cookie 鉴权）
        ├── session/    PI 模型适配薄壳（仅保留 pi-{adapter,messages,helpers}.ts 适配 @earendil-works/pi-*）
-       ├── renderer/   浮岛工坊 5.0 React 渲染层（56px 图标轨 + 236px 书架、Studio 五视图、Hub/Library 浮层、writing/editor 内核、CSS @layer）
-       └── shared/     单源 51 条工作台命令契约（contract/）、IPC/RPC 类型、事件与设置 Schema
+       ├── renderer/   浮岛工坊 5.0 React 渲染层（56px 图标轨 + 236px 书架、Studio 五视图、三态驾驶舱、双轨自检/按幕漂移雷达、Hub/Library 浮层、writing/editor 内核、CSS @layer）
+       └── shared/     单源 52 条工作台命令契约（contract/）、IPC/RPC 类型、浏览器安全事件守卫（events.ts）与设置 Schema
           │
 L2   packages/fanqie (@zhizhang/fanqie)            packages/toutiao (@zhizhang/toutiao)
        （两业务模式严格隔离；各自导出 ModeAgentSpec + 内置技能真源 skills/ 与命令映射表）
           │                                               │
 L1.5 packages/agent (@zhizhang/agent)
-       └── 零第三方依赖 Agent 会话核心：SessionManager（泛型 target）、统一 runAgentLoop、4 层前缀引擎、分支纪元压缩、PI Tree 与子代理扇出（[G-agent] 严禁模式业务词）
+       └── 零第三方依赖 Agent 会话核心：SessionManager（泛型 target）、统一 runAgentLoop、4 层前缀引擎、模式无关三态隔离与一轮止损（phase.ts）、分支纪元压缩、PI Tree 与子代理扇出（[G-agent] 严禁模式业务词）
           │
 L1   packages/ui (@zhizhang/ui)
        └── 浮岛工坊 5.0 三层 CSS 令牌（全表面 WCAG AA 对比度单测门禁）、几何品牌 SVG 与无障碍原语、唯一中文文案门面（@zhizhang/ui/copy）
           │
 L0   packages/core (@zhizhang/core)
-       └── 零外部依赖纯机制层（skills/、agent/ 含 ModeAgentSpec 契约、tool/、schema/、fs/ 含 isPathInside、text/ 含安全编码、index-db/、lock/、journal/、model/）
+       └── 零外部依赖纯机制层（skills/、agent/ 含 ModeAgentSpec 与 CognitivePhaseSpec 契约、tool/、schema/、fs/ 含 isPathInside、text/ 含安全编码与 Big5 守卫、index-db/、lock/、journal/、model/）
 ```
 
 ### 包与子目录定位
 
 | 包 / 模块 | 核心目录与入口文件 | 主要职责 |
 | --- | --- | --- |
-| `@zhizhang/core` | `packages/core/src/{agent,errors,fs,index-db,journal,lock,model,schema,skills,text,tool}/`、`{clock,paths,version}.ts` | `ModeAgentSpec` 插件契约、4 层技能发现与能力槽解析、SQLite 温连接池与 FTS5、原子写/意图日志/租约写锁、路径沙箱与文本安全解码 |
-| `@zhizhang/ui` | `packages/ui/src/{tokens,styles,primitives,copy}/`、`{components.css,markdown.tsx,notify.tsx,status.ts,use-request-guard.ts}` | 三层 CSS 令牌、无障碍 UI 原语、单源中文文案、Markdown 安全渲染与请求防重入守卫 |
-| `@zhizhang/agent` | `packages/agent/src/{loop,turn-runner,prefix-engine,manager,manager-slots,manager-ops,compact,compaction-state,history,history-parse,tree,projection,prompt,round,subagent-runner,subagent-branch,tools,transcript,universal-tools,contracts,types}.ts` | `SessionManager` 并发槽、4 层字节稳定 KV-Cache 前缀引擎、通用技能加载、纪元压缩与 `<reinjected_skills>`、PI Tree 分叉与 Fan-Out |
-| `@zhizhang/fanqie` | `packages/fanqie/src/{bible,commands,context,domain,learning,mcp,storage,tools,view}/`、`{index,schemas,studio,subagents}.ts`、`skills/` | `fanqieModule`（`ModeAgentSpec`）、10 工具、9 技能 + 3 风格包 + 70 技法库、单文件 `bible.json`、安全合章、只读 MCP |
+| `@zhizhang/core` | `packages/core/src/{agent,errors,fs,index-db,journal,lock,model,schema,skills,text,tool}/`、`{clock,paths,version}.ts` | `ModeAgentSpec`（含 `phases` / `inspectToolResult`）插件契约、4 层技能发现与 `phase:` 解析、SQLite 温连接池与 FTS5、原子写/意图日志/租约写锁、路径沙箱与安全文本解码（UTF-8 稀疏恢复 + Big5 保护） |
+| `@zhizhang/ui` | `packages/ui/src/{tokens,styles,primitives,copy}/`、`{components.css,markdown.tsx,notify.tsx,status.ts,use-request-guard.ts}` | 三层 CSS 令牌（日夜级联单测门禁）、无障碍 UI 原语、单源中文文案、Markdown 安全渲染与请求防重入守卫 |
+| `@zhizhang/agent` | `packages/agent/src/{loop,turn-runner,phase,prefix-engine,manager,manager-slots,manager-ops,compact,compaction-state,history,history-parse,tree,projection,prompt,round,subagent-runner,subagent-branch,tools,transcript,universal-tools,contracts,types}.ts` | `SessionManager` 并发槽、4 层字节稳定 KV-Cache 前缀引擎、模式无关认知阶段隔离与一轮修稿止损、通用技能加载、纪元压缩与写手态清场 `<reinjected_skills>`、PI Tree 分叉与 Fan-Out |
+| `@zhizhang/fanqie` | `packages/fanqie/src/{bible,commands,context,domain,learning,mcp,storage,tools,view}/`、`{index,schemas,studio,subagents}.ts`、`skills/` | `fanqieModule`（`ModeAgentSpec` 含三态策略）、10 工具、9 技能 + 4 黄金样本 + 3 风格包 + 70 技法库、双轨 16 码与声线基准卡、单调 L0–L4 装配、两遍切章、单文件 `bible.json`、安全合章、只读 MCP |
 | `@zhizhang/toutiao` | `packages/toutiao/src/{commands,domain,rules,storage,tools,view}/`、`{index,subagents}.ts`、`skills/` | `toutiaoModule`（`ModeAgentSpec`）、7 工具、4 技能、纯 TS 规则质检与逐字证据核验、反刷分与 `ledger.csv` 台账 |
-| `@zhizhang/desktop` | `apps/desktop/src/{main,server,session,renderer,shared}/` + `shared/contract/`、`writing/editor/` 与根入口 | 组合根（`app-runtime.ts`）、51 条单源命令契约（`COMMAND_SPECS`）、模式注册表、Web 预览服务、PI 适配、React 渲染器与稿纸编辑内核 |
+| `@zhizhang/desktop` | `apps/desktop/src/{main,server,session,renderer,shared}/` + `shared/contract/`、`writing/editor/` 与根入口 | 组合根（`app-runtime.ts`）、52 条单源命令契约（`COMMAND_SPECS`，含 `fanqie.work.inspect`）、模式注册表、Web 预览服务、PI 适配、React 渲染器与稿纸编辑内核 |
 
 ---
 
@@ -68,17 +68,17 @@ L0   packages/core (@zhizhang/core)
 | **Tier 0（全局静态）** | `system` 首部 + `tools[]` | 永不变更 | `toolSpecs()` 严格按工具名排序；Lead Agent 宪法 + `modeSpec` 静态规则 + Level-1 轻量 Skill 目录索引 |
 | **Tier 1（会话冻结锚点）** | `system` 尾部 | 单会话永不变更 | 首次发消息由 `modeSpec.buildWorkAnchor()` 冻结至 `conversation.frozenAnchor`，中途绝不原地重写 |
 | **Tier 2（增量追加）** | `messages[]` 历史流 | 按轮追加 | `skill_load` 正文、子代理回执与按活跃分支追踪的 `<workspace_delta>` 增量块 |
-| **Tier 3（易变尾注）** | 最新 `user` 消息尾部 | 每轮变化 | 宿主直接预加载的 `<injected_skill>` 指令正文、当前章节焦点、划词选区与 `@` 引用列表，永不污染 `system` 前缀；UI 投影与二次压缩文本自动剥离注入标签 |
+| **Tier 3（易变尾注）** | 最新 `user` 消息尾部 | 每轮变化 | `<cognitive_phase>` 当前态指令、宿主直接预加载的 `<injected_skill>` 正文、当前章节焦点、划词选区与 `@` 引用列表，永不污染 `system` 前缀；UI 投影与二次压缩文本自动剥离注入标签 |
 
 - **收尾轮与溢出分流**：主对话（`packages/agent/src/turn-runner.ts`，定义 `MAX_TOOL_ROUNDS = 24`）与子代理共用 `runAgentLoop`（`packages/agent/src/loop.ts`），工具轮达上限或死循环熔断收束时**严禁清空 `tools`**（继续传入同一份排序 `ToolSpec[]`，仅提示停止调用工具），默认 `cacheRetention: "long"`；`apps/desktop/src/session/pi-helpers.ts` 中的 `isLengthContextOverflow` 严格区分显式上下文超限与普通 `stopReason === "length"` 输出截断（普通截断保留已生成正文并追加续写提示）。
 
-### 3.2 多会话隔离、分支纪元压缩与 Fan-Out
-- **运行槽隔离与技能能力槽**（`packages/agent/src/{manager,manager-slots}.ts`）：按 `(target, conversationId)` 隔离执行槽与网关键（`${targetKey}#${conv.id}`）；`SkillRoots` 支持 `user > workspace > external > builtin` 4 层发现与 `pickSkillFromSlot` 能力槽优先解析；子代理未显式指定 `skillIds` 时按 `defaultSubagent` 自动挂载默认技能（遵循四层优先级并去重）。
-- **结构化纪元压缩 + `<reinjected_skills>` + CoW**（`packages/agent/src/{compact,compaction-state,tree}.ts`）：先确定性抽取 `loadedSkills`（含宿主预加载 `<injected_skill>` ID）、沙箱产物 ID、提案 ID 与 `session_checkpoint`；压缩摘要后附带受上限保护的 `<reinjected_skills>`（`<= 3` 项且总计 `<= 12,000` 字符，跳过保留尾部已有技能）并严格保护 Tool Pair 边界；`session.handoff` 纯只读提炼 `<= 400` 字胶囊。
-- **Shared-Prefix Fan-Out & 并发规则**（`packages/agent/src/{subagent-runner,subagent-branch,tools}.ts`）：多路线起稿使用 `buildSharedPrefixSystem()` 共享逐字节一致的 `system + tools` 前缀，分支 0 在 TTFT（`onFirstActivity`）即释放兄弟分支并发；`executeToolBatch()` 并发 `readonly: true` 工具并严格串行写/暂存工具。
+### 3.2 多会话隔离、认知阶段守卫、分支纪元压缩与 Fan-Out
+- **运行槽隔离与三态认知守卫**（`packages/agent/src/{manager,manager-slots,phase,universal-tools,turn-runner}.ts`）：按 `(target, conversationId)` 隔离执行槽与网关键（`${targetKey}#${conv.id}`）；`phase.ts` 按 `显式传入 > 技能绑定 > 活跃分支持久化阶段 > 默认阶段` 解析当前态并在 Tier 3 注入指令，不扰动 Tier 0/1 缓存；`skill_load` 默认拦阻跨态受禁技能（需显式 `switchPhase: true` 串行切换）；`turn-runner.ts` 通过 `modeSpec.inspectToolResult` 追踪分支级 `revisionRounds` 并在达上限时发出 `revision_guard` 止损信号。
+- **结构化纪元压缩 + 写手态清场 `<reinjected_skills>` + CoW**（`packages/agent/src/{compact,compaction-state,tree}.ts`）：确定性抽取 `loadedSkills`、`cognitivePhase`、`revisionRounds`、沙箱产物 ID、提案 ID 与 `session_checkpoint`；压缩摘要后附带受上限保护的 `<reinjected_skills>`（`<= 3` 项且总计 `<= 12,000` 字符，自动过滤当前态 `blockedSkillIds` 防止审改手册泄漏回写手态）并严格保护 Tool Pair 边界；`session.handoff` 纯只读提炼 `<= 400` 字胶囊并透传阶段。
+- **Shared-Prefix Fan-Out & 并发规则**（`packages/agent/src/{subagent-runner,subagent-branch,tools}.ts`）：子代理按 `roleCfg.phase` 继承认知阶段并锁死跨态加载；多路线起稿使用 `buildSharedPrefixSystem()` 共享逐字节一致的 `system + tools` 前缀，分支 0 在 TTFT（`onFirstActivity`）即释放兄弟分支并发；`executeToolBatch()` 并发 `readonly: true` 工具并严格串行写/暂存工具。
 
 ### 3.3 浏览器安全边界与 `zhizhang/5.0` 存储侧车
-- **5 个零 `node:*` 浏览器安全入口**：`packages/fanqie/src/schemas.ts`、`packages/fanqie/src/studio.ts`、`apps/desktop/src/renderer/features/writing/editor/index.ts`、`packages/core/src/text/index.ts` 与 `apps/desktop/src/shared/contract/index.ts` 的传递运行时依赖图由 `[G-browser-safe]` 守卫禁止出现任何 `node:*` 导入；Node 侧持久化分别位于领域 `storage/` 与 `apps/desktop/src/main/services/`。
+- **6 个零 `node:*` 浏览器安全入口**：`packages/fanqie/src/schemas.ts`、`packages/fanqie/src/studio.ts`、`apps/desktop/src/renderer/features/writing/editor/index.ts`、`packages/core/src/text/index.ts`、`apps/desktop/src/shared/contract/index.ts` 与 `apps/desktop/src/shared/events.ts` 的传递运行时依赖图由 `[G-browser-safe]` 守卫禁止出现任何 `node:*` 导入；Node 侧持久化分别位于领域 `storage/` 与 `apps/desktop/src/main/services/`。
 - **2-Tier 路由、SQLite 与统一 `docx-worker`**：`MODEL_TIERS = ["primary", "fast"]`（`fast` 缺省回落 `primary`）；基于 `node:sqlite` 温连接池（5s 空闲回收）与 CJK 2-gram FTS5 提供章节侧车（`.zhizhang/index.sqlite`）与 SQLite-first Schema v5 会话库（`state.sqlite`）；番茄设定集使用单文件原子 `bible/bible.json`；Web 与 Desktop 共用 [build-shared.mjs](../scripts/build-shared.mjs) 中的 `buildDocxWorker()`，内联打包 `docx` 至单一 `apps/desktop/out/worker/docx-worker.js`（Electron 经 `asarUnpack` 解包）实现多线程 `.docx` 导出。
 
 ---
@@ -93,9 +93,9 @@ L0   packages/core (@zhizhang/core)
 | **密钥与 Electron 加固** | `apps/desktop/src/main/services/{config,diagnostics}.ts`<br>`apps/desktop/electron-builder.yml` | `secrets.bin` POSIX `0600`，改端点清密、双写失败回滚；`diagnostics.report` 接收渲染层 `boundary` / `unhandledrejection` / `window_error` 并与日志共同按规则去敏；Electron Fuses 启用 `OnlyLoadAppFromAsar` 禁用 `RunAsNode`；`[G-pack]` 禁打包 `out/web` 与 `out/server` |
 
 - **原生 3 层 CSS 级联与四档响应式**：
-  - `apps/desktop/src/renderer/styles/index.css` 显式声明 `@layer primitives, layout, features;` 并分层导入 `@zhizhang/ui/components.css`，全仓 CSS 收敛至 **25 份**（每份 `< 520` 行，零 `!important`，零令牌文件外原始色值/px 字号/圆角/动效时长）；
+  - `apps/desktop/src/renderer/styles/index.css` 显式声明 `@layer primitives, layout, features;` 并分层导入 `@zhizhang/ui/components.css`，全仓 CSS 收敛至 **25 份**（每份 `< 600` 行，零 `!important`，零令牌文件外原始色值/px 字号/圆角/动效时长）；
   - 全仓遵循 **Wide `>= 1440` / Standard `1200–1439` / Compact `960–1199` / Narrow `< 960`（Fluid `>= 1680`）** 断点契约（允许断点 `959/960/1199/1200/1439/1440/1680`，受 `[G-css-bp]` 强制），`maintain invariants` 同时校验源码与 Web/Desktop 编译产物的层序单调性；
-  - [tokens-and-contrast.test.mjs](../test/unit/ui/tokens-and-contrast.test.mjs) 对日夜主题全表面（`bg`/`paper`/`surface`/`desk`/`rail-dock`/`s1`/`s2`）× 3 级文字 × 5 种语义纯色与软底色强制执行 **WCAG AA >= 4.5** 对比度单测，并同步校验 `WINDOW_BACKGROUND` 与令牌一致。
+  - [tokens-and-contrast.test.mjs](../test/unit/ui/tokens-and-contrast.test.mjs) 对日夜主题全表面（`bg`/`paper`/`surface`/`desk`/`rail-dock`/`s1`/`s2`）× 3 级文字 × 5 种语义纯色与软底色强制执行 **WCAG AA >= 4.5** 对比度单测，并确保 `[data-theme="night"]` 级联位于 `:root, [data-theme="day"]` 之后且 `WINDOW_BACKGROUND` 与令牌一致。
 - **渲染性能与组件收口**：
   - `desktopStore` 与 `chatStore` 通过 `useDesktopShallow` / `useChatShallow` 浅对比选择器降低高频订阅重绘；流式输出采用 55ms 节流（`STREAM_FLUSH_MS`）+ 分块 memo Markdown 渲染；高频只读 IPC 经 `resourceCache` 按 `workspace.changed` 作用域精准去重与失效；
   - 番茄 `ChapterReader` 与头条 `ToutiaoDraftPanel` 共享 `ManuscriptPane` 稿纸壳体，作品列表服务 `targets.ts` 并行解析 `plan/premise.md` 供左栏纯净书架与 `ProjectHub` 复用。
@@ -121,5 +121,5 @@ L0   packages/core (@zhizhang/core)
 | **升级版本号或磁盘格式** | 同步根 [package.json](../package.json)、6 个工作区 `package.json`（全仓共 7 份）、[version.ts](../packages/core/src/version.ts)（`APP_VERSION`）与 [CHANGELOG.md](../CHANGELOG.md)（`## x.y.z` 供 [release.yml](../.github/workflows/release.yml) 提取）；当前严格校验 `zhizhang/5.0`，未来如升级格式须在 [paths.ts](../packages/core/src/paths.ts) 与存储层显式评估兼容策略 | `[G-version]` + `npm run release:verify` |
 
 ### 5.3 不可触碰的工程红线
-- **类型与异常零退化**：严格保持 `any = 0`、`! = 0`、`!: = 0`、`doubleCast = 0`、`packages/` 内裸 `throw new Error = 0`，且 PR 不得在无 `allow-baseline-increase` 标签时提高 [any-baseline.json](../scripts/any-baseline.json) 基线值。
-- **架构与安全红线**：禁止在 `packages/core` / `packages/agent` 出现模式词或跨层导入；禁止向 5 个浏览器安全入口引入 `node:*`；禁止绕过 `propose_mutation` 直接改写正式作品真源；禁止在根路径或 `docs/` 新增第 7 份 `.md` 文档（`[G-docs] <= 6`）。
+- **类型与异常零退化**：严格保持 `any = 0`、`! = 0`、`!: = 0`、`doubleCast = 0`、`as = 0`、`packages/` 与 `main`/`server`/`session` 内裸 `throw new Error = 0`，且 PR 不得在无 `allow-baseline-increase` 标签时提高 [any-baseline.json](../scripts/any-baseline.json) 基线值。
+- **架构与安全红线**：禁止在 `packages/core` / `packages/agent` 出现模式词或跨层导入；禁止向 6 个浏览器安全入口引入 `node:*`；禁止绕过 `propose_mutation` 直接改写正式作品真源；禁止在根路径或 `docs/` 新增第 7 份 `.md` 文档（`[G-docs] <= 6`）。

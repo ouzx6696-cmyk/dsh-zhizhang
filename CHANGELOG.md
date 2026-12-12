@@ -1,5 +1,28 @@
 # 更新日志
 
+## 5.4.0
+
+### 番茄工作台 v5.6.0 方法论重构：三态认知隔离、双轨 16 码质检、单调 L0–L4 装配、零 `as` 类型基线与暗色主题修复
+- **模式无关三态认知隔离与一轮止损内核**（`packages/core/src/`、`packages/agent/src/`）：
+  - `ModeAgentSpec` 扩展 `phases?: CognitivePhaseSpec` 与 `inspectToolResult?`（`SubagentRoleConfig` 新增 `phase?`），`SKILL.md` Frontmatter 支持可选 `phase:` 并在 Tier 0 目录确定性渲染 `[阶段:<phase>]`；
+  - 新增纯模块 `packages/agent/src/phase.ts`，在 Tier 3 用户轮尾部注入 `<cognitive_phase>` 指令并经 `stripInjectedSkillTags` 透明剥离，保证 Tier 0/1 KV-Cache 前缀跨阶段切态与修稿轮次逐字节稳定；
+  - `skill_load` 支持跨态防污染拦截（返回 `blockedByPhase` 提示，显式 `switchPhase: true` 时串行切态并发出 `phase_changed`）；纪元压缩 `<reinjected_skills>` 按当前态 `blockedSkillIds` 过滤实现写手态严格清场；子代理继承角色阶段；`turn-runner.ts` 落地轨 1 一轮微创上限守卫（`revision_guard` 事件与 `_revisionGuard` 止损元信息）；
+  - 修复 `computeWorkspaceDelta` 为无副作用纯函数并原子落盘，修正 `buildConversationItem` 消息计数；升级 `core/text/safety.ts`（`cleanInvisibleChars`、`normalizeFullwidthDigits`、UTF-8 稀疏坏字节恢复 `utf-8-recovered` 与 Big5 误解保护）并将 `core/schema/parse.ts` 最后一处非 `const` `as` 断言收敛为结构化守卫 `isParsedObject`。
+- **番茄 v5.6.0 双轨 16 码诊断引擎、单调 L0–L4 装包与两遍序号连续切分**（`packages/fanqie/`、`assets/`）：
+  - 零外部依赖浏览器安全移植 `domain/{rules,voice-baseline,inspect-mechanical}.ts` 并由 `@zhizhang/fanqie/studio` 出口：覆盖 20 条 `AI_TONE_PATTERNS`、加权二阶千字密度、8 条经典典故与古籍卷次豁免、`【...】` UI 交互模态、15/40/80 三档题材半文言上限、宽段长题材白名单、全部 **16 个标准诊断码**（轨 1 八项 `[卫生/...]` 阻塞 + 轨 2 八项 `[生命力/...]` 非阻断，带精准行号）、18 项 `RhythmMetrics`、满 10 章近 10 章 **声线基准卡（`VoiceBaselineCard`）**、字数加权漂移趋势、10 章套话跨章复现、连 3 章时间跳转开篇与章尾模板套句接缝同质提示及逾期伏笔告警；
+  - 升级 `context_build` 为严格单调 5 层前缀（`L0_BOOK_CONSTANTS` 创作基因/锁律/世界刻度/原生样段/近 10 章声线漂移对照卡 + `L0` 体检与 `published >= 20` 旧书豁免 → `L1` 幕合同/热态/不可逆账 → `L2` 本幕连续正文，支持 `budgetTokens`/`maxActHan` 从幕首渐进降级为末段摘录 `extractMeaningfulTail` 及 `noProse` → `L3` 召唤实体/规则/四层知情/伏笔 + 修复单字子串误配 + `overdueForeshadowing` → `L4` 本章轻纲）与悬空引用 Lint；
+  - 重写 `import-parse.ts` + 新增 `import-numerals.ts`：两遍序号连续性切章（全角/财务/口语中文数字、卷内重编号偏移、序言/番外无损落盘、`onDuplicate: "refuse" | "suffix" | "sequential"`、`prefaceMode`、`stripNotes`、`publishedThrough` 与 200 MB 上限）；新增作品级检查命令 `inspectWorkCommand` 与导出预检 `strictHygiene`/`includeExtras`；
+  - 升级全部 9 套番茄 `SKILL.md`（写入 `phase:` 裁决序、三态互斥与跨态回跳），新增 `write-chapter/references/craft.md`、`_shared/serial-engineering.md`、审改 16 码手术表与 **4 篇跨题材黄金样本**（`revise-chapter/references/examples-*.md`），刷新 `assets/manifest.json`（78 份文件）。
+- **后端契约、安全加固与全仓 `as = 0` 硬归零**（`apps/desktop/src/{shared,main,server,preload.ts}`、`scripts/`）：
+  - 新增第 52 条单源只读命令 `fanqie.work.inspect`，扩展 `fanqie.context.preview` / `fanqie.work.{previewLegacy,importLegacy}` / `export.save` / `session.{send,new,handoff}` 契约并暴露 `SkillSummaryView.phase`；
+  - 新增 `DesktopBridge.invokeWorkbench` 与浏览器安全运行时守卫 `isWorkspaceStatus` / `isDesktopEvent`（纳入 `[G-browser-safe]` 成为第 6 项浏览器安全入口），消除 `shared/ipc.ts`、`main/ipc/parsers.ts` 与 `renderer/state/web-bridge.ts` 全部剩余 `as` 断言，将 [any-baseline.json](scripts/any-baseline.json) 收紧至 **`as: 0`**（全仓 `any=0, !=0, !=:0, doubleCast=0, as=0, mainRawError=0`）；
+  - 修复 `storage-health.ts` Windows 路径大小写/斜杠比对盲区（统一 `normalizePathKey`）、`web-server.ts` 监听端口冲突时释放定时心跳与运行期租约、`sse.ts` 断连早停与 `targets.ts` 优先采用 `updatedAt`。
+- **浮岛工坊 5.0 三态驾驶舱、双轨自检与暗色主题级联修复**（`packages/ui/src/`、`apps/desktop/src/renderer/`）：
+  - `AgentPanel` 新增番茄三态切换条（`构盘 · 写手 · 审改`）、分态指令行、技能阶段徽标、审改态一轮止损徽标与非阻塞轨 1 红线跨态跳转横幅；
+  - 升级 `CompanionPreflightTab` 为轨 1 `[卫生/...]` 红线（可点击 `L{n}` 跳行闪烁 + 一键「送入审改态 · 一轮微创」）与可折叠冷静轨 2 `[生命力/...]` 雷达，`CompanionDrawer` `出稿` 签新增红点并支持窄屏 `Esc` 关闭；`DraftCompare` 新增改前/改后双轨增量徽章；
+  - 新增 `ActDriftRadar.tsx`（按幕连读起收同质与跨章漂移雷达 + 「幕末结算与下幕排纲」主动作）与 `BibleVoiceCard.tsx`（L0 原生样段与近 10 章声线基准卡），`BibleThreadsTab` / `BoardPulseBar` / `CompanionDrawer` 接入逾期伏笔提醒，`NewTargetDialog` 接入全量两遍导入参数与阻断预览，`CommandPalette` 补齐按幕连读/出稿自检/三态切换快捷指令；
+  - 修复 `packages/ui/src/tokens/semantic.css` 中 `:root, [data-theme="day"]` 位于 `[data-theme="night"]` 之后导致夜间「松烟暗房」主题被级联覆盖的关键缺陷，并将硬编码提示文案全部收敛至 `@zhizhang/ui/copy`。
+
 ## 5.3.0
 
 ### 拆除 `@zhizhang/workbench`、收口严格 `zhizhang/5.0`、四层测试体系与全量文档基线重构

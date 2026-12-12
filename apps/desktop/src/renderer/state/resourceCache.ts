@@ -46,6 +46,7 @@ function createResourceBucket<T>() {
 const bibleCache = createResourceBucket<CommandResult<"fanqie.bible.get">>();
 const planCache = createResourceBucket<CommandResult<"fanqie.plan.get">>();
 const skillsCache = createResourceBucket<CommandResult<"skills.list">>();
+const inspectCache = createResourceBucket<CommandResult<"fanqie.work.inspect">>();
 
 export function getCachedBible(
   work: string,
@@ -68,15 +69,44 @@ export function getCachedSkills(
   return skillsCache.get(mode, () => desktop.workbench("skills.list", { mode }), force);
 }
 
+export function getCachedWorkInspect(
+  work: string,
+  options: {
+    includeVoiceBaseline?: boolean;
+    includeOverdueForeshadowing?: boolean;
+    includeSeams?: boolean;
+    actId?: string;
+  } = { includeVoiceBaseline: true, includeOverdueForeshadowing: true },
+  force = false,
+): Promise<CommandResult<"fanqie.work.inspect">> {
+  const key = JSON.stringify([work, options]);
+  return inspectCache.get(
+    key,
+    () =>
+      desktop.workbench("fanqie.work.inspect", {
+        work,
+        ...options,
+      }),
+    force,
+  );
+}
+
 /** 按 workspace.changed 作用域失效缓存；不传参则全部清空（如 SSE 重连 / 切换工作区）。 */
 export function invalidateResourceCache(scope?: string): void {
   if (!scope) {
     bibleCache.clear();
     planCache.clear();
     skillsCache.clear();
+    inspectCache.clear();
     return;
   }
-  if (scope === "bible") bibleCache.clear();
-  else if (scope === "skills") skillsCache.clear();
-  else if (scope === "rows" || scope === "chapter") planCache.clear();
+  if (scope === "bible") {
+    bibleCache.clear();
+    inspectCache.clear();
+  } else if (scope === "skills") {
+    skillsCache.clear();
+  } else if (scope === "rows" || scope === "chapter") {
+    planCache.clear();
+    inspectCache.clear();
+  }
 }

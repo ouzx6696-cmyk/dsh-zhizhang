@@ -4,7 +4,7 @@
   "sources": [
     {
       "id": "fanqie-skills",
-      "title": "番茄长篇标准技能包（9 项核心 SKILL.md + 参考切片 + 3 套垂直风格包）",
+      "title": "番茄长篇标准技能包（9 项三态隔离 SKILL.md + v5.6.0 写作/构盘/审改手册 + 4 篇黄金样本 + 3 套风格包）",
       "mode": "fanqie",
       "kind": "skills",
       "dest": "packages/fanqie/skills",

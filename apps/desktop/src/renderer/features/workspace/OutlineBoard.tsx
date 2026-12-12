@@ -142,10 +142,15 @@ export function OutlineBoard({
     prompt: string,
     skill: string,
     doneText: string,
+    cognitivePhase?: "plan" | "write" | "edit",
   ) => {
     setBusy(busyKey);
     try {
-      const ok = await dispatchSkill(prompt, skill);
+      const ok = await dispatchSkill(
+        prompt,
+        skill,
+        cognitivePhase ? { cognitivePhase } : undefined,
+      );
       if (ok) notify({ tone: "success", text: doneText });
     } catch (err) {
       notifyError(err);
@@ -160,14 +165,16 @@ export function OutlineBoard({
       C.outlineBoard.rollActPrompt(volume, actId),
       "plan-outline",
       C.outlineBoard.rollStarted,
+      "plan",
     );
 
   const acceptAct = (volume: number, act: WorkPlanView["volumes"][number]["acts"][number]) =>
     dispatchActPrompt(
       `accept-${act.id}`,
       C.outlineBoard.actAcceptPrompt(volume, act.id, act.title, act.startChapter, act.endChapter),
-      "review",
+      "ledger",
       C.outlineBoard.actAcceptStarted,
+      "plan",
     );
 
   const nextVolumeNum = (plan.volumes.at(-1)?.volume ?? 0) + 1;

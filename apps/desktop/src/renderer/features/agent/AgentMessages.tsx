@@ -234,10 +234,17 @@ const MessageItem = React.memo(function MessageItem({
     [message.role, message.text, chapters],
   );
 
+  const phaseBadge = message.cognitivePhase ? C.agent.phaseLabel(message.cognitivePhase) : "";
+
   return (
     <li className="zz-message" data-testid="agent-message" data-role={message.role}>
-      {skills.length > 0 ? (
+      {phaseBadge || skills.length > 0 ? (
         <div className="zz-skill-badges" aria-label={C.agent.skillsLoaded}>
+          {phaseBadge ? (
+            <span className="zz-phase-badge" data-phase={message.cognitivePhase}>
+              {phaseBadge}
+            </span>
+          ) : null}
           {skills.map((skillId) => (
             <span key={skillId} className="zz-skill-badge" data-testid="agent-skill-badge">
               /{skillId}

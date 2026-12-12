@@ -38,6 +38,7 @@ export interface SkillSummary {
   description: string;
   mode: string;
   when?: string;
+  phase?: string;
   defaultSubagent?: SubagentKind;
   styleOverlay: boolean;
   references: string[];
@@ -436,10 +437,11 @@ export function renderSkillIndex(skills: readonly SkillSummary[]): string {
   const lines = [
     "【可用技能目录（按需调用 skill_load 加载完整技法，勿凭记忆编造规则）】",
     ...skills.map((s) => {
+      const phaseHint = s.phase ? ` [阶段:${s.phase}]` : "";
       const subHint = s.defaultSubagent ? ` [推荐子代理:${s.defaultSubagent}]` : "";
       const refHint = formatRefHint(s.references);
       const whenHint = s.when ? ` 适用：${s.when}` : "";
-      return `- /${s.command} (${s.id}): ${s.description}${whenHint}${subHint}${refHint}`;
+      return `- /${s.command} (${s.id}): ${s.description}${whenHint}${phaseHint}${subHint}${refHint}`;
     }),
   ];
   return lines.join("\n");

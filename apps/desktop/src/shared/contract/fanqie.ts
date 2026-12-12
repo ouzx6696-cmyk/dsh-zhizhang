@@ -18,6 +18,7 @@ import type {
   MergeChaptersResult,
   PreviewLegacyWorkResult,
   StaleDownstreamCandidate,
+  WorkInspectResult,
   WorkPlanView,
 } from "@zhizhang/fanqie";
 import {
@@ -140,6 +141,9 @@ export const FANQIE_COMMAND_SPECS = {
       note: opt(str({ max: 4000 })),
       grade: opt(workGradeField),
       targetWords: opt(int({ min: 500, max: 20000 })),
+      budgetTokens: opt(int({ min: 500, max: 200_000 })),
+      maxActHan: opt(int({ min: 500, max: 200_000 })),
+      noProse: opt(bool),
       continueFromExisting: opt(bool),
       previousCandidateId: opt(idField),
       brief: opt(writingBriefField),
@@ -189,8 +193,29 @@ export const FANQIE_COMMAND_SPECS = {
     access: "write",
     refresh: "rows",
   }),
+  "fanqie.work.inspect": defineCommand<WorkInspectResult>()({
+    input: obj({
+      work: pathField,
+      chapterIds: opt(arr(idField, { max: 200 })),
+      actId: opt(str({ min: 1, max: 80 })),
+      includeSeams: opt(bool),
+      includeVoiceBaseline: opt(bool),
+      includeOverdueForeshadowing: opt(bool),
+      codes: opt(arr(str({ min: 1, max: 40 }), { max: 20 })),
+      limit: opt(int({ min: 1, max: 200 })),
+    }),
+    access: "read",
+  }),
   "fanqie.work.previewLegacy": defineCommand<PreviewLegacyWorkResult>()({
-    input: obj({ root: pathField, sourcePath: pathField, sourceKind: lit("single_txt", "folder") }),
+    input: obj({
+      root: pathField,
+      sourcePath: pathField,
+      sourceKind: lit("single_txt", "folder"),
+      onDuplicate: opt(lit("refuse", "suffix", "sequential")),
+      prefaceMode: opt(lit("file", "merge-into-first", "skip")),
+      stripNotes: opt(bool),
+      allowEmpty: opt(bool),
+    }),
     access: "read",
   }),
   "fanqie.work.importLegacy": defineCommand<{
@@ -198,6 +223,8 @@ export const FANQIE_COMMAND_SPECS = {
     chapterCount: number;
     totalWords: number;
     backupDir: string;
+    extrasCount?: number;
+    duplicateCount?: number;
   }>()({
     input: obj({
       root: pathField,
@@ -207,6 +234,11 @@ export const FANQIE_COMMAND_SPECS = {
       grade: opt(workGradeField),
       scale: opt(workScaleField),
       chapterStatus: opt(lit("drafted", "final")),
+      onDuplicate: opt(lit("refuse", "suffix", "sequential")),
+      prefaceMode: opt(lit("file", "merge-into-first", "skip")),
+      stripNotes: opt(bool),
+      allowEmpty: opt(bool),
+      publishedThrough: opt(str({ max: 60 })),
     }),
     access: "write",
     refresh: "rows",

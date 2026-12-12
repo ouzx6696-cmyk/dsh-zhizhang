@@ -22,6 +22,17 @@ import {
 } from "../../../apps/desktop/src/session/pi-helpers.js";
 import { extractDeterministicFacts } from "../../../packages/agent/src/compaction-state.js";
 import { parseConversation as parseConvDetailed } from "../../../packages/agent/src/history-parse.js";
+import {
+  buildPhaseDirectiveBlock,
+  bumpRevisionRound,
+  isReferenceBlockedInPhase,
+  isSkillBlockedInPhase,
+  normalizeRevisionRounds,
+  parsePhaseTag,
+  resolveSubagentPhase,
+  resolveTurnPhase,
+} from "../../../packages/agent/src/phase.js";
+import { computeWorkspaceDelta } from "../../../packages/agent/src/prefix-engine.js";
 import { advanceLoopGuard, runTool } from "../../../packages/agent/src/tools.js";
 import { replaceActiveBranchWithSummary } from "../../../packages/agent/src/tree.js";
 import { createFakeClock } from "../../support/clock.mjs";
@@ -361,4 +372,134 @@ test("agent loopGuard（周期-1 与周期-2 震荡拦截）及 runTool 超长�
   assert.equal(outcome.isError, false);
   assert.ok(outcome.text.length < 25_000);
   assert.ok(outcome.text.includes("已按预算截断"));
+});
+
+test("agent 认知阶段纯函数解析、清场拦截、1轮审改计数与纯只读 computeWorkspaceDelta", async () => {
+  const phaseSpec = {
+    defaultPhase: "write",
+    phases: [
+      {
+        id: "plan",
+        label: "构盘态",
+        directive: "只做排纲结算，不写正文。",
+        skillIds: ["plan-book", "plan-outline"],
+        blockedSkillIds: ["write-chapter", "revise-chapter"],
+        subagentKinds: ["planner"],
+      },
+      {
+        id: "write",
+        label: "写手态",
+        directive: "专心写活人正文，不混载审改手册。",
+        skillIds: ["write-chapter"],
+        blockedSkillIds: ["revise-chapter", "review-chapter"],
+        blockedReferences: ["edit.md", "references/audit/*"],
+        bounceBackHint: "若发现纲要硬伤，跳回构盘态。",
+        subagentKinds: ["drafter"],
+      },
+      {
+        id: "edit",
+        label: "审改态",
+        directive: "只做轨1定点微创手术。",
+        skillIds: ["revise-chapter", "review-chapter"],
+        blockedSkillIds: ["write-chapter"],
+        maxRevisionRounds: 1,
+        subagentKinds: ["reviewer"],
+      },
+    ],
+  };
+
+  // 优先级：explicit > skill > current > default
+  const rDefault = resolveTurnPhase({ spec: phaseSpec });
+  assert.equal(rDefault.policy?.id, "write");
+  assert.equal(rDefault.reason, "default");
+
+  const rSkill = resolveTurnPhase({
+    spec: phaseSpec,
+    currentPhase: "write",
+    skillCommand: "/revise-chapter",
+  });
+  assert.equal(rSkill.policy?.id, "edit");
+  assert.equal(rSkill.previousPhase, "write");
+  assert.equal(rSkill.changed, true);
+  assert.equal(rSkill.reason, "skill");
+
+  const rExplicit = resolveTurnPhase({
+    spec: phaseSpec,
+    currentPhase: "edit",
+    requestedPhase: "plan",
+    skillCommand: "/write-chapter",
+  });
+  assert.equal(rExplicit.policy?.id, "plan");
+  assert.equal(rExplicit.reason, "explicit");
+
+  // 清场阻断与参考文档阻断
+  const writePolicy = phaseSpec.phases[1];
+  assert.equal(isSkillBlockedInPhase(writePolicy, "revise-chapter"), true);
+  assert.equal(isSkillBlockedInPhase(writePolicy, "write-chapter"), false);
+  assert.equal(isReferenceBlockedInPhase(writePolicy, "references/edit.md"), true);
+  assert.equal(isReferenceBlockedInPhase(writePolicy, "references/audit/checklist.md"), true);
+  assert.equal(isReferenceBlockedInPhase(writePolicy, "references/craft.md"), false);
+
+  // 子代理阶段继承（显式 phase 优先，回退 subagentKinds）
+  assert.equal(resolveSubagentPhase(phaseSpec, { kind: "drafter" })?.id, "write");
+  assert.equal(resolveSubagentPhase(phaseSpec, { kind: "drafter", phase: "edit" })?.id, "edit");
+
+  // 指令块构造、parsePhaseTag 与 stripInjectedSkillTags 剥离 <cognitive_phase>
+  const directive = buildPhaseDirectiveBlock(phaseSpec.phases[2], {
+    previousPhaseLabel: "写手态",
+    reason: "switch",
+  });
+  assert.equal(parsePhaseTag(directive), "edit");
+  assert.ok(directive.includes("最多执行 1 轮定点审改"));
+  assert.equal(stripInjectedSkillTags(`${directive}\n\n请修第 3 章`), "请修第 3 章");
+
+  // 审改计数（最多保留 16 个 scope，非法值过滤）
+  const r1 = bumpRevisionRound(undefined, "ch-001");
+  assert.equal(r1.round, 1);
+  const r2 = bumpRevisionRound(r1.map, "ch-001");
+  assert.equal(r2.round, 2);
+  assert.deepEqual(normalizeRevisionRounds({ "ch-001": 1, bad: -1, str: "x" }), { "ch-001": 1 });
+
+  // computeWorkspaceDelta 严格纯只读：不提前修改 conversation.lastDeltaSnapshot
+  const conv = {
+    format: FORMAT_VERSION,
+    id: "c-pure",
+    target: { mode: "fanqie", path: "/tmp/book" },
+    title: "纯函数验证",
+    created: "2026-12-01T00:00:00Z",
+    updated: "2026-12-01T00:00:00Z",
+    frozenAnchor: "anchor",
+    frozenSkillIndex: "",
+    lastDeltaSnapshot: "旧快照",
+    activeLeafId: "",
+    nodes: {},
+    branches: [],
+    usage: { input: 0, cachedInput: 0, cacheWrite: 0, output: 0, cost: null },
+  };
+  const deltaRes = await computeWorkspaceDelta(
+    {
+      modeSpec: () => ({
+        mode: "fanqie",
+        label: "测试",
+        systemRules: [],
+        tools: () => [],
+        buildWorkAnchor: async () => "anchor",
+        buildDeltaSnapshot: async () => ({ hash: "h2", text: "新快照内容" }),
+      }),
+      skillRoots: () => ({}),
+      toolCtx: () => ({
+        role: "lead",
+        target: conv.target,
+        clock: createFakeClock(),
+      }),
+      preferences: () => "",
+      readonly: () => false,
+      collaborationMode: () => "standard",
+    },
+    conv,
+    { freshlyFrozen: true },
+  );
+  assert.ok(deltaRes.delta && deltaRes.delta.includes("新快照内容"));
+  assert.ok(deltaRes.snapshot.includes("新快照内容"));
+  assert.equal(conv.lastDeltaSnapshot, "旧快照", "computeWorkspaceDelta 不得直接修改 conversation");
 });

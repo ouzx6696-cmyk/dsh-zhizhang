@@ -1,25 +1,41 @@
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCopy, Plus, X } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCopy,
+  Crosshair,
+  Plus,
+  Wrench,
+  X,
+} from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
 import {
   formatForPlatformCopy,
-  inspectChapterText,
+  inspectChapterDualTrack,
   scanForbiddenWords,
+  semiClassicalLimit,
 } from "@zhizhang/fanqie/studio";
-import { saveSettings } from "../../state/controller";
-import { useDesktop } from "../../state/store";
+import { dispatchSkill, saveSettings, setCognitivePhase } from "../../state/controller";
+import { useDesktopShallow } from "../../state/store";
 import { notifyError } from "../../format";
 
 export function CompanionPreflightTab({
   chapterTitle,
   body,
+  genre,
+  readonly = false,
+  onJumpLine,
 }: {
   chapterTitle: string;
   body: string;
+  genre?: string;
+  readonly?: boolean;
+  onJumpLine?: (line: number) => void;
 }) {
-  const settings = useDesktop((s) => s.settings);
+  const { settings } = useDesktopShallow((s) => ({ settings: s.settings }));
   const customWords = useMemo(
     () => settings?.writer?.forbiddenWords ?? [],
     [settings?.writer?.forbiddenWords],
@@ -31,7 +47,11 @@ export function CompanionPreflightTab({
   const [normalizeQuotes, setNormalizeQuotes] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const report = useMemo(() => inspectChapterText(body), [body]);
+  const report = useMemo(
+    () => inspectChapterDualTrack(body, { title: chapterTitle, genre }),
+    [body, chapterTitle, genre],
+  );
+  const semiLimit = useMemo(() => semiClassicalLimit(genre ?? ""), [genre]);
   const scan = useMemo(() => scanForbiddenWords(body, customWords, true), [body, customWords]);
 
   const updateWords = async (next: string[]) => {
@@ -70,31 +90,159 @@ export function CompanionPreflightTab({
     }
   };
 
-  const issues = [...report.hardIssues, ...report.softHints];
+  const handleTrack1SurgicalFix = () => {
+    const codes = [...new Set(report.track1.map((d) => d.code))];
+    const lines = [
+      ...new Set(
+        report.track1.map((d) => d.line).filter((n): n is number => typeof n === "number" && n > 0),
+      ),
+    ].slice(0, 8);
+    setCognitivePhase("edit");
+    void dispatchSkill(C.companion.preflightTrack1FixPrompt(codes, lines), "revise", {
+      cognitivePhase: "edit",
+    }).catch(notifyError);
+  };
+
+  const track1Total = report.hardIssues.length + report.track1.length;
 
   return (
     <div className="zz-stack" data-testid="companion-preflight-tab">
-      <section className="zz-split-ref__section">
-        <h4>{C.companion.preflightHardIssues}</h4>
-        <p className="zz-muted">
-          {C.companion.preflightMetrics(report.metrics.hanCount, report.metrics.dialogueRatio)}
+      <section className="zz-split-ref__section" data-testid="preflight-track1">
+        <div className="zz-companion__sec-head">
+          <h4>{C.companion.preflightTrack1Title}</h4>
+          <span
+            className={
+              track1Total > 0
+                ? "zz-track-pill zz-track-pill--bad"
+                : "zz-track-pill zz-track-pill--ok"
+            }
+            data-testid="preflight-track1-count"
+          >
+            {C.companion.preflightTrack1Count(track1Total)}
+          </span>
+        </div>
+        <p className="zz-muted zz-tabular">
+          {C.companion.preflightMetricsFull(
+            report.hanCount,
+            report.fanqieCount,
+            report.rhythm.avgParaHan,
+            report.rhythm.dialogueParaPct,
+            report.rhythm.semiClassicalPer10k,
+            semiLimit,
+          )}
         </p>
-        {issues.length === 0 ? (
+        {track1Total === 0 ? (
           <p className="zz-companion__ok">
             <CheckCircle2 size={13} aria-hidden="true" />
             {C.companion.preflightClean}
           </p>
         ) : (
-          <ul className="zz-ref-list">
-            {issues.slice(0, 10).map((issue, idx) => (
-              <li key={`${issue.code}-${idx}`} className="zz-ref-item">
-                <strong>{issue.label}</strong>
-                <span>{issue.sample || issue.detail}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="zz-ref-list">
+              {report.hardIssues.slice(0, 6).map((issue, idx) => (
+                <li key={`hard-${issue.code}-${idx}`} className="zz-ref-item zz-ref-item--bad">
+                  <div className="zz-companion__item-head">
+                    <strong>
+                      <AlertTriangle size={12} aria-hidden="true" /> {issue.label}
+                    </strong>
+                    {issue.line && onJumpLine ? (
+                      <button
+                        type="button"
+                        className="zz-line-jump"
+                        title={C.companion.preflightJumpLine(issue.line)}
+                        onClick={() => onJumpLine(issue.line ?? 1)}
+                      >
+                        <Crosshair size={11} aria-hidden="true" />
+                        {C.companion.preflightLineTag(issue.line)}
+                      </button>
+                    ) : null}
+                  </div>
+                  <span>{issue.sample || issue.detail}</span>
+                </li>
+              ))}
+              {report.track1.slice(0, 10).map((diag, idx) => {
+                const targetLine = diag.line ?? diag.lines?.[0];
+                return (
+                  <li key={`t1-${diag.code}-${idx}`} className="zz-ref-item zz-ref-item--bad">
+                    <div className="zz-companion__item-head">
+                      <strong>
+                        <code className="zz-diag-code">[卫生/{diag.code}]</code> {diag.label}
+                      </strong>
+                      {targetLine && onJumpLine ? (
+                        <button
+                          type="button"
+                          className="zz-line-jump"
+                          data-testid={`preflight-jump-${diag.code}-${idx}`}
+                          title={C.companion.preflightJumpLine(targetLine)}
+                          onClick={() => onJumpLine(targetLine)}
+                        >
+                          <Crosshair size={11} aria-hidden="true" />
+                          {C.companion.preflightLineTag(targetLine)}
+                        </button>
+                      ) : null}
+                    </div>
+                    <span>{diag.message}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            {!readonly && report.track1.length > 0 ? (
+              <Button
+                size="xs"
+                variant="soft"
+                data-testid="preflight-track1-fix"
+                onClick={handleTrack1SurgicalFix}
+              >
+                <Wrench size={12} aria-hidden="true" />
+                {C.companion.preflightTrack1Fix}
+              </Button>
+            ) : null}
+          </>
         )}
       </section>
+
+      <details className="zz-preflight-track2" data-testid="preflight-track2">
+        <summary className="zz-preflight-track2__summary">
+          <span className="zz-preflight-track2__lead">
+            <Activity size={13} aria-hidden="true" />
+            {C.companion.preflightTrack2Title}
+          </span>
+          <span className="zz-meta-tag zz-tabular">
+            {C.companion.preflightTrack2Count(report.track2.length)}
+          </span>
+        </summary>
+        <div className="zz-preflight-track2__body">
+          {report.track2.length === 0 ? (
+            <p className="zz-muted">{C.companion.preflightTrack2Empty}</p>
+          ) : (
+            <ul className="zz-ref-list">
+              {report.track2.map((diag, idx) => {
+                const targetLine = diag.line ?? diag.lines?.[0];
+                return (
+                  <li key={`t2-${diag.code}-${idx}`} className="zz-ref-item">
+                    <div className="zz-companion__item-head">
+                      <strong>
+                        <code className="zz-diag-code">[生命力/{diag.code}]</code> {diag.label}
+                      </strong>
+                      {targetLine && onJumpLine ? (
+                        <button
+                          type="button"
+                          className="zz-line-jump"
+                          title={C.companion.preflightJumpLine(targetLine)}
+                          onClick={() => onJumpLine(targetLine)}
+                        >
+                          {C.companion.preflightLineTag(targetLine)}
+                        </button>
+                      ) : null}
+                    </div>
+                    <span>{diag.message}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </details>
 
       <section className="zz-split-ref__section">
         <div className="zz-companion__sec-head">

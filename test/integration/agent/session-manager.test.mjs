@@ -1626,3 +1626,254 @@ test("插件化 ModeAgentSpec、/skill 宿主预注入、子代理 defaultSubage
     await restarted.dispose();
   });
 });
+
+test("3态认知隔离：阶段切换保持 Tier 0/1 KV-Cache 字节恒定、skill_load 阻断与 switchPhase、压缩清场、子代理继承与 1 轮审改止损", async () => {
+  await withTempDir("zz-phase-isolation-", async (dir) => {
+    const seenRequests = [];
+    const subagentSystems = [];
+    let turnNo = 0;
+
+    const fakeInspectTool = defineTool({
+      name: "fake_inspect",
+      description: "返回审改态卫生诊断结果",
+      roles: ["lead"],
+      readonly: true,
+      params: obj({}),
+      run: async () => ({
+        chapterId: "ch-001",
+        track1: [{ code: "first_order_cliche", line: 1 }],
+      }),
+    });
+
+    const phaseSpec = {
+      defaultPhase: "write",
+      phases: [
+        {
+          id: "plan",
+          label: "构盘态",
+          directive: "只做构盘规划。",
+          skillIds: ["plan-book"],
+          blockedSkillIds: ["write-chapter", "revise-chapter"],
+          subagentKinds: ["planner"],
+        },
+        {
+          id: "write",
+          label: "写手态",
+          directive: "只写活人正文。",
+          skillIds: ["write-chapter"],
+          blockedSkillIds: ["revise-chapter", "review-chapter"],
+          subagentKinds: ["drafter"],
+        },
+        {
+          id: "edit",
+          label: "审改态",
+          directive: "只做轨1定点微创手术。",
+          skillIds: ["revise-chapter", "review-chapter"],
+          blockedSkillIds: ["write-chapter"],
+          maxRevisionRounds: 1,
+          subagentKinds: ["reviewer"],
+        },
+      ],
+    };
+
+    const modeSpec = {
+      ...createSimpleModeSpec([fakeInspectTool], { anchor: "【三态测试锚点】" }),
+      phases: phaseSpec,
+      inspectToolResult: (toolName, parsed) => {
+        if (toolName !== "fake_inspect") return undefined;
+        return {
+          scope: typeof parsed.chapterId === "string" ? parsed.chapterId : undefined,
+          isRevisionAttempt: true,
+          requiresRevision: Array.isArray(parsed.track1) && parsed.track1.length > 0,
+        };
+      },
+      subagents: () => ({
+        reviewer: {
+          kind: "reviewer",
+          label: "独立审读",
+          phase: "edit",
+          systemPrompt: "你是独立审读子代理。",
+          allowedTools: ["skill_load"],
+          maxTurns: 2,
+          tier: "fast",
+          preloadSkills: ["write-chapter", "revise-chapter"],
+        },
+      }),
+    };
+
+    const { manager, events, store } = createTestSessionManager(dir, {
+      modeSpec: () => modeSpec,
+      context: () => ({ enabled: true, triggerPercent: 85, budget: 0, keepRecentTokens: 1 }),
+      port: () => ({
+        async turn(req) {
+          if (req.tools.length === 0) {
+            return {
+              text: JSON.stringify({
+                activeTask: "继续写作",
+                lockedDecisions: ["保持快节奏"],
+                continuityFacts: [],
+                openNextSteps: ["写下一段"],
+              }),
+              toolCalls: [],
+              usage: { input: 50, cachedInput: 0, output: 30 },
+              cost: 0,
+            };
+          }
+          if (req.system.includes("你是独立审读子代理")) {
+            subagentSystems.push(req.system);
+            return {
+              text: "独立审读已完成。",
+              toolCalls: [],
+              usage: { input: 60, cachedInput: 0, output: 20 },
+              cost: 0,
+            };
+          }
+          seenRequests.push({
+            system: req.system,
+            toolsJson: JSON.stringify(req.tools),
+            lastUser: req.messages.filter((m) => m.role === "user").at(-1)?.text ?? "",
+            lastTool: req.messages.filter((m) => m.role === "tool").at(-1)?.text ?? "",
+          });
+          turnNo += 1;
+          // 第 1 轮（写手态）：尝试无 switchPhase 加载 revise-chapter（应被阻断）
+          if (turnNo === 1) {
+            return {
+              text: "先试着加载审改技能。",
+              toolCalls: [
+                { id: "tc-blk", name: "skill_load", args: { skillId: "revise-chapter" } },
+              ],
+              usage: { input: 200, cachedInput: 0, output: 20 },
+              cost: 0,
+            };
+          }
+          // 第 2 轮（写手态）：带 switchPhase: true 切入审改态加载 revise-chapter
+          if (turnNo === 2) {
+            return {
+              text: "改为显式切换阶段加载。",
+              toolCalls: [
+                {
+                  id: "tc-sw",
+                  name: "skill_load",
+                  args: { skillId: "revise-chapter", switchPhase: true },
+                },
+              ],
+              usage: { input: 200, cachedInput: 150, output: 20 },
+              cost: 0,
+            };
+          }
+          // 第 3 轮：在审改态连续 2 次触发 fake_inspect，第二次应命中 1 轮止损上限
+          if (turnNo === 3) {
+            return {
+              text: "第一轮质检。",
+              toolCalls: [{ id: "tc-ins-1", name: "fake_inspect", args: {} }],
+              usage: { input: 200, cachedInput: 150, output: 20 },
+              cost: 0,
+            };
+          }
+          if (turnNo === 4) {
+            return {
+              text: "第二轮复检触发止损。",
+              toolCalls: [{ id: "tc-ins-2", name: "fake_inspect", args: {} }],
+              usage: { input: 200, cachedInput: 150, output: 20 },
+              cost: 0,
+            };
+          }
+          if (turnNo === 5) {
+            return {
+              text: "审改止损完成。",
+              toolCalls: [],
+              usage: { input: 200, cachedInput: 150, output: 20 },
+              cost: 0,
+            };
+          }
+          // 第 6 轮：切回写手态并发起 reviewer 子代理验证阶段继承与跨阶段 preload 清场
+          if (turnNo === 6) {
+            return {
+              text: "派发独立审读子代理。",
+              toolCalls: [
+                {
+                  id: "tc-rev-sub",
+                  name: "subagent_run",
+                  args: {
+                    kind: "reviewer",
+                    task: "独立审读第1章",
+                    skillIds: ["write-chapter", "revise-chapter"],
+                  },
+                },
+              ],
+              usage: { input: 200, cachedInput: 150, output: 20 },
+              cost: 0,
+            };
+          }
+          return {
+            text: "已收到子代理审读报告。",
+            toolCalls: [],
+            usage: { input: 200, cachedInput: 150, output: 20 },
+            cost: 0,
+          };
+        },
+      }),
+    });
+
+    await manager.send(TARGET, { text: "起草第一章", cognitivePhase: "write" });
+    await manager.idle(TARGET);
+
+    // 验证 skill_load 跨阶段阻断（turn 2 收到的 tool 结果应报 blockedByPhase: true）
+    assert.ok(seenRequests[1].lastTool.includes('"blockedByPhase":true'));
+    // 验证 switchPhase: true 成功触发 phase_changed（write -> edit）
+    assert.ok(
+      events.some(
+        (e) =>
+          e.kind === "session" &&
+          e.event.type === "phase_changed" &&
+          e.event.previousPhase === "write" &&
+          e.event.phase === "edit",
+      ),
+    );
+    // 验证 1 轮审改止损事件与结构化 _revisionGuard 注入
+    const guardEvents = events.filter(
+      (e) => e.kind === "session" && e.event.type === "revision_guard",
+    );
+    assert.ok(guardEvents.some((e) => e.event.capReached === true && e.event.round === 2));
+    assert.ok(seenRequests[4].lastTool.includes('"_revisionGuard"'));
+
+    // 显式切回 write 并触发子代理
+    await manager.send(TARGET, { text: "切回写手态并请独立审读检查", cognitivePhase: "write" });
+    await manager.idle(TARGET);
+
+    // Tier 0/1 KV-Cache 跨阶段切换逐字节恒定
+    const baseSystem = seenRequests[0].system;
+    const baseTools = seenRequests[0].toolsJson;
+    for (const req of seenRequests) {
+      assert.equal(req.system, baseSystem, "跨阶段切换不得破坏 Tier 0/1 system 前缀字节稳定");
+      assert.equal(req.toolsJson, baseTools, "跨阶段切换不得变动 tools 定义");
+    }
+
+    // 子代理继承 edit 阶段：共享前缀含审改态指令，自动屏蔽跨阶段 write-chapter，仅预装 revise-chapter
+    assert.equal(subagentSystems.length, 1);
+    assert.ok(subagentSystems[0].includes("审改态"));
+    assert.ok(subagentSystems[0].includes("已自动屏蔽跨阶段技能：write-chapter"));
+    assert.equal(subagentSystems[0].includes("(write-chapter)"), false);
+    assert.ok(subagentSystems[0].includes("(revise-chapter)"));
+
+    // 验证压缩时写手态清场：切回 write 态后压缩不得把 blockedSkillIds(revise-chapter) 重新注回历史
+    const view = await manager.view(TARGET);
+    assert.equal(view.cognitivePhase, "write");
+    await manager.compact(TARGET);
+    const conv = await store.open(TARGET, view.conversationId);
+    const summaryMsg = activeMessages(conv).find((m) => m.role === "summary");
+    assert.ok(summaryMsg);
+    assert.equal(
+      summaryMsg.text.includes("<reinjected_skills>"),
+      false,
+      "写手态压缩不得把被清场的审改技能正文补回 <reinjected_skills>",
+    );
+    assert.equal(
+      summaryMsg.text.includes("已保活技能") && summaryMsg.text.includes("(revise-chapter)"),
+      false,
+      "写手态压缩不得保活 revise-chapter 手册正文",
+    );
+
+    await manager.dispose();
+  });
+});

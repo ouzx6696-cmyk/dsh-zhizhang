@@ -95,12 +95,17 @@ export async function buildStableSystemPrompt(
   };
 }
 
-/** 计算当前动态状态摘要，并在较本分支上一轮发生变化时返回可注入 Tier 2 的 <workspace_delta> 文本。 */
+export interface WorkspaceDeltaResult {
+  delta?: string;
+  snapshot: string;
+}
+
+/** 计算当前动态状态摘要（纯只读计算，不提前修改 conversation），并在变化时返回 Tier 2 <workspace_delta> 文本。 */
 export async function computeWorkspaceDelta(
   deps: PrefixEngineDeps,
   conversation: ConversationFile,
   options?: { freshlyFrozen?: boolean },
-): Promise<string | undefined> {
+): Promise<WorkspaceDeltaResult> {
   const target = conversation.target;
   const spec = deps.modeSpec(target.mode);
   const lock = deps.toolCtx(target).lock;
@@ -135,12 +140,13 @@ export async function computeWorkspaceDelta(
   const snapshot = lines.join("\n");
   const activeBranch = resolveActiveBranch(conversation);
   const prev = activeBranch?.lastDeltaSnapshot ?? conversation.lastDeltaSnapshot;
-  conversation.lastDeltaSnapshot = snapshot;
-  if (activeBranch) activeBranch.lastDeltaSnapshot = snapshot;
 
   if (!prev) {
-    return snapshot;
+    return { delta: snapshot, snapshot };
   }
-  if (prev === snapshot) return undefined;
-  return `以下工作区状态自上次对话以来已更新，请以最新状态为准：\n${snapshot}`;
+  if (prev === snapshot) return { snapshot };
+  return {
+    delta: `以下工作区状态自上次对话以来已更新，请以最新状态为准：\n${snapshot}`,
+    snapshot,
+  };
 }

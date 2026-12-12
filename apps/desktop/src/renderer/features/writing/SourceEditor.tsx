@@ -60,6 +60,7 @@ export interface SourceEditorProps {
   saveConfirm?: string;
   emptyConfirm?: string;
   position: React.MutableRefObject<number>;
+  jumpLine?: { line: number; nonce: number } | null;
   onSave: (
     text: string,
     baseRevision: string,
@@ -86,6 +87,7 @@ export function SourceEditor({
   saveConfirm = "",
   emptyConfirm = "",
   position,
+  jumpLine,
   onSave,
   onCancel,
   onStateChange,
@@ -158,6 +160,21 @@ export function SourceEditor({
       if (autoFocus) field.current.focus({ preventScroll: true });
     }
   }, [position, autoFocus]);
+
+  useEffect(() => {
+    if (!jumpLine || !field.current) return;
+    const lines = field.current.value.split("\n");
+    const targetIdx = Math.min(Math.max(0, jumpLine.line - 1), Math.max(0, lines.length - 1));
+    let start = 0;
+    for (let i = 0; i < targetIdx; i += 1) start += lines[i].length + 1;
+    const end = start + (lines[targetIdx]?.length ?? 0);
+    field.current.focus();
+    field.current.setSelectionRange(start, end);
+    const ratio = lines.length > 1 ? targetIdx / (lines.length - 1) : 0;
+    const maxScroll = Math.max(0, field.current.scrollHeight - field.current.clientHeight);
+    field.current.scrollTop = Math.round(maxScroll * ratio);
+    surfaceRef.current?.syncScroll();
+  }, [jumpLine]);
 
   const save = async (opts?: { stayEditing?: boolean }) => {
     const stayEditing = Boolean(opts?.stayEditing);

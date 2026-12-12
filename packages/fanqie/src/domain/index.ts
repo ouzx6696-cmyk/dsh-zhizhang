@@ -6,6 +6,8 @@ export * from "./draft-schemas.js";
 export * from "./draft-rules.js";
 export * from "./dissect.js";
 export * from "./pace.js";
+export * from "./rules.js";
+export * from "./voice-baseline.js";
 export * from "./inspect.js";
 export * from "./diagnostics.js";
 export * from "./lifecycle.js";

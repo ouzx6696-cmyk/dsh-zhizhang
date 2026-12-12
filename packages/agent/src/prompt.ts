@@ -19,7 +19,8 @@ export const LEAD_AGENT_CONSTITUTION = [
   "   - 深挖素材与线索用 `researcher`；独立挑刺审读用 `reviewer`；单章起草或差异化多路线并行（`fanOut`）用 `drafter`；台账实体提取用 `extractor`；立项大纲与结构排布用 `planner`。",
   "   - 子代理只在独立上下文中工作并返回结构化摘要，保持主会话上下文精炼。",
   "5. 长程任务防漂移：执行超过 4 步的复杂创作流时，使用 `session_checkpoint` 记录阶段性目标与下一步计划，确保不跑偏。",
-  "6. 回复风格：一律使用简体中文，结论先行，简洁、具体、可直接操作。",
+  "6. 认知阶段隔离：当模式声明了认知阶段（如构盘/写手/审改）时，严格遵守当前阶段的隔离与清场边界，不混载跨阶段手册；遇到跨阶段缺口时按提示回跳或显式切态后再推进。",
+  "7. 回复风格：一律使用简体中文，结论先行，简洁、具体、可直接操作。",
 ].join("\n");
 
 const MENTION_KIND_LABEL = {
@@ -82,6 +83,7 @@ export function stripInjectedSkillTags(raw: string): string {
   return raw
     .replace(/<injected_skill\b[^>]*>[\s\S]*?<\/injected_skill>\s*/g, "")
     .replace(/<reinjected_skills>[\s\S]*?<\/reinjected_skills>\s*/g, "")
+    .replace(/<cognitive_phase\b[^>]*>[\s\S]*?<\/cognitive_phase>\s*/g, "")
     .trim();
 }
 
@@ -89,12 +91,16 @@ export function buildUserTurnText(input: {
   text: string;
   skillCommand?: string;
   injectedSkill?: HostInjectedSkill;
+  phaseDirective?: string;
   focus?: Focus;
   workspaceDelta?: string;
 }): string {
   const parts: string[] = [];
   if (input.workspaceDelta?.trim()) {
     parts.push(`<workspace_delta>\n${input.workspaceDelta.trim()}\n</workspace_delta>`);
+  }
+  if (input.phaseDirective?.trim()) {
+    parts.push(input.phaseDirective.trim());
   }
   if (input.injectedSkill) {
     const safeContent = input.injectedSkill.content.replace(

@@ -104,6 +104,9 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
         ...(input.note ? { note: input.note } : {}),
         ...(input.grade ? { grade: input.grade } : {}),
         ...(input.targetWords !== undefined ? { targetWords: input.targetWords } : {}),
+        ...(input.budgetTokens !== undefined ? { budgetTokens: input.budgetTokens } : {}),
+        ...(input.maxActHan !== undefined ? { maxActHan: input.maxActHan } : {}),
+        ...(input.noProse ? { noProse: true } : {}),
         ...(input.continueFromExisting ? { continueFromExisting: true } : {}),
         ...(input.previousCandidateId
           ? { previousCandidateId: safeId(input.previousCandidateId, "previousCandidateId") }
@@ -300,12 +303,39 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     }
     return { workPath };
   },
+  async "fanqie.work.inspect"(input, ctx) {
+    const work = ctx.inside(input.work);
+    return fanqie.inspectWorkCommand(
+      work,
+      {
+        ...(input.chapterIds
+          ? { chapterIds: input.chapterIds.map((id) => safeId(id, "chapterIds")) }
+          : {}),
+        ...(input.actId ? { actId: input.actId } : {}),
+        ...(input.includeSeams !== undefined ? { includeSeams: input.includeSeams } : {}),
+        ...(input.includeVoiceBaseline !== undefined
+          ? { includeVoiceBaseline: input.includeVoiceBaseline }
+          : {}),
+        ...(input.includeOverdueForeshadowing !== undefined
+          ? { includeOverdueForeshadowing: input.includeOverdueForeshadowing }
+          : {}),
+        ...(input.codes ? { codes: input.codes } : {}),
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        ...(ctx.readonly?.() ? { readonly: true } : {}),
+      },
+      ctx.locks,
+    );
+  },
   async "fanqie.work.previewLegacy"(input, ctx) {
     ctx.inside(input.root);
     const sourcePath = ctx.inside(input.sourcePath);
     return fanqie.previewLegacyWork({
       sourcePath,
       sourceKind: input.sourceKind,
+      ...(input.onDuplicate ? { onDuplicate: input.onDuplicate } : {}),
+      ...(input.prefaceMode ? { prefaceMode: input.prefaceMode } : {}),
+      ...(input.stripNotes !== undefined ? { stripNotes: input.stripNotes } : {}),
+      ...(input.allowEmpty !== undefined ? { allowEmpty: input.allowEmpty } : {}),
     });
   },
   async "fanqie.work.importLegacy"(input, ctx) {
@@ -321,6 +351,11 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
         grade: input.grade,
         ...(input.scale ? { scale: input.scale } : {}),
         ...(input.chapterStatus ? { chapterStatus: input.chapterStatus } : {}),
+        ...(input.onDuplicate ? { onDuplicate: input.onDuplicate } : {}),
+        ...(input.prefaceMode ? { prefaceMode: input.prefaceMode } : {}),
+        ...(input.stripNotes !== undefined ? { stripNotes: input.stripNotes } : {}),
+        ...(input.allowEmpty !== undefined ? { allowEmpty: input.allowEmpty } : {}),
+        ...(input.publishedThrough ? { publishedThrough: input.publishedThrough } : {}),
       },
       ctx.locks,
       ctx.clock,
@@ -330,6 +365,8 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       chapterCount: result.chapterCount,
       totalWords: result.totalWords,
       backupDir: result.backupDir,
+      ...(result.extrasCount !== undefined ? { extrasCount: result.extrasCount } : {}),
+      ...(result.duplicateCount !== undefined ? { duplicateCount: result.duplicateCount } : {}),
     };
   },
   async "fanqie.work.settings"(input, ctx) {

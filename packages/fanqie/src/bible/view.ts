@@ -135,10 +135,17 @@ export function asOfBible(bible: Bible, position: number): BibleView {
 export function matchBibleEntities(view: BibleView, texts: string[]): EntityHit[] {
   const corpus = texts.join("\n");
   const corpusLower = corpus.toLowerCase();
+  const exactTokenSet = new Set(
+    texts
+      .flatMap((t) => t.split(/[\s,，、；;：:（）()【】[\]「」『』《》\n]+/))
+      .map((tok) => tok.trim().toLowerCase())
+      .filter(Boolean),
+  );
   const hits: EntityHit[] = [];
   for (const entity of view.entities) {
     const terms = [entity.name, ...entity.aliases]
-      .filter((t) => t.trim().length > 0)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0)
       .sort((a, b) => b.length - a.length);
     let count = 0;
     let firstIndex = Number.MAX_SAFE_INTEGER;
@@ -147,6 +154,20 @@ export function matchBibleEntities(view: BibleView, texts: string[]): EntityHit[
 
     for (const term of terms) {
       const needle = entity.matchCase ? term : term.toLowerCase();
+      // Single-char terms only match exact standalone tokens to prevent substring false positives
+      if (needle.length < 2) {
+        if (exactTokenSet.has(term.toLowerCase())) {
+          count += 1;
+          const idx = hay.indexOf(needle);
+          if (idx !== -1 && idx < firstIndex) {
+            firstIndex = idx;
+            matchedTerm = term;
+          } else if (!matchedTerm) {
+            matchedTerm = term;
+          }
+        }
+        continue;
+      }
       let pos = hay.indexOf(needle);
       while (pos !== -1) {
         count += 1;

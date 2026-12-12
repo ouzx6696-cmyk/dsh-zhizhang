@@ -8,6 +8,7 @@ export interface SkillFrontmatter {
   description: string;
   mode: string;
   when?: string;
+  phase?: string;
   defaultSubagent?: SubagentKind;
   styleOverlay: boolean;
   references: string[];
@@ -261,6 +262,7 @@ export function parseSkillDocument(
   const description = strField(fields, "description") ?? name;
   const mode = strField(fields, "mode") ?? defaultMode;
   const when = strField(fields, "when");
+  const phase = strField(fields, "phase");
   const rawSub = strField(fields, "defaultSubagent") ?? strField(fields, "subagent");
   const defaultSubagent = parseSubagentKind(rawSub);
   const styleOverlayRaw = strField(fields, "styleOverlay");
@@ -282,6 +284,7 @@ export function parseSkillDocument(
       description,
       mode,
       ...(when ? { when } : {}),
+      ...(phase ? { phase } : {}),
       ...(defaultSubagent ? { defaultSubagent } : {}),
       styleOverlay,
       references,

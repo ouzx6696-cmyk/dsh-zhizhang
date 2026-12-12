@@ -206,6 +206,23 @@ function handleSession(
     case "compacted":
       notify({ tone: "info", text: C.agent.compacted(event.tokensBefore, event.tokensAfter) });
       return;
+    case "phase_changed":
+      chatStore.set({
+        cognitivePhase: event.phase,
+        cognitivePhaseLabel: event.label,
+        ...(event.phase !== "edit" ? { revisionCapReached: false } : {}),
+      });
+      return;
+    case "revision_guard":
+      chatStore.set({
+        revisionRound: event.round,
+        maxRevisionRounds: event.maxRounds,
+        revisionCapReached: event.capReached,
+      });
+      if (event.capReached) {
+        notify({ tone: "info", text: C.agent.revisionCapNotice(event.round, event.maxRounds) });
+      }
+      return;
     case "end":
       stream.clear();
       chatStore.set((current) => ({

@@ -3,18 +3,18 @@
   "note": "由 scripts/assets.mjs manifest 自动生成，勿手改",
   "sources": {
     "fanqie-skills": {
-      "title": "番茄长篇标准技能包（9 项核心 SKILL.md + 参考切片 + 3 套垂直风格包）",
+      "title": "番茄长篇标准技能包（9 项三态隔离 SKILL.md + v5.6.0 写作/构盘/审改手册 + 4 篇黄金样本 + 3 套风格包）",
       "mode": "fanqie",
       "kind": "skills",
-      "files": 39,
-      "bytes": 161842,
+      "files": 45,
+      "bytes": 222124,
       "skills": 9,
       "styles": 3,
       "byKind": {
-        "shared-reference": 5,
+        "shared-reference": 6,
         "skill": 9,
-        "reference": 17,
-        "example": 3,
+        "reference": 18,
+        "example": 7,
         "template": 2,
         "style": 3
       }
@@ -63,8 +63,8 @@
       "kind": "shared-reference",
       "origin": "local",
       "path": "packages/fanqie/skills/_shared/platform.md",
-      "bytes": 6648,
-      "sha256": "3746facc8880ef8252ae83dfafb1d9ebf3d09c4a1fd946ee86120e1b54135fd7"
+      "bytes": 6645,
+      "sha256": "579eb11a41508de98164ccae5f63f0fb1ea35f5b6bcd1166fea47498a4e9ce73"
     },
     {
       "source": "fanqie-skills",
@@ -88,13 +88,23 @@
     },
     {
       "source": "fanqie-skills",
+      "id": "_shared/serial-engineering",
+      "tool": "skill_load",
+      "kind": "shared-reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/_shared/serial-engineering.md",
+      "bytes": 6680,
+      "sha256": "9f5ab6c7a32bac322c5c6e4f0443b0ce3e78f365c201d25d9fbfb12e5e1cabd7"
+    },
+    {
+      "source": "fanqie-skills",
       "id": "book-health/SKILL",
       "tool": "skill_load",
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/book-health/SKILL.md",
-      "bytes": 2492,
-      "sha256": "5e29dce2a3ab310eb9c566291f7c8180afc992c397a53d42947e508ee4f0ff40"
+      "bytes": 2768,
+      "sha256": "22f46b81f99b7717a2958365c76280964f5ec072569babc38c66f9a37b435322"
     },
     {
       "source": "fanqie-skills",
@@ -103,8 +113,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/dissect-source/SKILL.md",
-      "bytes": 1610,
-      "sha256": "71f7eacfc829b5630ca43184ff3f44d3a6c885838db8ad05d3a10d537e8d4714"
+      "bytes": 1832,
+      "sha256": "7c71f8201aa7285356c2f830600314789e1ed0a4dabf984c3cb1095b30efcde4"
     },
     {
       "source": "fanqie-skills",
@@ -123,8 +133,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/extract-ledger/SKILL.md",
-      "bytes": 2203,
-      "sha256": "fa0fbe2cef48cbf0cd755c67c7b2c59a0ad7a25b6311dc7b5996cbfe3436f994"
+      "bytes": 2825,
+      "sha256": "1ab29ff08c9b0e75373fcd761c2c9b3fe413be8b416d4fc6386677a2e8626636"
     },
     {
       "source": "fanqie-skills",
@@ -133,8 +143,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/plan-book/SKILL.md",
-      "bytes": 2312,
-      "sha256": "30dbeeda34ea0aae73a5a53c2aa30f4e0110b9c2f7616cf38d042cfa46905edd"
+      "bytes": 2983,
+      "sha256": "5f5391143d515048957769c5cd943394008875faddaeb3a478b5c3c0dbaf2b9b"
     },
     {
       "source": "fanqie-skills",
@@ -213,8 +223,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/plan-outline/SKILL.md",
-      "bytes": 1703,
-      "sha256": "b4ed85a157087a159387f2de804c7c638a8f6bb170084ecdbc2f1d6500fcaffe"
+      "bytes": 2219,
+      "sha256": "6f61deba126a86ac806df27590013fad9b38b3d829d2ec5a3f498bf7c6231cdc"
     },
     {
       "source": "fanqie-skills",
@@ -233,8 +243,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/review-chapter/SKILL.md",
-      "bytes": 2942,
-      "sha256": "beff8641bd9d6907a8853c5c7ea0787d15e91598b9f02cea67bfc8037bf29fea"
+      "bytes": 3883,
+      "sha256": "5768477a09be4ef4be609667d7050947472debc2d4517bed0dc371dfe2f39ffa"
     },
     {
       "source": "fanqie-skills",
@@ -243,8 +253,8 @@
       "kind": "reference",
       "origin": "local",
       "path": "packages/fanqie/skills/review-chapter/references/edit.md",
-      "bytes": 4425,
-      "sha256": "a61eb77ea3e25b57f5387ad30a735532785f89b7975f31b0d2015ec98560c2c1"
+      "bytes": 5447,
+      "sha256": "332ed8b177eb8c41544e9405a2957b5bfe184ea62b1e3159a79784dbd69860ca"
     },
     {
       "source": "fanqie-skills",
@@ -253,8 +263,48 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/revise-chapter/SKILL.md",
-      "bytes": 3376,
-      "sha256": "0e1d8765e8372c38d22df0f8204ef4639eb2e44a1e11c6165c2fa0d71bcdb2cc"
+      "bytes": 3942,
+      "sha256": "e6671ad78ec761918f8a41363da4583ce66c65bbf3d7aa1e84cbf35007f04165"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/references/examples-epic-spark",
+      "tool": "skill_load",
+      "kind": "example",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/references/examples-epic-spark.md",
+      "bytes": 9606,
+      "sha256": "c64e3c9c02bf004aa89582900bc4b0ef984d29c167c95574cae24864476cc250"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/references/examples-history-intrigue",
+      "tool": "skill_load",
+      "kind": "example",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/references/examples-history-intrigue.md",
+      "bytes": 9662,
+      "sha256": "3db902d4b6b028659d08dba0a70d9d57fa65eb205aca638a7a1ac3d5e52e22cb"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/references/examples-suspense-game",
+      "tool": "skill_load",
+      "kind": "example",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/references/examples-suspense-game.md",
+      "bytes": 9719,
+      "sha256": "40614c5a02ad3ea43ceeac858d20a21b7e16fd56d3eb9a3915689547a8d74cf0"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "revise-chapter/references/examples-wild-comedy",
+      "tool": "skill_load",
+      "kind": "example",
+      "origin": "local",
+      "path": "packages/fanqie/skills/revise-chapter/references/examples-wild-comedy.md",
+      "bytes": 9299,
+      "sha256": "385552fbbcf62977f417557c14a8d515adff0753e8c6ce1f650583fe3a568c59"
     },
     {
       "source": "fanqie-skills",
@@ -263,8 +313,8 @@
       "kind": "reference",
       "origin": "local",
       "path": "packages/fanqie/skills/revise-chapter/references/revise.md",
-      "bytes": 1861,
-      "sha256": "fc1d12bf84ec92d42c6a8373882225eaa2aac9e073a78ea696ca4cd17efc268b"
+      "bytes": 4153,
+      "sha256": "11925a4fcc77cb40b9e001e33949f83d9d7542a1fde3938b9eb9c485a8c4f1af"
     },
     {
       "source": "fanqie-skills",
@@ -303,8 +353,8 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/takeover-book/SKILL.md",
-      "bytes": 4600,
-      "sha256": "834cdc2afa146fb623d55c48a5ff4c567bd32f1e0baebd35710892e3fc23970d"
+      "bytes": 4498,
+      "sha256": "72530411ae0e483a3f3051605b4974caf67300a100d79dca6f8f4c7feb892b14"
     },
     {
       "source": "fanqie-skills",
@@ -313,8 +363,18 @@
       "kind": "skill",
       "origin": "local",
       "path": "packages/fanqie/skills/write-chapter/SKILL.md",
-      "bytes": 4134,
-      "sha256": "1d9ab4b7d55eec8a4ddcfd301effaef8e417898830ca0aca042e888ccfe4d368"
+      "bytes": 5377,
+      "sha256": "ca426aad7589c388dbf0a8343f152668a7fd12cdc184f06344ba2c6f182bd263"
+    },
+    {
+      "source": "fanqie-skills",
+      "id": "write-chapter/references/craft",
+      "tool": "skill_load",
+      "kind": "reference",
+      "origin": "local",
+      "path": "packages/fanqie/skills/write-chapter/references/craft.md",
+      "bytes": 7050,
+      "sha256": "8da28618b3020da2e48c4a6303a612cd0a1bd47cbc0b1b5ed88710a824775058"
     },
     {
       "source": "fanqie-skills",

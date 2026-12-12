@@ -12,6 +12,7 @@ export const DESKTOP_WORKSPACE_COPY = {
     words: "字数",
     status: "状态",
     loadFailed: "作品读取失败",
+    saveBeforeFinalize: "请先保存当前正文再定稿",
     emptyBoard: "还没有章节",
     boardChapters: (n: number) => `${n} 章`,
     navTotal: (chapters: number, words: number) =>
@@ -154,6 +155,94 @@ export const DESKTOP_WORKSPACE_COPY = {
     tools: TOOL_LABELS,
     toolFallback: "读取创作材料",
     skillsLoaded: "已加载技能",
+    phaseStripLabel: "三态认知隔离",
+    phaseLabel: (phase?: string | null): string =>
+      ({
+        plan: "构盘",
+        write: "写手",
+        edit: "审改",
+      })[phase ?? ""] ?? "",
+    phaseHint: (phase?: string | null): string =>
+      ({
+        plan: "只看长篇工程与总账：立项、卷幕章纲、幕末结算与旧书接管",
+        write: "严格清场纯正向起稿：只吃 L0-L4 装包与写作内核，禁混审改清单",
+        edit: "定点手术去 AI 味：仅轨 1 卫生红线强制一轮微创，误报即止损",
+      })[phase ?? ""] ?? "",
+    revisionCapPill: (round: number, max: number) => `审改止损 ${round}/${max} 轮`,
+    revisionCapNotice: (round: number, max: number) =>
+      `本章已完成 ${round}/${max} 轮微创审改；误报无需追修，残余项可手动确认或回到写手态`,
+    quickByPhase: {
+      plan: [
+        {
+          id: "plan-book",
+          label: "全书立项规划",
+          skill: "plan-book",
+          text: "按番茄快爽立项契约，为当前作品梳理核心情绪商品、卷幕结构与首幕承重墙。",
+        },
+        {
+          id: "plan-outline",
+          label: "滚动生成章纲",
+          skill: "plan-outline",
+          text: "基于现有进度、热态账与逾期伏笔，为接下来 5 章规划轻章纲草案。",
+        },
+        {
+          id: "ledger",
+          label: "幕末状态账结算",
+          skill: "ledger",
+          text: "按已定稿正文刷新动态热态账与不可逆总账（仅记已采用事实），准备下一幕排纲。",
+        },
+        {
+          id: "health",
+          label: "全书健康体检",
+          skill: "health",
+          text: "检查当前作品的存稿续航、声线漂移、逾期伏笔与长线结构风险。",
+        },
+      ],
+      write: [
+        {
+          id: "write",
+          label: "写本章",
+          skill: "write",
+          text: "先装包当前章的 L0-L4 上下文，再按写作内核清场起草本章候选稿，完成后跑双轨体检交我对照。",
+        },
+        {
+          id: "write-continue",
+          label: "续写下一段",
+          skill: "write",
+          text: "承接当前正文末段与热态现场，保持 L0 原生声线与轻段节奏继续推进本章主戏。",
+        },
+        {
+          id: "write-tension",
+          label: "深化本场张力",
+          skill: "write",
+          text: "围绕本章核心冲突与章末钩子，用裸对话与动作细节补足中段拉扯感，暂不做审改体检。",
+        },
+      ],
+      edit: [
+        {
+          id: "revise",
+          label: "一轮微创去AI味",
+          skill: "revise",
+          text: "对当前章执行轨 1 卫生码定点一轮微创手术（误报不追修，严保原声线与活人笑点），生成候选稿供对照。",
+        },
+        {
+          id: "review",
+          label: "独立审读诊毒",
+          skill: "review",
+          text: "派独立审读编辑实读本章，先揪隐蔽结构毒点与时间线硬伤，再结合轨 1 报警给出带原文引用的问题清单。",
+        },
+        {
+          id: "health-edit",
+          label: "掉追读复盘",
+          skill: "health",
+          text: "对照番茄五节点完读率契约与近期章节声线，复盘当前段落的掉追读隐患。",
+        },
+      ],
+    },
+    handoffTrack1: (count: number) => `当前章有 ${count} 项轨 1 卫生红线`,
+    handoffTrack1Action: "切审改态一轮微创",
+    handoffTrack1Prompt: (codes: readonly string[]) =>
+      `请切换至审改态执行 /revise，仅针对当前章轨 1 卫生码（${codes.join("、")}）做一轮定点微创手术；误报请直接说明止损，严禁为了凑指标把活人语感修僵。`,
     subagentKinds: {
       researcher: "资料检索专家",
       reviewer: "独立审读编辑",

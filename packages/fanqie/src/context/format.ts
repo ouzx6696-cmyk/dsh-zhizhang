@@ -2,6 +2,8 @@ import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock } from "@zhizhang/core/agent";
 import type { ChapterRecord, EntityHit, MemoryRollup, StateEntry } from "../bible/types.js";
 import type { BookPace } from "../domain/pace.js";
+import type { OverdueForeshadowing, VoiceBaselineCard } from "../domain/voice-baseline.js";
+import type { ContextCompileWarnings } from "./l0-lint.js";
 
 export type PreviousTextMode = { kind: "full"; maxChars: number } | { kind: "tail"; chars: number };
 
@@ -91,6 +93,13 @@ export interface ContextDiagnostics {
   appliedCardIds: string[];
   outlineSource?: "chapter-override" | "book-outline" | "none";
   hasLookahead: boolean;
+  voiceBaseline?: VoiceBaselineCard | null;
+  overdueForeshadowing?: OverdueForeshadowing[];
+  warnings?: ContextCompileWarnings;
+  degraded?: boolean;
+  includedChapters?: string[];
+  summarizedChapters?: string[];
+  coldStart?: boolean;
 }
 
 export function formatReferenceCard(c: ReferenceCardContext): string {

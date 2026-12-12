@@ -1,26 +1,26 @@
-# 项目状态基线（v5.3.0）
+# 项目状态基线（v5.4.0）
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论与创作内核](WRITING.md) ｜ [系统架构与工程基线](ARCHITECTURE.md) ｜ [更新日志](../CHANGELOG.md)
 
-当前包版本：`5.3.0` ｜ 基线基准提交：`127e3a2` ｜ 界面体系：**浮岛工坊 5.0** ｜ 磁盘格式：`zhizhang/5.0`（严格校验，不兼容旧版格式）｜ Node 基线：`>= 22.13.0`（CI Node `24`）
+当前包版本：`5.4.0` ｜ 基准前提交：`424cc1c` ｜ 界面体系：**浮岛工坊 5.0** ｜ 磁盘格式：`zhizhang/5.0`（严格校验，不兼容旧版格式）｜ Node 基线：`>= 22.13.0`（CI Node `24`）
 
 ---
 
 ## 1. 代码库与资产量化基线
 
-以下数据基于 `v5.3.0` 仓库源码实测统计，作为后续重构与演进的对照基线：
+以下数据基于 `v5.4.0` 仓库源码实测统计，作为后续重构与演进的对照基线：
 
 | 作用域 | 文件数 | 代码行数 | 说明 |
 | --- | --- | --- | --- |
-| `packages/core/src` | `55` TS | `4,560` | L0 零外部依赖基础机制层 |
-| `packages/agent/src` | `22` TS | `5,573` | L1.5 独立 Agent 会话与 KV-Cache 内核 |
-| `packages/ui/src` | `23` TS/TSX + `8` CSS | `2,746` + `1,819` | L1 令牌、原语与单源中文文案 |
-| `packages/fanqie/src` | `77` TS | `13,569` | L2 番茄长篇写作引擎 |
-| `packages/toutiao/src` | `31` TS | `4,677` | L2 今日头条图文引擎 |
-| `apps/desktop/src` | `165` TS/TSX + `17` CSS | `28,709` + `6,127` | L3 桌面端与 Web 宿主（已合并原 `workbench` 51 命令契约与编辑内核） |
-| **全仓源码汇总** | **`373` TS/TSX + `25` CSS** | **`59,834` + `7,946`** | **全仓单文件 `<= 512` 行（CSS 最大 `512` 行，TS 最大 `471` 行）** |
+| `packages/core/src` | `55` TS | `4,811` | L0 零外部依赖基础机制层（含三态契约、Big5 安全解码与零 `as` Schema） |
+| `packages/agent/src` | `23` TS | `6,324` | L1.5 独立 Agent 会话、三态认知隔离与 KV-Cache 内核 |
+| `packages/ui/src` | `23` TS/TSX + `8` CSS | `2,934` + `1,827` | L1 令牌（日夜双主题级联校验）、原语与单源中文文案 |
+| `packages/fanqie/src` | `83` TS | `17,163` | L2 番茄长篇写作引擎（双轨 16 码、声线基准卡、单调 L0–L4 与两遍切章） |
+| `packages/toutiao/src` | `31` TS | `4,708` | L2 今日头条图文引擎 |
+| `apps/desktop/src` | `168` TS/TSX + `17` CSS | `30,249` + `6,518` | L3 桌面端与 Web 宿主（52 条单源命令契约、三态驾驶舱与稿纸编辑内核） |
+| **全仓源码汇总** | **`383` TS/TSX + `25` CSS** | **`66,189` + `8,345`** | **全仓单文件 `< 600` 行（TS 最大 `593` 行，CSS 最大 `580` 行）** |
 
-- **业务与技能资产规模**：`51` 条单源命令（`COMMAND_SPECS`）、`5` 类子代理角色（`researcher`/`reviewer`/`drafter`/`extractor`/`planner`）、番茄 `10` 工具 / `9` Skill / `3` 风格包 / `6` 冷启动样稿 / `9` 类 `70` 张内置技法卡、头条 `7` 工具 / `4` Skill（`TITLE_MAX = 34`、`PASS_SCORE = 84`）；[manifest.json](../assets/manifest.json) `schemaVersion: 4`（共 `72` 份技能文件：番茄 `39` 份含 `5` 共享参考 + 头条 `33` 份）；工程脚本 `scripts/` 共 `19` 份（含 [clean.mjs](../scripts/clean.mjs)）。
+- **业务与技能资产规模**：`52` 条单源命令（`COMMAND_SPECS`，含 `fanqie.work.inspect`）、`5` 类子代理角色（`researcher`/`reviewer`/`drafter`/`extractor`/`planner`）、番茄 `10` 工具 / `9` 三态 Skill / `4` 篇跨题材审改黄金样本 / `3` 风格包 / `6` 冷启动样稿 / `9` 类 `70` 张内置技法卡、头条 `7` 工具 / `4` Skill（`TITLE_MAX = 34`、`PASS_SCORE = 84`）；[manifest.json](../assets/manifest.json) `schemaVersion: 4`（共 `78` 份技能文件：番茄 `45` 份含 `6` 共享参考与 `7` 样本 + 头条 `33` 份）；工程脚本 `scripts/` 共 `19` 份（`18` 份 `.mjs` + `any-baseline.json`）。
 
 ---
 
@@ -34,7 +34,7 @@
 | 非空断言（`!`） | `0` | `0` | `[G-type]`（PR 禁止放宽） |
 | 明确赋值（`!:`） | `0` | `0`（硬归零） | `[G-type]` |
 | 双重断言（`as unknown as`） | `0` | `0`（硬归零） | `[G-type]` |
-| 非常量 `as` / 尖括号断言 | `7` | `7` | `[G-type]`（目标逐步收敛归零） |
+| 非常量 `as` / 尖括号断言 | `0` | `0`（硬归零） | `[G-type]`（`v5.4.0` 已全面清零并锁定） |
 | `packages/` 内裸 `throw new Error` | `0` | `0`（硬禁止） | `[G-error]` |
 | `main`/`server`/`session` 裸 `throw new Error` | `0` | `0` | `[G-error]` |
 
@@ -46,7 +46,7 @@
 | --- | --- | --- |
 | **分层与导出（7）** | `[G-exports]` `[G-facade]` `[G-layer]` `[G-core]` `[G-agent]` `[G-app]` `[G-pi]` | 包 `exports` 源存在性与子路径白名单、跨包相对导入隔离、`core` 仅用 `node:`、`agent` 禁模式词与外部包、`ui` 隔离模式/宿主、`session`/`renderer` 禁导 `main/`、`@earendil-works/pi-*` 隔离在 `session/pi-{adapter,messages}.ts` |
 | **类型、异常与常量（4）** | `[G-type]` `[G-error]` `[G-copy]` `[G-size]` | AST 级别类型逃逸门禁、裸 `Error` 拦截、头条常量/状态单源防重复、TS/CSS 超过 600 行提示（当前全仓 0 超限） |
-| **样式与浏览器安全（7）** | `[G-css]` `[G-css-type]` `[G-css-radius]` `[G-css-motion]` `[G-css-bp]` `[G-css-layer]` `[G-browser-safe]` | 禁 `--ui-`/`--wb-` 与 `!important`、禁令牌外 hex/px 字号/非令牌圆角/动效时长、允许响应式断点白名单、禁 `overrides` 层、5 个浏览器入口传递依赖图禁 `node:*` |
+| **样式与浏览器安全（7）** | `[G-css]` `[G-css-type]` `[G-css-radius]` `[G-css-motion]` `[G-css-bp]` `[G-css-layer]` `[G-browser-safe]` | 禁 `--ui-`/`--wb-` 与 `!important`、禁令牌外 hex/px 字号/非令牌圆角/动效时长、允许响应式断点白名单、禁 `overrides` 层、6 个浏览器入口（含 `shared/events.ts`）传递依赖图禁 `node:*` |
 | **打包、版本与文档（4）** | `[G-pack]` `[G-version]` `[G-docs]` `[G-links]` | 桌面包禁打入 `out/web` 与 `out/server`、全仓 7 个 `package.json` + `APP_VERSION` 版本一致、核心文档严格 `<= 6` 份、文档与 `SKILL.md` 本地链接零失效 |
 | **技能资产（3）** | `[G-assets-dedupe]` `[G-assets-orphan]` `[G-assets-trigger]` | 技能哈希一致性、零重复参考、零孤儿文件、显式 `references` 按需加载触发与正态规则声明 |
 
@@ -59,8 +59,8 @@
 | 检查项 | 命令 | 覆盖与通过标准 |
 | --- | --- | --- |
 | 静态门禁 | `npm run check` | `tsc -b` + `eslint --max-warnings=0 .` + `prettier --check .` + `guard.mjs`（零错误零警告） |
-| 技能资产清单 | `npm run assets -- check` | `schemaVersion: 4`（72 份文件哈希、Frontmatter、链接、触发与零重复/孤儿） |
-| 自动化测试 | `npm test` | `22` 份套件（`unit` 11 + `contract` 2 + `integration` 9，共 `87` 条用例） |
+| 技能资产清单 | `npm run assets -- check` | `schemaVersion: 4`（78 份文件哈希、Frontmatter、链接、触发与零重复/孤儿） |
+| 自动化测试 | `npm test` | `22` 份套件（`unit` 11 + `contract` 2 + `integration` 9，共 `92+` 条用例） |
 | 增量闭环 | `npm run maintain:changed` | 基于 Git 改动精确执行受影响 lint / prettier / guard / 单测 / invariants |
 | 构建与桌面暂存 | `npm run build` / `npm run desktop:build` | 全仓包 + Web/MCP/桌面产物 + 统一内联 `out/worker/docx-worker.js` |
 | 维护体检与不变量 | `npm run maintain -- doctor --build` | 全阶段零错误零警告，校验编译产物 CSS `@layer` 层序并输出 `.cache/maintain/report.json` |
@@ -78,9 +78,8 @@
 
 ## 4. 已盘点工程待办与后续迭代优先级
 
-以下待办均为 `v5.3.0` 基线静态审计确认的真实存量项，供后续开发按优先级认领（当前不影响运行与门禁通过）：
+以下待办均为 `v5.4.0` 基线静态审计确认的真实存量项，供后续开发按优先级认领（当前不影响运行与门禁通过）：
 
 | 优先级 | 类别 | 具体项与代码位置 |
 | --- | --- | --- |
-| **P2** | `as` 断言基线继续收紧（7 → 0） | 收敛剩余 `7` 处非 `const` `as` 断言：[parse.ts](../packages/core/src/schema/parse.ts)、[parsers.ts](../apps/desktop/src/main/ipc/parsers.ts)、[ipc.ts](../apps/desktop/src/shared/ipc.ts)、[web-bridge.ts](../apps/desktop/src/renderer/state/web-bridge.ts) |
 | **P2** | Git 仓库分支整理 | 清理已合并本地分支（`chore/doc-skill-audit`、`refactor/v5-architecture`），并按需归档远端 `origin` 上的历史旧分支 |

@@ -36,6 +36,47 @@ test("workbench/contract COMMAND_POLICY 与 parseCommandInput 保持单源同步
     grade: "standard",
   });
   assert.equal(parsed.title, "测试书");
+  const inspectParsed = parseCommandInput("fanqie.work.inspect", {
+    work: "/tmp/book",
+    includeSeams: true,
+    includeVoiceBaseline: true,
+    includeOverdueForeshadowing: true,
+    codes: ["first_order_cliche", "para_thick"],
+    limit: 10,
+  });
+  assert.equal(inspectParsed.includeSeams, true);
+  assert.deepEqual(inspectParsed.codes, ["first_order_cliche", "para_thick"]);
+  const legacyParsed = parseCommandInput("fanqie.work.previewLegacy", {
+    root: "/tmp/books",
+    sourcePath: "/tmp/books/raw.txt",
+    sourceKind: "single_txt",
+    onDuplicate: "suffix",
+    prefaceMode: "merge-into-first",
+    stripNotes: true,
+  });
+  assert.equal(legacyParsed.onDuplicate, "suffix");
+  assert.equal(legacyParsed.prefaceMode, "merge-into-first");
+  assert.equal(legacyParsed.stripNotes, true);
+  assert.throws(
+    () =>
+      parseCommandInput("fanqie.work.previewLegacy", {
+        root: "/tmp/books",
+        sourcePath: "/tmp/books/raw.txt",
+        sourceKind: "single_txt",
+        onDuplicate: "error",
+      }),
+    (err) => isAppError(err, "input.invalid"),
+  );
+  const ctxParsed = parseCommandInput("fanqie.context.preview", {
+    work: "/tmp/book",
+    chapterId: "ch-001",
+    budgetTokens: 4000,
+    maxActHan: 12000,
+    noProse: true,
+  });
+  assert.equal(ctxParsed.budgetTokens, 4000);
+  assert.equal(ctxParsed.maxActHan, 12000);
+  assert.equal(ctxParsed.noProse, true);
   assert.throws(
     () => parseCommandInput("fanqie.work.create", { root: "", title: "" }),
     (err) => isAppError(err, "input.invalid"),
@@ -624,6 +665,16 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       proposalId: stagedPlan.proposalId,
     });
     assert.equal((await run("fanqie.plan.get", { work: createdWork.workPath })).outlines.length, 1);
+
+    const inspected = await run(mark("fanqie.work.inspect"), {
+      work: createdWork.workPath,
+      includeSeams: true,
+      includeVoiceBaseline: true,
+      includeOverdueForeshadowing: true,
+    });
+    assert.equal(inspected.chapterCount, 1);
+    assert.equal(Array.isArray(inspected.chapters), true);
+    assert.equal(inspected.voiceBaseline, null);
 
     // 断言覆盖 COMMAND_POLICY 全部契约命令且拒绝未知命令
     const all = Object.keys(COMMAND_POLICY);

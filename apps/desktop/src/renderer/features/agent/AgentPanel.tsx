@@ -1,10 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Cpu, MoreHorizontal, PenTool, Plus, RotateCcw, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  Cpu,
+  MoreHorizontal,
+  PenTool,
+  Plus,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, IconButton, Menu, Select, Spinner, type MenuItem } from "@zhizhang/ui/primitives";
 import { bindingFor } from "../../../shared/roles";
-import type { Target } from "../../../shared/views";
+import type { CognitivePhaseId, Target } from "../../../shared/views";
 import { toolLabel } from "../../../context";
 import { useChatShallow } from "../../state/chatStore";
 import { askConfirm } from "../../state/confirm";
@@ -16,6 +24,7 @@ import {
   openConversation,
   openSettings,
   sendMessage,
+  setCognitivePhase,
   switchBranch,
 } from "../../state/controller";
 import { useDesktopShallow } from "../../state/store";
@@ -23,6 +32,15 @@ import { notifyError, run } from "../../format";
 import { AgentComposer } from "./AgentComposer";
 import { AgentContextBar } from "./AgentContextBar";
 import { AgentMessages } from "./AgentMessages";
+
+type FanqiePhaseKey = "plan" | "write" | "edit";
+
+const FANQIE_PHASE_ORDER: readonly FanqiePhaseKey[] = ["plan", "write", "edit"];
+
+function normalizeFanqiePhase(phase: CognitivePhaseId | null): FanqiePhaseKey {
+  if (phase === "plan" || phase === "write" || phase === "edit") return phase;
+  return "write";
+}
 
 /** 统一创作搭档栏：对话流、技能与上下文状态（遥测默认隐藏，分支与会话管理收进更多菜单）。 */
 export function AgentPanel({
@@ -44,6 +62,10 @@ export function AgentPanel({
     activeBranchId,
     cache,
     actionPending,
+    cognitivePhase,
+    revisionRound,
+    maxRevisionRounds,
+    revisionCapReached,
   } = useChatShallow((c) => ({
     messages: c.messages,
     streaming: Boolean(c.stream || c.thinkingStream || c.activeSubagents.length > 0),
@@ -56,12 +78,17 @@ export function AgentPanel({
     activeBranchId: c.activeBranchId,
     cache: c.cacheTelemetry,
     actionPending: c.actionPending,
+    cognitivePhase: c.cognitivePhase,
+    revisionRound: c.revisionRound,
+    maxRevisionRounds: c.maxRevisionRounds,
+    revisionCapReached: c.revisionCapReached,
   }));
-  const { settings, readonly, focus, chapters } = useDesktopShallow((s) => ({
+  const { settings, readonly, focus, chapters, chapterTrack1 } = useDesktopShallow((s) => ({
     settings: s.settings,
     readonly: Boolean(s.workspace?.readonly),
     focus: s.focus,
     chapters: s.chapters,
+    chapterTrack1: s.chapterTrack1,
   }));
   const [moreOpen, setMoreOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -109,22 +136,29 @@ export function AgentPanel({
     return () => ro.disconnect();
   }, [chatting, scrollBottomIfPinned]);
 
-  const send = useCallback(async (text: string, skillCommand?: string): Promise<boolean> => {
-    try {
-      pinnedRef.current = true;
-      lastSentRef.current = { text, skillCommand };
-      return await sendMessage(text, skillCommand);
-    } catch (error) {
-      notifyError(error);
-      return false;
-    }
-  }, []);
+  const send = useCallback(
+    async (
+      text: string,
+      skillCommand?: string,
+      phaseOverride?: CognitivePhaseId,
+    ): Promise<boolean> => {
+      try {
+        pinnedRef.current = true;
+        lastSentRef.current = { text, skillCommand };
+        return await sendMessage(text, skillCommand, phaseOverride);
+      } catch (error) {
+        notifyError(error);
+        return false;
+      }
+    },
+    [],
+  );
 
   const handleAudit = useCallback(() => {
     const prompt =
-      target.mode === "fanqie" ? C.agent.quickFanqie[1].text : C.agent.quickToutiao[2].text;
+      target.mode === "fanqie" ? C.agent.quickByPhase.edit[1].text : C.agent.quickToutiao[2].text;
     const skill = target.mode === "fanqie" ? "review" : "tt-polish";
-    void send(prompt, skill);
+    void send(prompt, skill, target.mode === "fanqie" ? "edit" : undefined);
   }, [target.mode, send]);
 
   const handleHandoff = useCallback(async () => {
@@ -147,10 +181,22 @@ export function AgentPanel({
       ? messages.findLast((m) => m.role === "user")
       : undefined;
 
+  const isFanqie = target.mode === "fanqie";
+  const activePhase = normalizeFanqiePhase(cognitivePhase);
   const where = [focus.workTitle, focus.title || focus.chapter || focus.article]
     .filter(Boolean)
     .join(" / ");
-  const quick = target.mode === "fanqie" ? C.agent.quickFanqie : C.agent.quickToutiao;
+  const quick: ReadonlyArray<{ id: string; label: string; skill: string; text: string }> = isFanqie
+    ? C.agent.quickByPhase[activePhase]
+    : C.agent.quickToutiao.map((q) => ({ id: q.skill, ...q }));
+  const track1Handoff =
+    isFanqie &&
+    activePhase !== "edit" &&
+    chapterTrack1 &&
+    chapterTrack1.count > 0 &&
+    (!focus.chapter || chapterTrack1.chapterId === focus.chapter)
+      ? chapterTrack1
+      : null;
   const branchValue = activeBranchId || branches.find((b) => b.active)?.id || "";
   const visibleConversations = conversations.filter((c) => !c.archived || c.id === conversationId);
   const moreItems = useMemo<MenuItem[]>(() => {
@@ -285,6 +331,42 @@ export function AgentPanel({
             />
           </div>
         ) : null}
+        {isFanqie ? (
+          <div className="zz-phase-strip" data-testid="agent-phase-strip">
+            <div
+              className="zz-phase-strip__seg"
+              role="tablist"
+              aria-label={C.agent.phaseStripLabel}
+            >
+              {FANQIE_PHASE_ORDER.map((phase) => (
+                <button
+                  key={phase}
+                  type="button"
+                  role="tab"
+                  className="zz-phase-strip__btn"
+                  data-phase={phase}
+                  data-testid={`agent-phase-${phase}`}
+                  aria-selected={activePhase === phase}
+                  title={C.agent.phaseHint(phase)}
+                  disabled={busy}
+                  onClick={() => setCognitivePhase(phase)}
+                >
+                  {C.agent.phaseLabel(phase)}
+                </button>
+              ))}
+            </div>
+            {activePhase === "edit" && revisionRound > 0 ? (
+              <span
+                className="zz-phase-strip__cap zz-tabular"
+                data-testid="agent-revision-cap"
+                data-cap={revisionCapReached ? "reached" : "open"}
+                title={C.agent.revisionCapNotice(revisionRound, maxRevisionRounds)}
+              >
+                {C.agent.revisionCapPill(revisionRound, maxRevisionRounds)}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <AgentContextBar />
       </header>
 
@@ -312,14 +394,14 @@ export function AgentPanel({
             <p>{C.agent.emptyHint}</p>
             <ul className="zz-suggest" aria-label={C.agent.suggest}>
               {quick.map((q) => (
-                <li key={q.skill}>
+                <li key={q.id}>
                   <button
                     type="button"
                     className="zz-suggest__item"
-                    data-testid={`agent-quick-${q.skill}`}
+                    data-testid={`agent-quick-${q.id}`}
                     disabled={busy || !ready}
                     title={q.text}
-                    onClick={() => void send(q.text, q.skill)}
+                    onClick={() => void send(q.text, q.skill, isFanqie ? activePhase : undefined)}
                   >
                     <span className="zz-suggest__lead">
                       <Sparkles size={13} className="zz-suggest__icon" aria-hidden="true" />
@@ -383,16 +465,36 @@ export function AgentPanel({
         </div>
       ) : null}
 
+      {track1Handoff && ready && !busy ? (
+        <div className="zz-agent__handoff" data-testid="agent-track1-handoff" role="status">
+          <span className="zz-agent__handoff-text">
+            <AlertTriangle size={12} aria-hidden="true" />
+            {C.agent.handoffTrack1(track1Handoff.count)}
+          </span>
+          <Button
+            size="xs"
+            variant="soft"
+            data-testid="agent-track1-handoff-btn"
+            onClick={() => {
+              setCognitivePhase("edit");
+              void send(C.agent.handoffTrack1Prompt(track1Handoff.codes), "revise", "edit");
+            }}
+          >
+            {C.agent.handoffTrack1Action}
+          </Button>
+        </div>
+      ) : null}
+
       {chatting ? (
         <div className="zz-agent__quick">
           {quick.slice(0, 3).map((q) => (
             <button
-              key={q.skill}
+              key={q.id}
               type="button"
               className="zz-chip"
-              data-testid={`agent-quick-${q.skill}`}
+              data-testid={`agent-quick-${q.id}`}
               disabled={busy || !ready}
-              onClick={() => void send(q.text, q.skill)}
+              onClick={() => void send(q.text, q.skill, isFanqie ? activePhase : undefined)}
             >
               {q.label}
             </button>

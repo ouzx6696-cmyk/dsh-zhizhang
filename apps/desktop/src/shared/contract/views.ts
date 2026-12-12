@@ -4,6 +4,7 @@ export interface SkillSummaryView {
   command: string;
   description: string;
   mode: string;
+  phase?: string;
   when?: string;
   defaultSubagent?: string;
   styleOverlay: boolean;

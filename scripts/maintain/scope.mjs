@@ -90,7 +90,7 @@ export const PACKAGE_RULES = [
   },
   {
     name: "scripts-guard",
-    match: /^scripts\/guard(?:-ast)?\.mjs$/,
+    match: /^scripts\/(?:guard(?:-ast)?\.mjs|any-baseline\.json)$/,
     tests: ["test/unit/tooling/guard.test.mjs"],
   },
   {

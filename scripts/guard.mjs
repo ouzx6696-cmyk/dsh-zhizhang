@@ -264,6 +264,7 @@ const BROWSER_SAFE_ENTRIES = [
   "apps/desktop/src/renderer/features/writing/editor/index.ts",
   "packages/core/src/text/index.ts",
   "apps/desktop/src/shared/contract/index.ts",
+  "apps/desktop/src/shared/events.ts",
 ];
 for (const entryRel of BROWSER_SAFE_ENTRIES) {
   const queue = [entryRel];

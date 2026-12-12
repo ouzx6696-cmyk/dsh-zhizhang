@@ -23,6 +23,7 @@ import type { ConcurrencyLimiter } from "@zhizhang/core/model";
 import { listSkills, loadSkill, pickSkillFromSlot, type SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx } from "@zhizhang/core/tool";
 import type { SessionEvent, SubagentBranchView, SubagentTraceView } from "./contracts.js";
+import { buildPhaseDirectiveBlock, isSkillBlockedInPhase, resolveSubagentPhase } from "./phase.js";
 import { totalUsageTokens } from "./round.js";
 import {
   runSubagentBranch,
@@ -103,9 +104,11 @@ export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
         ...(resolvedStylePack ? { stylePack: resolvedStylePack } : {}),
       };
       const roots = deps.skillRoots(runCtx.target.mode);
+      const subPhase = resolveSubagentPhase(spec.phases, roleCfg);
 
       const skillSections: string[] = [];
       const missingSkills: string[] = [];
+      const blockedSkills: string[] = [];
       let targetSkillIds = sortUnique(req.skillIds);
       if (req.skillIds === undefined) {
         const available = await listSkills(runCtx.target.mode, roots).catch(() => []);
@@ -121,10 +124,18 @@ export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
         targetSkillIds = sortUnique(winners);
       }
       for (const skillId of targetSkillIds) {
+        if (isSkillBlockedInPhase(subPhase, skillId)) {
+          blockedSkills.push(skillId);
+          continue;
+        }
         const loaded = await loadSkill(runCtx.target.mode, skillId, roots, {
           ...(baseCtx.stylePack ? { stylePack: baseCtx.stylePack } : {}),
         }).catch(() => undefined);
         if (loaded) {
+          if (isSkillBlockedInPhase(subPhase, loaded.id, loaded.command)) {
+            blockedSkills.push(loaded.id);
+            continue;
+          }
           const body = renderAdaptedSkillBody(spec.compatToolMap, loaded);
           skillSections.push(`## 已加载技能：${loaded.name} (${loaded.id})\n${body}`);
         } else if (req.skillIds && req.skillIds.length > 0) {
@@ -134,8 +145,12 @@ export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
 
       const sharedSystem = buildSharedPrefixSystem([
         roleCfg.systemPrompt,
+        subPhase ? buildPhaseDirectiveBlock(subPhase) : undefined,
         runCtx.frozenAnchor ? `## 作品冻结锚点\n${runCtx.frozenAnchor}` : undefined,
         ...skillSections,
+        blockedSkills.length > 0
+          ? `## 阶段清场提示\n当前专职代理处于「${subPhase?.label ?? ""}」，已自动屏蔽跨阶段技能：${blockedSkills.join("、")}。`
+          : undefined,
         missingSkills.length > 0
           ? `## 技能加载提示\n以下请求的技能未找到，请按可用工具与通用规范完成任务：${missingSkills.join("、")}`
           : undefined,
@@ -144,7 +159,10 @@ export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
 
       const allowedSet = new Set(roleCfg.allowedTools);
       const universal = createUniversalTools(spec, {
-        onSkillLoaded: (skillId, title) => runCtx.emit({ type: "skill_loaded", skillId, title }),
+        onSkillLoaded: (skillId, title) =>
+          runCtx.emit({ type: "skill_loaded", skillId, title, fromSubagent: req.kind }),
+        getActivePhase: () => subPhase?.id,
+        lockPhase: Boolean(subPhase),
       }).filter((t) => t.name !== "subagent_run");
       const subTools = [...spec.tools(req.kind, runCtx.target), ...universal].filter((t) =>
         allowedSet.has(t.name),
@@ -164,6 +182,7 @@ export function createSubagentRunner<TTarget extends ModeTarget = ModeTarget>(
         title: `${roleCfg.title}${isFanOut ? `（${reqBranches?.length ?? 0} 路并行）` : ""}`,
         status: "running",
         stream: "",
+        ...(subPhase ? { cognitivePhase: subPhase.id } : {}),
         ...(branchViews ? { branches: branchViews } : {}),
       };
       runCtx.onTraceUpdate({ ...trace });

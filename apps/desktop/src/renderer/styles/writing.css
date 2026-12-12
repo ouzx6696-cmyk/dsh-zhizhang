@@ -510,3 +510,10 @@
 .zz-article-progress .zz-notice {
   flex-basis: 100%;
 }
+
+/* —— 双轨自检点击行号定位微光 —— */
+.zz-manuscript [data-jump-flash="true"] {
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-warn-soft);
+  transition: background-color var(--zz-dur-3) var(--zz-ease);
+}

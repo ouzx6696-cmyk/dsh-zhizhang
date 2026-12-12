@@ -25,7 +25,10 @@ import {
   splitLegacyChapters,
   splitLegacyChaptersDetailed,
   type LegacyChapterChunk,
+  type LegacyDuplicateDetail,
+  type LegacyDuplicateStrategy,
   type LegacyEncoding,
+  type LegacyPrefaceMode,
 } from "./import-parse.js";
 
 export {
@@ -35,8 +38,13 @@ export {
   splitLegacyChapters,
   splitLegacyChaptersDetailed,
   type LegacyChapterChunk,
+  type LegacyDuplicateDetail,
+  type LegacyDuplicateStrategy,
   type LegacyEncoding,
+  type LegacyPrefaceMode,
 };
+
+const MAX_IMPORT_FILE_BYTES = 200 * 1024 * 1024;
 
 export interface ImportLegacyWorkInput {
   worksRoot: string;
@@ -49,12 +57,21 @@ export interface ImportLegacyWorkInput {
   scale?: WorkMeta["scale"];
   profile?: string;
   chapterStatus?: "final" | "drafted";
+  onDuplicate?: LegacyDuplicateStrategy;
+  prefaceMode?: LegacyPrefaceMode;
+  stripNotes?: boolean;
+  allowEmpty?: boolean;
+  publishedThrough?: string;
 }
 
 export interface PreviewLegacyWorkInput {
   sourcePath: string;
   sourceKind: "single_txt" | "folder";
   allowedRoot?: string;
+  onDuplicate?: LegacyDuplicateStrategy;
+  prefaceMode?: LegacyPrefaceMode;
+  stripNotes?: boolean;
+  allowEmpty?: boolean;
 }
 
 export interface PreviewLegacyChapterItem {
@@ -63,7 +80,7 @@ export interface PreviewLegacyChapterItem {
   volume?: string;
   title: string;
   wordCount: number;
-  kind: "prelude" | "chapter";
+  kind: "prelude" | "chapter" | "extra" | "appendix";
 }
 
 export interface PreviewLegacyWorkResult {
@@ -75,6 +92,13 @@ export interface PreviewLegacyWorkResult {
   preludeChars: number;
   emptyHeadings: string[];
   chapters: PreviewLegacyChapterItem[];
+  duplicateNumbers?: number[];
+  duplicateDetails?: LegacyDuplicateDetail[];
+  missingNumbers?: number[];
+  volumeResets?: number;
+  extrasCount?: number;
+  garbleCount?: number;
+  blockingReasons?: string[];
 }
 
 export interface ImportLegacyWorkResult {
@@ -85,6 +109,57 @@ export interface ImportLegacyWorkResult {
   totalWords: number;
   backupDir: string;
   chapterIds: string[];
+  extrasCount?: number;
+  duplicateCount?: number;
+}
+
+function suffixForDuplicate(occ: number): string {
+  if (occ <= 0) return "";
+  if (occ < 26) return String.fromCharCode("a".charCodeAt(0) + occ);
+  return `_${occ + 1}`;
+}
+
+function assignChapterIds(
+  chunks: readonly LegacyChapterChunk[],
+  onDuplicate: LegacyDuplicateStrategy,
+): Array<{ chunk: LegacyChapterChunk; chapterId: string; effectiveNum: number }> {
+  const result: Array<{ chunk: LegacyChapterChunk; chapterId: string; effectiveNum: number }> = [];
+  const dupSeen = new Map<number, number>();
+  let seq = 0;
+
+  for (const chunk of chunks) {
+    if (chunk.kind === "prelude") {
+      result.push({ chunk, chapterId: formatChapterId(0), effectiveNum: 0 });
+      continue;
+    }
+    if (onDuplicate === "suffix" && chunk.number !== null && chunk.number > 0) {
+      const n = chunk.number;
+      const occ = dupSeen.get(n) ?? 0;
+      dupSeen.set(n, occ + 1);
+      const sfx = suffixForDuplicate(occ);
+      result.push({ chunk, chapterId: `${formatChapterId(n)}${sfx}`, effectiveNum: n });
+      continue;
+    }
+    seq += 1;
+    result.push({ chunk, chapterId: formatChapterId(seq), effectiveNum: seq });
+  }
+  return result;
+}
+
+async function readBoundedFile(filePath: string): Promise<Uint8Array> {
+  const stat = await fs.stat(filePath).catch(() => {
+    throw new AppError("input.not_found", `未找到待导入文件：${filePath}`, {
+      sourcePath: filePath,
+    });
+  });
+  if (stat.size > MAX_IMPORT_FILE_BYTES) {
+    throw new AppError(
+      "input.invalid",
+      `待导入文件过大（${(stat.size / (1024 * 1024)).toFixed(1)} MB，上限 200 MB）`,
+      { sourcePath: filePath },
+    );
+  }
+  return fs.readFile(filePath);
 }
 
 async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
@@ -95,6 +170,12 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
   preludeChars: number;
   emptyHeadings: string[];
   chapters: LegacyChapterChunk[];
+  extras: LegacyChapterChunk[];
+  duplicates: number[];
+  duplicateDetails: LegacyDuplicateDetail[];
+  missing: number[];
+  volumeResets: number;
+  garbleCount: number;
   rawBackups: Array<{ filename: string; rawBytes: Uint8Array }>;
 }> {
   const resolvedSource = input.allowedRoot
@@ -108,25 +189,37 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
 
   const rawBackups: Array<{ filename: string; rawBytes: Uint8Array }> = [];
   let chapters: LegacyChapterChunk[] = [];
+  let extras: LegacyChapterChunk[] = [];
   let encoding: LegacyEncoding = "utf-8";
   let hasPrelude = false;
   let preludeChars = 0;
   let emptyHeadings: string[] = [];
+  let duplicates: number[] = [];
+  let duplicateDetails: LegacyDuplicateDetail[] = [];
+  let missing: number[] = [];
+  let volumeResets = 0;
+  let garbleCount = 0;
 
   if (input.sourceKind === "single_txt") {
-    const rawBuf = await fs.readFile(resolvedSource).catch(() => {
-      throw new AppError("input.not_found", `未找到待导入文件：${resolvedSource}`, {
-        sourcePath: resolvedSource,
-      });
-    });
+    const rawBuf = await readBoundedFile(resolvedSource);
     const decoded = decodeTextBufferWithEncoding(rawBuf);
     encoding = decoded.encoding;
     rawBackups.push({ filename: path.basename(resolvedSource), rawBytes: rawBuf });
-    const report = splitLegacyChaptersDetailed(decoded.text);
+    const report = splitLegacyChaptersDetailed(decoded.text, {
+      stripNotes: input.stripNotes,
+      onDuplicate: input.onDuplicate,
+      prefaceMode: input.prefaceMode,
+    });
     chapters = report.chunks.map((c) => ({ ...c, sourceFilename: path.basename(resolvedSource) }));
+    extras = report.extras.map((e) => ({ ...e, sourceFilename: path.basename(resolvedSource) }));
     hasPrelude = report.hasPrelude;
     preludeChars = report.preludeChars;
     emptyHeadings = report.emptyHeadings;
+    duplicates = report.duplicates;
+    duplicateDetails = report.duplicateDetails;
+    missing = report.missing;
+    volumeResets = report.volumeResets.length;
+    garbleCount = report.garbleCount;
   } else {
     const entries = await fs.readdir(resolvedSource, { withFileTypes: true }).catch(() => {
       throw new AppError("input.not_found", `未找到待导入目录：${resolvedSource}`, {
@@ -143,17 +236,19 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
 
     for (const fileName of textFiles) {
       const fullPath = await resolveInsideAsync(resolvedSource, fileName);
-      const rawBuf = await fs.readFile(fullPath);
+      const rawBuf = await readBoundedFile(fullPath);
       const decoded = decodeTextBufferWithEncoding(rawBuf);
       if (rawBackups.length === 0 || decoded.encoding === "gb18030") {
         encoding = decoded.encoding;
       }
+      garbleCount += (decoded.text.match(/\ufffd/g) ?? []).length;
       rawBackups.push({ filename: fileName, rawBytes: rawBuf });
       const stem = fileName.replace(/\.(?:md|txt)$/i, "");
       const { title: chTitle, body } = extractMarkdownTitleAndBody(decoded.text, stem);
       if (body.length > 0) {
+        const ord = extractFilenameOrder(fileName);
         chapters.push({
-          number: extractFilenameOrder(fileName),
+          number: ord === Number.MAX_SAFE_INTEGER ? null : ord,
           title: chTitle,
           body,
           kind: "chapter",
@@ -173,6 +268,12 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
     preludeChars,
     emptyHeadings,
     chapters,
+    extras,
+    duplicates,
+    duplicateDetails,
+    missing,
+    volumeResets,
+    garbleCount,
     rawBackups,
   };
 }
@@ -181,13 +282,14 @@ export async function previewLegacyWork(
   input: PreviewLegacyWorkInput,
 ): Promise<PreviewLegacyWorkResult> {
   const loaded = await loadLegacySource(input);
+  const strategy: LegacyDuplicateStrategy = input.onDuplicate ?? "sequential";
+  const assigned = assignChapterIds(loaded.chapters, strategy);
   let totalWords = 0;
-  let chapSeq = 0;
-  const chapters: PreviewLegacyChapterItem[] = loaded.chapters.map((chunk) => {
+  const chapters: PreviewLegacyChapterItem[] = assigned.map(({ chunk, chapterId }) => {
     const wordCount = countChineseWords(chunk.body);
     totalWords += wordCount;
     return {
-      chapterId: chunk.kind === "prelude" ? formatChapterId(0) : formatChapterId(++chapSeq),
+      chapterId,
       originalNumber: chunk.number,
       ...(chunk.volume ? { volume: chunk.volume } : {}),
       title: chunk.title,
@@ -195,6 +297,17 @@ export async function previewLegacyWork(
       kind: chunk.kind ?? "chapter",
     };
   });
+
+  const blockingReasons: string[] = [];
+  if (input.onDuplicate === "refuse" && loaded.duplicates.length > 0) {
+    blockingReasons.push(
+      `检测到重复章号（${loaded.duplicates.slice(0, 8).join("、")}），请选择「保留后缀(suffix)」或「按顺序重编(sequential)」`,
+    );
+  }
+  if (input.allowEmpty === false && loaded.emptyHeadings.length > 0) {
+    blockingReasons.push(`检测到 ${loaded.emptyHeadings.length} 个空章节标题`);
+  }
+
   return {
     encoding: loaded.encoding,
     totalFiles: loaded.totalFiles,
@@ -204,6 +317,14 @@ export async function previewLegacyWork(
     preludeChars: loaded.preludeChars,
     emptyHeadings: loaded.emptyHeadings,
     chapters,
+    ...(loaded.duplicates.length > 0
+      ? { duplicateNumbers: loaded.duplicates, duplicateDetails: loaded.duplicateDetails }
+      : {}),
+    ...(loaded.missing.length > 0 ? { missingNumbers: loaded.missing } : {}),
+    ...(loaded.volumeResets > 0 ? { volumeResets: loaded.volumeResets } : {}),
+    ...(loaded.extras.length > 0 ? { extrasCount: loaded.extras.length } : {}),
+    ...(loaded.garbleCount > 0 ? { garbleCount: loaded.garbleCount } : {}),
+    ...(blockingReasons.length > 0 ? { blockingReasons } : {}),
   };
 }
 
@@ -233,9 +354,26 @@ export async function importLegacyWork(
       sourcePath: loaded.resolvedSource,
     });
   }
+  if (input.onDuplicate === "refuse" && loaded.duplicates.length > 0) {
+    throw new AppError(
+      "gate.denied",
+      `生肉 TXT 存在重复章号（${loaded.duplicates.slice(0, 8).join("、")}），已按 refuse 策略拦截；已发书建议改选 suffix，未发书可选 sequential`,
+      { duplicates: loaded.duplicates },
+    );
+  }
+  if (input.allowEmpty === false && loaded.emptyHeadings.length > 0) {
+    throw new AppError(
+      "gate.denied",
+      `存在 ${loaded.emptyHeadings.length} 个空章节标题，已拦截导入（如需跳过空标题请允许 allowEmpty）`,
+      { emptyHeadings: loaded.emptyHeadings },
+    );
+  }
 
+  const publishedThrough = input.publishedThrough?.trim() || undefined;
   const nowIso = clock.iso();
   const chapterStatus = input.chapterStatus ?? "final";
+  const strategy: LegacyDuplicateStrategy = input.onDuplicate ?? "sequential";
+  const assigned = assignChapterIds(loaded.chapters, strategy);
   const backupDir = path.join(workPath, "sources", "legacy-import");
   const chapterIds: string[] = [];
   let totalWords = 0;
@@ -252,7 +390,7 @@ export async function importLegacyWork(
     pinned: undefined,
     archived: undefined,
     targetTotalWords: undefined,
-    publishedThrough: undefined,
+    publishedThrough,
     dailyTargetChars: undefined,
     synopsis: undefined,
     updatedAt: nowIso,
@@ -272,6 +410,9 @@ export async function importLegacyWork(
       fs.mkdir(path.join(workPath, "bible"), { recursive: true }),
       fs.mkdir(path.join(workPath, ".cache"), { recursive: true }),
       fs.mkdir(backupDir, { recursive: true }),
+      ...(loaded.extras.length > 0
+        ? [fs.mkdir(path.join(workPath, "extras"), { recursive: true })]
+        : []),
     ]);
 
     for (const entry of loaded.rawBackups) {
@@ -285,19 +426,14 @@ export async function importLegacyWork(
         path.join(workPath, "plan", "structure.json"),
         JSON.stringify([], null, 2),
       ),
-    ];
-
-    writes.push(
       await makeIntentWrite(
         path.join(workPath, "bible", BIBLE_FILE_NAME),
         serializeBibleDocument(EMPTY_BIBLE),
       ),
-    );
+    ];
 
     const manifestChapters: Array<Record<string, unknown>> = [];
-    let chapSeq = 0;
-    for (const chunk of loaded.chapters) {
-      const chapterId = chunk.kind === "prelude" ? formatChapterId(0) : formatChapterId(++chapSeq);
+    for (const { chunk, chapterId } of assigned) {
       const wordCount = countChineseWords(chunk.body);
       chapterIds.push(chapterId);
       totalWords += wordCount;
@@ -328,15 +464,38 @@ export async function importLegacyWork(
       );
     }
 
+    const extraFiles: string[] = [];
+    let extraSeq = 0;
+    let appSeq = 0;
+    for (const ex of loaded.extras) {
+      const fname =
+        ex.kind === "extra"
+          ? `番外${String(++extraSeq).padStart(2, "0")}.md`
+          : `附录${String(++appSeq).padStart(2, "0")}.md`;
+      extraFiles.push(fname);
+      writes.push(
+        await makeIntentWrite(
+          path.join(workPath, "extras", fname),
+          `# ${ex.title}\n\n${ex.body}\n`,
+        ),
+      );
+    }
+
     const manifest = {
       format: FORMAT_VERSION,
       importedAt: nowIso,
       sourceKind: input.sourceKind,
       encoding: loaded.encoding,
+      onDuplicate: strategy,
       chapterStatus,
       hasPrelude: loaded.hasPrelude,
       preludeChars: loaded.preludeChars,
       emptyHeadings: loaded.emptyHeadings,
+      duplicates: loaded.duplicates,
+      missing: loaded.missing,
+      volumeResets: loaded.volumeResets,
+      garbleCount: loaded.garbleCount,
+      extraFiles,
       chapters: manifestChapters,
     };
     writes.push(
@@ -371,5 +530,7 @@ export async function importLegacyWork(
     totalWords,
     backupDir,
     chapterIds,
+    ...(loaded.extras.length > 0 ? { extrasCount: loaded.extras.length } : {}),
+    ...(loaded.duplicates.length > 0 ? { duplicateCount: loaded.duplicates.length } : {}),
   };
 }

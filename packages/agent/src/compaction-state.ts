@@ -4,7 +4,9 @@
  *  - 阶段 2（增量合并）：新优先保留（keep-newest）避免长篇超过 16 条后静默丢失新决策；
  *  - 规范渲染与磁盘安全解析：产出结构化 Markdown 账单与 <=400 字跨会话 Handoff 胶囊。
  */
+import type { CognitivePhaseId } from "@zhizhang/core/agent";
 import { isRecord } from "@zhizhang/core/schema";
+import { parsePhaseTag } from "./phase.js";
 import type { AgentMessage } from "./types.js";
 
 export interface LoadedSkillEntry {
@@ -39,6 +41,7 @@ export interface StructuredCompactionState {
   epoch: number;
   activeTask: string;
   scopeSummary: string;
+  cognitivePhase?: CognitivePhaseId;
   loadedSkills: LoadedSkillEntry[];
   lockedDecisions: string[];
   stagedArtifacts: CompactionArtifactEntry[];
@@ -49,6 +52,7 @@ export interface StructuredCompactionState {
 }
 
 export interface DeterministicFacts {
+  cognitivePhase?: CognitivePhaseId;
   loadedSkills: LoadedSkillEntry[];
   stagedArtifacts: CompactionArtifactEntry[];
   pendingProposals: CompactionProposalEntry[];
@@ -124,6 +128,7 @@ export function extractDeterministicFacts(
   messages: readonly AgentMessage[],
   prev?: StructuredCompactionState,
 ): DeterministicFacts {
+  let cognitivePhase: CognitivePhaseId | undefined = prev?.cognitivePhase;
   const skills = new Map<string, LoadedSkillEntry>();
   for (const item of prev?.loadedSkills ?? []) {
     skills.set(item.skillId, {
@@ -151,6 +156,8 @@ export function extractDeterministicFacts(
 
   for (const msg of messages) {
     if (msg.role === "user") {
+      const taggedPhase = parsePhaseTag(msg.text);
+      if (taggedPhase) cognitivePhase = taggedPhase;
       for (const match of msg.text.matchAll(/<injected_skill\b[^>]*\bid="([^"]+)"/g)) {
         if (match[1]) upsertSkill(skills, match[1]);
       }
@@ -161,7 +168,16 @@ export function extractDeterministicFacts(
     if (!data) continue;
 
     if (msg.name === "skill_load") {
-      upsertSkill(skills, strVal(data.skillId), strVal(data.appliedStyle), strVal(data.reference));
+      const switchedPhase = strVal(data.switchedToPhase);
+      if (switchedPhase) cognitivePhase = switchedPhase;
+      if (data.blockedByPhase !== true) {
+        upsertSkill(
+          skills,
+          strVal(data.skillId),
+          strVal(data.appliedStyle),
+          strVal(data.reference),
+        );
+      }
       continue;
     }
 
@@ -257,6 +273,7 @@ export function extractDeterministicFacts(
   }
 
   return {
+    ...(cognitivePhase ? { cognitivePhase } : {}),
     loadedSkills: [...skills.values()],
     stagedArtifacts: [...artifacts.values()].slice(-64),
     pendingProposals: [...proposals.values()].slice(-64),
@@ -281,6 +298,7 @@ export function mergeCompactionState(
       epoch,
       activeTask: prev?.activeTask || facts.checkpoint?.goal || "持续创作协作",
       scopeSummary: prev?.scopeSummary || "",
+      ...(facts.cognitivePhase ? { cognitivePhase: facts.cognitivePhase } : {}),
       loadedSkills: facts.loadedSkills,
       lockedDecisions: prev?.lockedDecisions ?? [],
       stagedArtifacts: facts.stagedArtifacts,
@@ -317,6 +335,7 @@ export function mergeCompactionState(
       epoch,
       activeTask,
       scopeSummary,
+      ...(facts.cognitivePhase ? { cognitivePhase: facts.cognitivePhase } : {}),
       loadedSkills: facts.loadedSkills,
       lockedDecisions,
       stagedArtifacts: facts.stagedArtifacts,
@@ -336,6 +355,7 @@ export function renderCompactionMarkdown(
   const sections: string[] = [
     `【结构化创作压缩账单 · 第 ${state.epoch} 纪元】`,
     `- 当前任务：${state.activeTask}${state.scopeSummary ? `（${state.scopeSummary}）` : ""}`,
+    ...(state.cognitivePhase ? [`- 当前认知阶段：${state.cognitivePhase}`] : []),
   ];
   if (state.loadedSkills.length > 0) {
     const list = state.loadedSkills
@@ -392,7 +412,10 @@ export function renderCompactionMarkdown(
 
 /** 渲染 <=400 字跨会话交接胶囊，供新建会话首轮零失忆无缝衔接。 */
 export function renderHandoffCapsule(state: StructuredCompactionState): string {
-  const parts: string[] = [`主目标：${state.activeTask}`];
+  const parts: string[] = [
+    `主目标：${state.activeTask}`,
+    ...(state.cognitivePhase ? [`当前阶段：${state.cognitivePhase}`] : []),
+  ];
   if (state.lockedDecisions.length > 0) {
     parts.push(`锁定决定：${state.lockedDecisions.slice(-4).join("；")}`);
   }
@@ -460,6 +483,7 @@ export function parseCompactionState(value: unknown): StructuredCompactionState 
     epoch: typeof value.epoch === "number" && Number.isFinite(value.epoch) ? value.epoch : 1,
     activeTask: strVal(value.activeTask),
     scopeSummary: strVal(value.scopeSummary),
+    ...(strVal(value.cognitivePhase) ? { cognitivePhase: strVal(value.cognitivePhase) } : {}),
     loadedSkills,
     lockedDecisions: strArr(value.lockedDecisions, 16),
     stagedArtifacts,

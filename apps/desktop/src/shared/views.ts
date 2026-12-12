@@ -8,6 +8,7 @@ import type { StaleLock } from "@zhizhang/core/lock";
 import type { PublicSettings } from "./settings.js";
 
 export type {
+  CognitivePhaseId,
   CompactResult,
   ContextMention,
   ContextUsageView,
@@ -63,6 +64,7 @@ export interface TargetItem {
   pendingBible?: number;
   qaScore?: number;
   genre?: string;
+  rhythm?: string;
   driver?: string;
   profile?: string;
   scale?: string;
@@ -139,8 +141,12 @@ export interface ExportRequest {
   numberFormat?: "chinese" | "arabic";
   /** 番茄：严格导出预检门禁（默认 false）。 */
   strict?: boolean;
+  /** 番茄：严格轨 1 卫生门禁（默认 false）。 */
+  strictHygiene?: boolean;
   /** 番茄：预览导出跳过严格阻塞。 */
   preview?: boolean;
+  /** 番茄：导出包含楔子/卷首语/番外。 */
+  includeExtras?: boolean;
   /** 头条：导出交稿单而不是最新草稿。 */
   includeDelivery?: boolean;
 }
@@ -192,7 +198,7 @@ export interface OpenedText {
   path: string;
   name: string;
   content: string;
-  encoding: "utf-8" | "gbk";
+  encoding: "utf-8" | "gbk" | "utf-16le" | "utf-16be" | "big5";
 }
 
 export interface FetchedSource {

@@ -7,9 +7,13 @@ import { isImeEvent } from "../../app/useShortcuts";
 import {
   dispatchSkill,
   modelReady,
+  openActReadForPosition,
+  openDock,
   openSettings,
   select,
+  setCognitivePhase,
   startCreate,
+  toggleCompanionDrawer,
   navigate,
 } from "../../state/controller";
 import { toggleDock, toggleShelf } from "../../state/layout";
@@ -147,6 +151,61 @@ export function CommandPalette() {
           label: C.topbar.viewBible,
           action: () => run(() => navigate({ kind: "bible" })),
         });
+        if (chapters.length > 0) {
+          out.push({
+            id: "view-act-read",
+            kind: "view",
+            group: C.palette.groupViews,
+            label: C.palette.actionActRead,
+            action: () => {
+              const curCh = desktopStore.get().focus.chapter;
+              const idx = chapters.findIndex((c) => c.id === curCh);
+              void run(() => openActReadForPosition(selected.target.path, idx >= 0 ? idx + 1 : 1));
+            },
+          });
+        }
+        out.push(
+          {
+            id: "act-preflight",
+            kind: "action",
+            group: C.palette.groupActions,
+            label: C.palette.actionPreflight,
+            action: () => {
+              desktopStore.set({ companionTab: "preflight" });
+              toggleCompanionDrawer(true);
+            },
+          },
+          {
+            id: "phase-plan",
+            kind: "action",
+            group: C.palette.groupActions,
+            label: C.palette.actionPhasePlan,
+            action: () => {
+              setCognitivePhase("plan");
+              openDock();
+            },
+          },
+          {
+            id: "phase-write",
+            kind: "action",
+            group: C.palette.groupActions,
+            label: C.palette.actionPhaseWrite,
+            action: () => {
+              setCognitivePhase("write");
+              openDock();
+            },
+          },
+          {
+            id: "phase-edit",
+            kind: "action",
+            group: C.palette.groupActions,
+            label: C.palette.actionPhaseEdit,
+            action: () => {
+              setCognitivePhase("edit");
+              openDock();
+            },
+          },
+        );
       }
     }
     for (const ch of chapters) {

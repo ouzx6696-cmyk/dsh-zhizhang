@@ -1,0 +1,242 @@
+/**
+ * 作品级双轨质检、声线基准卡、跨章漂移与逾期伏笔命令（供 fanqie.work.inspect RPC 与 quality_gate 复用）。
+ */
+import { systemClock } from "@zhizhang/core/clock";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
+import { createBibleStore } from "../bible/store.js";
+import { seamTimeJumpWarning } from "../bible/view.js";
+import { resolveWorkPace } from "../context/pace-resolve.js";
+import { inspectRangeSeams, type SeamDiagnostic } from "../domain/diagnostics.js";
+import { inspectChapterDualTrack, type DualTrackInspectReport } from "../domain/inspect.js";
+import { VOICE_BASELINE_MIN_CHAPTERS, VOICE_BASELINE_WINDOW } from "../domain/rules.js";
+import {
+  computeDriftTrend,
+  computeVoiceBaseline,
+  detectCrossChapterCliches,
+  findOverdueForeshadowing,
+  type CrossChapterClicheAlert,
+  type DriftTrendReport,
+  type OverdueForeshadowing,
+  type SeamHomogeneityAlert,
+  type VoiceBaselineCard,
+} from "../domain/voice-baseline.js";
+import { listChapters, readChapter } from "./chapter.js";
+import { readWorkPlan } from "./plan.js";
+
+export interface WorkInspectOptions {
+  chapterIds?: readonly string[];
+  actId?: string;
+  includeSeams?: boolean;
+  includeVoiceBaseline?: boolean;
+  includeOverdueForeshadowing?: boolean;
+  codes?: readonly string[];
+  limit?: number;
+  readonly?: boolean;
+}
+
+export interface ChapterWorkInspectItem {
+  chapterId: string;
+  position: number;
+  title: string;
+  status: string;
+  report: DualTrackInspectReport;
+}
+
+export interface WorkInspectResult {
+  chapterCount: number;
+  totalHan: number;
+  totalFanqie: number;
+  hygieneFlagged: number;
+  vitalityFlagged: number;
+  codeCounts: Record<string, number>;
+  chapters: ChapterWorkInspectItem[];
+  seams?: SeamDiagnostic[];
+  seamHints?: SeamHomogeneityAlert[];
+  driftTrend?: DriftTrendReport | null;
+  crossChapterCliches?: CrossChapterClicheAlert[];
+  voiceBaseline?: VoiceBaselineCard | null;
+  overdueForeshadowing?: OverdueForeshadowing[];
+}
+
+export async function inspectWorkCommand(
+  workPath: string,
+  opts: WorkInspectOptions = {},
+  lock: LockService = defaultLockService,
+): Promise<WorkInspectResult> {
+  const readonlyOpts = opts.readonly ? { readonly: true } : undefined;
+  const [rows, pace, plan, bible] = await Promise.all([
+    listChapters(workPath, readonlyOpts),
+    resolveWorkPace(workPath).catch(() => "fast" as const),
+    readWorkPlan(workPath).catch(() => ({
+      volumes: [],
+      outlines: [],
+      card: undefined,
+      foundation: undefined,
+    })),
+    createBibleStore(lock, systemClock)
+      .read(workPath)
+      .catch(() => undefined),
+  ]);
+
+  const genre = plan.card?.genre ?? "";
+  const sortedRows = [...rows].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+
+  let targetRows = sortedRows;
+  if (opts.chapterIds && opts.chapterIds.length > 0) {
+    const wanted = new Set(opts.chapterIds);
+    targetRows = sortedRows.filter((r) => wanted.has(r.id));
+  } else if (opts.actId) {
+    const act = plan.volumes.flatMap((v) => v.acts).find((a) => a.id === opts.actId);
+    if (act) {
+      targetRows = sortedRows.filter(
+        (r) => r.position >= act.startChapter && r.position <= act.endChapter,
+      );
+    }
+  }
+  if (opts.limit !== undefined && opts.limit > 0) {
+    targetRows = targetRows.slice(0, opts.limit);
+  }
+
+  const codeFilter =
+    opts.codes && opts.codes.length > 0 ? new Set(opts.codes.map((c) => c.trim())) : null;
+
+  const loadedDocs = await Promise.all(
+    targetRows.map(async (row) => ({
+      row,
+      doc: await readChapter(workPath, row.id).catch(() => undefined),
+    })),
+  );
+
+  const codeCounts: Record<string, number> = {};
+  const chapters: ChapterWorkInspectItem[] = [];
+  const seamInput: Array<{
+    chapterId: string;
+    position: number;
+    body: string;
+    timeJumpWarning?: string;
+  }> = [];
+  const driftRows = [];
+  const clicheRows = [];
+  let totalHan = 0;
+  let totalFanqie = 0;
+  let hygieneFlagged = 0;
+  let vitalityFlagged = 0;
+
+  for (const { row, doc } of loadedDocs) {
+    if (!doc) continue;
+    const rawReport = inspectChapterDualTrack(doc.body, {
+      title: doc.meta.title || row.title,
+      pace,
+      genre,
+      expectedPosition: row.position,
+    });
+    totalHan += rawReport.hanCount;
+    totalFanqie += rawReport.fanqieCount;
+
+    for (const d of rawReport.track1) {
+      codeCounts[d.code] = (codeCounts[d.code] ?? 0) + 1;
+    }
+    for (const d of rawReport.track2) {
+      codeCounts[d.code] = (codeCounts[d.code] ?? 0) + 1;
+    }
+
+    const report: DualTrackInspectReport = codeFilter
+      ? {
+          ...rawReport,
+          track1: rawReport.track1.filter((d) => codeFilter.has(d.code)),
+          track2: rawReport.track2.filter((d) => codeFilter.has(d.code)),
+          hygienePassed: rawReport.track1.filter((d) => codeFilter.has(d.code)).length === 0,
+        }
+      : rawReport;
+
+    if (report.track1.length > 0) hygieneFlagged += 1;
+    if (report.track2.length > 0) vitalityFlagged += 1;
+
+    chapters.push({
+      chapterId: row.id,
+      position: row.position,
+      title: doc.meta.title || row.title,
+      status: row.status,
+      report,
+    });
+    seamInput.push({
+      chapterId: row.id,
+      position: row.position,
+      body: doc.body,
+      timeJumpWarning: seamTimeJumpWarning(bible, row.position),
+    });
+    driftRows.push({
+      chapterId: row.id,
+      hanCount: rawReport.hanCount,
+      avgParaHan: rawReport.rhythm.avgParaHan,
+      structColloqPer1k: rawReport.rhythm.structColloqPer1k,
+      modalColloqPer1k: rawReport.rhythm.modalColloqPer1k,
+    });
+    clicheRows.push({
+      chapterId: row.id,
+      position: row.position,
+      firstOrderMatches: rawReport.firstOrderMatches,
+    });
+  }
+
+  const crossChapterCliches = detectCrossChapterCliches(clicheRows).filter(
+    (item) => !codeFilter || codeFilter.has(item.code),
+  );
+  for (const item of crossChapterCliches) {
+    codeCounts[item.code] = (codeCounts[item.code] ?? 0) + 1;
+  }
+  const driftTrend = computeDriftTrend(driftRows);
+
+  let seams: SeamDiagnostic[] | undefined;
+  let seamHints: SeamHomogeneityAlert[] | undefined;
+  if (opts.includeSeams) {
+    const seamRes = inspectRangeSeams(seamInput);
+    seams = seamRes.seams;
+    seamHints = seamRes.homogeneityAlerts;
+  }
+
+  let voiceBaseline: VoiceBaselineCard | null | undefined;
+  if (opts.includeVoiceBaseline) {
+    const nonZeroRows = sortedRows.filter((r) => r.position > 0);
+    if (nonZeroRows.length >= VOICE_BASELINE_MIN_CHAPTERS) {
+      const recent = nonZeroRows.slice(-VOICE_BASELINE_WINDOW);
+      const bodiesById = new Map<string, string>();
+      for (const item of seamInput) bodiesById.set(item.chapterId, item.body);
+      const vbBodies: string[] = [];
+      for (const r of recent) {
+        const cached = bodiesById.get(r.id);
+        if (cached !== undefined) {
+          vbBodies.push(cached);
+        } else {
+          const doc = await readChapter(workPath, r.id).catch(() => undefined);
+          if (doc?.body) vbBodies.push(doc.body);
+        }
+      }
+      voiceBaseline = computeVoiceBaseline(vbBodies);
+    } else {
+      voiceBaseline = null;
+    }
+  }
+
+  let overdueForeshadowing: OverdueForeshadowing[] | undefined;
+  if (opts.includeOverdueForeshadowing) {
+    const maxPos = sortedRows.reduce((m, r) => Math.max(m, r.position), 0);
+    overdueForeshadowing = bible ? findOverdueForeshadowing(bible.threads, maxPos + 1) : [];
+  }
+
+  return {
+    chapterCount: chapters.length,
+    totalHan,
+    totalFanqie,
+    hygieneFlagged,
+    vitalityFlagged,
+    codeCounts,
+    chapters,
+    ...(seams !== undefined ? { seams } : {}),
+    ...(seamHints !== undefined ? { seamHints } : {}),
+    ...(driftTrend !== null ? { driftTrend } : {}),
+    ...(crossChapterCliches.length > 0 ? { crossChapterCliches } : {}),
+    ...(voiceBaseline !== undefined ? { voiceBaseline } : {}),
+    ...(overdueForeshadowing !== undefined ? { overdueForeshadowing } : {}),
+  };
+}

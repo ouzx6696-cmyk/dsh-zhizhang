@@ -24,7 +24,13 @@ import type {
   SessionView,
 } from "./contracts.js";
 import { compactConversation, type CompactOptions } from "./compact.js";
-import { activeMessages, forkAtMessage } from "./history.js";
+import { activeMessages, forkAtMessage, resolveBranchCognitivePhase } from "./history.js";
+import {
+  buildPhaseDirectiveBlock,
+  findPhasePolicy,
+  isSkillBlockedInPhase,
+  resolveTurnPhase,
+} from "./phase.js";
 import {
   applyViewSelection,
   assertSlotIdle,
@@ -246,12 +252,17 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
         const earlyStop = cancelIfStopped(conv.id);
         if (earlyStop) return earlyStop;
         const { system, freshlyFrozen } = await buildStableSystemPrompt(prefixDeps, conv);
-        const workspaceDelta = await computeWorkspaceDelta(prefixDeps, conv, { freshlyFrozen });
+        const { delta: workspaceDelta, snapshot: deltaSnapshot } = await computeWorkspaceDelta(
+          prefixDeps,
+          conv,
+          { freshlyFrozen },
+        );
         const midStop = cancelIfStopped(conv.id);
         if (midStop) return midStop;
         const modeSpec = deps.modeSpec(conv.target.mode);
         let injectedSkill:
-          { id: string; command: string; name: string; content: string } | undefined;
+          | { id: string; command: string; name: string; content: string; phase?: string }
+          | undefined;
         if (send.skillCommand?.trim()) {
           const stylePack = await modeSpec.resolveStylePack?.(conv.target).catch(() => undefined);
           const loaded = await loadSkill(
@@ -266,9 +277,43 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
               command: loaded.command,
               name: loaded.name,
               content: renderAdaptedSkillBody(modeSpec.compatToolMap, loaded),
+              ...(loaded.phase ? { phase: loaded.phase } : {}),
             };
           }
         }
+        const prevPhase = resolveBranchCognitivePhase(conv);
+        const phaseResolution = resolveTurnPhase({
+          spec: modeSpec.phases,
+          requestedPhase: send.cognitivePhase,
+          skillCommand: send.skillCommand,
+          skillDeclaredPhase: injectedSkill?.phase,
+          currentPhase: prevPhase,
+        });
+        if (
+          injectedSkill &&
+          send.cognitivePhase &&
+          isSkillBlockedInPhase(phaseResolution.policy, injectedSkill.id, injectedSkill.command)
+        ) {
+          injectedSkill = undefined;
+        }
+        const activeList = activeMessages(conv);
+        const needsFullPhaseBlock =
+          phaseResolution.changed ||
+          activeList.length === 0 ||
+          activeList[activeList.length - 1]?.role === "summary";
+        const prevPolicy = findPhasePolicy(modeSpec.phases, phaseResolution.previousPhase);
+        const phaseDirective = phaseResolution.policy
+          ? buildPhaseDirectiveBlock(phaseResolution.policy, {
+              ...(phaseResolution.changed && prevPolicy
+                ? { previousPhaseLabel: prevPolicy.label }
+                : {}),
+              ...(phaseResolution.reason ? { reason: phaseResolution.reason } : {}),
+              compact: !needsFullPhaseBlock,
+            })
+          : undefined;
+        const resetRevisionRounds = Boolean(
+          phaseResolution.changed && !phaseResolution.policy?.maxRevisionRounds,
+        );
         stampConversationTurnMeta(
           conv,
           send,
@@ -278,10 +323,27 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
           deps.clock,
           modeSpec.inferConversationKind,
           injectedSkill,
+          {
+            deltaSnapshot,
+            ...(phaseResolution.policy ? { cognitivePhase: phaseResolution.policy.id } : {}),
+            ...(phaseDirective ? { phaseDirective } : {}),
+            resetRevisionRounds,
+          },
         );
         await deps.store.save(conv);
         const lateStop = cancelIfStopped(conv.id);
         if (lateStop) return lateStop;
+        if (phaseResolution.changed && phaseResolution.policy) {
+          emit(state, {
+            type: "phase_changed",
+            phase: phaseResolution.policy.id,
+            label: phaseResolution.policy.label,
+            ...(phaseResolution.previousPhase
+              ? { previousPhase: phaseResolution.previousPhase }
+              : {}),
+            reason: phaseResolution.reason ?? "default",
+          });
+        }
         if (injectedSkill) {
           emit(state, {
             type: "skill_loaded",
@@ -329,7 +391,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
         forkAtMessage(state.conversation, fromMessageId, label, deps.clock.now());
         state.conversation.updated = deps.clock.iso();
         await deps.store.save(state.conversation);
-        return buildSessionViewFromSlot(state, 80, deps.modeSpec(target.mode).proposalKinds);
+        return buildSessionViewFromSlot(state, 80, deps.modeSpec(target.mode));
       });
     },
 

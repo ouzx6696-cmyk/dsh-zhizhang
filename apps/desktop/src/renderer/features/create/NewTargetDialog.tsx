@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { Button, Dialog, Segmented } from "@zhizhang/ui/primitives";
+import { Button, Dialog, Notice, Segmented } from "@zhizhang/ui/primitives";
 import type { EngineSettings } from "../../../shared/settings";
 import {
   createArticle,
@@ -18,6 +18,8 @@ type WorkScale = "short" | "medium" | "long";
 type FanqieCreateMode = "new" | "import";
 type LegacySourceKind = "single_txt" | "folder";
 type LegacyChapterStatus = "drafted" | "final";
+type LegacyDuplicateStrategy = "refuse" | "suffix" | "sequential";
+type LegacyPrefaceMode = "file" | "merge-into-first" | "skip";
 type LegacyPreview = NonNullable<Awaited<ReturnType<typeof previewLegacyWork>>>;
 
 const GRADES: readonly Grade[] = ["economy", "standard", "premium"];
@@ -37,6 +39,11 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const [sourceKind, setSourceKind] = useState<LegacySourceKind>("single_txt");
   const [sourcePath, setSourcePath] = useState("");
   const [chapterStatus, setChapterStatus] = useState<LegacyChapterStatus>("drafted");
+  const [onDuplicate, setOnDuplicate] = useState<LegacyDuplicateStrategy>("sequential");
+  const [duplicateTouched, setDuplicateTouched] = useState(false);
+  const [prefaceMode, setPrefaceMode] = useState<LegacyPrefaceMode>("file");
+  const [stripNotes, setStripNotes] = useState(false);
+  const [publishedThrough, setPublishedThrough] = useState("");
   const [preview, setPreview] = useState<LegacyPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [grade, setGrade] = useState<Grade>(defaultGrade);
@@ -55,7 +62,15 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
     if (!trimmed) return;
     setPreviewing(true);
     try {
-      setPreview(await previewLegacyWork({ sourcePath: trimmed, sourceKind }));
+      setPreview(
+        await previewLegacyWork({
+          sourcePath: trimmed,
+          sourceKind,
+          onDuplicate,
+          prefaceMode,
+          stripNotes,
+        }),
+      );
     } catch (error) {
       setPreview(null);
       notifyError(error);
@@ -67,12 +82,17 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
     setBusy(true);
     try {
       if (fanqie && mode === "import") {
+        const trimmedPub = publishedThrough.trim();
         await importLegacyWork({
           title: title.trim(),
           sourcePath: sourcePath.trim(),
           sourceKind,
           grade,
           chapterStatus,
+          onDuplicate,
+          prefaceMode,
+          stripNotes,
+          ...(trimmedPub ? { publishedThrough: trimmedPub } : {}),
         });
       } else if (fanqie) {
         await createWork({ title: title.trim(), premise, grade, scale });
@@ -173,8 +193,62 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                   { value: "drafted", label: C.create.importStatusDrafted },
                   { value: "final", label: C.create.importStatusFinal },
                 ]}
-                onChange={setChapterStatus}
+                onChange={(next) => {
+                  setChapterStatus(next);
+                  if (!duplicateTouched) {
+                    setOnDuplicate(next === "final" ? "suffix" : "sequential");
+                  }
+                  setPreview(null);
+                }}
               />
+              <Segmented<LegacyDuplicateStrategy>
+                label={C.create.importDuplicateLabel}
+                testId="import-on-duplicate"
+                value={onDuplicate}
+                options={[
+                  { value: "suffix", label: C.create.importDuplicateSuffix },
+                  { value: "sequential", label: C.create.importDuplicateSequential },
+                  { value: "refuse", label: C.create.importDuplicateRefuse },
+                ]}
+                onChange={(next) => {
+                  setDuplicateTouched(true);
+                  setOnDuplicate(next);
+                  setPreview(null);
+                }}
+              />
+              <Segmented<LegacyPrefaceMode>
+                label={C.create.importPrefaceLabel}
+                testId="import-preface-mode"
+                value={prefaceMode}
+                options={[
+                  { value: "file", label: C.create.importPrefaceFile },
+                  { value: "merge-into-first", label: C.create.importPrefaceMerge },
+                  { value: "skip", label: C.create.importPrefaceSkip },
+                ]}
+                onChange={(next) => {
+                  setPrefaceMode(next);
+                  setPreview(null);
+                }}
+              />
+              <TextField
+                label={C.create.importPublishedThrough}
+                value={publishedThrough}
+                onChange={setPublishedThrough}
+                testId="import-published-through"
+                placeholder={C.create.importPublishedPlaceholder}
+              />
+              <label className="zz-companion__check">
+                <input
+                  type="checkbox"
+                  data-testid="import-strip-notes"
+                  checked={stripNotes}
+                  onChange={(e) => {
+                    setStripNotes(e.target.checked);
+                    setPreview(null);
+                  }}
+                />
+                <span>{C.create.importStripNotes}</span>
+              </label>
               <div className="zz-row">
                 {sourceKind === "single_txt" ? (
                   <Button
@@ -226,6 +300,25 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                     <p className="zz-muted">
                       {C.create.importPreviewEmpty(preview.emptyHeadings.length)}
                     </p>
+                  ) : null}
+                  {preview.duplicateNumbers && preview.duplicateNumbers.length > 0 ? (
+                    <p className="zz-muted" data-testid="import-preview-duplicates">
+                      {C.create.importPreviewDuplicates(preview.duplicateNumbers)}
+                    </p>
+                  ) : null}
+                  {preview.volumeResets && preview.volumeResets > 0 ? (
+                    <p className="zz-muted">
+                      {C.create.importPreviewVolumeResets(preview.volumeResets)}
+                    </p>
+                  ) : null}
+                  {preview.extrasCount && preview.extrasCount > 0 ? (
+                    <p className="zz-muted">{C.create.importPreviewExtras(preview.extrasCount)}</p>
+                  ) : null}
+                  {preview.blockingReasons && preview.blockingReasons.length > 0 ? (
+                    <Notice
+                      tone="warn"
+                      message={C.create.importPreviewBlocking(preview.blockingReasons)}
+                    />
                   ) : null}
                   <ul className="zz-muted">
                     {preview.chapters.slice(0, 5).map((ch) => (

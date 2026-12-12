@@ -30,10 +30,14 @@ export {
   listBranches,
   replaceActiveBranchWithSummary,
   resolveActiveBranch,
+  resolveBranchCognitivePhase,
   resolveBranchCompactionState,
+  resolveBranchRevisionRounds,
   selectBranch,
   selectLeaf,
+  setBranchCognitivePhase,
   setBranchCompactionState,
+  setBranchRevisionRounds,
 } from "./tree.js";
 
 export interface ConversationStore<TTarget extends ModeTarget = ModeTarget> {
@@ -100,6 +104,7 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
       ...(options?.kind ? { kind: options.kind } : {}),
       ...(options?.scopeRef ? { scopeRef: options.scopeRef } : {}),
       ...(options?.handoffFrom ? { handoffFrom: options.handoffFrom } : {}),
+      ...(options?.cognitivePhase ? { cognitivePhase: options.cognitivePhase } : {}),
       created: now,
       updated: now,
       frozenAnchor: "",
@@ -193,7 +198,14 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     async create(target, options) {
       const created = fresh(target, options);
       setCurrentConversationId(stateDbPath, targetKeyOf(target), created.id);
-      if (options && (created.title || created.kind || created.scopeRef || created.handoffFrom)) {
+      if (
+        options &&
+        (created.title ||
+          created.kind ||
+          created.scopeRef ||
+          created.handoffFrom ||
+          created.cognitivePhase)
+      ) {
         await save(created);
       }
       return created;

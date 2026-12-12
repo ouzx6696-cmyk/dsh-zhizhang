@@ -125,6 +125,11 @@ export function ComposerSlashPopover({
                 onClick={() => onPick(skill)}
               >
                 <span className="zz-slash-cmd">/{skill.command}</span>
+                {skill.phase && C.agent.phaseLabel(skill.phase) ? (
+                  <span className="zz-slash-phase" data-phase={skill.phase}>
+                    {C.agent.phaseLabel(skill.phase)}
+                  </span>
+                ) : null}
                 <span className="zz-slash-name">{skill.name}</span>
                 <span className="zz-muted">{skill.description}</span>
               </button>

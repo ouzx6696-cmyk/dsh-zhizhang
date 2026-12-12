@@ -172,6 +172,13 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
 
   await ensureDockOpen(page, expect);
   await expect(tid("agent-panel")).toBeVisible();
+  await expect(tid("agent-phase-strip")).toBeVisible();
+  await tid("agent-phase-plan").click();
+  await expect(tid("agent-phase-plan")).toHaveAttribute("aria-selected", "true");
+  await tid("agent-phase-edit").click();
+  await expect(tid("agent-phase-edit")).toHaveAttribute("aria-selected", "true");
+  await tid("agent-phase-write").click();
+  await expect(tid("agent-phase-write")).toHaveAttribute("aria-selected", "true");
   await expect(tid("rail-shelf")).toHaveCount(0);
   await tid("dock-close").click();
   await expect(tid("rail-shelf")).toBeVisible();
@@ -191,6 +198,25 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
     ),
   );
   expect(allEntities.some((raw) => raw.includes("顾青"))).toBe(true);
+
+  // 验证双轨出稿自检（轨1 [卫生/...] + 轨2 [生命力/...]）与设定集声线基因卡
+  await tid("dock-close").click();
+  await tid("source-editor-input").fill(
+    `# 第一章 雾起\n\n沈砚推开铁门，指节发白，瞳孔微缩，空气凝固。\n\n${BODY}`,
+  );
+  await tid("source-editor-save").click();
+  await tid("toggle-split-ref").click();
+  await expect(tid("split-reference-fanqie")).toBeVisible();
+  await expect(tid("companion-preflight-dot")).toBeVisible();
+  await tid("companion-tab-preflight").click();
+  await expect(tid("companion-preflight-tab")).toBeVisible();
+  await expect(tid("preflight-track1")).toContainText("[卫生/first_order_cliche]");
+  await expect(tid("preflight-track1-fix")).toBeVisible();
+  await expect(tid("preflight-track2")).toBeVisible();
+
+  await tid("view-bible").click();
+  await expect(tid("bible-voice-card")).toBeVisible();
+  await tid("view-writing").click();
 });
 
 test("(4) SSE 事件流携带单调递增数字 id 并支持 Last-Event-ID 断线精准重放", async () => {
@@ -245,8 +271,18 @@ test("(4) SSE 事件流携带单调递增数字 id 并支持 Last-Event-ID 断�
   }
 });
 
-test("(5) Web 模式无障碍扫描：主工作区与设置弹窗无 critical/serious 违规", async () => {
+test("(5) Web 模式无障碍扫描：主工作区（日/夜主题）与设置弹窗无 critical/serious 违规", async () => {
   await assertAxeClean(page, expect);
+
+  // 验证切换夜间松烟暗房主题后 body 计算背景色真实切换且同样零无障碍违规
+  const dayBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await tid("theme-toggle").click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "night");
+  const nightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(nightBg).not.toBe(dayBg);
+  await assertAxeClean(page, expect);
+  await tid("theme-toggle").click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "day");
 
   await tid("model-status").click();
   await expect(tid("settings-dialog")).toBeVisible();

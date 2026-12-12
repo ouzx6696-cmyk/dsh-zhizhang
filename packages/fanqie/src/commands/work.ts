@@ -18,6 +18,7 @@ export interface WorkSummary {
   archived?: boolean;
   targetTotalWords?: number;
   created: string;
+  updatedAt?: string;
 }
 
 export async function createWork(
@@ -78,6 +79,7 @@ export async function listWorks(worksRoot: string): Promise<WorkSummary[]> {
       ...(meta.archived !== undefined ? { archived: meta.archived } : {}),
       ...(meta.targetTotalWords !== undefined ? { targetTotalWords: meta.targetTotalWords } : {}),
       created: meta.created,
+      ...(meta.updatedAt ? { updatedAt: meta.updatedAt } : {}),
     });
   }
   return works.sort((a, b) => a.created.localeCompare(b.created));

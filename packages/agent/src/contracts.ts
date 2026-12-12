@@ -1,6 +1,8 @@
-import type { CacheTelemetry, ModeTarget } from "@zhizhang/core/agent";
+import type { CacheTelemetry, CognitivePhaseId, ModeTarget } from "@zhizhang/core/agent";
 import type { ErrorCode } from "@zhizhang/core/errors";
 import type { SubagentKind } from "@zhizhang/core/tool";
+
+export type { CognitivePhaseId };
 
 export type ThinkingLevel = "off" | "low" | "high";
 export type CollaborationMode = "standard" | "flow";
@@ -27,6 +29,8 @@ export type TaskState = {
   cost: number | null;
   startedAt: number;
   endedAt?: number;
+  cognitivePhase?: CognitivePhaseId;
+  revisionRound?: number;
 };
 
 export type ToolCallView = {
@@ -53,6 +57,7 @@ export interface SubagentTraceView {
   branches?: SubagentBranchView[];
   cacheHitRate?: number;
   tokens?: number;
+  cognitivePhase?: CognitivePhaseId;
 }
 
 export interface StagedArtifactView {
@@ -94,6 +99,7 @@ export type ChatMessage = {
   artifacts?: StagedArtifactView[];
   proposals?: ActionProposal[];
   cacheTelemetry?: CacheTelemetry;
+  cognitivePhase?: CognitivePhaseId;
 };
 
 export interface FocusSelection {
@@ -142,6 +148,7 @@ export interface SessionNewOptions {
   kind?: ConversationKind;
   scopeRef?: ConversationScopeRef;
   handoffFrom?: ConversationHandoff;
+  cognitivePhase?: CognitivePhaseId;
 }
 
 export type ConversationManageAction =
@@ -161,6 +168,7 @@ export interface SessionHandoffOptions {
   kind?: ConversationKind;
   scopeRef?: ConversationScopeRef;
   instructions?: string;
+  cognitivePhase?: CognitivePhaseId;
 }
 
 export interface SessionHandoffResult {
@@ -173,6 +181,7 @@ export interface SessionSend {
   conversationId?: string;
   focus?: Focus;
   skillCommand?: string;
+  cognitivePhase?: CognitivePhaseId;
 }
 
 export interface ConversationItem {
@@ -183,6 +192,7 @@ export interface ConversationItem {
   current: boolean;
   kind?: ConversationKind;
   scopeRef?: ConversationScopeRef;
+  cognitivePhase?: CognitivePhaseId;
   archived?: boolean;
   busy?: boolean;
 }
@@ -205,6 +215,10 @@ export interface SessionView {
   proposalDecisions?: Record<string, "applied" | "dismissed">;
   handoffFrom?: ConversationHandoff;
   compactionEpoch?: number;
+  cognitivePhase?: CognitivePhaseId;
+  cognitivePhaseLabel?: string;
+  revisionRound?: number;
+  maxRevisionRounds?: number;
   activeLeafId: string;
   activeBranchId?: string;
   branches: ConversationBranchItem[];
@@ -249,7 +263,21 @@ export type SessionEvent =
   | { type: "stream_reset" }
   | { type: "message_end"; message: ChatMessage }
   | { type: "tool"; name: string; phase: "start" | "end"; isError?: boolean }
-  | { type: "skill_loaded"; skillId: string; title: string }
+  | { type: "skill_loaded"; skillId: string; title: string; fromSubagent?: SubagentKind }
+  | {
+      type: "phase_changed";
+      phase: CognitivePhaseId;
+      label: string;
+      previousPhase?: CognitivePhaseId;
+      reason: "explicit" | "skill" | "switch" | "bounce_back" | "default";
+    }
+  | {
+      type: "revision_guard";
+      round: number;
+      maxRounds: number;
+      scope?: string;
+      capReached: boolean;
+    }
   | { type: "subagent"; phase: "start" | "delta" | "end"; trace: SubagentTraceView }
   | { type: "artifact_staged"; artifact: StagedArtifactView }
   | { type: "cache_stats"; telemetry: CacheTelemetry }

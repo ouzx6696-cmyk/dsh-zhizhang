@@ -22,10 +22,13 @@ import {
 import {
   activeMessages,
   replaceActiveBranchWithSummary,
+  resolveBranchCognitivePhase,
   resolveBranchCompactionState,
+  setBranchCognitivePhase,
   setBranchCompactionState,
   type ConversationStore,
 } from "./history.js";
+import { findPhasePolicy, isSkillBlockedInPhase } from "./phase.js";
 import { contextTokens, messageTokens } from "./projection.js";
 import { COMPACT_SYSTEM, stripInjectedSkillTags } from "./prompt.js";
 import { resolveTurnCost, runAssistantRound } from "./round.js";
@@ -273,6 +276,8 @@ async function buildReinjectedSkillsBlock(
   if (candidates.length === 0) return undefined;
 
   const spec = ctx.modeSpec?.(conversation.target.mode);
+  const activePhase = resolveBranchCognitivePhase(conversation);
+  const phasePolicy = findPhasePolicy(spec?.phases, activePhase);
   const roots = ctx.skillRoots(conversation.target.mode);
   const stylePack = await spec?.resolveStylePack?.(conversation.target).catch(() => undefined);
 
@@ -281,10 +286,11 @@ async function buildReinjectedSkillsBlock(
   const sections: string[] = [];
   for (const skillId of candidates) {
     if (remaining < 160) break;
+    if (isSkillBlockedInPhase(phasePolicy, skillId)) continue;
     const loaded = await loadSkill(conversation.target.mode, skillId, roots, {
       ...(stylePack ? { stylePack } : {}),
     }).catch(() => undefined);
-    if (!loaded) continue;
+    if (!loaded || isSkillBlockedInPhase(phasePolicy, loaded.id, loaded.command)) continue;
     const header = `### 已保活技能：${loaded.name} (${loaded.id})\n`;
     const adapted = renderAdaptedSkillBody(spec?.compatToolMap, loaded);
     const fullSection = `${header}${adapted}`;
@@ -404,6 +410,9 @@ export async function compactConversation(
     ctx.nextId,
   );
   setBranchCompactionState(conversation, state);
+  if (state.cognitivePhase && !resolveBranchCognitivePhase(conversation)) {
+    setBranchCognitivePhase(conversation, state.cognitivePhase);
+  }
   conversation.updated = ctx.clock.iso();
   await ctx.store.save(conversation);
   const tokensAfter = contextTokens(

@@ -4,9 +4,10 @@
  *  - 基于 publishedThrough 与 dailyTargetChars 计算已发边界、未发存稿章数与续航天数；
  *  - 按番茄 2万/8万/10万/15万字验证节点与 30/80/150 章节奏节点输出非侵入式体检提示。
  */
-import type { BibleHotState } from "../bible/types.js";
+import type { BibleHotState, Thread } from "../bible/types.js";
 import { assessHotStateHealth, type HotStateHealth } from "../bible/view.js";
 import type { ChapterStatus } from "./status.js";
+import { findOverdueForeshadowing, type OverdueForeshadowing } from "./voice-baseline.js";
 import { computeSerialBuffer } from "../view/snapshot.js";
 
 export type WorkLifecycleStage = "cold_start" | "golden_three" | "takeover_pending" | "serializing";
@@ -17,15 +18,23 @@ export interface LifecyclePulseInput {
   dailyTargetChars?: number;
   voiceSamplesCount: number;
   hotState?: BibleHotState;
+  threads?: readonly Thread[];
   volumesCount: number;
   lastHealthUpTo?: number;
 }
 
 export interface LifecycleReminder {
-  kind: "voice_lock" | "takeover" | "settlement" | "milestone_words" | "milestone_chapters";
+  kind:
+    | "voice_lock"
+    | "takeover"
+    | "settlement"
+    | "milestone_words"
+    | "milestone_chapters"
+    | "overdue_foreshadowing";
   label: string;
   detail: string;
-  suggestedSkill: "takeover-book" | "extract-ledger" | "book-health" | "write-chapter";
+  suggestedSkill:
+    "takeover-book" | "extract-ledger" | "book-health" | "write-chapter" | "plan-outline";
 }
 
 export interface WorkLifecyclePulse {
@@ -39,6 +48,7 @@ export interface WorkLifecyclePulse {
   dailyTargetChars: number;
   runwayDays: number;
   hotStateHealth: HotStateHealth;
+  overdueForeshadowing: OverdueForeshadowing[];
   reminders: LifecycleReminder[];
 }
 
@@ -144,6 +154,19 @@ export function computeWorkLifecyclePulse(input: LifecyclePulseInput): WorkLifec
     }
   }
 
+  const overdueForeshadowing = input.threads
+    ? findOverdueForeshadowing(input.threads, latestPosition + 1)
+    : [];
+  if (overdueForeshadowing.length > 0) {
+    const first = overdueForeshadowing[0];
+    reminders.push({
+      kind: "overdue_foreshadowing",
+      label: `${overdueForeshadowing.length} 条逾期伏笔待回收`,
+      detail: first ? first.message : "存在计划回收章号已过的开放伏笔。",
+      suggestedSkill: "plan-outline",
+    });
+  }
+
   return {
     stage,
     totalChapters,
@@ -155,6 +178,7 @@ export function computeWorkLifecyclePulse(input: LifecyclePulseInput): WorkLifec
     dailyTargetChars,
     runwayDays,
     hotStateHealth,
+    overdueForeshadowing,
     reminders,
   };
 }

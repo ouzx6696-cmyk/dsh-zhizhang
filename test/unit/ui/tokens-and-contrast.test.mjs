@@ -49,6 +49,14 @@ test("main-process window background matches palette tokens and all surfaces mee
   assert.equal(semantic.includes("--zz-highlight: var(--zz-raw-highlight-day)"), true);
   assert.equal(semantic.includes("--zz-highlight: var(--zz-raw-highlight-night)"), true);
 
+  // 防止日间 :root 块排在 [data-theme="night"] 之后以同权重 (0,1,0) 覆盖夜间松烟暗房令牌
+  const dayRootIdx = semantic.indexOf(":root,");
+  const nightBlockIdx = semantic.indexOf('[data-theme="night"]');
+  assert.ok(
+    dayRootIdx >= 0 && nightBlockIdx > dayRootIdx,
+    "[data-theme=night] 必须位于 :root 之后",
+  );
+
   for (const theme of ["day", "night"]) {
     for (const surface of ["bg", "paper", "surface", "desk", "rail-dock", "s1", "s2"]) {
       const surfaceHex = raw(`${theme}-${surface}`);

@@ -4,6 +4,7 @@ import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { dispatchSkill, modelReady, openDock } from "../../state/controller";
 import { desktop } from "../../state/desktop";
+import { getCachedBible } from "../../state/resourceCache";
 import { desktopStore, useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 
@@ -133,7 +134,12 @@ export function SelectionToolbar({
           decision: "accept",
         });
       }
-      notify({ tone: "success", text: C.selection.voiceSampleSaved });
+      const latestBible = await getCachedBible(target.path, true).catch(() => null);
+      const count = latestBible?.style.voiceSamples.length ?? 0;
+      notify({
+        tone: "success",
+        text: count > 0 ? C.selection.voiceSampleSavedCount(count) : C.selection.voiceSampleSaved,
+      });
     } catch (error) {
       notifyError(error);
     }

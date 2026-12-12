@@ -60,7 +60,14 @@ async function waitForDevTools() {
       throw new Error(`交付客户端提前退出：${child.exitCode}/${child.signalCode}`);
     }
     const info = await readFile(portFile, "utf8").catch((error) => {
-      if (error.code === "ENOENT") return "";
+      if (
+        error.code === "ENOENT" ||
+        error.code === "EBUSY" ||
+        error.code === "EACCES" ||
+        error.code === "EPERM"
+      ) {
+        return "";
+      }
       throw error;
     });
     const [port, socket] = info.trim().split(/\r?\n/);

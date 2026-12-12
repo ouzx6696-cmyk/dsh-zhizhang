@@ -42,12 +42,14 @@ import {
   toJsonSchema,
 } from "@zhizhang/core/schema";
 import {
+  cleanInvisibleChars,
   clipText,
   decodeTextBytes,
   extractCjkCore,
   hasNormalizedQuote,
   isValidResourceSegment,
   locateQuote,
+  normalizeFullwidthDigits,
   normalizeQuoteWhitespace,
 } from "@zhizhang/core/text";
 import { assertInsideWorkspace, assertWorkspaceWritable, defineTool } from "@zhizhang/core/tool";
@@ -150,6 +152,44 @@ test("core/text locateQuote, normalizeQuoteWhitespace, clipText, decoding & reso
   const gbk = decodeTextBytes(Buffer.from([0xc4, 0xe3, 0xba, 0xc3]));
   assert.equal(gbk.encoding, "gb18030");
   assert.equal(gbk.text, "你好");
+
+  // 清理中段 BOM 与零宽字符 + 全角数字归一化
+  assert.equal(cleanInvisibleChars("甲\ufeff乙\u200b丙\u200c丁\u200d戊\u2060"), "甲乙丙丁戊");
+  assert.equal(normalizeFullwidthDigits("第１２３章 x²"), "第123章 x²");
+
+  // maxBytes 保护
+  assert.throws(
+    () => decodeTextBytes(Buffer.from("0123456789", "utf8"), { maxBytes: 4 }),
+    (err) => isAppError(err, "input.invalid"),
+  );
+
+  // 稀疏坏字节 UTF-8 恢复（单坏字节混在纯 UTF-8 简体中文中，应走 utf-8-recovered）
+  const sparseUtf8 = Buffer.concat([
+    Buffer.from("林川推开铁门听见檐下雨声不断落下来，青砖台阶湿滑难行。".repeat(3), "utf8"),
+    Buffer.from([0xff]),
+    Buffer.from("他把油灯举高了一寸，照亮走廊尽头的旧木牌。", "utf8"),
+  ]);
+  const recovered = decodeTextBytes(sparseUtf8);
+  assert.equal(recovered.encoding, "utf-8-recovered");
+  assert.ok(recovered.text.includes("林川推开铁门"));
+  assert.ok(recovered.text.includes("旧木牌"));
+
+  // Big5 误按 GB18030 解码保护：构造真实 Big5 繁体长句（常用简体字占比 < 25%）
+  // Big5 "繁體中文測試內文" 重复拼接：A6 72(繁=A7 c1? 用常见 Big5 高频码位构造合法 Big5 且 GB18030 罕见字)
+  const big5Chunk = Buffer.from([
+    0xa4, 0xa4, 0xa4, 0xe5, 0xc1, 0x63, 0xc5, 0xe9, 0xb4, 0xfa, 0xb8, 0xd5, 0xa4, 0xba, 0xae, 0x65,
+    0xb0, 0xca, 0xbe, 0xf7, 0xb7, 0x7c, 0xc4, 0xb3, 0xc5, 0xaa, 0xa8, 0xec, 0xbb, 0xa1, 0xa4, 0x46,
+  ]);
+  const big5Buf = Buffer.concat(Array.from({ length: 6 }, () => big5Chunk));
+  assert.throws(
+    () => decodeTextBytes(big5Buf),
+    (err) => isAppError(err, "storage.format_unsupported"),
+  );
+  const big5Decoded = decodeTextBytes(big5Buf, { big5Mode: "decode" });
+  assert.equal(big5Decoded.encoding, "big5");
+  assert.ok(big5Decoded.text.includes("中文"));
+  const big5Ignored = decodeTextBytes(big5Buf, { big5Mode: "ignore" });
+  assert.equal(big5Ignored.encoding, "gb18030");
 });
 
 test("core/fs isPathInside, contentRevision, assertRevisionMatch & intent helpers", async () => {
@@ -228,6 +268,41 @@ test("toJsonSchema exports full JSON Schema and defineTool attaches jsonSchema",
     type: "object",
     additionalProperties: { type: "boolean" },
   });
+
+  const parsedObj = ParamsSchema(
+    {
+      chapterId: "ch-001",
+      limit: 10,
+      mode: "fast",
+      score: null,
+      tags: ["a"],
+      flags: { ok: true },
+    },
+    "params",
+  );
+  assert.deepEqual(parsedObj, {
+    chapterId: "ch-001",
+    limit: 10,
+    mode: "fast",
+    score: null,
+    tags: ["a"],
+    flags: { ok: true },
+  });
+  assert.throws(
+    () =>
+      ParamsSchema(
+        {
+          chapterId: "ch-001",
+          mode: "fast",
+          score: null,
+          tags: ["a"],
+          flags: { ok: true },
+          extraUnexpected: 1,
+        },
+        "params",
+      ),
+    (err) => isAppError(err, "input.invalid"),
+  );
 
   const tool = defineTool({
     name: "sample_tool",

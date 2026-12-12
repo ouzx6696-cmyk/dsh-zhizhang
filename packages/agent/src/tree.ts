@@ -5,6 +5,7 @@
  *  - forkAtMessage：在任意历史消息节点创建无损分叉并切换到新分支（分叉点前 KV-Cache 100% 复用）；
  *  - selectBranch / selectLeaf / listBranches / replaceActiveBranchWithSummary（含孤儿节点回收）。
  */
+import type { CognitivePhaseId } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import type { ConversationBranchItem } from "./contracts.js";
 import type { StructuredCompactionState } from "./compaction-state.js";
@@ -65,6 +66,40 @@ export function setBranchCompactionState(
   conv.compactionState = conv.branches.length <= 1 ? state : undefined;
 }
 
+/** 读取当前活跃分支的认知阶段（兼容单分支/未建分支会话回落顶层镜像）。 */
+export function resolveBranchCognitivePhase(conv: ConversationFile): CognitivePhaseId | undefined {
+  const active = resolveActiveBranch(conv);
+  return active?.cognitivePhase ?? (conv.branches.length <= 1 ? conv.cognitivePhase : undefined);
+}
+
+/** 将认知阶段写入当前活跃分支，单分支同步顶层镜像，多分支隔离。 */
+export function setBranchCognitivePhase(
+  conv: ConversationFile,
+  phase: CognitivePhaseId | undefined,
+): void {
+  const active = resolveActiveBranch(conv);
+  if (active) active.cognitivePhase = phase;
+  conv.cognitivePhase = conv.branches.length <= 1 ? phase : undefined;
+}
+
+/** 读取当前活跃分支的审改轮次计数映射。 */
+export function resolveBranchRevisionRounds(
+  conv: ConversationFile,
+): Record<string, number> | undefined {
+  const active = resolveActiveBranch(conv);
+  return active?.revisionRounds ?? (conv.branches.length <= 1 ? conv.revisionRounds : undefined);
+}
+
+/** 将审改轮次计数映射写入当前活跃分支，多分支互不污染。 */
+export function setBranchRevisionRounds(
+  conv: ConversationFile,
+  rounds: Record<string, number> | undefined,
+): void {
+  const active = resolveActiveBranch(conv);
+  if (active) active.revisionRounds = rounds;
+  conv.revisionRounds = conv.branches.length <= 1 ? rounds : undefined;
+}
+
 /** 从 activeLeafId 沿 parentId 链回溯得到当前分支的线性消息序列（根 → 叶）。 */
 export function activeMessages(conv: ConversationFile): AgentMessage[] {
   const pathNodes: AgentMessage[] = [];
@@ -103,6 +138,8 @@ export function appendMessage(conv: ConversationFile, msg: AgentMessage): AgentM
       leafId: linked.id,
       at: linked.at,
       ...(conv.lastDeltaSnapshot ? { lastDeltaSnapshot: conv.lastDeltaSnapshot } : {}),
+      ...(conv.cognitivePhase ? { cognitivePhase: conv.cognitivePhase } : {}),
+      ...(conv.revisionRounds ? { revisionRounds: { ...conv.revisionRounds } } : {}),
     });
     conv.activeBranchId = "main";
   } else {
@@ -133,8 +170,16 @@ export function forkAtMessage(
   }
   const prevBranch = resolveActiveBranch(conv);
   const inheritedCompaction = prevBranch?.compactionState ?? conv.compactionState;
+  const inheritedPhase = prevBranch?.cognitivePhase ?? conv.cognitivePhase;
+  const inheritedRevisionRounds = prevBranch?.revisionRounds ?? conv.revisionRounds;
   if (prevBranch && inheritedCompaction && !prevBranch.compactionState) {
     prevBranch.compactionState = cloneCompactionState(inheritedCompaction);
+  }
+  if (prevBranch && inheritedPhase && !prevBranch.cognitivePhase) {
+    prevBranch.cognitivePhase = inheritedPhase;
+  }
+  if (prevBranch && inheritedRevisionRounds && !prevBranch.revisionRounds) {
+    prevBranch.revisionRounds = { ...inheritedRevisionRounds };
   }
   if (conv.activeLeafId && !conv.branches.some((b) => b.leafId === conv.activeLeafId)) {
     const fallbackId = conv.branches.length === 0 ? "main" : `b-${conv.branches.length + 1}`;
@@ -147,6 +192,8 @@ export function forkAtMessage(
       ...(inheritedCompaction
         ? { compactionState: cloneCompactionState(inheritedCompaction) }
         : {}),
+      ...(inheritedPhase ? { cognitivePhase: inheritedPhase } : {}),
+      ...(inheritedRevisionRounds ? { revisionRounds: { ...inheritedRevisionRounds } } : {}),
     });
   }
   conv.activeLeafId = fromMessageId;
@@ -161,8 +208,12 @@ export function forkAtMessage(
     at: now,
     ...(inheritedDelta ? { lastDeltaSnapshot: inheritedDelta } : {}),
     ...(clonedCompaction ? { compactionState: clonedCompaction } : {}),
+    ...(inheritedPhase ? { cognitivePhase: inheritedPhase } : {}),
+    ...(inheritedRevisionRounds ? { revisionRounds: { ...inheritedRevisionRounds } } : {}),
   });
   conv.compactionState = undefined;
+  conv.cognitivePhase = undefined;
+  conv.revisionRounds = undefined;
   conv.activeBranchId = newId;
 }
 

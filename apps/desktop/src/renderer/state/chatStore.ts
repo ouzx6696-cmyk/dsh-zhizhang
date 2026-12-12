@@ -7,6 +7,7 @@ import type {
   TaskState,
 } from "../../shared/types";
 import type {
+  CognitivePhaseId,
   ContextUsageView,
   ConversationBranchItem,
   ConversationHandoff,
@@ -53,6 +54,13 @@ export interface ChatState {
   liveArtifacts: StagedArtifactView[];
   /** 会话级 KV-Cache 命中率遥测。 */
   cacheTelemetry: CacheTelemetry;
+  /** 当前三态隔离认知阶段（番茄：plan 构盘 / write 写手 / edit 审改）。 */
+  cognitivePhase: CognitivePhaseId | null;
+  cognitivePhaseLabel: string;
+  /** 审改态一轮微创止损计数。 */
+  revisionRound: number;
+  maxRevisionRounds: number;
+  revisionCapReached: boolean;
   conversations: ConversationItem[];
   usage: ContextUsageView | null;
   actionPending: "handoff" | "compact" | null;
@@ -82,6 +90,11 @@ export const emptyChat: ChatState = {
   liveSkills: [],
   liveArtifacts: [],
   cacheTelemetry: EMPTY_CACHE_TELEMETRY,
+  cognitivePhase: null,
+  cognitivePhaseLabel: "",
+  revisionRound: 0,
+  maxRevisionRounds: 1,
+  revisionCapReached: false,
   conversations: [],
   usage: null,
   actionPending: null,

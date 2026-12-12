@@ -99,6 +99,7 @@ export function createSseHub(maxClients: number) {
           }
         }
         for (const item of ring) {
+          if (!clients.has(res)) break;
           if (restarted || item.id > lastId) safeWrite(res, item.frame);
         }
       } else if (startupNotice) {

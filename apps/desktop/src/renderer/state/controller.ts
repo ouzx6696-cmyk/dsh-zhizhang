@@ -6,7 +6,7 @@ import { notify } from "@zhizhang/ui/notify";
 import { canLeaveEdit, type EditorGuardSnapshot } from "../features/writing/guard";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/settings";
 import { bindingFor } from "../../shared/roles";
-import type { ContextMention, Focus, Target } from "../../shared/views";
+import type { CognitivePhaseId, ContextMention, Focus, Target } from "../../shared/views";
 import { askConfirm } from "./confirm";
 import { loadChat, sendMessage as sendChatMessage } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
@@ -311,6 +311,10 @@ export async function createWork(input: {
 export async function previewLegacyWork(input: {
   sourcePath: string;
   sourceKind: "single_txt" | "folder";
+  onDuplicate?: "refuse" | "suffix" | "sequential";
+  prefaceMode?: "file" | "merge-into-first" | "skip";
+  stripNotes?: boolean;
+  allowEmpty?: boolean;
 }) {
   const root = desktopStore.get().workspace?.roots.fanqie;
   if (!root) return null;
@@ -323,6 +327,11 @@ export async function importLegacyWork(input: {
   sourceKind: "single_txt" | "folder";
   grade: "economy" | "standard" | "premium";
   chapterStatus?: "drafted" | "final";
+  onDuplicate?: "refuse" | "suffix" | "sequential";
+  prefaceMode?: "file" | "merge-into-first" | "skip";
+  stripNotes?: boolean;
+  allowEmpty?: boolean;
+  publishedThrough?: string;
 }) {
   const root = desktopStore.get().workspace?.roots.fanqie;
   if (!root) return;
@@ -376,7 +385,7 @@ export async function resetSettings(): Promise<void> {
 export async function dispatchSkill(
   prompt: string,
   skillCommand?: string,
-  options?: { openDock?: boolean },
+  options?: { openDock?: boolean; cognitivePhase?: CognitivePhaseId },
 ): Promise<boolean> {
   if (!modelReady(desktopStore.get().settings)) {
     notify({ tone: "warning", text: C.agent.noModel });
@@ -387,7 +396,7 @@ export async function dispatchSkill(
     return false;
   }
   if (options?.openDock !== false) setDock(true);
-  return sendChatMessage(prompt, skillCommand);
+  return sendChatMessage(prompt, skillCommand, options?.cognitivePhase);
 }
 
 // ── Agent 会话（由 chat-actions.ts 统一承载并再导出） ─────────────────────────
@@ -403,6 +412,7 @@ export {
   recordProposalDecision,
   refreshUsage,
   sendMessage,
+  setCognitivePhase,
   steerAssistant,
   stopAssistant,
   switchBranch,

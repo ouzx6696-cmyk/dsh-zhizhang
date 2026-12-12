@@ -14,6 +14,7 @@ import {
 import type { Clock } from "@zhizhang/core/clock";
 import { classify, isAppError } from "@zhizhang/core/errors";
 import { estimateTokensRaw, type ConcurrencyLimiter, type ModelPrice } from "@zhizhang/core/model";
+import { isRecord } from "@zhizhang/core/schema";
 import type { SkillRoots } from "@zhizhang/core/skills";
 import type { ModelTier, ToolCtx, ToolDefinition } from "@zhizhang/core/tool";
 import type {
@@ -28,8 +29,17 @@ import type {
   ThinkingLevel,
 } from "./contracts.js";
 import type { CompactOptions } from "./compact.js";
-import { activeMessages, appendMessage, type ConversationStore } from "./history.js";
+import {
+  activeMessages,
+  appendMessage,
+  resolveBranchCognitivePhase,
+  resolveBranchRevisionRounds,
+  setBranchCognitivePhase,
+  setBranchRevisionRounds,
+  type ConversationStore,
+} from "./history.js";
 import { runAgentLoop } from "./loop.js";
+import { bumpRevisionRound, findPhasePolicy } from "./phase.js";
 import { contextTokens, toChatMessages } from "./projection.js";
 import { resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
 import type { SubagentRunner } from "./subagent-runner.js";
@@ -186,22 +196,7 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
   const modeSpec = deps.modeSpec(state.target.mode);
   const stagingTools = new Set(modeSpec.stagingToolNames ?? []);
   const resolvedStylePack = await modeSpec.resolveStylePack?.(state.target).catch(() => undefined);
-  const tools: ToolDefinition[] = [
-    ...modeSpec.tools("lead", state.target),
-    ...createUniversalTools(modeSpec, {
-      onSkillLoaded(skillId, title) {
-        const list = conv.loadedSkills ?? [];
-        conv.loadedSkills = [...list.filter((id) => id !== skillId), skillId];
-        host.emit(state, { type: "skill_loaded", skillId, title });
-      },
-    }),
-  ];
-  const specs = toolSpecs(tools);
-  const baseCtx = deps.toolCtx(state.target);
-  const baseHost = baseCtx.host;
-  const emitArtifact = (artifact: StagedArtifactNotice) =>
-    host.emit(state, { type: "artifact_staged", artifact: toArtifactView(artifact) });
-
+  const initialPhase = resolveBranchCognitivePhase(conv);
   const task: TaskState = {
     id: host.nextId("t"),
     name: send.skillCommand ?? "agent",
@@ -213,8 +208,42 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
     cacheWriteTokens: 0,
     cost: 0,
     startedAt: deps.clock.now(),
+    ...(initialPhase ? { cognitivePhase: initialPhase } : {}),
   };
   state.task = task;
+
+  const tools: ToolDefinition[] = [
+    ...modeSpec.tools("lead", state.target),
+    ...createUniversalTools(modeSpec, {
+      onSkillLoaded(skillId, title) {
+        const list = conv.loadedSkills ?? [];
+        conv.loadedSkills = [...list.filter((id) => id !== skillId), skillId];
+        host.emit(state, { type: "skill_loaded", skillId, title });
+      },
+      getActivePhase: () => resolveBranchCognitivePhase(conv),
+      onPhaseChanged(next) {
+        const nextPolicy = findPhasePolicy(modeSpec.phases, next.phase);
+        setBranchCognitivePhase(conv, next.phase);
+        if (!nextPolicy?.maxRevisionRounds) {
+          setBranchRevisionRounds(conv, undefined);
+          delete task.revisionRound;
+        }
+        task.cognitivePhase = next.phase;
+        host.emit(state, {
+          type: "phase_changed",
+          phase: next.phase,
+          label: next.label,
+          ...(next.previousPhase ? { previousPhase: next.previousPhase } : {}),
+          reason: next.reason,
+        });
+      },
+    }),
+  ];
+  const specs = toolSpecs(tools);
+  const baseCtx = deps.toolCtx(state.target);
+  const baseHost = baseCtx.host;
+  const emitArtifact = (artifact: StagedArtifactNotice) =>
+    host.emit(state, { type: "artifact_staged", artifact: toArtifactView(artifact) });
 
   const accumulateUsage = (usage: AgentUsage) => {
     task.tokens += totalUsageTokens(usage);
@@ -354,13 +383,70 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
       },
       onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
       onToolEnd(call, outcome) {
-        deltaTokensSinceReport += estimateTokensRaw(outcome.text, binding.model);
+        let recordedText = outcome.text;
+        if (!outcome.isError && modeSpec.inspectToolResult) {
+          const activePolicy = findPhasePolicy(modeSpec.phases, resolveBranchCognitivePhase(conv));
+          const maxRounds = activePolicy?.maxRevisionRounds;
+          if (maxRounds !== undefined && maxRounds > 0) {
+            let parsedObj: Record<string, unknown> | undefined;
+            try {
+              const rawParsed: unknown = JSON.parse(outcome.text);
+              if (isRecord(rawParsed)) parsedObj = rawParsed;
+            } catch {
+              parsedObj = undefined;
+            }
+            const signal = parsedObj ? modeSpec.inspectToolResult(call.name, parsedObj) : undefined;
+            if (signal) {
+              const scope =
+                signal.scope?.trim() ||
+                send.focus?.chapter ||
+                send.focus?.article ||
+                conv.scopeRef?.chapterId ||
+                conv.scopeRef?.articleId ||
+                "current";
+              const currentRounds = resolveBranchRevisionRounds(conv);
+              let effectiveRound = currentRounds?.[scope] ?? 0;
+              if (signal.isRevisionAttempt) {
+                const bumped = bumpRevisionRound(currentRounds, scope);
+                setBranchRevisionRounds(conv, bumped.map);
+                effectiveRound = bumped.round;
+                task.revisionRound = effectiveRound;
+              }
+              const capReached = signal.requiresRevision && effectiveRound >= maxRounds;
+              if (signal.isRevisionAttempt || capReached) {
+                host.emit(state, {
+                  type: "revision_guard",
+                  round: effectiveRound,
+                  maxRounds,
+                  scope,
+                  capReached,
+                });
+              }
+              if (capReached && parsedObj) {
+                const hint =
+                  signal.capReachedHint ??
+                  `对象 ${scope} 已完成 ${effectiveRound}/${maxRounds} 轮定点审改并复检；请勿继续循环追修，若有误报请说明原因，若有残余真病如实向作者交代后收尾。`;
+                recordedText = JSON.stringify({
+                  ...parsedObj,
+                  _revisionGuard: {
+                    round: effectiveRound,
+                    maxRounds,
+                    scope,
+                    capReached: true,
+                    hint,
+                  },
+                });
+              }
+            }
+          }
+        }
+        deltaTokensSinceReport += estimateTokensRaw(recordedText, binding.model);
         appendMessage(conv, {
           role: "tool",
           id: host.nextId("r"),
           callId: call.id,
           name: call.name,
-          text: outcome.text,
+          text: recordedText,
           isError: outcome.isError,
           at: deps.clock.now(),
         });

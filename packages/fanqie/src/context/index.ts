@@ -5,6 +5,7 @@ export {
   formatHandoffNatural,
   retrieveEarlyChapters,
   tokenize2Grams,
+  type ActProseChapter,
   type BookPlanContext,
   type ChapterContextInput,
   type ContextDiagnostics,
@@ -14,6 +15,12 @@ export {
   type ReferenceCardContext,
   type RetrievedChapterHit,
 } from "./builder.js";
+export {
+  detectAiCollapsedCastNames,
+  extractMeaningfulTail,
+  lintL0NativeSamples,
+  type ContextCompileWarnings,
+} from "./l0-lint.js";
 export {
   assembleChapterContext,
   previewChapterContext,

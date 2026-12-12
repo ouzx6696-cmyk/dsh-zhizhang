@@ -41,9 +41,15 @@ const ContextBuildArgs = obj({
   chapterId: desc(str({ min: 1 }), "目标章节 ID，例如 ch-003"),
   purpose: desc(
     opt(lit("draft", "review", "revise", "plan")),
-    "装包意图：draft(默认，L0-L2高信噪装包并屏蔽L3负面清单)/review/revise/plan",
+    "装包意图：draft(默认，单调 L0–L4 写手清场装包)/review/revise/plan",
   ),
   note: desc(opt(str({ max: 2000 })), "可选写作要求"),
+  budgetTokens: desc(
+    opt(int({ min: 800, max: 200_000 })),
+    "可选上下文 token 预算（触发 L2 幕首渐进降级）",
+  ),
+  maxActHan: desc(opt(int({ min: 500, max: 200_000 })), "可选本幕连续正文最大汉字数上限"),
+  noProse: desc(opt(bool), "是否输出纯结构包（不内联正文，改为正文清单）"),
   continueFromExisting: desc(opt(bool), "是否半章断点续写"),
   previousCandidateId: desc(opt(str({ min: 1 })), "可选上一章候选 ID"),
   renderText: desc(opt(bool), "是否同时返回渲染后的前缀/后缀上下文文本（供 drafter 共享前缀使用）"),
@@ -157,6 +163,9 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
         chapterId: args.chapterId,
         purpose: args.purpose ?? ("draft" as const),
         ...(args.note ? { note: args.note } : {}),
+        ...(args.budgetTokens !== undefined ? { budgetTokens: args.budgetTokens } : {}),
+        ...(args.maxActHan !== undefined ? { maxActHan: args.maxActHan } : {}),
+        ...(args.noProse ? { noProse: true } : {}),
         ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
         ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
       };
@@ -183,6 +192,14 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
         prefixText: rendered.system,
         suffixText: rendered.user,
         omitted: prepared.packet.omitted,
+        ...(prepared.diagnostics.voiceBaseline !== undefined
+          ? { voiceBaseline: prepared.diagnostics.voiceBaseline }
+          : {}),
+        ...(prepared.diagnostics.overdueForeshadowing
+          ? { overdueForeshadowing: prepared.diagnostics.overdueForeshadowing }
+          : {}),
+        ...(prepared.diagnostics.warnings ? { warnings: prepared.diagnostics.warnings } : {}),
+        degraded: prepared.diagnostics.degraded ?? false,
       };
     },
   });

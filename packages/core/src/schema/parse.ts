@@ -155,6 +155,20 @@ type ObjResult<S extends Record<string, Parser<unknown>>> = {
   [K in ObjOptionalKeys<S>]?: Exclude<ReturnType<S[K]>, undefined>;
 };
 
+function isParsedObject<S extends Record<string, Parser<unknown>>>(
+  value: unknown,
+  shape: S,
+  strict: boolean,
+): value is ObjResult<S> {
+  if (!isRecord(value)) return false;
+  if (strict) {
+    for (const key of Object.keys(value)) {
+      if (!Object.hasOwn(shape, key)) return false;
+    }
+  }
+  return true;
+}
+
 export function obj<S extends Record<string, Parser<unknown>>>(
   shape: S,
   opts: { strict?: boolean } = { strict: true },
@@ -166,18 +180,19 @@ export function obj<S extends Record<string, Parser<unknown>>>(
     properties[key] = meta?.schema ?? {};
     if (!meta?.optional) required.push(key);
   }
+  const strict = opts.strict !== false;
   const schema: JsonSchema = {
     type: "object",
     properties,
     ...(required.length > 0 ? { required } : {}),
-    ...(opts.strict !== false ? { additionalProperties: false } : {}),
+    ...(strict ? { additionalProperties: false } : {}),
   };
   return attach(
     (v, path = "$") => {
       if (!isRecord(v)) {
         fail(path, "expected object");
       }
-      if (opts.strict !== false) {
+      if (strict) {
         for (const key of Object.keys(v)) {
           if (!Object.hasOwn(shape, key)) {
             fail(`${path}.${key}`, `unknown key "${key}"`);
@@ -197,7 +212,10 @@ export function obj<S extends Record<string, Parser<unknown>>>(
           });
         }
       }
-      return out as ObjResult<S>;
+      if (!isParsedObject(out, shape, strict)) {
+        fail(path, "invalid object shape");
+      }
+      return out;
     },
     { schema },
   );

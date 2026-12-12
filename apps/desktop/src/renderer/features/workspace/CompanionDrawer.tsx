@@ -6,10 +6,19 @@ import { Button, IconButton, Skeleton } from "@zhizhang/ui/primitives";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import type { WorkPlanView } from "@zhizhang/fanqie";
 import type { Bible } from "@zhizhang/fanqie/bible";
-import { RHYTHM_INTENT_LABELS, hotStateAsOf } from "@zhizhang/fanqie/studio";
+import {
+  RHYTHM_INTENT_LABELS,
+  findOverdueForeshadowing,
+  hotStateAsOf,
+} from "@zhizhang/fanqie/studio";
 import { addFocusMention, navigate, toggleCompanionDrawer } from "../../state/controller";
 import { getCachedBible, getCachedPlan } from "../../state/resourceCache";
-import { desktopStore, useDesktop, type CompanionTab } from "../../state/store";
+import {
+  desktopStore,
+  isCompactViewport,
+  useDesktopShallow,
+  type CompanionTab,
+} from "../../state/store";
 import { run } from "../../format";
 import { CompanionHistoryTab } from "./CompanionHistoryTab";
 import { CompanionPreflightTab } from "./CompanionPreflightTab";
@@ -33,13 +42,27 @@ export function CompanionDrawer({
   readonly: boolean;
   onRestored: () => Promise<void>;
 }) {
-  const tab = useDesktop((s) => s.companionTab);
-  const bibleRev = useDesktop((s) => s.revisions.bible);
-  const rowsRev = useDesktop((s) => s.revisions.rows);
+  const { tab, bibleRev, rowsRev, chapterTrack1, genre } = useDesktopShallow((s) => ({
+    tab: s.companionTab,
+    bibleRev: s.revisions.bible,
+    rowsRev: s.revisions.rows,
+    chapterTrack1: s.chapterTrack1,
+    genre: s.selected?.genre,
+  }));
   const [bible, setBible] = useState<Bible | null>(null);
   const [plan, setPlan] = useState<WorkPlanView | null>(null);
   const [query, setQuery] = useState("");
   const guard = useRequestGuard(workPath);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !isCompactViewport()) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      toggleCompanionDrawer(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     const isCurrent = guard();
@@ -72,6 +95,13 @@ export function CompanionDrawer({
   const hot = useMemo(
     () => (bible ? hotStateAsOf(bible, chapterPosition) : undefined),
     [bible, chapterPosition],
+  );
+  const overdueThreads = useMemo(
+    () => (bible ? findOverdueForeshadowing(bible.threads, chapterPosition) : []),
+    [bible, chapterPosition],
+  );
+  const hasTrack1Alert = Boolean(
+    chapterTrack1 && chapterTrack1.chapterId === chapterId && chapterTrack1.count > 0,
   );
 
   const needle = query.trim().toLowerCase();
@@ -126,6 +156,13 @@ export function CompanionDrawer({
               onClick={() => desktopStore.set({ companionTab: item.id })}
             >
               {item.label}
+              {item.id === "preflight" && hasTrack1Alert ? (
+                <span
+                  className="zz-companion__alert-dot"
+                  data-testid="companion-preflight-dot"
+                  aria-hidden="true"
+                />
+              ) : null}
             </button>
           ))}
         </div>
@@ -196,6 +233,28 @@ export function CompanionDrawer({
                     </span>
                   ) : null}
                 </div>
+              </section>
+            ) : null}
+
+            {overdueThreads.length > 0 ? (
+              <section className="zz-split-ref__section" data-testid="companion-overdue-threads">
+                <h4>{C.companion.overdueThreadsTitle}</h4>
+                <ul className="zz-ref-list">
+                  {overdueThreads.map((item) => (
+                    <li key={item.threadId} className="zz-ref-item zz-ref-item--warn">
+                      <div className="zz-companion__item-head">
+                        <strong>{item.title}</strong>
+                        <span className="zz-track-pill zz-track-pill--warn zz-tabular">
+                          {C.companion.overdueBy(item.overdueBy)}
+                        </span>
+                      </div>
+                      <span>
+                        {C.bibleCenter.threadOpenedAt(item.opened)} ·{" "}
+                        {C.bibleCenter.threadPlanned(item.plannedPayoff)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </section>
             ) : null}
 
@@ -300,7 +359,13 @@ export function CompanionDrawer({
         ) : null}
 
         {tab === "preflight" ? (
-          <CompanionPreflightTab chapterTitle={chapterTitle} body={chapterBody} />
+          <CompanionPreflightTab
+            chapterTitle={chapterTitle}
+            body={chapterBody}
+            genre={genre}
+            readonly={readonly}
+            onJumpLine={(line) => desktopStore.set({ jumpLine: { line, nonce: Date.now() } })}
+          />
         ) : null}
       </div>
 

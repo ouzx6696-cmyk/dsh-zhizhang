@@ -24,6 +24,8 @@ window.addEventListener("DOMContentLoaded", () => {
 /** 只暴露类型化调用与事件订阅；全部 RPC 经单通道 "zhizhang:rpc" 多路复用。 */
 const bridge: DesktopBridge = {
   invoke: (channel, ...args) => ipcRenderer.invoke("zhizhang:rpc", channel, args),
+  invokeWorkbench: (command, input) =>
+    ipcRenderer.invoke("zhizhang:rpc", "workbench.call", [{ command, input }]),
   subscribe: (callback) => {
     const listener = (_event: unknown, value: DesktopEvent) => callback(value);
     ipcRenderer.on("zhizhang:event", listener);

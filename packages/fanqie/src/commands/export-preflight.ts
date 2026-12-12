@@ -1,8 +1,18 @@
 import type { ChapterDocument } from "../domain/chapter.js";
 import { inspectChapterText } from "../domain/inspect.js";
+import { VOICE_BASELINE_MIN_CHAPTERS } from "../domain/rules.js";
+import {
+  computeDriftTrend,
+  computeVoiceBaseline,
+  detectSeamHomogeneity,
+  type DriftTrendReport,
+  type SeamHomogeneityAlert,
+  type VoiceBaselineCard,
+} from "../domain/voice-baseline.js";
 import { resolveWorkPace } from "../context/pace-resolve.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { listChapters, readChapter } from "./chapter.js";
+import { readWorkPlan } from "./plan.js";
 
 const CN_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"] as const;
 const CN_UNITS = ["", "十", "百", "千"] as const;
@@ -21,6 +31,10 @@ export interface ExportPreflightReport {
   missingPositions: number[];
   emptyChapterIds: string[];
   residueChapterIds: string[];
+  hygieneFlaggedIds?: string[];
+  voiceBaseline?: VoiceBaselineCard | null;
+  driftTrend?: DriftTrendReport | null;
+  seamHints?: SeamHomogeneityAlert[];
   issues: ExportPreflightIssue[];
 }
 
@@ -78,12 +92,14 @@ export async function loadChaptersBatch(
 /** 导出前机械预检（同时返回已读章节，供严格导出复用免重复读盘）。 */
 export async function preflightBookExportInternal(
   workPath: string,
-  opts: { finalOnly?: boolean; onlyFinal?: boolean } = {},
+  opts: { finalOnly?: boolean; onlyFinal?: boolean; strictHygiene?: boolean } = {},
 ): Promise<InternalPreflightBundle> {
-  const [rows, pace] = await Promise.all([
+  const [rows, pace, plan] = await Promise.all([
     listChapters(workPath),
     resolveWorkPace(workPath).catch(() => undefined),
+    readWorkPlan(workPath).catch(() => undefined),
   ]);
+  const genre = plan?.card?.genre ?? "";
   const finalOnly = opts.finalOnly ?? opts.onlyFinal ?? false;
   const targetRows = (finalOnly ? rows.filter((r) => r.status === "final") : rows).sort(
     (a, b) => a.position - b.position || a.id.localeCompare(b.id),
@@ -93,6 +109,7 @@ export async function preflightBookExportInternal(
   const missingPositions: number[] = [];
   const emptyChapterIds: string[] = [];
   const residueChapterIds: string[] = [];
+  const hygieneFlaggedIds: string[] = [];
   const docs = new Map<string, ChapterDocument>();
 
   if (targetRows.length === 0) {
@@ -146,11 +163,34 @@ export async function preflightBookExportInternal(
   }
 
   const loaded = await loadChaptersBatch(workPath, targetRows);
+  const seamTargets: Array<{ chapterId: string; position: number; body: string }> = [];
+  const driftRows = [];
+  const nonZeroBodies: string[] = [];
+
   for (const row of targetRows) {
     const doc = loaded.get(row.id);
     if (!doc) continue;
     docs.set(row.id, doc);
-    const inspected = inspectChapterText(doc.body, { pace });
+    const inspected = inspectChapterText(doc.body, {
+      title: doc.meta.title || row.title,
+      pace,
+      genre,
+      expectedPosition: row.position,
+    });
+    const dual = inspected.dualTrack;
+    if (row.position > 0 && doc.body.trim()) {
+      nonZeroBodies.push(doc.body);
+      seamTargets.push({ chapterId: row.id, position: row.position, body: doc.body });
+      if (dual) {
+        driftRows.push({
+          chapterId: row.id,
+          hanCount: dual.hanCount,
+          avgParaHan: dual.rhythm.avgParaHan,
+          structColloqPer1k: dual.rhythm.structColloqPer1k,
+          modalColloqPer1k: dual.rhythm.modalColloqPer1k,
+        });
+      }
+    }
     const hasEmpty = inspected.hardIssues.some((i) => i.code === "empty");
     if (hasEmpty) {
       emptyChapterIds.push(row.id);
@@ -172,6 +212,19 @@ export async function preflightBookExportInternal(
         detail: `${row.id}（第${row.position}章）存在施工残留或格式硬伤：${labels}`,
       });
     }
+    if (dual && dual.track1.length > 0) {
+      hygieneFlaggedIds.push(row.id);
+      issues.push({
+        chapterId: row.id,
+        position: row.position,
+        severity: opts.strictHygiene ? "error" : "warn",
+        code: "hygiene_track1",
+        detail: `${row.id}：[卫生] ${dual.track1
+          .map((d) => `${d.code}`)
+          .slice(0, 4)
+          .join("、")}`,
+      });
+    }
     if (inspected.softHints.length > 0) {
       issues.push({
         chapterId: row.id,
@@ -183,6 +236,13 @@ export async function preflightBookExportInternal(
     }
   }
 
+  const voiceBaseline =
+    nonZeroBodies.length >= VOICE_BASELINE_MIN_CHAPTERS
+      ? computeVoiceBaseline(nonZeroBodies)
+      : null;
+  const driftTrend = computeDriftTrend(driftRows);
+  const seamHints = detectSeamHomogeneity(seamTargets);
+
   return {
     report: {
       ok: !issues.some((item) => item.severity === "error"),
@@ -190,6 +250,10 @@ export async function preflightBookExportInternal(
       missingPositions,
       emptyChapterIds,
       residueChapterIds,
+      ...(hygieneFlaggedIds.length > 0 ? { hygieneFlaggedIds } : {}),
+      ...(voiceBaseline ? { voiceBaseline } : {}),
+      ...(driftTrend ? { driftTrend } : {}),
+      ...(seamHints.length > 0 ? { seamHints } : {}),
       issues,
     },
     rows,
@@ -197,10 +261,10 @@ export async function preflightBookExportInternal(
   };
 }
 
-/** 导出前机械预检：检查缺章、空稿、施工残留以及审读软线索。 */
+/** 导出前机械预检：检查缺章、空稿、施工残留、轨 1 卫生告警与跨章漂移。 */
 export async function preflightBookExport(
   workPath: string,
-  opts: { finalOnly?: boolean; onlyFinal?: boolean } = {},
+  opts: { finalOnly?: boolean; onlyFinal?: boolean; strictHygiene?: boolean } = {},
 ): Promise<ExportPreflightReport> {
   return (await preflightBookExportInternal(workPath, opts)).report;
 }

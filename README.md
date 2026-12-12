@@ -1,8 +1,8 @@
 # 织章（Zhizhang）
 
-> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · **v5.3.0** · **浮岛工坊 5.0** 界面体系 · 磁盘格式：`zhizhang/5.0`
+> 基于 PI 内核的本地优先中文长篇小说与资讯图文写作工作室 · **v5.4.0** · **浮岛工坊 5.0** 界面体系 · 磁盘格式：`zhizhang/5.0`
 
-织章以 **Lead Agent + 标准渐进式 `SKILL.md` + 5 类专家子代理 + 正交原子工具集** 为统一创作内核，围绕 **4 层字节稳定 KV-Cache 前缀引擎**、**同书多会话并发运行槽** 与 **以「幕」为单元的长篇呼吸节奏** 构建低摩擦本地协作工作台；同时严守 **「AI 起草与暂存，作者裁决落盘」** 原则——所有沙箱候选稿采纳、逐段合并、规划晋升、定稿、合章与 13 类结构化提案卡写入均由作者显式确认。
+织章以 **Lead Agent + 三态认知隔离（`构盘`/`写手`/`审改`）+ 标准渐进式 `SKILL.md` + 5 类专家子代理 + 正交原子工具集** 为统一创作内核，围绕 **4 层字节稳定 KV-Cache 前缀引擎**、**双轨 16 码确定性诊断**、**单调 L0–L4 上下文装配与近 10 章声线基准卡**、**同书多会话并发运行槽** 与 **以「幕」为单元的长篇呼吸节奏** 构建低摩擦本地协作工作台；同时严守 **「AI 起草与暂存，作者裁决落盘」** 原则——所有沙箱候选稿采纳、逐段合并、规划晋升、定稿、合章与 13 类结构化提案卡写入均由作者显式确认。
 
 ---
 
@@ -10,12 +10,12 @@
 
 | 层级 | 工作区包 | 职责定位 |
 | --- | --- | --- |
-| L0 | `@zhizhang/core` | 零外部依赖机制层：`ModeAgentSpec` 契约、4 层技能发现与能力槽解析（`user > workspace > external > builtin`）、5 类专家子代理契约、`CacheTelemetry`、SQLite/FTS5 侧车与温连接池、路径沙箱与安全文本解码 |
-| L1 | `@zhizhang/ui` | 浮岛工坊 5.0 三层 CSS 令牌（全表面 WCAG AA 对比度单测门禁）、几何品牌 SVG、无障碍原语与唯一中文文案门面（`@zhizhang/ui/copy`） |
-| L1.5 | `@zhizhang/agent` | 零第三方依赖统一会话内核：`SessionManager`、统一 `runAgentLoop`、4 层字节稳定 KV-Cache 前缀引擎、分支纪元压缩 + `<reinjected_skills>`、PI Tree 分叉与输出截断/上下文溢出严格分流 |
-| L2 | `@zhizhang/fanqie` | 番茄长篇写作引擎：9 套内置长篇 Skill + 3 套垂直风格包 + 6 份冷启动样稿 + 9 类 70 张只读技法库；注入 `fanqieModule`（`ModeAgentSpec`）、10 个正交原子工具、自然呼吸窗口、四层知情边界、60 行热态新陈代谢、事务安全合章与只读 MCP |
+| L0 | `@zhizhang/core` | 零外部依赖机制层：`ModeAgentSpec`（含三态隔离与修稿信号契约）、4 层技能发现与能力槽解析（`user > workspace > external > builtin`）、5 类专家子代理契约、`CacheTelemetry`、SQLite/FTS5 侧车与温连接池、路径沙箱与安全文本解码（UTF-8 稀疏恢复 + Big5 误解保护） |
+| L1 | `@zhizhang/ui` | 浮岛工坊 5.0 三层 CSS 令牌（日夜双主题全表面 WCAG AA 对比度单测门禁）、几何品牌 SVG、无障碍原语与唯一中文文案门面（`@zhizhang/ui/copy`） |
+| L1.5 | `@zhizhang/agent` | 零第三方依赖统一会话内核：`SessionManager`、统一 `runAgentLoop`、4 层字节稳定 KV-Cache 前缀引擎、模式无关三态认知隔离与一轮止损守卫（`phase.ts`）、分支纪元压缩 + 写手态清场 `<reinjected_skills>`、PI Tree 分叉与输出截断/上下文溢出严格分流 |
+| L2 | `@zhizhang/fanqie` | 番茄长篇写作引擎：9 套三态隔离长篇 Skill + 4 篇跨题材黄金样本 + 3 套垂直风格包 + 6 份冷启动样稿 + 9 类 70 张只读技法库；注入 `fanqieModule`（`ModeAgentSpec`）、10 个正交原子工具、双轨 16 码诊断与 18 项节奏指标、单调 L0–L4 装配、近 10 章声线基准卡、两遍序号连续切章、事务安全合章与只读 MCP |
 | L2 | `@zhizhang/toutiao` | 今日头条图文引擎：4 套内置图文 Skill + 7 个正交原子工具；注入 `toutiaoModule`（`ModeAgentSpec`）、纯 TypeScript 内存规则质检、原文逐字证据核验、反刷分监测、验收修订锁、`交稿单.md` 与 `ledger.csv` 发稿台账 |
-| L3 | `@zhizhang/desktop` | 日间宣纸书案 / 夜间松烟暗房双主题浮岛工作台（`56px` 图标轨 + `236px` 书架 + Studio 五视图 + 全局 `Hub`/`Library` 浮层）、`51 条`单源命令契约与稿纸编辑内核、PI 适配薄壳与独立线程 `docx-worker` |
+| L3 | `@zhizhang/desktop` | 日间宣纸书案 / 夜间松烟暗房双主题浮岛工作台（`56px` 图标轨 + `236px` 书架 + Studio 五视图 + 全局 `Hub`/`Library` 浮层）、`52 条`单源命令契约与稿纸编辑内核、PI 适配薄壳与独立线程 `docx-worker` |
 
 > 各模式内置技能、工具清单与创作协议见 [写作方法论与创作内核](docs/WRITING.md)；界面布局、快捷键与操作流见 [使用指南](docs/USER-GUIDE.md)。
 
@@ -48,7 +48,7 @@ npm run maintain -- invariants          # 校验跨层不变量与编译 CSS @la
 npm run maintain -- logs                # 聚合运行期诊断日志异常事件
 
 # 3. 自动化测试
-npm test                                # 运行全部 22 份单元、契约与集成测试套件
+npm test                                # 运行全部 22 份单元、契约与集成测试套件（92+ 用例）
 npm run test:coverage                   # 附带 V8 覆盖率报告
 npm run test:e2e:web                    # Web 预览 Playwright E2E + axe-core 无障碍测试
 npm run test:e2e                        # Electron 桌面端 Playwright E2E + axe-core 无障碍测试
@@ -89,5 +89,5 @@ npm run mcp -- --work <番茄作品目录>     # 启动番茄长篇只读 stdio 
 | 创作者 / 日常使用者 | [使用指南](docs/USER-GUIDE.md) | 桌面端与 Web 预览部署/环境变量、浮岛工坊 5.0 布局、2-Tier 模型配置、双模式创作流、快捷键与只读 MCP |
 | 创作者 / 提示词工程师 | [写作方法论与创作内核](docs/WRITING.md) | 四大创作原则、标准 `SKILL.md` 三级渐进披露、番茄/头条原子工具与工艺协议、单源质量规则与资产维护 |
 | 开发者 / 架构师 | [系统架构与工程基线](docs/ARCHITECTURE.md) | Monorepo L0–L3 分层与源码地图、KV-Cache 与多会话运行时不变量、安全边界矩阵、前端规范与**后续开发指引** |
-| 维护者 / 发布官 | [项目状态](docs/STATUS.md) | `v5.3.0` **当前状态基线**（代码量/资产快照、25 项守卫与类型基线、本地/CI 验证矩阵、已盘点待办 Backlog） |
+| 维护者 / 发布官 | [项目状态](docs/STATUS.md) | `v5.4.0` **当前状态基线**（代码量/资产快照、25 项守卫与 `as=0` 类型基线、本地/CI 验证矩阵、已盘点待办 Backlog） |
 | 全部读者 | [更新日志](CHANGELOG.md) | 按语义版本记录的完整变更历史（同步作为 GitHub Release 自动提取来源） |

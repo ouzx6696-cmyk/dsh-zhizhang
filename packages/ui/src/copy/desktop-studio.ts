@@ -43,6 +43,11 @@ export const DESKTOP_STUDIO_COPY = {
     actionZen: "切换专注写作模式",
     actionShelf: "显示或收起书架",
     actionDock: "显示或收起创作搭档",
+    actionActRead: "打开本幕连续阅读与接缝雷达",
+    actionPreflight: "打开伴写 › 双轨出稿自检",
+    actionPhasePlan: "创作搭档切至构盘态",
+    actionPhaseWrite: "创作搭档切至写手态",
+    actionPhaseEdit: "创作搭档切至审改态",
     actionSettings: "打开设置",
   },
   selection: {
@@ -54,6 +59,8 @@ export const DESKTOP_STUDIO_COPY = {
     keep: "标为保留句",
     collectVoiceSample: "存为行文样段",
     voiceSampleSaved: "已收藏为本书行文样段（后续起稿自动校准语感）",
+    voiceSampleSavedCount: (count: number) =>
+      `已收藏为本书 L0 原生样段（当前 ${count}/4 段，后续起稿自动锁样）`,
     voiceSampleTooShort: "请至少选中 10 字有代表性的正文片段",
     attached: (chars: number) => `已附选区（${chars} 字）`,
     clear: "清除选区",
@@ -106,6 +113,9 @@ export const DESKTOP_STUDIO_COPY = {
       label
         ? `方案 ${String.fromCharCode(65 + index)} · ${label}`
         : `方案 ${String.fromCharCode(65 + index)}`,
+    hygieneDelta: (before: number, after: number) => `轨 1 卫生 ${before} → ${after}`,
+    hygieneClean: "轨 1 零红线",
+    vitalityDelta: (before: number, after: number) => `轨 2 观察 ${before} → ${after}`,
   },
   bibleCenter: {
     title: "设定集中心",
@@ -170,6 +180,8 @@ export const DESKTOP_STUDIO_COPY = {
     threadMarkPaid: "标为已回收",
     threadReopen: "重新打开",
     threadFilterAll: "全部",
+    threadFilterOverdue: "已逾期",
+    threadOverdueBadge: (by: number) => `已逾期 ${by} 章`,
     threadKindLabel: (kind: string): string =>
       ({
         foreshadow: "伏笔",
@@ -199,6 +211,21 @@ export const DESKTOP_STUDIO_COPY = {
     hotStateResources: "数值余量",
     hotStateHooks: "近3章钩子",
     hotStateVoiceSamples: (n: number) => `本书行文样段 ${n}/4 段`,
+    voiceCardTitle: "L0 创作基因与近 10 章声线基准",
+    voiceSamplesHeading: (n: number) => `原生样段（${n}/4 段，划词可收录）`,
+    voiceSamplesEmpty:
+      "尚未锁定原生样段；写完黄金三章后在正文划选 2–4 段顺手原句点「存为行文样段」。",
+    voiceBaselineHeading: (n: number) => `近 ${n} 章声线基准卡（漂移对照）`,
+    voiceBaselineEmpty:
+      "满 10 章且超 3,000 纯汉字后自动生成近 10 章声线基准卡，供起稿时对照防漂移。",
+    voiceMetricAvgPara: "段均字数",
+    voiceMetricGe80: "长段占比",
+    voiceMetricDialogue: "对话占比",
+    voiceMetricBareDialogue: "裸对话比",
+    voiceMetricColloq: "白话密度",
+    voiceMetricExcl: "感叹密度",
+    voiceDriftStable: "声线稳定",
+    voiceDriftWarn: "检测到声线漂移",
     hotStateLinesBadge: (lines: number, max: number) => `${lines}/${max} 行`,
     hotStateSettle: "幕末归档沉降",
     hotStateSettlePrompt:

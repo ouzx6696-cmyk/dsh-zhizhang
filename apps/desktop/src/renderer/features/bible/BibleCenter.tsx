@@ -9,6 +9,7 @@ import { BibleEntityDialog } from "./BibleEntityDialog";
 import { BibleHotStateCard } from "./BibleHotStateCard";
 import { BibleRollupsTab } from "./BibleRollupsTab";
 import { BibleThreadsTab } from "./BibleThreadsTab";
+import { BibleVoiceCard } from "./BibleVoiceCard";
 import {
   useBibleCenter,
   type BibleTab,
@@ -133,6 +134,8 @@ export function BibleCenter({ target }: { target: Target }) {
         onSync={() => void askSyncHotState()}
         onSettle={askSettleHotState}
       />
+
+      <BibleVoiceCard workPath={target.path} voiceSamples={bible.style.voiceSamples} />
 
       <nav className="zz-page-tabs" role="tablist">
         {tabs.map((item) => (

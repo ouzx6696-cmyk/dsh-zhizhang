@@ -317,10 +317,17 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
 
   const port = opts.port ?? Number(process.env.PORT ?? 3000);
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => resolve());
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, host, () => resolve());
+    });
+  } catch (err) {
+    clearInterval(heartbeat);
+    sse.closeAll();
+    await runtime.dispose().catch(() => undefined);
+    throw err;
+  }
 
   async function close(): Promise<void> {
     clearInterval(heartbeat);

@@ -6,8 +6,19 @@
  *  4. auditBookRefs：溢出旧章号与失效引用单点审计。
  */
 import type { Bible } from "../bible/types.js";
+import type { BookPace } from "./pace.js";
 import type { BookVolume, ChapterOutlineItem } from "./plan-schemas.js";
 import { countChineseWords } from "./chapter.js";
+import { inspectChapterDualTrack } from "./inspect.js";
+import {
+  computeDriftTrend,
+  detectCrossChapterCliches,
+  detectSeamHomogeneity,
+  findOverdueForeshadowing,
+  type CrossChapterClicheAlert,
+  type DriftTrendReport,
+  type SeamHomogeneityAlert,
+} from "./voice-baseline.js";
 
 export interface SeamDiagnostic {
   prevChapterId: string;
@@ -310,6 +321,20 @@ export function auditBookRefs(input: {
     }
   }
   const seenOutlinePos = new Set<number>();
+  const entityNames = new Set<string>();
+  for (const e of input.bible.entities) {
+    entityNames.add(e.id.toLowerCase());
+    if (e.name.trim()) entityNames.add(e.name.trim().toLowerCase());
+    for (const alias of e.aliases) {
+      if (alias.trim()) entityNames.add(alias.trim().toLowerCase());
+    }
+  }
+  const threadKeys = new Set<string>();
+  for (const t of input.bible.threads) {
+    threadKeys.add(t.id.toLowerCase());
+    if (t.title.trim()) threadKeys.add(t.title.trim().toLowerCase());
+  }
+
   for (const o of input.outlines) {
     if (seenOutlinePos.has(o.position)) {
       issues.push({
@@ -319,7 +344,154 @@ export function auditBookRefs(input: {
       });
     }
     seenOutlinePos.add(o.position);
+    if (entityNames.size > 0) {
+      for (const name of o.involvedEntities ?? []) {
+        const key = name.trim().toLowerCase();
+        if (key && !entityNames.has(key)) {
+          issues.push({
+            source: "outline",
+            refId: `ch-${o.position}:${name}`,
+            detail: `第 ${o.position} 章章纲引用了设定集不存在的人物/实体「${name}」。`,
+          });
+        }
+      }
+    }
+    if (threadKeys.size > 0) {
+      for (const tid of o.payoffThreads ?? []) {
+        const key = tid.trim().toLowerCase();
+        if (key && !threadKeys.has(key)) {
+          issues.push({
+            source: "outline",
+            refId: `ch-${o.position}:${tid}`,
+            detail: `第 ${o.position} 章章纲引用了伏笔台账不存在的线索「${tid}」。`,
+          });
+        }
+      }
+    }
+  }
+
+  for (const ov of findOverdueForeshadowing(input.bible.threads, maxPos)) {
+    issues.push({
+      source: "thread",
+      refId: ov.threadId,
+      detail: `逾期伏笔：${ov.message}`,
+    });
   }
 
   return { ok: issues.length === 0, maxChapterPosition: maxPos, issues };
+}
+
+export interface RangeSeamsReport {
+  seams: SeamDiagnostic[];
+  homogeneityAlerts: SeamHomogeneityAlert[];
+}
+
+/** 批量相邻接缝核查 + 低噪结构同质化检测（连 ≥3 章时间跳转开篇 & 章尾模板套句）。 */
+export function inspectRangeSeams(
+  chapters: ReadonlyArray<{
+    chapterId: string;
+    position: number;
+    body: string;
+    timeJumpWarning?: string;
+  }>,
+): RangeSeamsReport {
+  const ordered = [...chapters].sort((a, b) => a.position - b.position);
+  const seams: SeamDiagnostic[] = [];
+  for (let i = 1; i < ordered.length; i += 1) {
+    const prev = ordered[i - 1];
+    const curr = ordered[i];
+    if (curr.position !== prev.position + 1) continue;
+    seams.push(
+      inspectSeam({
+        prevChapterId: prev.chapterId,
+        currChapterId: curr.chapterId,
+        prevBody: prev.body,
+        currBody: curr.body,
+        timeJumpWarning: prev.timeJumpWarning,
+      }),
+    );
+  }
+  const homogeneityAlerts = detectSeamHomogeneity(ordered);
+  return { seams, homogeneityAlerts };
+}
+
+export interface ActRadarReport {
+  chapterCount: number;
+  seamIssues: SeamDiagnostic[];
+  homogeneityAlerts: SeamHomogeneityAlert[];
+  driftTrend: DriftTrendReport | null;
+  crossChapterCliches: CrossChapterClicheAlert[];
+  track1Summary: {
+    flaggedChapters: number;
+    topCodes: Array<{ code: string; count: number }>;
+  };
+  track2Summary: {
+    flaggedChapters: number;
+    topCodes: Array<{ code: string; count: number }>;
+  };
+}
+
+/** 浏览器安全的本幕漂移、起收同质与双轨汇总雷达（供 ActContinuousReader 1ms 本地计算）。 */
+export function inspectActRadar(
+  chapters: ReadonlyArray<{
+    chapterId: string;
+    position: number;
+    title?: string;
+    body: string;
+    timeJumpWarning?: string;
+  }>,
+  opts: { pace?: BookPace; genre?: string; ignoreNames?: readonly string[] } = {},
+): ActRadarReport {
+  const ordered = [...chapters].sort((a, b) => a.position - b.position);
+  const { seams, homogeneityAlerts } = inspectRangeSeams(ordered);
+  const t1Counts = new Map<string, number>();
+  const t2Counts = new Map<string, number>();
+  let t1Flagged = 0;
+  let t2Flagged = 0;
+
+  const driftRows = [];
+  const clicheRows = [];
+  for (const ch of ordered) {
+    const dt = inspectChapterDualTrack(ch.body, {
+      title: ch.title,
+      pace: opts.pace,
+      genre: opts.genre,
+      ignoreNames: opts.ignoreNames,
+    });
+    if (dt.track1.length > 0) t1Flagged += 1;
+    if (dt.track2.length > 0) t2Flagged += 1;
+    for (const d of dt.track1) t1Counts.set(d.code, (t1Counts.get(d.code) ?? 0) + 1);
+    for (const d of dt.track2) t2Counts.set(d.code, (t2Counts.get(d.code) ?? 0) + 1);
+    driftRows.push({
+      chapterId: ch.chapterId,
+      hanCount: dt.hanCount,
+      avgParaHan: dt.rhythm.avgParaHan,
+      structColloqPer1k: dt.rhythm.structColloqPer1k,
+      modalColloqPer1k: dt.rhythm.modalColloqPer1k,
+    });
+    clicheRows.push({
+      chapterId: ch.chapterId,
+      position: ch.position,
+      firstOrderMatches: dt.firstOrderMatches,
+    });
+  }
+
+  const crossChapterCliches = detectCrossChapterCliches(clicheRows);
+  for (const item of crossChapterCliches) {
+    t2Counts.set(item.code, (t2Counts.get(item.code) ?? 0) + 1);
+  }
+  const toTop = (map: Map<string, number>) =>
+    [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([code, count]) => ({ code, count }));
+
+  return {
+    chapterCount: ordered.length,
+    seamIssues: seams.filter((s) => s.issues.length > 0),
+    homogeneityAlerts,
+    driftTrend: computeDriftTrend(driftRows),
+    crossChapterCliches,
+    track1Summary: { flaggedChapters: t1Flagged, topCodes: toTop(t1Counts) },
+    track2Summary: { flaggedChapters: t2Flagged, topCodes: toTop(t2Counts) },
+  };
 }

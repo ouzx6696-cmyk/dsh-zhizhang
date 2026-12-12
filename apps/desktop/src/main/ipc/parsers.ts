@@ -59,17 +59,21 @@ const scopeRef = obj({
   articleId: opt(str({ min: 1, max: 80 })),
 });
 
+const cognitivePhase = str({ min: 1, max: 32 });
+
 const sessionSend: Parser<SessionSend> = obj({
   text: str({ min: 1, max: 40000 }),
   conversationId: opt(str({ min: 1, max: 80 })),
   focus: opt(focus),
   skillCommand: opt(str({ min: 1, max: 80 })),
+  cognitivePhase: opt(cognitivePhase),
 });
 
 const sessionNewOptions: Parser<SessionNewOptions> = obj({
   title: opt(str({ max: 120 })),
   kind: opt(conversationKind),
   scopeRef: opt(scopeRef),
+  cognitivePhase: opt(cognitivePhase),
   handoffFrom: opt(
     obj({
       fromConversationId: str({ min: 1, max: 80 }),
@@ -117,6 +121,7 @@ const sessionHandoffOptions: Parser<SessionHandoffOptions> = obj({
   title: opt(str({ max: 120 })),
   kind: opt(conversationKind),
   scopeRef: opt(scopeRef),
+  cognitivePhase: opt(cognitivePhase),
   instructions: opt(str({ max: 2000 })),
 });
 
@@ -153,7 +158,7 @@ const workbenchCall: Parser<WorkbenchCall> = (value, at = "$") => {
       path: `${at}.command`,
     });
   }
-  return { command: raw.command, input: raw.input } as WorkbenchCall;
+  return { command: raw.command, input: raw.input };
 };
 
 const none = (args: unknown[]): [] => {
@@ -254,7 +259,9 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
       finalOnly: opt(bool),
       numberFormat: opt(lit("chinese", "arabic")),
       strict: opt(bool),
+      strictHygiene: opt(bool),
       preview: opt(bool),
+      includeExtras: opt(bool),
       includeDelivery: opt(bool),
     }),
   ),
