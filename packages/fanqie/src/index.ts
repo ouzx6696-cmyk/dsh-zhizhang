@@ -14,6 +14,7 @@ import { isRecord } from "@zhizhang/core/schema";
 import { createBibleStore } from "./bible/store.js";
 import { listChapters } from "./commands/chapter.js";
 import { getWork } from "./commands/work.js";
+import { resolveWorkPace } from "./context/pace-resolve.js";
 import { BookCardFileSchema, BookFoundationSchema } from "./domain/plan-schemas.js";
 import { PACE_LABELS } from "./domain/pace.js";
 import { findOverdueForeshadowing } from "./domain/voice-baseline.js";
@@ -141,7 +142,7 @@ function inspectFanqieToolResult(
 
 async function buildFanqieWorkAnchor(target: ModeTarget, lock?: LockService): Promise<string> {
   const effectiveLock = lock ?? defaultLockService;
-  const [meta, card, foundation, bible] = await Promise.all([
+  const [meta, card, foundation, bible, pace] = await Promise.all([
     getWork(target.path).catch(() => undefined),
     readJson(path.join(target.path, "plan", "card.json"), BookCardFileSchema).catch(
       () => undefined,
@@ -152,8 +153,8 @@ async function buildFanqieWorkAnchor(target: ModeTarget, lock?: LockService): Pr
     createBibleStore(effectiveLock, systemClock)
       .read(target.path)
       .catch(() => undefined),
+    resolveWorkPace(target.path).catch(() => undefined),
   ]);
-  const pace = meta?.writing?.pace || card?.pace;
   const lines: string[] = [];
   if (meta?.title) lines.push(`作品：《${meta.title}》`);
   lines.push(

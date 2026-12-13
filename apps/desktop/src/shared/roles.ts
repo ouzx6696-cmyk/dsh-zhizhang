@@ -18,3 +18,18 @@ export function modelDestination(
   const connection = models.connections.find((c) => c.id === role?.connection);
   return JSON.stringify([role?.connection, role?.model, connection?.provider, connection?.baseUrl]);
 }
+
+/** 浏览器安全的路径比较键：统一斜杠、去尾部斜杠、Windows 盘符/UNC 路径转小写。 */
+export function normalizePathCompareKey(p: string): string {
+  const trimmed = p.trim().replace(/\\/g, "/");
+  if (!trimmed) return "";
+  const unc = trimmed.startsWith("//");
+  const collapsed = unc
+    ? `//${trimmed.slice(2).replace(/\/+/g, "/")}`
+    : trimmed.replace(/\/+/g, "/");
+  const stripped =
+    collapsed.length > 1 && !/^[a-zA-Z]:\/$/.test(collapsed)
+      ? collapsed.replace(/\/+$/, "")
+      : collapsed;
+  return /^[a-zA-Z]:(?:\/|$)/.test(stripped) || unc ? stripped.toLowerCase() : stripped;
+}

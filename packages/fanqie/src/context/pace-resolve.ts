@@ -21,7 +21,7 @@ export async function resolveWorkPace(workPath: string): Promise<BookPace> {
     () => undefined,
   );
   if (card?.pace) return card.pace;
-  if (!card?.genre) {
+  if (!card?.genre?.trim()) {
     const initial = await readJson(
       path.join(workPath, "plan", "opening.json"),
       CardPaceSchema,

@@ -1,4 +1,5 @@
 import { AppError } from "@zhizhang/core/errors";
+import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { int, obj, opt, str } from "@zhizhang/core/schema";
 import {
   createRulesBridge,
@@ -44,16 +45,22 @@ function assertBridgeOk<T extends { ok: boolean; code?: string; message?: string
   return res;
 }
 
-export async function ledgerShowCommand(rawInput: unknown): Promise<LedgerShowResult> {
+export async function ledgerShowCommand(
+  rawInput: unknown,
+  lock: LockService = defaultLockService,
+): Promise<LedgerShowResult> {
   const input = LedgerShowReq(rawInput);
-  const bridge = createRulesBridge();
+  const bridge = createRulesBridge({ lock });
   const res = await bridge.ledgerShow({ ledger: input.ledgerPath, last: input.last });
   return assertBridgeOk(res);
 }
 
-export async function ledgerAddCommand(rawInput: unknown): Promise<LedgerMutateResult> {
+export async function ledgerAddCommand(
+  rawInput: unknown,
+  lock: LockService = defaultLockService,
+): Promise<LedgerMutateResult> {
   const input = LedgerAddReq(rawInput);
-  const bridge = createRulesBridge();
+  const bridge = createRulesBridge({ lock });
   const res = await bridge.ledgerAdd({
     card: input.cardPath,
     ledger: input.ledgerPath,
@@ -64,9 +71,12 @@ export async function ledgerAddCommand(rawInput: unknown): Promise<LedgerMutateR
   return assertBridgeOk(res);
 }
 
-export async function ledgerStatusCommand(rawInput: unknown): Promise<LedgerMutateResult> {
+export async function ledgerStatusCommand(
+  rawInput: unknown,
+  lock: LockService = defaultLockService,
+): Promise<LedgerMutateResult> {
   const input = LedgerStatusReq(rawInput);
-  const bridge = createRulesBridge();
+  const bridge = createRulesBridge({ lock });
   const res = await bridge.ledgerStatus({
     title: input.title,
     to: input.to,
@@ -76,7 +86,10 @@ export async function ledgerStatusCommand(rawInput: unknown): Promise<LedgerMuta
   return assertBridgeOk(res);
 }
 
-export async function metricsImportCommand(rawInput: unknown): Promise<LedgerMutateResult> {
+export async function metricsImportCommand(
+  rawInput: unknown,
+  lock: LockService = defaultLockService,
+): Promise<LedgerMutateResult> {
   const input = MetricsImportReq(rawInput);
   let parsed: unknown;
   try {
@@ -92,7 +105,7 @@ export async function metricsImportCommand(rawInput: unknown): Promise<LedgerMut
   if (count < 0 || count > 100) {
     throw new AppError("input.invalid", "metricsJson 须为 JSON 对象或数组，且条目数不超过 100");
   }
-  const bridge = createRulesBridge();
+  const bridge = createRulesBridge({ lock });
   const res = await bridge.metricsImport({
     articleId: input.articleId,
     metricsJson: input.metricsJson,

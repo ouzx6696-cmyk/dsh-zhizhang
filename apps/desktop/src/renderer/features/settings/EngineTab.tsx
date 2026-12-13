@@ -10,7 +10,7 @@ import type {
   WriterSettings,
 } from "../../../shared/settings";
 import { useDesktop } from "../../state/store";
-import { modelDestination } from "../../../shared/roles";
+import { modelDestination, normalizePathCompareKey } from "../../../shared/roles";
 import { saveSettings } from "../../state/controller";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
@@ -23,7 +23,10 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
   const [engine, setEngine] = useState<EngineSettings>(settings.engine);
   const selected = useDesktop((s) => s.selected);
   const current = selected?.target.path;
-  const rule = engine.modelPolicies?.find((r) => r.path === current);
+  const currentKey = current ? normalizePathCompareKey(current) : "";
+  const rule = currentKey
+    ? engine.modelPolicies?.find((r) => normalizePathCompareKey(r.path) === currentKey)
+    : undefined;
   const primary = modelDestination(settings.models, "primary");
   const fast = modelDestination(settings.models, "fast");
   const outdated = rule?.policy === "allowed" && (rule.primary !== primary || rule.fast !== fast);
@@ -74,7 +77,7 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
               onChange={(policy) => {
                 if (policy === "expired") return;
                 const modelPolicies = (engine.modelPolicies ?? []).filter(
-                  (p) => p.path !== current,
+                  (p) => normalizePathCompareKey(p.path) !== currentKey,
                 );
                 if (policy === "allowed")
                   modelPolicies.push({ path: current, policy, primary, fast });

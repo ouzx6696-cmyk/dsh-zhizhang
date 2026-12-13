@@ -63,37 +63,49 @@ export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<
     );
   },
   async "toutiao.ledger.show"(input, ctx) {
-    return toutiao.ledgerShowCommand({
-      ledgerPath: ctx.inside(input.ledgerPath),
-      ...(input.last ? { last: input.last } : {}),
-    });
+    return toutiao.ledgerShowCommand(
+      {
+        ledgerPath: ctx.inside(input.ledgerPath),
+        ...(input.last ? { last: input.last } : {}),
+      },
+      ctx.locks,
+    );
   },
   async "toutiao.ledger.add"(input, ctx) {
     const ledgerPath = ctx.inside(input.ledgerPath);
     return ctx.locks.serial(ledgerPath, () =>
-      toutiao.ledgerAddCommand({
-        ...input,
-        cardPath: ctx.inside(input.cardPath),
-        ledgerPath,
-      }),
+      toutiao.ledgerAddCommand(
+        {
+          ...input,
+          cardPath: ctx.inside(input.cardPath),
+          ledgerPath,
+        },
+        ctx.locks,
+      ),
     );
   },
   async "toutiao.ledger.status"(input, ctx) {
     const ledgerPath = ctx.inside(input.ledgerPath);
     return ctx.locks.serial(ledgerPath, () =>
-      toutiao.ledgerStatusCommand({
-        ...input,
-        ledgerPath,
-      }),
+      toutiao.ledgerStatusCommand(
+        {
+          ...input,
+          ledgerPath,
+        },
+        ctx.locks,
+      ),
     );
   },
   async "toutiao.metrics.import"(input, ctx) {
     const ledgerPath = ctx.inside(input.ledgerPath);
     return ctx.locks.serial(ledgerPath, () =>
-      toutiao.metricsImportCommand({
-        ...input,
-        ledgerPath,
-      }),
+      toutiao.metricsImportCommand(
+        {
+          ...input,
+          ledgerPath,
+        },
+        ctx.locks,
+      ),
     );
   },
 };

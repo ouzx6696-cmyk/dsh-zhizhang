@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { renderContextPacket } from "@zhizhang/core/agent";
 import { createLockService } from "@zhizhang/core/lock";
+import { fanqieModule } from "../../../packages/fanqie/src/index.js";
 import { createBibleStore } from "../../../packages/fanqie/src/bible/index.js";
 import { detectOpConflict } from "../../../packages/fanqie/src/bible/audit.js";
 import {
@@ -18,13 +21,17 @@ import {
   lintL0NativeSamples,
   retrieveEarlyChapters,
 } from "../../../packages/fanqie/src/context/index.js";
+import { loadEarlyChaptersForContext } from "../../../packages/fanqie/src/context/early-retrieval.js";
+import { resolveWorkPace } from "../../../packages/fanqie/src/context/pace-resolve.js";
 import { retrieveEarlyChaptersWithIdf } from "../../../packages/fanqie/src/context/retrieval.js";
+import { serializeChapterMarkdown } from "../../../packages/fanqie/src/domain/chapter.js";
 import {
   filterLocatedIssues,
   gateDraft,
   resolvePreviousTextMode,
 } from "../../../packages/fanqie/src/domain/draft-rules.js";
 import { normalizeVolumes, resolveChapterPlan } from "../../../packages/fanqie/src/domain/plan.js";
+import { createWork, updateWorkSettings } from "../../../packages/fanqie/src/commands/work.js";
 import {
   RHYTHM_INTENTS,
   assessHotStateHealth,
@@ -36,6 +43,8 @@ import {
   COMMAND_POLICY,
   parseCommandInput,
 } from "../../../apps/desktop/src/shared/contract/index.js";
+import { createFakeClock } from "../../support/clock.mjs";
+import { closeAllPooledDbs, withTempDir } from "../../support/fixtures.mjs";
 
 function emptyBible() {
   return {
@@ -1083,4 +1092,136 @@ test("v5.6.0 L0-L4 单调装包：L2 幕正文渐进末段降级、noProse、L3 
     previousTextMode: { kind: "tail", chars: 400 },
   });
   assert.equal(renderContextPacket(noProsePacket).user.includes("第一章大段铺垫描写"), false);
+});
+
+test("resolveWorkPace 四级回退与 buildWorkAnchor 对齐，保留写作画像描述", async () => {
+  await withTempDir("zz-fq-pace-", async (dir) => {
+    const lock = createLockService(createFakeClock());
+    const workPath = path.join(dir, "slow-fire");
+    await createWork(workPath, { id: "slow-fire", title: "旧城慢火" }, lock);
+    const planDir = path.join(workPath, "plan");
+    await fs.mkdir(planDir, { recursive: true });
+
+    // 4. 仅 card.genre -> inferPaceFromGenre
+    await fs.writeFile(
+      path.join(planDir, "card.json"),
+      JSON.stringify({ genre: "都市日常" }),
+      "utf8",
+    );
+    assert.equal(await resolveWorkPace(workPath), "slow");
+    const anchorGenre = await fanqieModule.buildWorkAnchor(
+      { mode: "fanqie", path: workPath },
+      lock,
+    );
+    assert.match(anchorGenre, /节奏：慢燃/);
+
+    // 3. 无 card.genre 时回退 plan/opening.json pace
+    await fs.writeFile(path.join(planDir, "card.json"), JSON.stringify({}), "utf8");
+    await fs.writeFile(
+      path.join(planDir, "opening.json"),
+      JSON.stringify({ pace: "layered" }),
+      "utf8",
+    );
+    assert.equal(await resolveWorkPace(workPath), "layered");
+    const anchorOpening = await fanqieModule.buildWorkAnchor(
+      { mode: "fanqie", path: workPath },
+      lock,
+    );
+    assert.match(anchorOpening, /节奏：叠档/);
+
+    // 2. card.pace 优先于 opening.json 与 genre
+    await fs.writeFile(
+      path.join(planDir, "card.json"),
+      JSON.stringify({ genre: "都市日常", pace: "steady" }),
+      "utf8",
+    );
+    assert.equal(await resolveWorkPace(workPath), "steady");
+    const anchorCard = await fanqieModule.buildWorkAnchor({ mode: "fanqie", path: workPath }, lock);
+    assert.match(anchorCard, /节奏：稳推/);
+
+    // 1. meta.writing.pace 最高优先级，且保留 describeWritingProfile 输出
+    await updateWorkSettings(
+      workPath,
+      { writing: { pace: "fast", voice: "松弛白话", story: "成长经营" } },
+      lock,
+    );
+    assert.equal(await resolveWorkPace(workPath), "fast");
+    const anchorWriting = await fanqieModule.buildWorkAnchor(
+      { mode: "fanqie", path: workPath },
+      lock,
+    );
+    assert.match(anchorWriting, /节奏：快爽/);
+    assert.match(anchorWriting, /松弛白话/);
+  });
+});
+
+test("loadEarlyChaptersForContext 兼容导入章 ID (C001/C002) 且不被旧 bible.chapters 覆盖", async () => {
+  await withTempDir("zz-fq-early-c-", async (dir) => {
+    const lock = createLockService(createFakeClock());
+    const workPath = path.join(dir, "imported-book");
+    await createWork(workPath, { id: "imported-book", title: "导入旧书" }, lock);
+    const chaptersDir = path.join(workPath, "chapters");
+    await fs.mkdir(chaptersDir, { recursive: true });
+    await fs.writeFile(
+      path.join(chaptersDir, "C001.md"),
+      serializeChapterMarkdown({
+        meta: { id: "C001", title: "青铜暗钥初现", status: "final", revision: "r1" },
+        body: "沈砚在旧城北墙缝隙里摸出半枚青铜暗钥，冷铁上刻着州府暗纹。",
+      }),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(chaptersDir, "C002.md"),
+      serializeChapterMarkdown({
+        meta: { id: "C002", title: "账房旧锁", status: "final", revision: "r2" },
+        body: "账房密匣上的暗锁与那枚青铜暗钥齿口完全吻合。",
+      }),
+      "utf8",
+    );
+
+    const thread = {
+      id: "th-key",
+      title: "青铜暗钥",
+      kind: "mystery",
+      opened: 1,
+      beats: [{ chapter: 2, kind: "plant", note: "齿口吻合" }],
+      status: "open",
+    };
+    const bible = {
+      ...emptyBible(),
+      chapters: [{ chapter: "ch-001", position: 1, summary: "陈旧编号摘要", entities: [] }],
+      threads: [thread],
+    };
+    const view = { position: 15, entities: [], states: [], threads: [thread], knowledge: [] };
+
+    try {
+      const docs = await loadEarlyChaptersForContext({
+        workPath,
+        position: 15,
+        bible,
+        view,
+        hits: [],
+        extraTerms: ["青铜暗钥"],
+        outlineText: "沈砚追查青铜暗钥来源。",
+      });
+      assert.deepEqual(docs.map((d) => d.chapter).sort(), ["C001", "C002"]);
+      assert.equal(docs.find((d) => d.chapter === "C001")?.position, 1);
+      assert.equal(docs.find((d) => d.chapter === "C002")?.position, 2);
+
+      // 当 existingRows 为空时，FTS 命中的 C001/C002 仍可经 chapterPositionFromId 解析序位
+      const ftsOnlyDocs = await loadEarlyChaptersForContext({
+        workPath,
+        position: 15,
+        bible: emptyBible(),
+        view: { position: 15, entities: [], states: [], threads: [], knowledge: [] },
+        hits: [],
+        extraTerms: ["青铜暗钥"],
+        outlineText: "追查青铜暗钥。",
+        existingRows: [],
+      });
+      assert.ok(ftsOnlyDocs.some((d) => d.chapter === "C002" && d.position === 2));
+    } finally {
+      closeAllPooledDbs();
+    }
+  });
 });

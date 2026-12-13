@@ -22,6 +22,7 @@ import {
   type ToolCtx,
   type ToolDefinition,
 } from "@zhizhang/core/tool";
+import { guardDelivery } from "../commands/article.js";
 import { validateTitleMatrix } from "../domain/article-rules.js";
 import { ARTICLE_STATUSES } from "../domain/status.js";
 import { createRulesBridge } from "../rules/bridge.js";
@@ -101,6 +102,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
     roles: ["lead", "planner"],
     async run(args: Infer<typeof TtPlanStageArgs>, ctx: ToolCtx) {
       assertWorkspaceWritable(ctx.readonly);
+      const clock = ctx.clock ?? systemClock;
       const lock = ctx.lock ?? defaultLockService;
       const bridge = createRulesBridge({ lock });
       const check = bridge.checkCardData(args.card);
@@ -128,7 +130,22 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
         (typeof args.card["主标题"] === "string" ? args.card["主标题"].trim() : "") ||
         undefined;
 
-      await lock.write({ kind: "article", path: articleDir }, async () => {
+      return lock.write({ kind: "article", path: articleDir }, async () => {
+        await guardDelivery(articleDir);
+        const metaPath = path.join(articleDir, "meta.json");
+        const meta = await readJson(metaPath, ArticleMetaSchema);
+        if (meta?.status === "已交稿") {
+          throw new AppError("gate.denied", "文章已交稿并锁定，不可再修改立项卡或标题矩阵");
+        }
+        if (titleMatrixCheck?.ok === false) {
+          return {
+            saved: false,
+            check,
+            titleMatrixCheck,
+            chosenTitle: chosenTitle ?? null,
+          };
+        }
+
         await atomicWrite(path.join(articleDir, "card.json"), JSON.stringify(args.card, null, 2));
         if (args.titles && args.titles.length > 0) {
           await atomicWrite(
@@ -136,22 +153,23 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
             JSON.stringify({ chosenTitle, titles: args.titles }, null, 2),
           );
         }
-        if (chosenTitle) {
-          const metaPath = path.join(articleDir, "meta.json");
-          const meta = await readJson(metaPath, ArticleMetaSchema).catch(() => undefined);
-          if (meta && meta.chosenTitle !== chosenTitle) {
-            await atomicWrite(metaPath, JSON.stringify({ ...meta, chosenTitle }, null, 2));
-          }
+        if (chosenTitle && meta && meta.chosenTitle !== chosenTitle) {
+          await atomicWrite(metaPath, JSON.stringify({ ...meta, chosenTitle }, null, 2));
         }
-      });
+        if (meta?.status === "已验收") {
+          await transitionArticleStatus(articleDir, "初稿待改", clock.iso(), lock, {
+            acceptedRevision: null,
+          });
+        }
 
-      ctx.host?.notifyWorkspaceChanged("article");
-      return {
-        saved: true,
-        check,
-        ...(titleMatrixCheck ? { titleMatrixCheck } : {}),
-        chosenTitle: chosenTitle ?? null,
-      };
+        ctx.host?.notifyWorkspaceChanged("article");
+        return {
+          saved: true,
+          check,
+          ...(titleMatrixCheck ? { titleMatrixCheck } : {}),
+          chosenTitle: chosenTitle ?? null,
+        };
+      });
     },
   });
 
@@ -167,6 +185,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
       const lock = ctx.lock ?? defaultLockService;
 
       return lock.write({ kind: "article", path: articleDir }, async () => {
+        await guardDelivery(articleDir);
         const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
         if (meta?.status === "已交稿") {
           throw new AppError("gate.denied", "文章已交稿并锁定，不可再写入新草稿");
@@ -201,17 +220,18 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
           if (meta?.status === "已验收") {
             await transitionArticleStatus(articleDir, "初稿待改", clock.iso(), lock, {
               acceptedRevision: null,
-            }).catch(() => undefined);
+            });
           } else if (
             args.setAwaitingAccept !== false &&
             qa.ok &&
             qa.passed &&
+            qa.hard_gates.length === 0 &&
             meta &&
             (meta.status === "初稿待改" || meta.status === "验收退回")
           ) {
             await transitionArticleStatus(articleDir, "待验收", clock.iso(), lock, {
               acceptedRevision: null,
-            }).catch(() => undefined);
+            });
           }
         }
 

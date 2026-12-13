@@ -33,7 +33,7 @@ const targets = [
   ".cache/maintain",
   "test-results",
   "playwright-report",
-  "tsconfig.tsbuildinfo",
+  ".cache/desktop.tsbuildinfo",
   "apps/desktop/out",
   "apps/desktop/resources",
   "apps/desktop/node_modules/.cache",

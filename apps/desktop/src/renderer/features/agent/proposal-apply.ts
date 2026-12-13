@@ -391,6 +391,9 @@ export async function applyProposal(
         body,
         ...(expectedRevision ? { expectedRevision } : {}),
       });
+      return;
     }
+    default:
+      throw new Error(`不支持的提案类型：${proposal.kind}`);
   }
 }

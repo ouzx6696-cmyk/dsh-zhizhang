@@ -414,3 +414,188 @@ test("头条 7 个正交原子工具：只读工具忽略 -alt- 零改动、质�
     assert.ok(staged.file);
   });
 });
+
+test("tt_plan_stage 与 tt_draft_stage 交稿锁/交稿态/标题矩阵校验及已验收回退，台账命令共享 LockService", async () => {
+  await withTempDir("zz-tt-p1-", async (dir) => {
+    const clock = createFakeClock();
+    const toutiaoRoot = path.join(dir, "头条");
+    await fs.mkdir(toutiaoRoot, { recursive: true });
+    const cmdCtx = createTestCommandContext(dir, { clock });
+
+    const lockWriteCalls = [];
+    const origWrite = cmdCtx.locks.write.bind(cmdCtx.locks);
+    cmdCtx.locks.write = (resource, fn, opts) => {
+      lockWriteCalls.push(resource);
+      return origWrite(resource, fn, opts);
+    };
+
+    const { articleDir } = await dispatchWorkbenchCommand(
+      {
+        command: "toutiao.article.create",
+        input: { root: toutiaoRoot, genre: "短图文", driver: "账本型" },
+      },
+      cmdCtx,
+    );
+    const tools = toutiaoModule.tools("lead", { mode: "toutiao", path: articleDir });
+    const planTool = tools.find((t) => t.name === "tt_plan_stage");
+    const draftTool = tools.find((t) => t.name === "tt_draft_stage");
+    assert.ok(planTool && draftTool);
+    const toolCtx = createTestToolContext(dir, { clock, lock: cmdCtx.locks });
+
+    const validCard = {
+      体裁: "短图文",
+      内容线: "资讯线",
+      主驱动: "账本型",
+      母体: "数字反差式",
+      开头式: "事实落点",
+      结尾式: "留个具体问题",
+      主标题: "社区食堂把菜价降到十二块，三个月后老板算出了新账",
+    };
+    const validTitles = [
+      { text: "社区食堂降价到十二块，三个月后反倒多赚了", motif: "数字反差式" },
+      { text: "两荤一素十二块，社区食堂靠什么做到天天排队", motif: "疑问悬念式" },
+      { text: "杭州老社区食堂改账单：省下推广费全给街坊", motif: "细节特写式" },
+      { text: "十二块一顿饭还能稳赚，老周公开后厨三笔账", motif: "账本拆解式" },
+      { text: "别再猜社区食堂亏不亏，三个月客流账说明白", motif: "纠偏揭秘式" },
+    ];
+
+    // 1. 标题矩阵不合规：不写 titles.json 也不写 card.json，返回 saved: false
+    const badMatrix = await executeTool(
+      planTool,
+      {
+        card: validCard,
+        titles: [{ text: "只有一条标题不够五条", motif: "数字反差式" }],
+      },
+      toolCtx,
+    );
+    assert.equal(badMatrix.ok, true);
+    assert.equal(badMatrix.saved, false);
+    assert.equal(badMatrix.titleMatrixCheck?.ok, false);
+    await assert.rejects(() => fs.stat(path.join(articleDir, "titles.json")));
+    await assert.rejects(() => fs.stat(path.join(articleDir, "card.json")));
+
+    // 2. 存在未处理交稿日志时，tt_plan_stage 与 tt_draft_stage 均拦截 storage.conflict
+    await fs.mkdir(path.join(articleDir, ".journal"), { recursive: true });
+    await fs.writeFile(path.join(articleDir, ".journal", "delivery.json"), "{}", "utf8");
+    const blockedPlan = await executeTool(
+      planTool,
+      { card: validCard, titles: validTitles },
+      toolCtx,
+    );
+    assert.equal(blockedPlan.ok, false);
+    assert.equal(blockedPlan.code, "storage.conflict");
+    const blockedDraft = await executeTool(
+      draftTool,
+      {
+        title: validCard["主标题"],
+        body: "测试正文内容超过五十个字以通过参数长度校验，用于验证存在未完结交稿日志时不会写入新草稿文件，并且不会绕过交稿锁检查。",
+      },
+      toolCtx,
+    );
+    assert.equal(blockedDraft.ok, false);
+    assert.equal(blockedDraft.code, "storage.conflict");
+    await fs.unlink(path.join(articleDir, ".journal", "delivery.json"));
+
+    // 3. 已验收文章经 tt_plan_stage 改动立项卡后自动退回初稿待改并清空 acceptedRevision
+    await transitionArticleStatus(articleDir, "待验收", clock.iso(), cmdCtx.locks);
+    await transitionArticleStatus(articleDir, "已验收", clock.iso(), cmdCtx.locks, {
+      acceptedRevision: "v6-accepted-snap",
+    });
+    const okPlan = await executeTool(planTool, { card: validCard, titles: validTitles }, toolCtx);
+    assert.equal(okPlan.ok, true);
+    assert.equal(okPlan.saved, true);
+    const metaAfterPlan = JSON.parse(await fs.readFile(path.join(articleDir, "meta.json"), "utf8"));
+    assert.equal(metaAfterPlan.status, "初稿待改");
+    assert.equal(metaAfterPlan.acceptedRevision, undefined);
+    assert.equal(metaAfterPlan.chosenTitle, validCard["主标题"]);
+
+    // 4. tt_draft_stage 写新稿后若原为已验收则退回初稿待改并清空 acceptedRevision
+    await transitionArticleStatus(articleDir, "待验收", clock.iso(), cmdCtx.locks);
+    await transitionArticleStatus(articleDir, "已验收", clock.iso(), cmdCtx.locks, {
+      acceptedRevision: "v6-accepted-snap-2",
+    });
+    const draftAfterAccept = await executeTool(
+      draftTool,
+      {
+        title: validCard["主标题"],
+        body: "2026年3月，杭州拱墅区社区食堂重新公开了成本明细，两荤一素十二元，老人再减两元，三个月后日均客流涨到三百八十人。",
+      },
+      toolCtx,
+    );
+    assert.equal(draftAfterAccept.ok, true);
+    const metaAfterDraft = JSON.parse(
+      await fs.readFile(path.join(articleDir, "meta.json"), "utf8"),
+    );
+    assert.equal(metaAfterDraft.status, "初稿待改");
+    assert.equal(metaAfterDraft.acceptedRevision, undefined);
+
+    // 5. 已交稿文章禁止 tt_plan_stage 与 tt_draft_stage
+    await transitionArticleStatus(articleDir, "待验收", clock.iso(), cmdCtx.locks);
+    await transitionArticleStatus(articleDir, "已验收", clock.iso(), cmdCtx.locks);
+    await writeDeliverySheet(
+      articleDir,
+      validCard["主标题"],
+      "正文内容",
+      clock.iso(),
+      cmdCtx.locks,
+    );
+    const deliveredPlan = await executeTool(planTool, { card: validCard }, toolCtx);
+    assert.equal(deliveredPlan.ok, false);
+    assert.equal(deliveredPlan.code, "gate.denied");
+    const deliveredDraft = await executeTool(
+      draftTool,
+      {
+        title: validCard["主标题"],
+        body: "这是一段超过五十个字的测试正文内容，用于确认文章在正式交稿锁定之后 tt_draft_stage 会直接拒绝写入任何新草稿文件。",
+      },
+      toolCtx,
+    );
+    assert.equal(deliveredDraft.ok, false);
+    assert.equal(deliveredDraft.code, "gate.denied");
+
+    // 6. commands-toutiao.ts 台账写命令全部透传 ctx.locks（共享 ledger 锁）
+    const ledgerPath = path.join(toutiaoRoot, "ledger.csv");
+    const cardPath = path.join(articleDir, "card.json");
+    lockWriteCalls.length = 0;
+    await dispatchWorkbenchCommand(
+      {
+        command: "toutiao.ledger.add",
+        input: {
+          cardPath,
+          ledgerPath,
+          articleId: "tt-lock-1",
+          status: "已验收",
+          date: "2026-03-01",
+        },
+      },
+      cmdCtx,
+    );
+    await dispatchWorkbenchCommand(
+      {
+        command: "toutiao.ledger.status",
+        input: { title: validCard["主标题"], to: "已发", ledgerPath, articleId: "tt-lock-1" },
+      },
+      cmdCtx,
+    );
+    await dispatchWorkbenchCommand(
+      {
+        command: "toutiao.metrics.import",
+        input: {
+          articleId: "tt-lock-1",
+          ledgerPath,
+          metricsJson: JSON.stringify([{ 日期: "2026-03-05", 展现: "5000", 阅读: "900" }]),
+        },
+      },
+      cmdCtx,
+    );
+    const ledgerShow = await dispatchWorkbenchCommand(
+      { command: "toutiao.ledger.show", input: { ledgerPath, last: 5 } },
+      cmdCtx,
+    );
+    assert.equal(ledgerShow.total, 1);
+    const ledgerLockCalls = lockWriteCalls.filter(
+      (r) => r.kind === "ledger" && path.resolve(r.path) === path.resolve(ledgerPath),
+    );
+    assert.equal(ledgerLockCalls.length, 3);
+  });
+});

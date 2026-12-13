@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { applyProposal } from "../../../apps/desktop/src/renderer/features/agent/proposal-apply.js";
+import { normalizePathCompareKey } from "../../../apps/desktop/src/shared/roles.js";
 import {
   buildCitationIndex,
   extractCitation,
@@ -233,4 +235,40 @@ test("章节引用保留精确 ID、首个同号、序位、标题和引文优�
     "风雪中他终于回到了故乡",
   );
   assert.equal(extractCitation("无匹配内容", index), null);
+});
+
+test("applyProposal 对未知 proposal.kind 显式抛错而非静默返回", async () => {
+  await assert.rejects(
+    () =>
+      applyProposal(
+        { mode: "fanqie", path: "/tmp/book" },
+        {
+          id: "prop-unknown",
+          kind: "unknown.kind",
+          title: "未知类型提案",
+          fields: [],
+          payload: {},
+        },
+      ),
+    /不支持的提案类型：unknown\.kind/,
+  );
+});
+
+test("normalizePathCompareKey 统一 Windows 盘符大小写与斜杠并保留 POSIX 大小写", () => {
+  assert.equal(
+    normalizePathCompareKey("D:\\Works\\Book\\"),
+    normalizePathCompareKey("d:/works/book"),
+  );
+  assert.equal(normalizePathCompareKey("D:\\Works\\\\Book"), "d:/works/book");
+  assert.equal(normalizePathCompareKey("C:\\"), normalizePathCompareKey("c:/"));
+  assert.equal(
+    normalizePathCompareKey("\\\\Server\\Share\\Book\\"),
+    normalizePathCompareKey("//server/share/book"),
+  );
+  assert.equal(normalizePathCompareKey("/Users/Alice/Book/"), "/Users/Alice/Book");
+  assert.notEqual(
+    normalizePathCompareKey("/Users/Alice/Book"),
+    normalizePathCompareKey("/users/alice/book"),
+  );
+  assert.equal(normalizePathCompareKey(""), "");
 });

@@ -220,7 +220,7 @@ export async function recoverArticleWrites(
   );
 }
 
-async function guardDelivery(articleDir: string) {
+export async function guardDelivery(articleDir: string) {
   for (const dir of [".journal", ".journal/conflicts"]) {
     if ((await readTextIfExists(path.join(articleDir, dir, "delivery.json"))) !== undefined)
       throw new AppError("storage.conflict", "交稿仍有待处理记录，请在存储健康中核对后再操作");

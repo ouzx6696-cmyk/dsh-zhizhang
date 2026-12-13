@@ -1,6 +1,7 @@
 import { searchChapterIndex } from "@zhizhang/core/index-db";
 import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
+import { chapterPositionFromId } from "../domain/chapter.js";
 import type { EarlyChapterDoc } from "./retrieval.js";
 
 const DEFAULT_EARLY_WINDOW = 10;
@@ -54,23 +55,24 @@ export async function loadEarlyChaptersForContext(opts: {
     opts.existingRows ?? (await listChapters(opts.workPath, readonlyOpts).catch(() => []));
   const posById = new Map<string, number>();
   const summaryById = new Map<string, string>();
+  const summaryByPos = new Map<number, string>();
   const idByPos = new Map<number, string>();
   for (const row of rows) {
     posById.set(row.id, row.position);
     if (row.position >= 1 && row.position < cutoff) idByPos.set(row.position, row.id);
   }
   for (const ch of opts.bible.chapters) {
-    posById.set(ch.chapter, ch.position);
+    if (!posById.has(ch.chapter)) posById.set(ch.chapter, ch.position);
     if (ch.position >= 1 && ch.position < cutoff) {
       summaryById.set(ch.chapter, ch.summary);
-      idByPos.set(ch.position, ch.chapter);
+      summaryByPos.set(ch.position, ch.summary);
+      if (!idByPos.has(ch.position)) idByPos.set(ch.position, ch.chapter);
     }
   }
   const positionOfId = (id: string): number => {
     const mapped = posById.get(id);
     if (mapped !== undefined) return mapped;
-    const match = /^ch-(\d+)$/i.exec(id);
-    return match ? Number(match[1]) : 0;
+    return chapterPositionFromId(id);
   };
 
   const terms = collectSearchTerms(opts);
@@ -122,7 +124,7 @@ export async function loadEarlyChaptersForContext(opts: {
       return {
         chapter: id,
         position: pos,
-        summary: summaryById.get(id) ?? (doc.meta.title || id),
+        summary: summaryById.get(id) ?? summaryByPos.get(pos) ?? (doc.meta.title || id),
         body: doc.body,
         revision: doc.meta.revision,
       };

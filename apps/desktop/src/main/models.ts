@@ -5,7 +5,7 @@
  *  - 连接测试与模型目录。设置变更后由组合根调用 rebuild 重建网关。
  */
 import { normalizePathKey } from "@zhizhang/core/fs";
-import { modelDestination } from "../shared/roles.js";
+import { modelDestination, normalizePathCompareKey } from "../shared/roles.js";
 import type { Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import { createConcurrencyLimiter, type ConcurrencyLimiter } from "@zhizhang/core/model";
@@ -124,9 +124,13 @@ export function createModelServices(deps: {
       const settings = config.settings();
       let binding = bindingFor(settings.models.roles, tier);
       const primary = settings.models.roles.primary;
+      const targetKey = targetPath ? normalizePathKey(targetPath) : "";
+      const targetCompareKey = targetPath ? normalizePathCompareKey(targetPath) : "";
       const rule = targetPath
         ? settings.engine.modelPolicies?.find(
-            (p) => normalizePathKey(p.path) === normalizePathKey(targetPath),
+            (p) =>
+              normalizePathKey(p.path) === targetKey ||
+              (targetCompareKey !== "" && normalizePathCompareKey(p.path) === targetCompareKey),
           )
         : undefined;
       if (rule?.policy === "primary") binding = primary;
