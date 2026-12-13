@@ -3,6 +3,7 @@ import { BookOpen, Pen } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Empty, Notice } from "@zhizhang/ui/primitives";
 import { statusLabel } from "@zhizhang/ui/status";
+import { useDesktop } from "../../state/store";
 import { chapterDraftKey } from "./editor";
 import type { FanqieAction, FanqieDerived, FanqieState } from "./fanqie-state";
 import type { EditorGuardSnapshot } from "./guard";
@@ -45,6 +46,7 @@ export function ChapterReader({
   actions,
   editActions,
 }: ChapterReaderProps) {
+  const workTitle = useDesktop((s) => s.selected?.label ?? "");
   const isEditing = !readonly && state.edit && state.chapter.status === "ready";
   const readyText = state.chapter.status === "ready" && !isEditing ? state.chapter.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
@@ -96,6 +98,8 @@ export function ChapterReader({
     </>
   );
 
+  const statusLocation = workTitle ? `${workTitle} / ${ordinalText}` : ordinalText;
+
   const enterEdit = () => {
     if (readonly || state.chapter.status !== "ready") return;
     reading.enter();
@@ -127,6 +131,7 @@ export function ChapterReader({
         extraDirty={Boolean(editTitle.trim()) && editTitle.trim() !== savedTitle.trim()}
         editActions={editActions}
         lead={lead}
+        footerRight={<span className="zz-statusbar-item">{statusLocation}</span>}
         draftKey={draftKey}
         baseRevision={state.chapter.revision || current.revision}
         emptyConfirm={W.editor.confirmClearChapter}
@@ -189,9 +194,10 @@ export function ChapterReader({
       onDoubleClick={enterEdit}
       footer={
         <>
+          <span className="zz-statusbar-item">{statusLabel("fanqie", current.status)}</span>
           <span className="zz-statusbar-item">{W.editor.words(current.wordCount)}</span>
           <span className="zz-statusbar-spacer" />
-          <span className="zz-statusbar-item">{W.reader.doubleClickHint}</span>
+          <span className="zz-statusbar-item">{statusLocation}</span>
         </>
       }
     />

@@ -1,8 +1,8 @@
-/* 浮岛工坊 5.0：56px 全局图标轨 + 纯净章节夹（书名与简介卡、零假封面）。只用 --zz-* 令牌。 */
+/* 静墨书案 6.0 左侧作品目录（232px 纯净目录，56px 图标轨已收拢至顶栏）。只用 --zz-* 令牌。 */
 
 .zz-rail {
-  display: grid;
-  grid-template-columns: var(--zz-dock-rail-width) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -10,161 +10,41 @@
   background: var(--zz-desk);
 }
 
-/* —— 1. 极窄 56px 全局图标轨（物理分离全局导航与当前作品目录） —— */
-.zz-rail-dock {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--zz-space-2);
-  height: 100%;
-  padding: 12px 0;
-  border-right: 1px solid var(--zz-border);
-  background: var(--zz-rail-dock);
-}
-
-.zz-rail-dock__brand {
-  display: grid;
-  place-items: center;
-  margin-bottom: 6px;
-  padding: 0;
-  border: none;
-  border-radius: var(--zz-radius-sm);
-  background: transparent;
-  cursor: pointer;
-  transition: transform var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-rail-dock__brand:hover {
-  transform: scale(1.05);
-}
-
-.zz-rail-dock__brand:active {
-  transform: scale(0.96);
-}
-
-.zz-rail-dock__group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.zz-rail-dock__sep {
-  width: 22px;
-  height: 1px;
-  margin: 4px 0;
-  background: var(--zz-border-strong);
-}
-
-.zz-rail-dock__spacer {
-  flex: 1;
-}
-
-.zz-rail-dock__btn {
-  display: inline-grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--zz-radius-sm);
-  background: transparent;
-  color: var(--zz-text-3);
-  cursor: pointer;
-  transition:
-    background-color var(--zz-dur-1) var(--zz-ease),
-    border-color var(--zz-dur-1) var(--zz-ease),
-    color var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-rail-dock__btn:hover {
-  background: var(--zz-hover);
-  color: var(--zz-text-1);
-}
-
-.zz-rail-dock__btn[aria-selected="true"],
-.zz-rail-dock__btn[aria-current="page"] {
-  border-color: color-mix(in srgb, var(--zz-decide) 28%, transparent);
-  background: var(--zz-decide-soft);
-  color: var(--zz-decide);
-  box-shadow: var(--zz-btn-shadow);
-}
-
-.zz-rail-dock .zz-icon-btn {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-}
-
-.zz-model-dot {
-  display: inline-grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  padding: 0;
-  border: none;
-  border-radius: var(--zz-radius-sm);
-  background: transparent;
-  cursor: pointer;
-  transition: background-color var(--zz-dur-1) var(--zz-ease);
-}
-
-.zz-model-dot:hover {
-  background: var(--zz-hover);
-}
-
-.zz-model-dot > span {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--zz-radius-pill);
-  background: var(--zz-warn);
-  box-shadow: 0 0 0 3px var(--zz-warn-soft);
-}
-
-.zz-model-dot[data-ready="true"] > span {
-  background: var(--zz-ok);
-  box-shadow: 0 0 0 3px var(--zz-ok-soft);
-}
-
-/* —— 2. 纯净作品章节夹 —— */
 .zz-rail-binder {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: var(--zz-space-3);
+  gap: var(--zz-space-2);
   min-width: 0;
   min-height: 0;
-  padding: 12px 10px 10px;
+  padding: var(--zz-space-3) var(--zz-space-2) var(--zz-space-2);
 }
 
-/* 当前作品书签卡（书名 + 真实简介 + 进度线，无假封面） */
+/* 当前作品抬头（静墨平铺，1px 分隔线，无浮岛盒阴影） */
 .zz-rail__work {
   position: relative;
   flex: none;
+  padding-bottom: var(--zz-space-2);
+  border-bottom: 1px solid var(--zz-border);
 }
 
 .zz-rail__work-trigger {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
-  padding: 11px 12px;
-  border: 1px solid var(--zz-border);
-  border-radius: var(--zz-radius-md);
-  background: var(--zz-surface);
-  box-shadow: var(--zz-btn-shadow);
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--zz-radius-sm);
+  background: transparent;
   color: var(--zz-text-1);
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease),
-    transform var(--zz-dur-1) var(--zz-ease);
+  transition: background-color var(--zz-dur-1) var(--zz-ease);
 }
 
 .zz-rail__work-trigger:hover:not(:disabled) {
-  border-color: var(--zz-border-strong);
-  box-shadow: var(--zz-shadow-1);
+  background: var(--zz-hover);
 }
 
 .zz-rail__work-head {
@@ -178,45 +58,20 @@
 .zz-rail__work-title {
   overflow: hidden;
   color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-strong) / 1.3 var(--zz-font-paper);
+  font: var(--zz-weight-strong) var(--zz-text-title) / 1.3 var(--zz-font-paper);
   letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.zz-rail__work-premise {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  color: var(--zz-text-2);
-  font-size: var(--zz-text-caption);
-  line-height: 1.5;
-}
-
 .zz-rail__work-sub {
   overflow: hidden;
   color: var(--zz-text-3);
-  font: var(--zz-text-micro) / 1.3 var(--zz-font-mono);
+  font-size: var(--zz-text-caption);
   font-variant-numeric: tabular-nums;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.zz-rail__progress {
-  display: block;
-  height: 3px;
-  margin-top: 2px;
-  overflow: hidden;
-  border-radius: var(--zz-radius-pill);
-  background: var(--zz-surface-2);
-}
-
-.zz-rail__progress > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--zz-decide);
 }
 
 .zz-rail__chev {
@@ -268,7 +123,7 @@
   color: var(--zz-text-3);
   font-size: var(--zz-text-micro);
   font-weight: var(--zz-weight-strong);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
 }
 
 .zz-rail__recent-list {
@@ -293,7 +148,7 @@
   width: 100%;
   padding: 7px 9px;
   border: 1px solid transparent;
-  border-radius: var(--zz-radius-sm);
+  border-radius: var(--zz-radius-xs);
   background: transparent;
   color: var(--zz-text-2);
   font-size: var(--zz-text-meta);
@@ -310,11 +165,9 @@
 }
 
 .zz-rail__nav-link[aria-current="page"] {
-  border-color: var(--zz-border);
-  background: var(--zz-surface);
-  color: var(--zz-title);
+  background: var(--zz-selected-bg);
+  color: var(--zz-accent);
   font-weight: var(--zz-weight-strong);
-  box-shadow: var(--zz-btn-shadow);
 }
 
 .zz-rail__nav-text {
@@ -332,11 +185,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* —— 侧栏章节 / 文章列表（选中项左侧朱砂/古金精雕竖线 + 浮起卡） —— */
+/* —— 侧栏章节 / 文章列表（静墨松青选中底色，零重阴影） —— */
 .zz-nav-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -344,7 +197,7 @@
 
 .zz-nav-list > li {
   content-visibility: auto;
-  contain-intrinsic-size: auto 36px;
+  contain-intrinsic-size: auto 34px;
 }
 
 .zz-nav-item {
@@ -352,12 +205,12 @@
   display: grid;
   grid-template-columns: var(--zz-dot-size) 22px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
-  min-height: 35px;
-  padding: 0 10px 0 11px;
+  min-height: 34px;
+  padding: 0 8px 0 9px;
   border: 1px solid transparent;
-  border-radius: var(--zz-radius-sm);
+  border-radius: var(--zz-radius-xs);
   background: transparent;
   color: var(--zz-text-2);
   font: var(--zz-text-meta) / 1.4 var(--zz-font-ui);
@@ -365,9 +218,7 @@
   cursor: pointer;
   transition:
     background-color var(--zz-dur-1) var(--zz-ease),
-    border-color var(--zz-dur-1) var(--zz-ease),
-    color var(--zz-dur-1) var(--zz-ease),
-    box-shadow var(--zz-dur-1) var(--zz-ease);
+    color var(--zz-dur-1) var(--zz-ease);
 }
 
 .zz-nav-item:hover {
@@ -377,25 +228,17 @@
 
 .zz-nav-item--on,
 .zz-nav-item--on:hover {
-  border-color: var(--zz-border);
-  background: var(--zz-surface);
-  color: var(--zz-title);
-  box-shadow: var(--zz-btn-shadow);
-}
-
-.zz-nav-item--on::before {
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: 3px;
-  width: 2.5px;
-  border-radius: var(--zz-radius-pill);
-  background: var(--zz-decide);
-  content: "";
+  background: var(--zz-selected-bg);
+  color: var(--zz-accent);
 }
 
 .zz-nav-item--on .zz-nav-index {
-  color: var(--zz-decide);
+  color: var(--zz-accent);
+}
+
+.zz-nav-item--on .zz-nav-meta,
+.zz-rail__nav-link[aria-current="page"] .zz-rail__nav-meta {
+  color: var(--zz-text-2);
 }
 
 .zz-nav-item:focus-visible {
@@ -462,20 +305,36 @@
   background: var(--zz-bad);
 }
 
-@media (max-width: 959px) {
-  .zz-rail {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
+/* —— 目录底部常驻「本书写法」入口 —— */
+.zz-rail__profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--zz-radius-xs);
+  background: transparent;
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-1) var(--zz-ease),
+    color var(--zz-dur-1) var(--zz-ease);
+}
 
+.zz-rail__profile-btn:hover {
+  border-color: var(--zz-border);
+  background: var(--zz-hover);
+  color: var(--zz-accent);
+}
+
+@media (max-width: 959px) {
   .zz-nav-meta {
     display: none;
   }
-}
-
-.zz-desktop[data-shelf="collapsed"] .zz-rail {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.zz-desktop[data-shelf="collapsed"] .zz-rail-dock {
-  border-right: none;
 }

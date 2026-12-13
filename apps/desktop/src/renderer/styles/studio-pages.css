@@ -68,21 +68,20 @@
   margin: var(--zz-space-1) 0 0;
 }
 
-/* 无框书卷指标条：单层细墨线分隔，取消四张独立盒子卡片 */
+/* 静墨书卷统计底栏：下沉至作品区下方，弱化展示权重 */
 .zz-hub__stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: var(--zz-space-4) 0;
-  border-top: 1px solid var(--zz-border-strong);
-  border-bottom: 1px solid var(--zz-border);
+  padding: var(--zz-space-3) 0;
+  border-top: 1px solid var(--zz-border);
   background: transparent;
 }
 
 .zz-hub-stat {
   display: flex;
   flex-direction: column;
-  gap: var(--zz-space-1);
-  padding: var(--zz-space-1) var(--zz-space-5);
+  gap: 2px;
+  padding: var(--zz-space-1) var(--zz-space-4);
 }
 
 .zz-hub-stat:first-child {
@@ -95,13 +94,13 @@
 
 .zz-hub-stat span {
   color: var(--zz-text-3);
-  font-size: var(--zz-text-meta);
+  font-size: var(--zz-text-caption);
   letter-spacing: 0.04em;
 }
 
 .zz-hub-stat strong {
-  color: var(--zz-title);
-  font: var(--zz-weight-strong) var(--zz-text-display) / var(--zz-leading-display)
+  color: var(--zz-text-1);
+  font: var(--zz-weight-strong) var(--zz-text-title) / var(--zz-leading-title)
     var(--zz-font-display);
   font-variant-numeric: tabular-nums;
 }
@@ -163,32 +162,28 @@
   outline: none;
 }
 
-/* —— 继续写作横幅（与下方作品网格区隔，不重复呈现卡片） —— */
+/* —— 继续创作主卡（置于项目总览首位，1px 静墨描边，零浮岛阴影） —— */
 .zz-hub-resume {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--zz-space-4);
   width: 100%;
-  padding: 18px 22px;
-  border: 1px solid var(--zz-sheet-edge);
-  border-radius: var(--zz-island-radius);
+  padding: 20px 24px;
+  border: 1px solid var(--zz-border-strong);
+  border-radius: var(--zz-radius-md);
   background-color: var(--zz-paper);
-  background-image: var(--zz-paper-ambient);
-  box-shadow: var(--zz-paper-shadow);
   color: var(--zz-text-1);
   text-align: left;
   cursor: pointer;
   transition:
     border-color var(--zz-dur-2) var(--zz-ease),
-    box-shadow var(--zz-dur-2) var(--zz-ease),
-    transform var(--zz-dur-1) var(--zz-ease);
+    background-color var(--zz-dur-2) var(--zz-ease);
 }
 
 .zz-hub-resume:hover {
-  border-color: var(--zz-border-strong);
-  box-shadow: var(--zz-elev-2);
-  transform: translateY(-1px);
+  border-color: var(--zz-accent);
+  background-color: var(--zz-surface);
 }
 
 .zz-hub-resume__body {

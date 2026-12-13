@@ -14,7 +14,15 @@ export async function ensureDockOpen(page, expect) {
       .isVisible()
       .catch(() => false))
   ) {
-    await tid("dock-toggle").click();
+    if (
+      await tid("inspector-tab-assistant")
+        .isVisible()
+        .catch(() => false)
+    ) {
+      await tid("inspector-tab-assistant").click();
+    } else {
+      await tid("dock-toggle").click();
+    }
   }
   await expect(tid("agent-panel")).toBeVisible();
 }

@@ -1,22 +1,32 @@
 import { undoAdoption } from "../../state/undo-adoption";
 import React, { useMemo, useState } from "react";
 import {
+  ChevronDown,
   Columns2,
   Download,
   Maximize2,
   Minimize2,
+  Moon,
   PanelLeft,
   PanelRight,
   RotateCcw,
+  Settings as SettingsIcon,
+  Sun,
 } from "lucide-react";
-import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { Button, IconButton, Kbd, Menu } from "@zhizhang/ui/primitives";
+import { Brand, Button, IconButton, Menu, type MenuItem } from "@zhizhang/ui/primitives";
 import type { ExportRequest, TargetItem } from "../../../shared/views";
+import { useSystemDark } from "../../app/useAppearance";
 import {
+  modelReady,
+  navigate,
   openActReadForPosition,
   openCompare,
-  navigate,
+  openSettings,
+  saveSettings,
+  select,
+  startCreate,
   toggleCompanionDrawer,
 } from "../../state/controller";
 import { desktop } from "../../state/desktop";
@@ -59,53 +69,139 @@ async function exportAs(request: ExportRequest) {
 }
 
 /**
- * 中栏统合顶条：面包屑 + 作品工作面切换（正文 / 按幕连读 / 大纲 / 设定 / 对照）+ 伴写侧屉 + 采纳撤销条 + 专注模式 + 导出 + 指挥舱开关。
+ * 静墨书案 6.0 统一顶栏：品牌印章与主菜单（收拢原 56px 图标轨全部全局入口）+ 目录开关 +
+ * 作品视图切换（正文 / 连读 / 大纲 / 设定 / 对照）+ 模型状态 / 主题 / 专注 / 伴写栏开关。
  */
-export function CenterBar({ item }: { item: TargetItem }) {
+export function CenterBar({ item }: { item: TargetItem | null }) {
   const {
     activeChapter,
-    focusTitle,
-    focusArticle,
     view,
     stagedChapters,
     compare,
     actRead,
     chapters,
-    splitRefOpen,
+    targets,
+    selected,
+    configured,
     zenMode,
     dockOpen,
+    inspectorTab,
     shelfOpen,
     adoptedUndo,
+    theme,
+    ready,
   } = useDesktopShallow((s) => ({
     activeChapter: s.focus.chapter ?? "",
-    focusTitle: s.focus.title ?? "",
-    focusArticle: s.focus.article ?? "",
     view: s.route.kind,
     stagedChapters: s.stagedChapters,
     compare: s.route.kind === "compare" ? s.route.request : null,
     actRead: s.route.kind === "act-read",
     chapters: s.chapters,
-    splitRefOpen: s.splitRefOpen,
+    targets: s.targets,
+    selected: s.selected,
+    configured: Boolean(s.workspace?.configured),
     zenMode: s.zenMode,
     dockOpen: s.dockOpen,
+    inspectorTab: s.inspectorTab,
     shelfOpen: s.shelfOpen,
     adoptedUndo: s.adoptedUndo,
+    theme: s.settings?.appearance.theme ?? "light",
+    ready: modelReady(s.settings),
   }));
+  const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
+  const sysDark = useSystemDark();
+  const isDark = theme === "dark" || (theme === "system" && sysDark);
 
   const stagedCandidateId = activeChapter ? stagedChapters[activeChapter] : undefined;
-  const comparing = Boolean(compare && sameTarget(compare.target, item.target));
-  const hasCompare = Boolean((stagedCandidateId || comparing) && item.target.mode === "fanqie");
-  const isFanqie = item.target.mode === "fanqie";
-  const pendingBible = item.pendingBible ?? 0;
+  const comparing = Boolean(item && compare && sameTarget(compare.target, item.target));
+  const hasCompare = Boolean(
+    item && (stagedCandidateId || comparing) && item.target.mode === "fanqie",
+  );
+  const isFanqie = item?.target.mode === "fanqie";
+  const pendingBible = item?.pendingBible ?? 0;
   const activePos = useMemo(() => {
     const idx = chapters.findIndex((c) => c.id === activeChapter);
     return idx >= 0 ? idx + 1 : 1;
   }, [chapters, activeChapter]);
 
+  const toggleTheme = () => {
+    const curSettings = desktopStore.get().settings;
+    if (!curSettings) return;
+    const nextTheme = isDark ? "light" : "dark";
+    run(() =>
+      saveSettings({
+        appearance: { ...curSettings.appearance, theme: nextTheme },
+      }),
+    );
+  };
+
+  const brandMenuItems = useMemo<MenuItem[]>(() => {
+    const items: MenuItem[] = [
+      {
+        id: "hub",
+        label: C.topbar.viewHub,
+        onSelect: () => run(() => navigate({ kind: "hub" })),
+      },
+    ];
+    if (configured) {
+      items.push({
+        id: "library",
+        label: item ? (
+          <span data-testid="view-library">{C.topbar.viewWarehouse}</span>
+        ) : (
+          C.topbar.viewWarehouse
+        ),
+        onSelect: () => run(() => navigate({ kind: "library" })),
+      });
+    }
+    if (selected && !item) {
+      items.push({
+        id: "resume-writing",
+        label: `${C.topbar.viewWriting} · ${selected.label}`,
+        onSelect: () => run(() => navigate({ kind: "writing" })),
+      });
+    }
+    if (configured) {
+      items.push({ id: "sep-targets", label: "", separator: true });
+      items.push({ id: "h-switch", label: C.topbar.pickTarget, heading: true });
+      for (const t of targets.slice(0, 6)) {
+        items.push({
+          id: `t-${t.target.mode}-${t.target.path}`,
+          label: t.label,
+          onSelect: () => run(() => select(t.target)),
+        });
+      }
+      items.push(
+        { id: "new-work", label: C.create.newWork, onSelect: () => startCreate("fanqie") },
+        { id: "new-article", label: C.create.newArticle, onSelect: () => startCreate("toutiao") },
+      );
+    }
+    items.push(
+      { id: "sep-tools", label: "", separator: true },
+      {
+        id: "palette",
+        label: C.rail.searchPlaceholder,
+        shortcut: C.rail.searchShortcut,
+        onSelect: () => set({ paletteOpen: true }),
+      },
+      {
+        id: "settings",
+        label: item ? (
+          <span data-testid="settings-open">{C.topbar.settings}</span>
+        ) : (
+          C.topbar.settings
+        ),
+        shortcut: "Ctrl ,",
+        onSelect: () => openSettings(),
+      },
+    );
+    return items;
+  }, [configured, item, selected, targets]);
+
   const exportOptions: Array<{ id: string; label: string; request: ExportRequest }> =
-    item.target.mode === "toutiao"
+    item?.target.mode === "toutiao"
       ? [
           { id: "md", label: C.topbar.exportFormat.md, request: { format: "md" } },
           {
@@ -138,6 +234,7 @@ export function CenterBar({ item }: { item: TargetItem }) {
         ];
 
   const canUndo = Boolean(
+    item &&
     adoptedUndo &&
     sameTarget(adoptedUndo.target, item.target) &&
     (!activeChapter || adoptedUndo.chapter === activeChapter),
@@ -156,45 +253,155 @@ export function CenterBar({ item }: { item: TargetItem }) {
     }
   };
 
-  const rawSubCrumb =
-    view === "bible"
-      ? C.topbar.viewBible
-      : view === "board"
-        ? item.target.mode === "toutiao"
-          ? C.topbar.viewLedger
-          : C.topbar.viewBoard
-        : focusTitle || activeChapter || focusArticle || "";
-
-  const isSameAsLabel = Boolean(rawSubCrumb && rawSubCrumb === item.label);
-  const parentCrumb = isSameAsLabel
-    ? item.target.mode === "toutiao"
-      ? C.rail.modeToutiao
-      : C.rail.modeFanqie
-    : item.label;
-
   return (
-    <header className="zz-centerbar" data-testid="center-bar">
-      <div className="zz-centerbar__crumb">
+    <header className="zz-centerbar" data-testid="center-bar" data-zen={zenMode ? "on" : "off"}>
+      <div className="zz-centerbar__left">
         {!zenMode ? (
-          <IconButton
-            size="xs"
-            variant="ghost"
-            label={C.topbar.toggleShelf}
-            pressed={shelfOpen}
-            data-testid="shelf-toggle"
-            icon={<PanelLeft size={14} />}
-            onClick={toggleShelf}
-          />
-        ) : null}
-        <span className="zz-centerbar__work">{parentCrumb}</span>
-        {rawSubCrumb ? (
           <>
-            <span className="zz-centerbar__sep" aria-hidden="true">
-              ›
-            </span>
-            <span className="zz-centerbar__leaf">{rawSubCrumb}</span>
+            <div className="zz-header__brand-group zz-menu-root">
+              <button
+                type="button"
+                className="zz-header__brand"
+                data-testid="view-hub"
+                aria-current={view === "hub" ? "page" : undefined}
+                title={C.topbar.brandHome}
+                onClick={() => run(() => navigate({ kind: "hub" }))}
+              >
+                <Brand label={COPY["app.name"]} />
+              </button>
+              <button
+                type="button"
+                className="zz-header__brand-caret"
+                data-testid="brand-menu-trigger"
+                aria-label={C.topbar.brandMenu}
+                aria-haspopup="menu"
+                aria-expanded={brandMenuOpen}
+                onClick={() => setBrandMenuOpen((v) => !v)}
+              >
+                <ChevronDown size={13} aria-hidden="true" />
+              </button>
+              {brandMenuOpen ? (
+                <div className="zz-header__brand-menu" data-testid="brand-menu">
+                  <Menu
+                    label={C.topbar.brandMenu}
+                    items={brandMenuItems}
+                    onClose={() => setBrandMenuOpen(false)}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            <span className="zz-centerbar__vsep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="zz-header__pill-btn"
+              data-testid="shelf-toggle"
+              aria-pressed={shelfOpen}
+              title={C.topbar.toggleShelf}
+              onClick={toggleShelf}
+            >
+              <PanelLeft size={14} aria-hidden="true" />
+              <span className="zz-centerbar__tool-label">{C.topbar.shelfLabel}</span>
+            </button>
           </>
+        ) : item ? (
+          <span className="zz-centerbar__work">{item.label}</span>
         ) : null}
+
+        {!zenMode && item ? (
+          <nav
+            className="zz-centerbar__seg zz-centerbar__views"
+            role="tablist"
+            aria-label={C.topbar.views}
+          >
+            <button
+              type="button"
+              role="tab"
+              data-testid="view-writing"
+              aria-selected={view === "writing"}
+              className="zz-centerbar__seg-btn"
+              onClick={() => run(() => navigate({ kind: "writing" }))}
+            >
+              {C.topbar.viewWriting}
+            </button>
+            {isFanqie && chapters.length > 0 ? (
+              <button
+                type="button"
+                role="tab"
+                data-testid="toggle-act-read"
+                aria-selected={actRead}
+                className="zz-centerbar__seg-btn"
+                onClick={() => run(() => openActReadForPosition(item.target.path, activePos))}
+              >
+                {C.topbar.viewActRead}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              role="tab"
+              data-testid="view-board"
+              aria-selected={view === "board"}
+              className="zz-centerbar__seg-btn"
+              onClick={() => run(() => navigate({ kind: "board" }))}
+            >
+              {isFanqie ? C.topbar.viewBoard : C.topbar.viewLedger}
+            </button>
+            {isFanqie ? (
+              <button
+                type="button"
+                role="tab"
+                data-testid="view-bible"
+                aria-selected={view === "bible"}
+                className="zz-centerbar__seg-btn"
+                onClick={() => run(() => navigate({ kind: "bible" }))}
+              >
+                {C.topbar.viewBible}
+                {pendingBible > 0 ? (
+                  <span className="zz-centerbar__badge" data-testid="rail-bible-badge">
+                    {pendingBible}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+            {hasCompare ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={comparing}
+                data-testid="center-compare-tab"
+                className="zz-centerbar__seg-btn"
+                onClick={() => {
+                  if (activeChapter) void openCompare(activeChapter, stagedCandidateId);
+                }}
+              >
+                <span className="zz-centerbar__decide-dot" aria-hidden="true" />
+                {C.topbar.viewCompareShort}
+              </button>
+            ) : null}
+          </nav>
+        ) : !zenMode && configured ? (
+          <nav className="zz-centerbar__seg zz-centerbar__views" aria-label={C.topbar.views}>
+            <button
+              type="button"
+              className="zz-centerbar__seg-btn"
+              aria-current={view === "hub" ? "page" : undefined}
+              onClick={() => run(() => navigate({ kind: "hub" }))}
+            >
+              {C.topbar.viewHub}
+            </button>
+            <button
+              type="button"
+              className="zz-centerbar__seg-btn"
+              data-testid="view-library"
+              aria-current={view === "library" ? "page" : undefined}
+              onClick={() => run(() => navigate({ kind: "library" }))}
+            >
+              {C.topbar.viewWarehouse}
+            </button>
+          </nav>
+        ) : null}
+
         {canUndo ? (
           <span className="zz-centerbar__undo" data-testid="adopt-undo-bar">
             <span>{C.rail.adoptedUndoHint}</span>
@@ -212,97 +419,49 @@ export function CenterBar({ item }: { item: TargetItem }) {
         ) : null}
       </div>
 
-      {!zenMode ? (
-        <nav
-          className="zz-centerbar__seg zz-centerbar__views"
-          role="tablist"
-          aria-label={C.topbar.views}
-        >
-          <button
-            type="button"
-            role="tab"
-            data-testid="view-writing"
-            aria-selected={view === "writing"}
-            className="zz-centerbar__seg-btn"
-            onClick={() => run(() => navigate({ kind: "writing" }))}
-          >
-            {C.topbar.viewWriting}
-          </button>
-          {isFanqie && chapters.length > 0 ? (
-            <button
-              type="button"
-              role="tab"
-              data-testid="toggle-act-read"
-              aria-selected={actRead}
-              className="zz-centerbar__seg-btn"
-              onClick={() => run(() => openActReadForPosition(item.target.path, activePos))}
-            >
-              {C.topbar.viewActRead}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            role="tab"
-            data-testid="view-board"
-            aria-selected={view === "board"}
-            className="zz-centerbar__seg-btn"
-            onClick={() => run(() => navigate({ kind: "board" }))}
-          >
-            {isFanqie ? C.topbar.viewBoard : C.topbar.viewLedger}
-          </button>
-          {isFanqie ? (
-            <button
-              type="button"
-              role="tab"
-              data-testid="view-bible"
-              aria-selected={view === "bible"}
-              className="zz-centerbar__seg-btn"
-              onClick={() => run(() => navigate({ kind: "bible" }))}
-            >
-              {C.topbar.viewBible}
-              {pendingBible > 0 ? (
-                <span className="zz-centerbar__badge" data-testid="rail-bible-badge">
-                  {pendingBible}
-                </span>
-              ) : null}
-            </button>
-          ) : null}
-          {hasCompare ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={comparing}
-              data-testid="center-compare-tab"
-              className="zz-centerbar__seg-btn"
-              onClick={() => {
-                if (activeChapter) void openCompare(activeChapter, stagedCandidateId);
-              }}
-            >
-              <span className="zz-centerbar__decide-dot" aria-hidden="true" />
-              {C.topbar.viewCompareShort}
-            </button>
-          ) : null}
-        </nav>
-      ) : null}
-
       <div className="zz-centerbar__tools">
-        <PendingInbox item={item} />
-        {view === "writing" ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            title={C.topbar.viewCompanion}
-            aria-label={C.topbar.viewCompanion}
-            data-testid="toggle-split-ref"
-            aria-pressed={splitRefOpen}
-            onClick={() => toggleCompanionDrawer()}
+        {item && !zenMode ? <PendingInbox item={item} /> : null}
+
+        {!zenMode ? (
+          <button
+            type="button"
+            className="zz-model-pill"
+            data-testid="model-status"
+            data-ready={ready}
+            title={ready ? C.topbar.modelReady : C.topbar.modelMissing}
+            aria-label={ready ? C.topbar.modelReady : C.topbar.modelMissing}
+            onClick={() => openSettings("models")}
           >
-            <Columns2 size={13} aria-hidden="true" />
-            <span className="zz-centerbar__tool-label">{C.topbar.viewCompanion}</span>
-          </Button>
+            <span className="zz-model-pill__dot" aria-hidden="true" />
+            <span className="zz-centerbar__tool-label">
+              {ready ? C.topbar.modelReadyShort : C.topbar.modelMissingShort}
+            </span>
+          </button>
         ) : null}
 
-        {view === "writing" || actRead || zenMode ? (
+        {!zenMode ? (
+          <IconButton
+            size="xs"
+            variant="ghost"
+            data-testid="theme-toggle"
+            label={isDark ? C.rail.themeLight : C.rail.themeDark}
+            icon={isDark ? <Sun size={15} /> : <Moon size={15} />}
+            onClick={toggleTheme}
+          />
+        ) : null}
+
+        {!zenMode && !item ? (
+          <IconButton
+            size="xs"
+            variant="ghost"
+            data-testid="settings-open"
+            label={C.topbar.settings}
+            icon={<SettingsIcon size={15} />}
+            onClick={() => openSettings()}
+          />
+        ) : null}
+
+        {item && (view === "writing" || actRead || zenMode) ? (
           <Button
             size="xs"
             variant="ghost"
@@ -320,45 +479,63 @@ export function CenterBar({ item }: { item: TargetItem }) {
             <span className="zz-centerbar__tool-label">
               {zenMode ? C.rail.exitFocus : C.rail.focusMode}
             </span>
-            {!zenMode ? <Kbd className="zz-centerbar__kbd">{C.rail.focusShortcut}</Kbd> : null}
           </Button>
         ) : null}
 
-        <div className="zz-menu-root zz-centerbar__menu">
-          <IconButton
+        {item && !zenMode && view === "writing" ? (
+          <Button
             size="xs"
             variant="ghost"
-            label={C.topbar.export}
-            data-testid="export-menu"
-            aria-haspopup="menu"
-            aria-expanded={exportOpen}
-            icon={<Download size={14} />}
-            onClick={() => setExportOpen((v) => !v)}
-          />
-          {exportOpen ? (
-            <Menu
-              label={C.topbar.export}
-              className="zz-menu--end"
-              items={exportOptions.map((opt) => ({
-                id: opt.id,
-                label: opt.label,
-                onSelect: () => exportAs(opt.request).catch(notifyError),
-              }))}
-              onClose={() => setExportOpen(false)}
-            />
-          ) : null}
-        </div>
+            title={C.topbar.viewCompanion}
+            aria-label={C.topbar.viewCompanion}
+            data-testid="toggle-split-ref"
+            aria-pressed={dockOpen && inspectorTab !== "assistant"}
+            onClick={() => toggleCompanionDrawer()}
+          >
+            <Columns2 size={13} aria-hidden="true" />
+            <span className="zz-centerbar__tool-label">{C.topbar.viewCompanion}</span>
+          </Button>
+        ) : null}
 
-        {!zenMode ? (
-          <IconButton
-            size="xs"
-            variant="ghost"
-            label={C.topbar.toggleDock}
-            pressed={dockOpen}
+        {item && !zenMode ? (
+          <div className="zz-menu-root zz-centerbar__menu">
+            <IconButton
+              size="xs"
+              variant="ghost"
+              label={C.topbar.export}
+              data-testid="export-menu"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+              icon={<Download size={14} />}
+              onClick={() => setExportOpen((v) => !v)}
+            />
+            {exportOpen ? (
+              <Menu
+                label={C.topbar.export}
+                className="zz-menu--end"
+                items={exportOptions.map((opt) => ({
+                  id: opt.id,
+                  label: opt.label,
+                  onSelect: () => exportAs(opt.request).catch(notifyError),
+                }))}
+                onClose={() => setExportOpen(false)}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        {item && !zenMode ? (
+          <button
+            type="button"
+            className="zz-header__pill-btn"
             data-testid="dock-toggle"
-            icon={<PanelRight size={14} />}
+            aria-pressed={dockOpen}
+            title={C.topbar.toggleDock}
             onClick={toggleDock}
-          />
+          >
+            <PanelRight size={14} aria-hidden="true" />
+            <span className="zz-centerbar__tool-label">{C.topbar.dockLabel}</span>
+          </button>
         ) : null}
       </div>
     </header>

@@ -161,25 +161,6 @@ export function ProjectHub() {
           </div>
         </header>
 
-        <section className="zz-hub__stats" aria-label={C.hub.title}>
-          <div className="zz-hub-stat">
-            <span>{C.hub.statWorks}</span>
-            <strong>{works.length}</strong>
-          </div>
-          <div className="zz-hub-stat">
-            <span>{C.hub.statArticles}</span>
-            <strong>{articles.length}</strong>
-          </div>
-          <div className="zz-hub-stat">
-            <span>{C.hub.statWords}</span>
-            <strong>{totalWords.toLocaleString("zh-CN")}</strong>
-          </div>
-          <div className="zz-hub-stat">
-            <span>{C.hub.statPending}</span>
-            <strong>{totalPending}</strong>
-          </div>
-        </section>
-
         {recent.length > 0
           ? (() => {
               const lead = targets.find((t) => sameTarget(t.target, recent[0].target)) ?? recent[0];
@@ -199,6 +180,11 @@ export function ProjectHub() {
                           {isWork ? C.topbar.works : lead.genre || C.topbar.articles}
                         </Badge>
                         {lead.profile ? <span>{C.hub.profileTag(lead.profile)}</span> : null}
+                        {lead.pendingBible ? (
+                          <Badge size="xs" tone="warn">
+                            {C.hub.pendingBadge(lead.pendingBible)}
+                          </Badge>
+                        ) : null}
                       </span>
                       <strong className="zz-hub-resume__title">{lead.label}</strong>
                       {lead.premise ? (
@@ -280,6 +266,25 @@ export function ProjectHub() {
           ) : (
             <Empty title={C.hub.emptyTitle} description={C.hub.emptyHint} />
           )}
+        </section>
+
+        <section className="zz-hub__stats" aria-label={C.hub.title}>
+          <div className="zz-hub-stat">
+            <span>{C.hub.statWorks}</span>
+            <strong>{works.length}</strong>
+          </div>
+          <div className="zz-hub-stat">
+            <span>{C.hub.statArticles}</span>
+            <strong>{articles.length}</strong>
+          </div>
+          <div className="zz-hub-stat">
+            <span>{C.hub.statWords}</span>
+            <strong>{totalWords.toLocaleString("zh-CN")}</strong>
+          </div>
+          <div className="zz-hub-stat">
+            <span>{C.hub.statPending}</span>
+            <strong>{totalPending}</strong>
+          </div>
         </section>
       </div>
     </main>

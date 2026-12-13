@@ -222,9 +222,20 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   await tid("agent-phase-write").click();
   await expect(tid("agent-quick-write-opening")).toBeVisible();
   await expect(tid("agent-phase-write")).toHaveAttribute("aria-selected", "true");
-  await expect(tid("rail-shelf")).toHaveCount(0);
-  await tid("dock-close").click();
+  // 静墨书案 6.0：1360px 视口下目录、稿纸与统一伴写栏三区共存且可独立开关
   await expect(tid("rail-shelf")).toBeVisible();
+  await tid("dock-close").click();
+  await expect(tid("agent-panel")).toHaveCount(0);
+  await expect(tid("rail-shelf")).toBeVisible();
+  await tid("shelf-toggle").click();
+  await expect(tid("rail-shelf")).toHaveCount(0);
+  await tid("shelf-toggle").click();
+  await expect(tid("rail-shelf")).toBeVisible();
+  // 验证目录常驻「本书写法」入口
+  await tid("nav-writing-profile").click();
+  await expect(tid("writing-profile-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tid("writing-profile-dialog")).toHaveCount(0);
   await ensureDockOpen(page, expect);
   await tid("agent-input").fill("WEB-PROPOSE 新增人物顾青");
   await tid("agent-send").click();

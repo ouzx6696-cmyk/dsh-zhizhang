@@ -1,12 +1,12 @@
-/* 浮岛工坊 5.0 写作台：温润桌案托起圆角稿纸浮岛 + 独立玻璃搭档岛。只用 --zz-* 令牌。 */
+/* 静墨书案 6.0 写作台：三区扁平纸面 + 1px 细墨分隔线，零浮岛重阴影。只用 --zz-* 令牌。 */
 .zz-studio {
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr) var(--zz-dock-width);
-  gap: var(--zz-island-gap);
+  gap: 0;
   min-height: 0;
-  padding: var(--zz-island-gap);
-  background: transparent;
+  padding: 0;
+  background: var(--zz-paper);
 }
 
 .zz-studio[data-dock="closed"] {
@@ -19,11 +19,10 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--zz-sheet-edge);
-  border-radius: var(--zz-island-radius);
+  border: 0;
+  border-radius: 0;
   background-color: var(--zz-paper);
-  background-image: var(--zz-paper-ambient);
-  box-shadow: var(--zz-paper-shadow);
+  box-shadow: none;
 }
 
 .zz-studio__body {
@@ -35,20 +34,17 @@
   overflow: hidden;
 }
 
-.zz-studio__body > * {
-  animation: zz-rise-in var(--zz-dur-3) var(--zz-ease) both;
-}
-
 .zz-studio__dock {
   position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--zz-sheet-edge);
-  border-radius: var(--zz-island-radius);
-  background: color-mix(in srgb, var(--zz-paper) 88%, var(--zz-desk));
-  box-shadow: var(--zz-paper-shadow);
+  border: 0;
+  border-left: 1px solid var(--zz-border);
+  border-radius: 0;
+  background: var(--zz-surface-1);
+  box-shadow: none;
 }
 
 .zz-dock-backdrop {
@@ -301,11 +297,7 @@
 /* —— 写作台四档响应式断点（Standard 1200–1439 / Compact 960–1199 / Narrow < 960） —— */
 @media (max-width: 1439px) {
   .zz-studio[data-dock="open"] {
-    grid-template-columns: minmax(0, 1fr) min(var(--zz-dock-width), 340px);
-  }
-
-  .zz-writing-split[data-split="on"] {
-    grid-template-columns: minmax(0, 1fr) 264px;
+    grid-template-columns: minmax(0, 1fr) min(var(--zz-dock-width), 336px);
   }
 }
 
@@ -316,7 +308,7 @@
 
   .zz-dock-backdrop {
     position: fixed;
-    inset: 0;
+    inset: var(--zz-centerbar-height) 0 0;
     z-index: var(--zz-z-popover);
     display: block;
     background: var(--zz-mask);
@@ -324,16 +316,13 @@
 
   .zz-studio__dock {
     position: fixed;
-    top: 0;
+    top: var(--zz-centerbar-height);
     right: 0;
     bottom: 0;
     z-index: var(--zz-z-popover);
-    width: min(368px, 86vw);
-    border-top: 0;
-    border-right: 0;
-    border-bottom: 0;
-    border-radius: var(--zz-island-radius) 0 0 var(--zz-island-radius);
-    background: var(--zz-paper);
+    width: min(368px, 88vw);
+    border-left: 1px solid var(--zz-border);
+    background: var(--zz-surface-1);
     box-shadow: var(--zz-elev-3);
     animation: zz-rise-in var(--zz-dur-2) var(--zz-ease) both;
   }
@@ -349,20 +338,6 @@
 }
 
 @media (max-width: 959px) {
-  .zz-studio {
-    padding: 6px;
-  }
-
-  .zz-writing-split[data-split="on"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 240px;
-  }
-
-  .zz-split-ref {
-    border-top: 1px solid var(--zz-border);
-    border-left: 0;
-  }
-
   .zz-manuscript,
   .zz-editor-paper-head,
   .zz-source-text,
@@ -387,47 +362,119 @@
   }
 }
 
-/* 浮岛工坊 5.0 右栏容器：透出玻璃岛底层质感，无多余卡片盒。只用 --zz-* 令牌。 */
-.zz-dock {
+/* 静墨书案 6.0 统一右侧伴写栏（助手 / 资料 / 出稿 / 版本）。只用 --zz-* 令牌。 */
+.zz-dock,
+.zz-inspector {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0;
   min-width: 0;
   min-height: 0;
   padding: 0;
   background: transparent;
 }
 
-.zz-dock__card {
+.zz-inspector__head {
   display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zz-space-2);
+  height: 42px;
+  padding: 0 var(--zz-space-3);
+  border-bottom: 1px solid var(--zz-border);
+  background: var(--zz-surface-1);
+}
+
+.zz-inspector__tabs {
+  display: inline-flex;
+  flex: 1;
+  align-items: stretch;
+  gap: var(--zz-space-1);
+  height: 100%;
+  min-width: 0;
+}
+
+.zz-inspector__tab {
+  position: relative;
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--zz-text-3);
+  font-size: var(--zz-text-meta);
+  font-weight: var(--zz-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--zz-dur-1) var(--zz-ease),
+    border-color var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-inspector__tab:hover {
+  color: var(--zz-text-1);
+}
+
+.zz-inspector__tab[aria-selected="true"] {
+  border-bottom-color: var(--zz-accent);
+  color: var(--zz-accent);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-inspector__body {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
   overflow: hidden;
 }
 
-.zz-dock__card + .zz-dock__card {
-  border-top: 1px solid var(--zz-border);
-}
-
-.zz-dock__card--fill {
-  flex: 1;
-}
-
-.zz-dock__card-body {
+.zz-inspector__pad {
   flex: 1;
   min-height: 0;
-  padding: 16px 18px;
+  padding: var(--zz-space-4);
   overflow-y: auto;
 }
 
-.zz-dock__card-body--fill {
+.zz-inspector__sec-title {
+  margin: 0;
+  color: var(--zz-title);
+  font-size: var(--zz-text-body);
+  font-weight: var(--zz-weight-strong);
+}
+
+.zz-companion--embedded {
+  flex: 1;
+  border-left: 0;
+  background: transparent;
+}
+
+.zz-companion__subbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border-bottom: 1px solid var(--zz-border);
+}
+
+.zz-writing-profile-dialog {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  gap: var(--zz-space-3);
+}
+
+.zz-writing-profile-dialog__note {
+  margin: 0;
+  padding: var(--zz-space-2) var(--zz-space-3);
+  border-radius: var(--zz-radius-sm);
+  background: var(--zz-selected-bg);
+  color: var(--zz-accent);
+  font-size: var(--zz-text-meta);
+  line-height: 1.5;
 }

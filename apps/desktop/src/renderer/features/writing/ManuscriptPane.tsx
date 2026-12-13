@@ -1,5 +1,5 @@
 /** 番茄章节与头条草稿共用的只读稿纸外壳（查找栏、阅读位置、双击进编与底栏状态条）。 */
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { Button, Skeleton } from "@zhizhang/ui/primitives";
@@ -62,6 +62,11 @@ export function ManuscriptPane({
   onDoubleClick,
 }: ManuscriptPaneProps) {
   const find = useReaderFind(reading.body, ready, text);
+  const [scrolledPastHead, setScrolledPastHead] = useState(false);
+
+  useEffect(() => {
+    setScrolledPastHead(false);
+  }, [title, text]);
 
   useEffect(() => {
     if (!jumpLine || !ready) return;
@@ -85,7 +90,11 @@ export function ManuscriptPane({
 
   return (
     <div className={className ? `zz-reader ${className}` : "zz-reader"} data-testid={testId}>
-      <header className="zz-bar" data-testid={barTestId}>
+      <header
+        className="zz-bar"
+        data-testid={barTestId}
+        data-scrolled={scrolledPastHead ? "true" : "false"}
+      >
         <div className="zz-bar-lead">{lead}</div>
         <div className="zz-bar-actions">
           <div className="zz-split-group">
@@ -118,6 +127,10 @@ export function ManuscriptPane({
         ref={reading.body}
         tabIndex={0}
         data-testid={bodyTestId}
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop > 88;
+          setScrolledPastHead((prev) => (prev === next ? prev : next));
+        }}
         onDoubleClick={(event) => {
           if (!onDoubleClick) return;
           if (event.target instanceof Element && event.target.closest("button, a, input")) return;

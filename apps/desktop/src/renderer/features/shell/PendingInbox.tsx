@@ -5,7 +5,7 @@ import { Button } from "@zhizhang/ui/primitives";
 import type { TargetItem } from "../../../shared/views";
 import { useChatShallow } from "../../state/chatStore";
 import { navigate, openCompare } from "../../state/controller";
-import { setDock } from "../../state/layout";
+import { openInspector } from "../../state/layout";
 import { useDesktopShallow } from "../../state/store";
 import { run } from "../../format";
 
@@ -143,7 +143,7 @@ export function PendingInbox({ item }: { item: TargetItem }) {
                       data-testid={`inbox-proposal-${p.id}`}
                       onClick={() => {
                         setOpen(false);
-                        setDock(true);
+                        openInspector("assistant");
                         scrollToProposal(p.id);
                       }}
                     >

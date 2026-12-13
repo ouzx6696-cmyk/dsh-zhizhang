@@ -1,105 +1,107 @@
 /*
  * 原始色板：全仓唯一允许写颜色字面量的地方。
- * 风格体系：「织章 · 浮岛工坊 5.0」— 宣纸书案 + 朱砂印泥 (Day) / 松烟暗房 + 古金砂 (Night)。
+ * 风格体系：「织章 · 静墨书案 6.0」— 日间宣纸松墨 (Day) / 夜间松烟古金 (Night)。
  * 语义层（semantic.css）只引用这里的值；组件与页面只引用 --zz-* 语义令牌。
  */
 :root {
-  /* 柔和浅色（Day）：温润宣纸书案 + 浮起暖白稿纸岛 + 朱砂印泥点睛 */
-  --zz-raw-day-bg: #ebe6dc;
-  --zz-raw-day-desk: #f3efe7;
-  --zz-raw-day-rail-dock: #e4ded3;
+  /* 日间宣纸（Day）：宣纸稿面 #FFFDF8 + 暖石目录 #F3F1E9 + 伴写浅纸 #FAF9F3 + 松墨主色 #1F5B4B */
+  --zz-raw-day-bg: #f3f1e9;
+  --zz-raw-day-desk: #f3f1e9;
+  --zz-raw-day-rail-dock: #f3f1e9;
   --zz-raw-day-surface: #ffffff;
-  --zz-raw-day-s1: #f5f1e8;
-  --zz-raw-day-s2: #e5dfd3;
-  --zz-raw-day-s3: #dbd4c6;
-  --zz-raw-day-paper: #fcfaf5;
-  --zz-raw-day-text1: #1c1916;
-  --zz-raw-day-text2: #443e37;
-  --zz-raw-day-text3: #635b51;
-  --zz-raw-day-title: #141210;
-  --zz-raw-day-ink: #25211d;
-  --zz-raw-day-border: rgba(46, 36, 24, 0.09);
-  --zz-raw-day-border-strong: rgba(46, 36, 24, 0.17);
-  --zz-raw-day-hover: rgba(46, 36, 24, 0.045);
-  --zz-raw-day-active: rgba(46, 36, 24, 0.085);
-  --zz-raw-day-mask: rgba(20, 17, 14, 0.34);
-  --zz-raw-day-bevel: rgba(255, 255, 255, 0.9);
-  --zz-raw-day-well: rgba(42, 32, 20, 0.085);
-  --zz-raw-day-shadow-1: rgba(38, 28, 18, 0.07);
-  --zz-raw-day-shadow-2: rgba(38, 28, 18, 0.11);
-  --zz-raw-day-shadow-3: rgba(38, 28, 18, 0.19);
-  --zz-raw-day-paper-shadow-a: rgba(38, 28, 18, 0.05);
-  --zz-raw-day-paper-shadow-b: rgba(38, 28, 18, 0.14);
-  --zz-raw-day-sheet-edge: rgba(54, 42, 28, 0.1);
-  --zz-raw-day-ambient: rgba(255, 253, 247, 0.92);
+  --zz-raw-day-s1: #faf9f3;
+  --zz-raw-day-s2: #ebe9df;
+  --zz-raw-day-s3: #e5e3d9;
+  --zz-raw-day-paper: #fffdf8;
+  --zz-raw-day-selected: #e1ece4;
+  --zz-raw-day-text1: #262f2b;
+  --zz-raw-day-text2: #343d38;
+  --zz-raw-day-text3: #555b52;
+  --zz-raw-day-title: #1b221f;
+  --zz-raw-day-ink: #262f2b;
+  --zz-raw-day-border: #e5e3d9;
+  --zz-raw-day-border-strong: rgba(38, 47, 43, 0.2);
+  --zz-raw-day-hover: rgba(31, 91, 75, 0.055);
+  --zz-raw-day-active: rgba(31, 91, 75, 0.11);
+  --zz-raw-day-mask: rgba(27, 34, 31, 0.34);
+  --zz-raw-day-bevel: rgba(255, 255, 255, 0.85);
+  --zz-raw-day-well: rgba(38, 47, 43, 0.06);
+  --zz-raw-day-shadow-1: rgba(27, 34, 31, 0.06);
+  --zz-raw-day-shadow-2: rgba(27, 34, 31, 0.11);
+  --zz-raw-day-shadow-3: rgba(27, 34, 31, 0.18);
+  --zz-raw-day-paper-shadow-a: rgba(27, 34, 31, 0.04);
+  --zz-raw-day-paper-shadow-b: rgba(27, 34, 31, 0.1);
+  --zz-raw-day-sheet-edge: #e5e3d9;
+  --zz-raw-day-ambient: rgba(255, 253, 248, 0.9);
 
-  /* 高定暗夜（Night）：深松烟底 + 极窄墨轨 + 暖炭台灯稿纸岛 + 古金砂点睛 */
-  --zz-raw-night-bg: #0f1013;
-  --zz-raw-night-desk: #131519;
-  --zz-raw-night-rail-dock: #0a0b0e;
-  --zz-raw-night-surface: #202229;
-  --zz-raw-night-s1: #1a1c22;
-  --zz-raw-night-s2: #242730;
-  --zz-raw-night-s3: #2e323d;
-  --zz-raw-night-paper: #17181d;
-  --zz-raw-night-text1: #efeae0;
-  --zz-raw-night-text2: #c2bbb0;
-  --zz-raw-night-text3: #979187;
-  --zz-raw-night-title: #f6f1e7;
-  --zz-raw-night-ink: #e2dcd1;
-  --zz-raw-night-border: rgba(255, 248, 235, 0.075);
-  --zz-raw-night-border-strong: rgba(255, 248, 235, 0.15);
-  --zz-raw-night-hover: rgba(255, 248, 235, 0.055);
-  --zz-raw-night-active: rgba(255, 248, 235, 0.095);
-  --zz-raw-night-mask: rgba(4, 5, 7, 0.68);
-  --zz-raw-night-bevel: rgba(255, 250, 240, 0.11);
-  --zz-raw-night-well: rgba(0, 0, 0, 0.52);
-  --zz-raw-night-shadow-1: rgba(0, 0, 0, 0.36);
-  --zz-raw-night-shadow-2: rgba(0, 0, 0, 0.52);
-  --zz-raw-night-shadow-3: rgba(0, 0, 0, 0.74);
-  --zz-raw-night-paper-shadow-b: rgba(0, 0, 0, 0.65);
-  --zz-raw-night-sheet-edge: rgba(255, 248, 235, 0.075);
-  --zz-raw-night-ambient: rgba(229, 179, 99, 0.075);
+  /* 夜间松烟（Night）：松烟稿面 #1D2221 + 深墨目录 #171C1B + 伴写面板 #202624 + 浅松青 #93D0B9 */
+  --zz-raw-night-bg: #171c1b;
+  --zz-raw-night-desk: #171c1b;
+  --zz-raw-night-rail-dock: #171c1b;
+  --zz-raw-night-surface: #252c2a;
+  --zz-raw-night-s1: #202624;
+  --zz-raw-night-s2: #272e2c;
+  --zz-raw-night-s3: #313936;
+  --zz-raw-night-paper: #1d2221;
+  --zz-raw-night-selected: #273f36;
+  --zz-raw-night-text1: #e1e4db;
+  --zz-raw-night-text2: #c8d0c7;
+  --zz-raw-night-text3: #96a097;
+  --zz-raw-night-title: #eef0e8;
+  --zz-raw-night-ink: #e1e4db;
+  --zz-raw-night-border: #363e39;
+  --zz-raw-night-border-strong: rgba(225, 228, 219, 0.22);
+  --zz-raw-night-hover: rgba(147, 208, 185, 0.08);
+  --zz-raw-night-active: rgba(147, 208, 185, 0.14);
+  --zz-raw-night-mask: rgba(8, 11, 10, 0.68);
+  --zz-raw-night-bevel: rgba(225, 228, 219, 0.08);
+  --zz-raw-night-well: rgba(0, 0, 0, 0.42);
+  --zz-raw-night-shadow-1: rgba(0, 0, 0, 0.28);
+  --zz-raw-night-shadow-2: rgba(0, 0, 0, 0.44);
+  --zz-raw-night-shadow-3: rgba(0, 0, 0, 0.66);
+  --zz-raw-night-paper-shadow-b: rgba(0, 0, 0, 0.52);
+  --zz-raw-night-sheet-edge: #363e39;
+  --zz-raw-night-ambient: rgba(147, 208, 185, 0.05);
 
-  /* 语义状态色：朱砂印泥 / 古金砂=品牌点睛与拍板，蓝=运行，绿=完成，红=错误，琥珀=留意 */
-  --zz-raw-decide-day: #9f2f22;
-  --zz-raw-decide-day-hover: #87251a;
-  --zz-raw-decide-day-ink: #fffaf7;
-  --zz-raw-decide-night: #e5b363;
-  --zz-raw-decide-night-hover: #efc174;
-  --zz-raw-decide-night-ink: #17120a;
+  /* 语义状态色：朱砂 / 古金=品牌点睛与作者待确认，蓝=运行，松绿=完成，红=错误，琥珀=留意 */
+  --zz-raw-decide-day: #9c3826;
+  --zz-raw-decide-day-hover: #832d1d;
+  --zz-raw-decide-day-ink: #fffdf8;
+  --zz-raw-decide-night: #edac74;
+  --zz-raw-decide-night-hover: #f3bd8d;
+  --zz-raw-decide-night-ink: #1a150f;
 
-  --zz-raw-run-day: #245291;
-  --zz-raw-run-night: #86b0e8;
+  --zz-raw-run-day: #214e8a;
+  --zz-raw-run-night: #8ab6ec;
 
-  --zz-raw-ok-day: #245c33;
-  --zz-raw-ok-night: #7ec68e;
+  --zz-raw-ok-day: #1f5b4b;
+  --zz-raw-ok-night: #93d0b9;
 
   --zz-raw-bad-day: #9b261c;
-  --zz-raw-bad-night: #f09084;
+  --zz-raw-bad-night: #f29589;
 
   --zz-raw-warn-day: #734608;
   --zz-raw-warn-night: #e6ba65;
 
-  /* 导航选中高亮（与运行蓝与拍板色解耦） */
-  --zz-raw-highlight-day: #6e3529;
-  --zz-raw-highlight-night: #dfc18a;
+  /* 导航选中高亮（松墨 / 浅松青，与运行蓝及拍板朱砂解耦） */
+  --zz-raw-highlight-day: #1f5b4b;
+  --zz-raw-highlight-night: #93d0b9;
 
-  /* 品牌印章微渐变 */
-  --zz-raw-brand-day-a: #c24232;
-  --zz-raw-brand-day-b: #9b2b1e;
-  --zz-raw-brand-night-a: #e7b96c;
-  --zz-raw-brand-night-b: #b88538;
+  /* 品牌印章微渐变（朱砂 / 古金） */
+  --zz-raw-brand-day-a: #b34834;
+  --zz-raw-brand-day-b: #963524;
+  --zz-raw-brand-night-a: #edac74;
+  --zz-raw-brand-night-b: #c7864d;
 
   /* 按钮微光 */
-  --zz-raw-decide-inset-day: rgba(255, 255, 255, 0.28);
-  --zz-raw-decide-inset-night: rgba(255, 255, 255, 0.36);
+  --zz-raw-decide-inset-day: rgba(255, 255, 255, 0.22);
+  --zz-raw-decide-inset-night: rgba(255, 255, 255, 0.28);
 
-  /* 主操作色：浅色深墨、深色亮象牙 */
-  --zz-raw-accent-day: #221e1b;
-  --zz-raw-accent-day-hover: #0e0c0a;
-  --zz-raw-accent-night: #efeae0;
-  --zz-raw-accent-night-hover: #ffffff;
-  --zz-raw-accent-ink: #fcfaf5;
-  --zz-raw-accent-ink-night: #121316;
+  /* 主操作色：日间松墨 #1F5B4B、夜间浅松青 #93D0B9 */
+  --zz-raw-accent-day: #1f5b4b;
+  --zz-raw-accent-day-hover: #17463a;
+  --zz-raw-accent-night: #93d0b9;
+  --zz-raw-accent-night-hover: #a8dec9;
+  --zz-raw-accent-ink: #fffdf8;
+  --zz-raw-accent-ink-night: #12211c;
 }

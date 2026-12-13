@@ -45,6 +45,12 @@
   color: var(--zz-text-2);
   font-weight: var(--zz-weight-regular);
   text-overflow: ellipsis;
+  transition: opacity var(--zz-dur-1) var(--zz-ease);
+}
+
+.zz-bar[data-scrolled="false"] .zz-bar-ordinal + .zz-bar-title {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .zz-bar-actions {

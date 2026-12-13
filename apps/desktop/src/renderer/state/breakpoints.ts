@@ -13,17 +13,22 @@ export function viewportWidth(): number {
   return typeof window === "undefined" ? BREAKPOINTS.wide : window.innerWidth;
 }
 
-/** Compact 及以下：Agent 栏改为覆盖式抽屉。 */
+/** Narrow 档（< 960px）：左右抽屉独立展开，同一时间只开一侧。 */
+export function isNarrowViewport(width = viewportWidth()): boolean {
+  return width < BREAKPOINTS.compact;
+}
+
+/** Compact 及以下（< 1200px）：右栏伴写面板改为覆盖式抽屉。 */
 export function isCompactViewport(width = viewportWidth()): boolean {
   return width < BREAKPOINTS.standard;
 }
 
 /**
- * Standard 档：书架、稿纸、Agent 栏三者放不下，书架与 Agent 栏最多同时常驻一个。
- * Compact 及以下 Agent 栏是覆盖抽屉，不挤占稿纸，不需要互斥。
+ * 静墨书案 6.0 折叠 56px 图标轨后，Standard 档（1200–1439px）下 232px 目录 + 328px 伴写栏
+ * 仍留出 ≥640px（1280px 下 720px）稿纸宽度，默认允许三栏同开；仅 Narrow (<960px) 两侧互斥。
  */
 export function isPanelExclusive(width = viewportWidth()): boolean {
-  return width >= BREAKPOINTS.standard && width < BREAKPOINTS.wide;
+  return width < BREAKPOINTS.compact;
 }
 
 /** Narrow 档默认收起书架，把宽度留给稿纸。 */

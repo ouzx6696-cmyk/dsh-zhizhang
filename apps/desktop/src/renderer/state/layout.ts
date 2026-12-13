@@ -1,35 +1,58 @@
 /**
- * 外壳面板开合（空间预算）：书架、Agent 栏、伴写侧屉的开合统一从这里走。
- * 规则：Standard 档书架与 Agent 栏互斥；书架为 Agent 栏让位后，Agent 栏关闭时自动恢复。
+ * 外壳面板开合（空间预算）：目录、统一右栏伴写面板的开合统一从这里走。
+ * 规则：Standard（≥1200px）允许目录、稿纸与伴写栏三栏共存；Compact（960–1199px）伴写栏覆盖抽屉；
+ * Narrow（<960px）两侧独立面板，同一时间只展开一侧。
  */
-import { BREAKPOINTS, isCompactViewport, isPanelExclusive, viewportWidth } from "./breakpoints";
-import { desktopStore } from "./store";
+import { BREAKPOINTS, isCompactViewport, isNarrowViewport, viewportWidth } from "./breakpoints";
+import { desktopStore, type InspectorTab } from "./store";
 
 const set = desktopStore.set;
 
-export function setDock(open: boolean): void {
+export function openInspector(tab: InspectorTab): void {
   const cur = desktopStore.get();
-  if (open === cur.dockOpen) return;
-  if (open) {
-    const yieldShelf = cur.shelfOpen && isPanelExclusive();
-    set({ dockOpen: true, ...(yieldShelf ? { shelfOpen: false, shelfYielded: true } : {}) });
-    return;
-  }
+  const closeShelf = cur.shelfOpen && isNarrowViewport();
   set({
-    dockOpen: false,
-    ...(cur.shelfYielded ? { shelfOpen: true, shelfYielded: false } : {}),
+    dockOpen: true,
+    inspectorTab: tab,
+    splitRefOpen: false,
+    ...(tab === "preflight" || tab === "history" ? { companionTab: tab } : {}),
+    ...(closeShelf ? { shelfOpen: false, shelfYielded: false } : {}),
   });
 }
 
+export function setDock(open: boolean): void {
+  const cur = desktopStore.get();
+  if (open === cur.dockOpen && !cur.splitRefOpen) return;
+  if (open) {
+    const closeShelf = cur.shelfOpen && isNarrowViewport();
+    set({
+      dockOpen: true,
+      splitRefOpen: false,
+      ...(closeShelf ? { shelfOpen: false, shelfYielded: false } : {}),
+    });
+    return;
+  }
+  set({ dockOpen: false, splitRefOpen: false });
+}
+
 export function toggleDock(): void {
-  setDock(!desktopStore.get().dockOpen);
+  const cur = desktopStore.get();
+  if (cur.dockOpen) {
+    setDock(false);
+    return;
+  }
+  openInspector("assistant");
 }
 
 export function setShelf(open: boolean): void {
   const cur = desktopStore.get();
   if (open === cur.shelfOpen) return;
-  const closeDock = open && cur.dockOpen && isPanelExclusive();
-  set({ shelfOpen: open, shelfYielded: false, ...(closeDock ? { dockOpen: false } : {}) });
+  const closeDock = open && cur.dockOpen && isNarrowViewport();
+  set({
+    shelfOpen: open,
+    shelfYielded: false,
+    ...(closeDock ? { dockOpen: false, splitRefOpen: false } : {}),
+  });
 }
 
 export function toggleShelf(): void {
@@ -37,13 +60,22 @@ export function toggleShelf(): void {
 }
 
 /**
- * 伴写侧屉开在稿纸内侧；Wide 以下打开时让 Agent 栏收起，保证稿纸可读宽度。
- * 这里直接收起 Agent 栏而不走 setDock：不恢复让位的书架，否则稿纸又被挤窄。
+ * 伴写资料/出稿/版本已并入统一右栏（StudioInspector）：
+ * 打开时切至对应资料/出稿/版本标签并展开右栏，避免出现双侧屉并排挤占稿纸。
  */
 export function setCompanionDrawer(open: boolean): void {
+  if (!open) {
+    setDock(false);
+    return;
+  }
   const cur = desktopStore.get();
-  const closeDock = open && cur.dockOpen && viewportWidth() < BREAKPOINTS.wide;
-  set({ splitRefOpen: open, ...(closeDock ? { dockOpen: false } : {}) });
+  const targetTab: InspectorTab =
+    cur.companionTab === "preflight"
+      ? "preflight"
+      : cur.companionTab === "history"
+        ? "history"
+        : "context";
+  openInspector(targetTab);
 }
 
 /** 视口宽度变化时按新档位收敛面板（启动时也调用一次）。 */
@@ -63,14 +95,6 @@ export function syncPanelsToViewport(prevWidth: number | null, width = viewportW
     isCompactViewport(width) && (prevWidth === null || !isCompactViewport(prevWidth));
   if (enteredCompact && cur.dockOpen) {
     set({ dockOpen: false });
-    return;
-  }
-  if (isPanelExclusive(width) && cur.dockOpen && cur.shelfOpen) {
-    set({ shelfOpen: false, shelfYielded: true });
-    return;
-  }
-  if (!isPanelExclusive(width) && !isCompactViewport(width) && cur.shelfYielded && !cur.shelfOpen) {
-    set({ shelfOpen: true, shelfYielded: false });
   }
 }
 

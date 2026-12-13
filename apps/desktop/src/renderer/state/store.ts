@@ -18,6 +18,20 @@ export type AppRoute =
 export type SettingsTab = "models" | "engine" | "appearance" | "workspace" | "about";
 export type CreateKind = "fanqie" | "toutiao";
 export type CompanionTab = "chapter" | "bible" | "history" | "preflight";
+export type InspectorTab = "assistant" | "context" | "preflight" | "history";
+
+export interface ActiveChapterSnapshot {
+  workPath: string;
+  chapterId: string;
+  position: number;
+  title: string;
+  body: string;
+  revision: string;
+  status: string;
+  wordCount: number;
+  pace?: import("@zhizhang/fanqie/studio").BookPace;
+  writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
+}
 
 export interface ActReadRequest {
   title: string;
@@ -73,11 +87,13 @@ export interface DesktopState {
   focus: Focus;
   revisions: Revisions;
   route: AppRoute;
-  /** 右侧 Agent 栏（创作搭档）。 */
+  /** 右侧统一伴写栏（助手 / 资料 / 出稿 / 版本）。 */
   dockOpen: boolean;
-  /** 左侧书架（作品与章节目录）；图标轨始终常驻。 */
+  /** 统一右栏当前激活标签。 */
+  inspectorTab: InspectorTab;
+  /** 左侧目录（作品与章节目录）。 */
   shelfOpen: boolean;
-  /** 书架是因为给 Agent 栏让位而被自动收起的：Agent 栏关闭时自动恢复。 */
+  /** 兼容保留字段（Narrow 档不自动恢复）。 */
   shelfYielded: boolean;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
@@ -88,6 +104,9 @@ export interface DesktopState {
   splitRefOpen: boolean;
   companionTab: CompanionTab;
   newChapterOpen: boolean;
+  writingProfileOpen: boolean;
+  /** 当前番茄章节的实时快照，供统一右栏（资料/出稿/版本）与本书写法弹窗共享。 */
+  activeChapterDoc: ActiveChapterSnapshot | null;
   /** 当前番茄作品的章节列表（左栏、@ 引用、设定集巡检与看板共用）。 */
   chapters: { id: string; title: string; status: string; wordCount: number }[];
   /** 当前头条工作区的文章列表（由左栏书架直接渲染）。 */
@@ -129,7 +148,8 @@ export const desktopStore = createStore<DesktopState>({
   focus: {},
   revisions: initialRevisions,
   route: { kind: "hub" },
-  dockOpen: viewportWidth() >= BREAKPOINTS.wide,
+  dockOpen: viewportWidth() >= BREAKPOINTS.standard,
+  inspectorTab: "assistant",
   shelfOpen: defaultShelfOpen(),
   shelfYielded: false,
   settingsOpen: false,
@@ -141,6 +161,8 @@ export const desktopStore = createStore<DesktopState>({
   splitRefOpen: false,
   companionTab: "chapter",
   newChapterOpen: false,
+  writingProfileOpen: false,
+  activeChapterDoc: null,
   chapters: [],
   articles: [],
   articlesLoading: false,

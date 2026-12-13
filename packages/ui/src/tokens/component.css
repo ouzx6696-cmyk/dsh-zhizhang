@@ -3,18 +3,18 @@
  * 全仓四档断点规范：Wide >= 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（Fluid 大屏 >= 1680）。
  */
 :root {
-  /* 外壳布局尺寸（56px 全局图标轨 + 236px 纯净章节夹 + 浮岛间隙） */
-  --zz-dock-rail-width: 56px;
-  --zz-nav-width: 292px;
-  --zz-nav-width-compact: 256px;
-  --zz-dock-width: 364px;
+  /* 静墨书案 6.0 三区扁平布局尺寸（顶栏统合品牌与全局入口，232px 目录 + 稿纸 + 328px 伴写栏） */
+  --zz-dock-rail-width: 0px;
+  --zz-nav-width: 232px;
+  --zz-nav-width-compact: 232px;
+  --zz-dock-width: 328px;
   --zz-dock-handle: 8px;
   --zz-centerbar-height: 48px;
-  --zz-island-radius: 16px;
-  --zz-island-gap: 10px;
+  --zz-island-radius: 0px;
+  --zz-island-gap: 0px;
   --zz-content-max: 1120px;
 
-  /* 按钮：高度 36 / sm 30 / xs 28，圆角统一使用 --zz-radius-sm（9px） */
+  /* 按钮：高度 36 / sm 30 / xs 28，圆角统一使用 --zz-radius-sm（8–9px） */
   --zz-btn-height-xs: 28px;
   --zz-btn-height-sm: 30px;
   --zz-btn-height-md: 36px;
@@ -46,11 +46,19 @@
   --zz-swatch-day-ink: var(--zz-raw-day-text2);
 }
 
+@media (min-width: 1440px) {
+  :root {
+    --zz-nav-width: 248px;
+    --zz-dock-width: 356px;
+  }
+}
+
 /* 大窗口自适应铺开（设置 › 外观 › 大窗口布局 = 自适应铺开） */
 @media (min-width: 1680px) {
   :root[data-layout="fluid"] {
     --zz-content-max: 1280px;
+    --zz-nav-width: 264px;
     --zz-sheet-margin: 68px;
-    --zz-dock-width: 420px;
+    --zz-dock-width: 408px;
   }
 }

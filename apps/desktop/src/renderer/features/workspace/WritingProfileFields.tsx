@@ -14,9 +14,13 @@ const C = DESKTOP_COPY.outlineBoard.writing;
 export function WritingProfileFields({
   value,
   onChange,
+  open,
+  disabled = false,
 }: {
   value: WritingProfile;
   onChange: (next: WritingProfile) => void;
+  open?: boolean;
+  disabled?: boolean;
 }) {
   const field = <T extends string>(
     name: string,
@@ -32,6 +36,7 @@ export function WritingProfileFields({
         label={label}
         testId={`writing-${name}`}
         value={current ?? ""}
+        disabled={disabled}
         options={[
           { value: "", label: C.inherit },
           ...items.map((key) => ({ value: key, label: caption(key) })),
@@ -41,7 +46,7 @@ export function WritingProfileFields({
     </div>
   );
   return (
-    <details data-testid="writing-profile">
+    <details data-testid="writing-profile" open={open}>
       <summary>
         {C.title} ·{" "}
         {[value.story, value.voice, value.pace && PACE_LABELS[value.pace]]
@@ -66,6 +71,7 @@ export function WritingProfileFields({
           label={C.agreement}
           testId="writing-agreement"
           multiline
+          disabled={disabled}
           value={value.agreement ?? ""}
           placeholder={C.example}
           onChange={(agreement) => onChange({ ...value, agreement: agreement.slice(0, 600) })}
@@ -73,6 +79,7 @@ export function WritingProfileFields({
         <Button
           type="button"
           size="sm"
+          disabled={disabled}
           data-testid="writing-fast"
           onClick={() => onChange({ ...value, voice: "松弛白话", pace: "fast" })}
         >

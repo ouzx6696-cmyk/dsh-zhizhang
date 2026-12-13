@@ -1,13 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { PanelRightClose } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
-import { IconButton, Skeleton } from "@zhizhang/ui/primitives";
+import { Skeleton } from "@zhizhang/ui/primitives";
 import type { TargetItem } from "../../../shared/views";
 import { setDock } from "../../state/layout";
 import { isCompactViewport, useDesktop } from "../../state/store";
-import { AgentPanel } from "../agent/AgentPanel";
 import { CenterBar } from "../shell/CenterBar";
 import { PREF, readPref, writePref } from "../writing/prefs";
+import { StudioInspector } from "./StudioInspector";
 
 const FanqieWorkspace = lazy(() =>
   import("./FanqieWorkspace").then((m) => ({ default: m.FanqieWorkspace })),
@@ -16,16 +15,16 @@ const ToutiaoWorkspace = lazy(() =>
   import("./ToutiaoWorkspace").then((m) => ({ default: m.ToutiaoWorkspace })),
 );
 
-const DOCK_MIN = 320;
+const DOCK_MIN = 304;
 const DOCK_MAX = 560;
-const DOCK_DEFAULT = 364;
+const DOCK_DEFAULT = 328;
 const DOCK_STEP = 16;
 
 function clampDock(value: number): number {
   return Math.round(Math.min(DOCK_MAX, Math.max(DOCK_MIN, value)));
 }
 
-/** 右栏指挥舱宽度：默认跟随令牌（大屏自适应铺开自动扩宽），拖左缘或方向键调整后记在本机偏好里。 */
+/** 统一右栏伴写面板宽度：默认跟随令牌，拖左缘或方向键调整后记在本机偏好里。 */
 function useDockWidth(): [number, boolean, (next: number) => void, () => void] {
   const [custom, setCustom] = useState<number | null>(() => {
     const saved = Number(readPref(PREF.dockWidth));
@@ -102,23 +101,25 @@ function WorkspaceFallback() {
   );
 }
 
-/** 浮岛工坊 5.0 写作台（圆角稿纸浮岛 + 搭档浮岛，1200px 以下自动抽屉化）。 */
+/** 静墨书案 6.0 写作台（扁平三区：中央稿纸 + 统一右侧伴写栏，1200px 以下自动抽屉化）。 */
 export function Studio({ item }: { item: TargetItem }) {
   const dockOpen = useDesktop((state) => state.dockOpen);
   const zenMode = useDesktop((state) => state.zenMode);
   const readonly = useDesktop((state) => Boolean(state.workspace?.readonly));
   const [width, hasCustomWidth, setWidth, resetWidth] = useDockWidth();
   const showDock = dockOpen && !zenMode;
+
   useEffect(() => {
     if (!showDock) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !isCompactViewport()) return;
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       setDock(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showDock]);
+
   const style = hasCustomWidth ? { "--zz-dock-width": `${width}px` } : undefined;
   return (
     <div
@@ -128,7 +129,7 @@ export function Studio({ item }: { item: TargetItem }) {
       style={style}
     >
       <main className="zz-studio__main" data-testid="workspace" data-mode={item.target.mode}>
-        <CenterBar item={item} />
+        {zenMode ? <CenterBar item={item} /> : null}
         <div className="zz-studio__body">
           <Suspense fallback={<WorkspaceFallback />}>
             {item.target.mode === "fanqie" ? (
@@ -144,25 +145,7 @@ export function Studio({ item }: { item: TargetItem }) {
           <div className="zz-dock-backdrop" aria-hidden="true" onClick={() => setDock(false)} />
           <div className="zz-studio__dock">
             <DockHandle width={width} onResize={setWidth} onReset={resetWidth} />
-            <aside className="zz-dock" data-testid="right-dock" aria-label={C.dock.label}>
-              <section className="zz-dock__card zz-dock__card--fill">
-                <div className="zz-dock__card-body zz-dock__card-body--fill">
-                  <AgentPanel
-                    target={item.target}
-                    closeButton={
-                      <IconButton
-                        label={C.dock.close}
-                        size="xs"
-                        variant="ghost"
-                        data-testid="dock-close"
-                        icon={<PanelRightClose size={14} />}
-                        onClick={() => setDock(false)}
-                      />
-                    }
-                  />
-                </div>
-              </section>
-            </aside>
+            <StudioInspector item={item} readonly={readonly} />
           </div>
         </>
       ) : null}

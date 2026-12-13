@@ -11,7 +11,7 @@ import { askConfirm } from "./confirm";
 import { loadChat, sendMessage as sendChatMessage } from "./chat-actions";
 import { chatStore, emptyChat } from "./chatStore";
 import { desktop } from "./desktop";
-import { setCompanionDrawer, setDock } from "./layout";
+import { openInspector, setCompanionDrawer, setDock } from "./layout";
 import { getCachedPlan, invalidateResourceCache } from "./resourceCache";
 import {
   desktopStore,
@@ -134,6 +134,8 @@ export async function chooseWorkspace(): Promise<boolean> {
     route: { kind: "hub" },
     pendingPatch: null,
     adoptedUndo: null,
+    activeChapterDoc: null,
+    writingProfileOpen: false,
   });
   chatStore.set(emptyChat);
   await refreshTargets();
@@ -146,13 +148,22 @@ export async function takeOverWorkspace(): Promise<void> {
   set({ workspace: await desktop.takeOverWorkspace(owner) });
 }
 
-export const openDock = () => setDock(true);
+export const openDock = () => openInspector("assistant");
 export const openSettings = (tab = desktopStore.get().settingsTab) =>
   set({ settingsOpen: true, settingsTab: tab });
 export const startCreate = (creating: CreateKind) => set({ creating });
 
 export function toggleCompanionDrawer(force?: boolean): void {
-  setCompanionDrawer(force ?? !desktopStore.get().splitRefOpen);
+  if (force !== undefined) {
+    setCompanionDrawer(force);
+    return;
+  }
+  const cur = desktopStore.get();
+  if (cur.dockOpen && cur.inspectorTab !== "assistant") {
+    setDock(false);
+    return;
+  }
+  setCompanionDrawer(true);
 }
 
 export function addFocusMention(mention: ContextMention): void {
@@ -295,6 +306,8 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     stagedChapters: {},
     pendingPatch: null,
     adoptedUndo: null,
+    activeChapterDoc: null,
+    writingProfileOpen: false,
   });
   await loadChat(item.target);
 }
@@ -400,7 +413,7 @@ export async function dispatchSkill(
     notify({ tone: "info", text: C.agent.busyGuard });
     return false;
   }
-  if (options?.openDock !== false) setDock(true);
+  if (options?.openDock !== false) openInspector("assistant");
   return sendChatMessage(prompt, skillCommand, options?.cognitivePhase);
 }
 

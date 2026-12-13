@@ -13,11 +13,13 @@ import { notifyError, run } from "../../format";
 const C = DESKTOP_COPY;
 
 export function ToutiaoSplitReference({
+  embedded = false,
   articleDir,
   row,
   draftTitle,
   readonly,
 }: {
+  embedded?: boolean;
   articleDir: string;
   row: ArticleRowView;
   draftTitle: string;
@@ -52,7 +54,7 @@ export function ToutiaoSplitReference({
   const shownTitle = draftTitle || row.title || "";
   return (
     <aside
-      className="zz-split-ref"
+      className={embedded ? "zz-split-ref zz-companion--embedded" : "zz-split-ref"}
       data-testid="split-reference-toutiao"
       aria-label={C.split.toutiaoTitle}
     >
@@ -67,13 +69,15 @@ export function ToutiaoSplitReference({
             <Layers size={13} aria-hidden="true" />
             {C.split.openWarehouse}
           </Button>
-          <IconButton
-            size="xs"
-            variant="ghost"
-            label={COPY.close}
-            icon={<X size={14} />}
-            onClick={() => desktopStore.set({ splitRefOpen: false })}
-          />
+          {!embedded ? (
+            <IconButton
+              size="xs"
+              variant="ghost"
+              label={COPY.close}
+              icon={<X size={14} />}
+              onClick={() => desktopStore.set({ splitRefOpen: false })}
+            />
+          ) : null}
         </div>
       </header>
       <div className="zz-split-ref__body">

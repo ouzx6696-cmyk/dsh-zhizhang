@@ -29,9 +29,6 @@ const OutlineBoard = lazy(() =>
 const BibleCenter = lazy(() =>
   import("../bible/BibleCenter").then((m) => ({ default: m.BibleCenter })),
 );
-const CompanionDrawer = lazy(() =>
-  import("./CompanionDrawer").then((m) => ({ default: m.CompanionDrawer })),
-);
 const ActContinuousReader = lazy(() =>
   import("./ActContinuousReader").then((m) => ({ default: m.ActContinuousReader })),
 );
@@ -59,27 +56,17 @@ function sameChapterSummary(
 export function FanqieWorkspace({ target, readonly }: { target: Target; readonly: boolean }) {
   const fanqie = useFanqie(target.path);
   const { state, view, dispatch, refresh } = fanqie;
-  const {
-    route,
-    rowsRev,
-    chapterRev,
-    workTitle,
-    workGenre,
-    zenMode,
-    splitRefOpen,
-    creating,
-    jumpLine,
-  } = useDesktopShallow((s) => ({
-    route: s.route,
-    rowsRev: s.revisions.rows,
-    chapterRev: s.revisions.chapter,
-    workTitle: s.selected?.label ?? "",
-    workGenre: s.selected?.genre,
-    zenMode: s.zenMode,
-    splitRefOpen: s.splitRefOpen,
-    creating: s.newChapterOpen,
-    jumpLine: s.jumpLine,
-  }));
+  const { route, rowsRev, chapterRev, workTitle, workGenre, zenMode, creating, jumpLine } =
+    useDesktopShallow((s) => ({
+      route: s.route,
+      rowsRev: s.revisions.rows,
+      chapterRev: s.revisions.chapter,
+      workTitle: s.selected?.label ?? "",
+      workGenre: s.selected?.genre,
+      zenMode: s.zenMode,
+      creating: s.newChapterOpen,
+      jumpLine: s.jumpLine,
+    }));
   const actRead = route.kind === "act-read" ? route.request : null;
   const jumpChapterId = route.kind === "writing" ? (route.chapterId ?? "") : "";
   const pendingSelect = useRef("");
@@ -187,10 +174,40 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
   useEffect(
     () => () => {
       trackEditor(null);
-      set({ newChapterOpen: false, chapterTrack1: null, jumpLine: null });
+      set({ newChapterOpen: false, chapterTrack1: null, jumpLine: null, activeChapterDoc: null });
     },
     [],
   );
+
+  // 同步当前章快照到全局 store，供统一右栏 StudioInspector 与「本书写法」弹窗共享
+  const current = view.current;
+  useEffect(() => {
+    if (!current) {
+      set({ activeChapterDoc: null });
+      return;
+    }
+    set({
+      activeChapterDoc: {
+        workPath: target.path,
+        chapterId: current.id,
+        position: current.position,
+        title: state.chapter.title || current.title,
+        body: state.chapter.body,
+        revision: state.chapter.revision || current.revision,
+        status: current.status,
+        wordCount: current.wordCount,
+        pace: state.writing?.pace || undefined,
+        writing: state.writing,
+      },
+    });
+  }, [
+    target.path,
+    current,
+    state.chapter.title,
+    state.chapter.body,
+    state.chapter.revision,
+    state.writing,
+  ]);
 
   // 本地 1ms 双轨计算当前章轨 1 红线，供 Agent 跨态提示与伴写出稿红点共用
   useEffect(() => {
@@ -237,7 +254,6 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     [dispatch],
   );
 
-  const current = view.current;
   const comparing =
     route.kind === "compare" && route.request.target.path === target.path ? route.request : null;
 
@@ -349,7 +365,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
         ) : state.error && !view.chapters.length ? (
           <Empty title={C.fanqie.loadFailed} description={state.error} />
         ) : (
-          <div className="zz-writing-split" data-split={splitRefOpen ? "on" : "off"}>
+          <div className="zz-writing-split" data-split="off">
             <div className="zz-writing-split__main">
               {current ? (
                 <InlinePatchBanner
@@ -411,24 +427,6 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 }
               />
             </div>
-            {splitRefOpen && current ? (
-              <Suspense fallback={null}>
-                <CompanionDrawer
-                  pace={state.writing?.pace || undefined}
-                  workPath={target.path}
-                  chapterId={current.id}
-                  chapterPosition={current.position}
-                  chapterTitle={state.chapter.title || current.title}
-                  chapterBody={state.chapter.body}
-                  chapterRevision={state.chapter.revision || current.revision}
-                  readonly={readonly}
-                  onRestored={async () => {
-                    dispatch({ type: "reloadBodies", force: true });
-                    await refresh();
-                  }}
-                />
-              </Suspense>
-            ) : null}
             <SelectionToolbar containerRef={centerRef} />
           </div>
         )}

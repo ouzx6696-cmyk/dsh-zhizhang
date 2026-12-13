@@ -13,10 +13,9 @@ import {
   select,
   setCognitivePhase,
   startCreate,
-  toggleCompanionDrawer,
   navigate,
 } from "../../state/controller";
-import { toggleDock, toggleShelf } from "../../state/layout";
+import { openInspector, toggleDock, toggleShelf } from "../../state/layout";
 import { getCachedSkills } from "../../state/resourceCache";
 import { desktopStore, useDesktop } from "../../state/store";
 import { run } from "../../format";
@@ -166,14 +165,18 @@ export function CommandPalette() {
         }
         out.push(
           {
+            id: "act-writing-profile",
+            kind: "action",
+            group: C.palette.groupActions,
+            label: C.outlineBoard.writing.title,
+            action: () => desktopStore.set({ writingProfileOpen: true }),
+          },
+          {
             id: "act-preflight",
             kind: "action",
             group: C.palette.groupActions,
             label: C.palette.actionPreflight,
-            action: () => {
-              desktopStore.set({ companionTab: "preflight" });
-              toggleCompanionDrawer(true);
-            },
+            action: () => openInspector("preflight"),
           },
           {
             id: "phase-plan",

@@ -24,6 +24,8 @@ import { CompanionHistoryTab } from "./CompanionHistoryTab";
 import { CompanionPreflightTab } from "./CompanionPreflightTab";
 
 export function CompanionDrawer({
+  embedded = false,
+  section,
   pace,
   workPath,
   chapterId,
@@ -34,6 +36,8 @@ export function CompanionDrawer({
   readonly,
   onRestored,
 }: {
+  embedded?: boolean;
+  section?: "context" | "preflight" | "history";
   pace?: import("@zhizhang/fanqie/studio").BookPace;
   workPath: string;
   chapterId: string;
@@ -44,19 +48,30 @@ export function CompanionDrawer({
   readonly: boolean;
   onRestored: () => Promise<void>;
 }) {
-  const { tab, bibleRev, rowsRev, chapterTrack1, genre } = useDesktopShallow((s) => ({
-    tab: s.companionTab,
+  const { storedTab, bibleRev, rowsRev, chapterTrack1, genre } = useDesktopShallow((s) => ({
+    storedTab: s.companionTab,
     bibleRev: s.revisions.bible,
     rowsRev: s.revisions.rows,
     chapterTrack1: s.chapterTrack1,
     genre: s.selected?.genre,
   }));
+  const tab: CompanionTab =
+    embedded && section
+      ? section === "preflight"
+        ? "preflight"
+        : section === "history"
+          ? "history"
+          : storedTab === "bible"
+            ? "bible"
+            : "chapter"
+      : storedTab;
   const [bible, setBible] = useState<Bible | null>(null);
   const [plan, setPlan] = useState<WorkPlanView | null>(null);
   const [query, setQuery] = useState("");
   const guard = useRequestGuard(workPath);
 
   useEffect(() => {
+    if (embedded) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !isCompactViewport()) return;
       if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
@@ -64,7 +79,7 @@ export function CompanionDrawer({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     const isCurrent = guard();
@@ -139,43 +154,70 @@ export function CompanionDrawer({
     { id: "preflight", label: C.companion.tabPreflight },
   ];
 
+  const contextSubTabs: Array<{ id: "chapter" | "bible"; label: string }> = [
+    { id: "chapter", label: C.companion.tabChapter },
+    { id: "bible", label: C.companion.tabBible },
+  ];
+
   return (
     <aside
-      className="zz-split-ref zz-companion"
+      className={
+        embedded ? "zz-split-ref zz-companion zz-companion--embedded" : "zz-split-ref zz-companion"
+      }
       data-testid="split-reference-fanqie"
       aria-label={C.companion.title}
     >
-      <header className="zz-companion__head">
-        <div className="zz-companion__tabs" role="tablist" aria-label={C.companion.title}>
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              data-testid={`companion-tab-${item.id}`}
-              aria-selected={tab === item.id}
-              className="zz-companion__tab"
-              onClick={() => desktopStore.set({ companionTab: item.id })}
-            >
-              {item.label}
-              {item.id === "preflight" && hasTrack1Alert ? (
-                <span
-                  className="zz-companion__alert-dot"
-                  data-testid="companion-preflight-dot"
-                  aria-hidden="true"
-                />
-              ) : null}
-            </button>
-          ))}
+      {!embedded ? (
+        <header className="zz-companion__head">
+          <div className="zz-companion__tabs" role="tablist" aria-label={C.companion.title}>
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                data-testid={`companion-tab-${item.id}`}
+                aria-selected={tab === item.id}
+                className="zz-companion__tab"
+                onClick={() => desktopStore.set({ companionTab: item.id })}
+              >
+                {item.label}
+                {item.id === "preflight" && hasTrack1Alert ? (
+                  <span
+                    className="zz-companion__alert-dot"
+                    data-testid="companion-preflight-dot"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label={C.companion.close}
+            icon={<X size={14} />}
+            onClick={() => toggleCompanionDrawer(false)}
+          />
+        </header>
+      ) : section === "context" ? (
+        <div className="zz-companion__subbar">
+          <div className="zz-companion__tabs" role="tablist" aria-label={C.dock.tabContext}>
+            {contextSubTabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                data-testid={`companion-tab-${item.id}`}
+                aria-selected={tab === item.id}
+                className="zz-companion__tab"
+                onClick={() => desktopStore.set({ companionTab: item.id })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <IconButton
-          size="xs"
-          variant="ghost"
-          label={C.companion.close}
-          icon={<X size={14} />}
-          onClick={() => toggleCompanionDrawer(false)}
-        />
-      </header>
+      ) : null}
 
       <div className="zz-split-ref__body">
         {tab === "chapter" ? (

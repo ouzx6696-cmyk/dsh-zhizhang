@@ -46,6 +46,7 @@ export interface SourceEditorProps {
   kicker?: string;
   autoFocus?: boolean;
   lead?: React.ReactNode;
+  footerRight?: React.ReactNode;
   extra?: React.ReactNode;
   editActions?: React.ReactNode;
   titleEditable?: {
@@ -78,6 +79,7 @@ export function SourceEditor({
   kicker,
   autoFocus = false,
   lead,
+  footerRight,
   extra,
   editActions,
   titleEditable,
@@ -100,6 +102,11 @@ export function SourceEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
+  const [scrolledPastHead, setScrolledPastHead] = useState(false);
+
+  useEffect(() => {
+    setScrolledPastHead(false);
+  }, [draftKey]);
 
   const root = useRef<HTMLDivElement | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -257,7 +264,7 @@ export function SourceEditor({
 
   return (
     <div className="zz-editor" data-testid="source-editor" ref={root} onKeyDown={escape}>
-      <header className="zz-bar">
+      <header className="zz-bar" data-scrolled={scrolledPastHead ? "true" : "false"}>
         <div className="zz-bar-lead">
           {lead ?? <strong className="zz-bar-title">{title || c.title}</strong>}
         </div>
@@ -390,6 +397,8 @@ export function SourceEditor({
             const box = event.currentTarget;
             position.current = readScrollRatio(box);
             surfaceRef.current?.syncScroll();
+            const next = box.scrollTop > 24;
+            setScrolledPastHead((prev) => (prev === next ? prev : next));
           }}
           onChange={(event) => {
             setText(event.target.value);
@@ -408,7 +417,7 @@ export function SourceEditor({
         </span>
         <span className="zz-statusbar-item">{c.words(count)}</span>
         <span className="zz-statusbar-spacer" />
-        <span className="zz-statusbar-item">{hint || c.hint}</span>
+        {footerRight ?? <span className="zz-statusbar-item">{hint || c.hint}</span>}
       </footer>
     </div>
   );

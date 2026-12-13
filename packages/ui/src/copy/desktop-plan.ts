@@ -33,7 +33,9 @@ export const DESKTOP_PLAN_COPY = {
     actAcceptedBadge: "已验收",
     readActContinuously: "连读本幕",
     writing: {
-      title: "创作基因",
+      title: "本书写法",
+      subtitle: "写法只影响后续起稿，已有正文保持原样。",
+      saved: "本书写法已保存",
       inherit: "沿用本书",
       custom: "作者约定",
       story: "故事类型",
