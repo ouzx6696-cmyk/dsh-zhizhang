@@ -154,9 +154,14 @@ function runGit(rootDir, args) {
   }
 }
 
+function canonicalRealPath(targetPath) {
+  const resolved = fs.realpathSync.native(targetPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 export function readChangedFiles(rootDir, baseRef) {
   const top = runGit(rootDir, ["rev-parse", "--show-toplevel"]).trimEnd();
-  if (fs.realpathSync(top) !== fs.realpathSync(rootDir)) {
+  if (canonicalRealPath(top) !== canonicalRealPath(rootDir)) {
     throw new Error("项目不是当前仓库根目录，不能使用外层仓库推断变更；请运行 npm run verify。");
   }
   const files = new Set();
