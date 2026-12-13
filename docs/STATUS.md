@@ -6,9 +6,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 基线提交 | `4cf622a`（`work` 分支，`feat: 完成 V6.0 全量重构优化`），领先 `master`（`9ca2fc5`）1 个提交 |
-| 基线日期 | 2026-12-12 |
-| 实测环境 | Windows，Node `24.15.0`，`npm ci` 全新安装 |
+| 当前版本 | `6.0.0`（`work` 分支，整合番茄 V6 工作流、静墨书案前端与 P1 数据安全修复） |
+| 基线日期 | 2026-12-13 |
+| 实测环境 | Windows，Node `24.15.0` |
 
 ---
 
@@ -18,18 +18,13 @@
 
 | 标识 | 值 | 含义 |
 | --- | --- | --- |
-| 包版本 | `5.5.0` | 7 份 `package.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致 |
-| 发布标签 | `v5.4.0` | 最新的 Git 标签；`5.5.0` 与 V6.0 均未发布 |
-| 产品阶段 | V6.0 内部候选 | 沿用 5.5.0 包版本，`CHANGELOG.md` 中为「V6.0 内部候选（未发布）」 |
+| 包版本 | `6.0.0` | 7 份 `package.json`、`package-lock.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致 |
+| 界面与工作流 | 静墨书案 / 番茄 V6.0.0 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 9 套 V6 技能（61 份资产） |
 | 磁盘格式 | `zhizhang/5.0` | `packages/core/src/paths.ts`，严格校验 |
 | 会话库 / 章节索引 | Schema v5 / v2 | `state.sqlite` / `index.sqlite` |
-| 技能清单 | `schemaVersion: 4` | `assets/manifest.json` |
-| 番茄方法论 | fanqie-workbench v5.6.0 | 代码注释与系统提示中的「v5.6.0」 |
+| 技能清单 | `schemaVersion: 4` | `assets/manifest.json`（61 份） |
 | 头条规则 | `RULES_VERSION = "4.0.0"` | `packages/toutiao/src/rules/constants.ts` |
 | 验收快照前缀 | `v6-` | 头条验收与番茄章节版本号（`rev-v6-`） |
-
-> [!IMPORTANT]
-> 正式发布 V6.0 前需要决定：把包版本升到 `6.0.0` 并同步 `CHANGELOG.md` 标题，还是继续沿用 5.x 编号。
 
 ---
 
@@ -41,36 +36,30 @@
 | --- | --- | --- |
 | `packages/core/src` | 56 TS | 5,005 |
 | `packages/agent/src` | 23 TS | 6,493 |
-| `packages/ui/src` | 23 TS/TSX + 8 CSS | 2,934 + 1,827 |
-| `packages/fanqie/src` | 86 TS + 1 JSON（技法库） | 17,729 + 1,325 |
-| `packages/toutiao/src` | 31 TS | 4,882 |
-| `apps/desktop/src` | 172 TS/TSX + 17 CSS | 31,090 + 6,518 |
-| **源码合计** | **391 TS/TSX + 25 CSS** | **68,133 + 8,345** |
-| `test/` | 34 `.mjs` | 12,930 |
-| `scripts/` | 21 `.mjs` + `any-baseline.json` | 3,037 |
-| 内置技能 | 番茄 45 + 头条 33 份 Markdown | 2,885 + 1,431 |
+| `packages/ui/src` | 23 TS/TSX + 8 CSS | 2,969 + 1,822 |
+| `packages/fanqie/src` | 88 TS + 1 JSON（技法库） | 17,959 + 1,325 |
+| `packages/toutiao/src` | 31 TS | 4,915 |
+| `apps/desktop/src` | 175 TS/TSX + 17 CSS | 31,752 + 6,564 |
+| **源码合计** | **396 TS/TSX + 25 CSS** | **69,093 + 8,386** |
+| `test/` | 34 `.mjs` | 13,459 |
+| `scripts/` | 21 `.mjs` + `any-baseline.json` | 3,044 |
+| 内置技能 | 番茄 28 + 头条 33 份 Markdown | 1,497 + 1,431 |
 
 - 单文件最大：TS 593 行（`packages/fanqie/src/domain/inspect.ts`），CSS 580 行（`apps/desktop/src/renderer/styles/agent-cards.css`）。没有文件超过 600 行。
-- 业务规模：54 条工作台命令（读 22 / 写 32）、38 个 IPC 通道、13 类提案卡；番茄 10 个工具 / 9 套技能 / 3 个风格包 / 70 张技法卡；头条 7 个工具 / 4 套技能；4 个通用 Agent 工具；5 类子代理；20 个错误码。
+- 业务规模：54 条工作台命令（读 22 / 写 32）、38 个 IPC 通道、13 类提案卡；番茄 10 个工具 / 9 套 V6 技能（含 11 份 `_shared/` 与 4 篇黄金样本） / 3 个风格包 / 8 类故事 × 5 种风格 × 4 档节奏 / 70 张技法卡；头条 7 个工具 / 4 套技能；4 个通用 Agent 工具；5 类子代理；20 个错误码。
 
 ---
 
 ## 3. 验证结果
 
-### 3.1 本次实测（2026-12-12，Windows，Node 24.15.0）
+### 3.1 v6.0.0 合并后实测（2026-12-13，Windows，Node 24.15.0）
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 静态门禁 | `npm run check` | 通过；guard 扫描 391 TS/TSX、25 CSS、6 份文档，`any / ! / !: / doubleCast / as` 全为 0 |
-| 技能资产 | `npm run assets -- check` | 通过（78 份） |
-| 单元 / 契约 / 集成 | `npm test` | **124 / 124 通过**（24 个文件：unit 11 个 54 例、contract 2 个 7 例、integration 11 个 63 例），约 9 s |
-| Web 与 MCP 构建 | `npm run build` | 通过 |
-| 桌面构建 | `npm run desktop:build` | 通过 |
-| 构建不变量 | `npm run maintain -- invariants` | 0 错误 0 警告 |
-| Web E2E + 无障碍 | `npm run test:e2e:web` | **7 / 7 通过** |
-| Electron E2E + 无障碍 | `npm run test:e2e` | **6 / 6 通过**（首次在 Windows 原生环境跑通） |
-| 生产依赖安全 | `npm audit --omit=dev` | 0 个漏洞 |
-| 全部依赖安全 | `npm audit` | 13 个，均在开发依赖（1 严重、1 高、9 中、2 低） |
+| 静态门禁 | `npm run check` | 通过；guard 扫描 396 TS/TSX、25 CSS、6 份文档，`any / ! / !: / doubleCast / as` 全为 0，`[G-version]` 6.0.0 一致 |
+| 技能资产 | `npm run assets -- check` | 通过（61 份：番茄 28 + 头条 33） |
+| 单元 / 契约 / 集成 | `npm test` | **131 / 131 通过**（24 个套件：unit 11 + contract 2 + integration 11） |
+| 构建 / 不变量 / 双端 E2E | `build`、`desktop:build`、`invariants`、`test:e2e:web`、`test:e2e` | 静墨书案分支单独实测全通过（Web 7/7、Electron 6/6、0 告警），合并后待最终全量验收复测 |
 
 构建时 Vite 对 `lucide-react` 的 `"use client"` 指令给出提示，不影响产物。
 
@@ -115,15 +104,7 @@
 
 ### P1
 
-| 区域 | 问题 | 位置 |
-| --- | --- | --- |
-| 头条 | `tt_plan_stage` 名为暂存，实际直接写 `card.json` / `titles.json`，标题矩阵不合规也会落盘；已验收文章的立项卡被改后状态仍为「已验收」，到交稿时才报错 | `packages/toutiao/src/tools/stage-tools.ts` |
-| 头条 | `tt_draft_stage` 先写草稿再改状态且吞掉错误；未调用 `guardDelivery`；只看 `qa.passed`，而验收还检查硬闸 | `packages/toutiao/src/tools/stage-tools.ts` |
-| 桌面 | `applyProposal` 的 switch 没有 default 分支，`ProposalKind` 是 `string`，未知提案会静默无操作 | `apps/desktop/src/renderer/features/agent/proposal-apply.ts`、`packages/agent/src/contracts.ts` |
-| 桌面 | 引擎设置按原始字符串比较作品路径，主进程用 `normalizePathKey`；Windows 上大小写或斜杠不同会导致界面显示与实际策略不符或产生重复条目 | `apps/desktop/src/renderer/features/settings/EngineTab.tsx`、`apps/desktop/src/main/models.ts` |
-| 番茄 | 工作锚点用 `card.pace ?? inferPaceFromGenre`，没有回退到 `plan/opening.json`；试写建档的作品锚点节奏与装包节奏可能不同 | `packages/fanqie/src/index.ts`、`packages/fanqie/src/context/pace-resolve.ts` |
-| 番茄 | 早期检索的兜底章节 ID 只拼 `ch-`，导入旧书使用 `CNNN` | `packages/fanqie/src/context/early-retrieval.ts` |
-| 头条 | 台账命令的规则桥未传锁服务，落到 `defaultLockService`；交稿路径用宿主锁。需确认两条路径是否同一把锁 | `packages/toutiao/src/commands/ledger.ts`、`rules/ledger-store.ts` |
+当前 `v6.0.0` 已清零原 7 项 P1 缺陷（头条 `tt_plan_stage`/`tt_draft_stage` 门禁与写锁、全量台账命令锁统一、`applyProposal` 未知类型显式抛错、Windows 作品模型策略路径归一化、番茄锚点与 `resolveWorkPace` 对齐、`early-retrieval` 兼容旧书导入 `CNNN` 章号）。
 
 ### P2
 
@@ -145,13 +126,11 @@
 
 ### P3
 
-- `scripts/clean.mjs` 漏清 `.cache/desktop.tsbuildinfo`，且列有不会生成的根 `tsconfig.tsbuildinfo`。
-- `ci.yml` 仍有已废弃键 `unusedExports` 的跳过逻辑。
 - `check-desktop-package.mjs` 依赖的 `@electron/fuses` 未直接声明；根目录脚本依赖 hoist 才能找到 `@playwright/test`。
-- 过时注释：`packages/ui/src/tokens/tokens.ts` 引用不存在的测试文件；`packages/ui/src/tokens/component.css` 注释写 236 px（令牌为 292 px）。
+- 过时注释：`packages/ui/src/tokens/tokens.ts` 引用不存在的测试文件；`packages/ui/src/tokens/component.css` 部分宽度注释待同步。
 - `assets/sources.json` 与 `manifest.json` 写「16 垂类语料」，实际 12 份垂类 + 4 份通用/故事。
 - Electron Fuses 可增加 `enableEmbeddedAsarIntegrityValidation` 与 `enableCookieEncryption`。
-- 开发依赖有 13 个 `npm audit` 漏洞；远端有待合并的 Dependabot 分支（electron 45.6.0、typescript 7.0.2、@types/node 26.6.6、npm minor/patch 组、GitHub Actions 组）。
+- 远端待评估的 Dependabot 依赖更新分支计划在 `v6.0.0` 发布后单开 PR 处理。
 - 远端遗留旧分支：`feat/INF-01-quality-gates`、`feat/v1.4-complete`、`fix/M0-1-qa-gate`、`integration/v1.4`。
 - `[G-docs]` 已到 6 份上限，新增说明须并入现有文档。
 

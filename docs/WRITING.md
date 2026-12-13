@@ -2,19 +2,19 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [系统架构](ARCHITECTURE.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文说明织章的创作原则、技能体系、番茄与头条两个引擎的工具和规则，以及内置技能的维护方法。数字以 `4cf622a` 的代码为准。
+本文说明织章的创作原则、技能体系、番茄与头条两个引擎的工具和规则，以及内置技能的维护方法。数字以 `v6.0.0` 当前代码为准。
 
 > [!NOTE]
-> 番茄引擎的方法论源自上游 fanqie-workbench **v5.6.0**（代码注释和系统提示中的「v5.6.0」指它），头条规则版本为 `RULES_VERSION = "4.0.0"`。两者都不是织章自身的包版本。
+> 番茄引擎方法论已升级至 **番茄工作台 V6.0.0**（兼容并可选套用原 v5.6.0 番茄快爽白话基线），头条规则版本为 `RULES_VERSION = "4.0.0"`。
 
 ---
 
 ## 1. 创作原则
 
-1. **读者体验优先。** 裁决顺序为：不可逆底线 > 已采用的叙事事实 > 本书立项硬核与 L0 创作基因 > 默认赛道策略。章节长度服从戏剧节奏，设定是底色，不是每章打卡清单。
-2. **三态认知隔离。** 构盘（`plan`）、写手（`write`）、审改（`edit`）各只加载本阶段的手册。写手态不读审改清单与案例。写作中发现因果、能力边界或既成事实有缺口时，回到构盘态改设定，再回来续写。只有轨 1 卫生红线命中时才切到审改态，**每章只做一轮微创**。
-3. **AI 起草与暂存，作者裁决落盘。** Agent 和子代理负责检索、规划、起稿、质检、核验和生成提案；正文采纳、逐段合并、定稿、提案确认、规划晋升和头条交稿都由作者确认。
-4. **单轨为主，关键节点扇出。** 日常章节单轨推进。黄金三章、大高潮、重大转折或头条双切角时，才用共享前缀扇出多路线。不允许为了凑指标而切碎段落、批量替换标点或堆口语词；头条用 `evaluateAntiGaming` 监测这类刷分。
+1. **先定交付范围，读者体验优先。** 脑洞、起笔、试写、诊断、接管各有停止处；作者最新决定管后续，过去事实以采用正文为准，卡账按出处与生效章校正，未落稿计划排最后。整章重写或改动超三成先保留旧版，原件与锁稿段不动。
+2. **独立写法，沿用本书。** 故事类型（8 种）、叙述风格（5 种）、兑现节奏（4 档）与作者约定独立存入 `work.json` 的可选 `writing` 对象；留空沿用本书，仅明确指定时才套用 V5.6 快爽白话。统计推导的节奏不作为写作指令。
+3. **三态认知隔离。** 构盘（`plan`）、写手（`write`）、审改（`edit`）按需读取对应手册。写手态只带基座、选定写法、必要事实和当章材料，不读审改清单与黄金样本；首章起笔加读 `opening.md`，临时技法放进 `context_build.note` 用完即撤。明确疑点才交审改，轨 1 先读语境，**每章只做一轮微创**，误报可保留，轨 2 留待幕末复盘。
+4. **AI 起草与暂存，作者采用后再续。** 正式变更经提案卡确认；候选不入账，连续正稿逐章承接采用版本（多章试读可沿同一候选分支暂续），授权跨幕先结算；独立子代理仅在需要关键扇出或作者授权时分派。不允许为了凑指标而切碎段落、批量替换标点或堆口语词；头条用 `evaluateAntiGaming` 监测这类刷分。
 
 ---
 
@@ -48,11 +48,11 @@
 | `/review` | review-chapter | edit | reviewer | 双轨 16 码红笔审读 |
 | `/revise` | revise-chapter | edit | 无 | 按 16 码手术表做一轮微创修稿 |
 
-- 阶段分布：plan 6、write 1、edit 2。写手态禁用 `review-chapter` 与 `revise-chapter` 及 7 份审改参考；审改态 `maxRevisionRounds = 1`。
+- 阶段分布：plan 6、write 1、edit 2。写手态禁用 `review-chapter`、`revise-chapter` 及审改参考与黄金样本；审改态 `maxRevisionRounds = 1`。
+- 独立创作基因（`domain/writing-profile.ts`）：8 种故事类型（成长经营 / 规则博弈 / 悬疑揭秘 / 权谋群像 / 情感世情 / 民俗怪谈 / 长生慢成长 / 荒诞错位）、5 种叙述风格（松弛白话 / 冷峻克制 / 荒诞轻喜 / 烟火世情 / 古意白描）、4 档兑现节奏（fast / steady / slow / layered）与作者约定（`agreement`）。
 - 风格包 3 套（`skills/styles/`）：`urban-fast`（都市快爽）、`mystery-noir`（悬疑诡秘）、`ancient-female`（古言大女主）。
-- 冷启动样稿 6 份（`write-chapter/references/samples-*.md`），仅在原生样段少于 2 段时读取。
-- 跨题材黄金样本 4 篇（`revise-chapter/references/examples-*.md`），仅审改态按需抽读。
-- 共享参考 6 份（`skills/_shared/`）：continuity、editing-clinic、platform、prose、rhythm、serial-engineering。
+- 共享参考 11 份（`skills/_shared/`）：`base.md`、`continuity.md`、`dispatch.md`、`edit.md`、`opening.md`、`pace.md`、`plan.md`、`production.md`、`scene.md`、`types.md`、`voice.md`。
+- 跨题材黄金样本 4 篇（`revise-chapter/references/examples-*.md`），仅审改态按需抽读；另含 `extract-ledger/references/ledger.md`。
 - 内置技法库：9 类 70 张卡，定义在 `src/domain/builtin-techniques.json`，另有 15 条症状索引；检索使用二字切片 + 同义扩展 + 症状加权。
 
 ### 3.2 上下文装配
@@ -71,9 +71,9 @@
 | 后缀 6 | `l1-continuity` | 本幕连续正文或前章交接，预算不足时降级为 `:act-degrade` / `:tail` |
 | 后缀 7–8 | `l0-lookahead`、`l0-task` | 下章预览；本章坐标、热态账、章纲与任务单 |
 
-- 预算先保 `l0-task`、`l3`、`l1`，剩余依次分给 static-core → plan-arc → entities → macro → craft → recent → retrieval → lookahead。默认预算 16,000 token，本幕正文默认上限 24,000 汉字；支持 `budgetTokens`、`maxActHan`、`noProse`。
+- 预算先保 `l0-task`、`l3`、`l1`（起稿模式同时保留 `l6-static-core`），剩余依次分给 plan-arc → entities → macro → craft → recent → retrieval → lookahead（正式起稿不附下章预览）。默认预算 16,000 token，本幕正文默认上限 24,000 汉字；支持 `budgetTokens`、`maxActHan`、`noProse`。
 - 已发布 ≥ 20 章的接管旧书享有 L0 样段豁免（`TAKEOVER_PUBLISHED_MIN = 20`）。
-- V6.0 起，`context_build` 返回 `contextId` 票据；多路线起稿时 `draft_stage` 必须携带它，票据失效报 `storage.conflict`。版本失效的章节摘要会被跳过。
+- V6.0 起，`context_build` 返回 `contextId` 票据与 `previousSource`（`derivedFrom`），多路线起稿与试读续章时 `draft_stage` 校验目标章与来源内容哈希防陈旧覆盖；`context/trial.ts` 支持沿 `previousChapterId` + `previousCandidateId` 在本幕内回溯同一未采纳候选分支并隔离分岔后事实；版本失效的章节摘要自动跳过，并输出严格前章 `warnings.continuity`；`early-retrieval.ts` 同时兼容 `ch-NNN` 与旧书导入 `CNNN` 章号。
 
 > [!WARNING]
 > 系统提示、drafter 子代理提示和 `context_build` 参数描述里仍写着「L0–L4」，与实际的 0–6 层不一致，已列入 [待办](STATUS.md#5-技术债与待办)。
@@ -109,9 +109,9 @@
 - **章节状态**：planned → drafting → drafted → reviewed → final；定稿后需「重开为草稿」才能修改（先保存快照、清除审读结论）。
 - **呼吸意图**：`short_cliff` / `steady` / `buildup` / `climax`；作品节奏：fast / steady / slow / layered。
 - **合章**：硬拦截 `publishedThrough` 已发布区，合章前做备份摘要与校验，原子重映射大纲、设定集与候选稿。
-- **旧书导入**：`onDuplicate`（refuse / suffix / sequential，默认 sequential）、`prefaceMode`（file / merge-into-first / skip）、`stripNotes`、`publishedThrough`；章节默认导入为 `final`，番外与附录写入 `extras/`，原文件备份到 `sources/legacy-import/`，单文件上限 200 MB。
+- **旧书导入**：`onDuplicate`（refuse / suffix / sequential，已发书设定 `publishedThrough` 时拦截 `sequential` 并默认 `suffix` 保留原章号）、`prefaceMode`（file / merge-into-first / skip）、`stripNotes`、`publishedThrough`；章节默认导入为 `final`，番外与附录写入 `extras/`，原文件备份到 `sources/legacy-import/`，单文件上限 200 MB。
 - **导出**：单次读盘双轨预检，支持 `strictHygiene` 与 `includeExtras`。
-- **试写（V6.0）**：`openingGuide` 区分 trial / first / early / continuation 四种开局路线；试写节奏写入 `plan/opening.json`，立项卡节奏优先。
+- **试写与节奏解析（V6.0）**：`openingGuide` 区分 trial / first / early / continuation 四种开局路线；试写节奏写入 `plan/opening.json`，`resolveWorkPace` 统一按 `work.json writing.pace` → `plan/card.json pace` → `plan/opening.json`（仅无题材时）→ `inferPaceFromGenre` 四级回退并与工作锚点对齐。
 - **5 类子代理**（`src/subagents.ts`）：researcher（fast，plan，8 轮）、reviewer（primary，edit，6）、drafter（primary，write，6）、extractor（fast，plan，6）、planner（primary，plan，8）。
 
 ---
@@ -136,8 +136,8 @@
 | 只读（3） | `tt_read` | scope：status / card / draft / sources / source / feedback / qa / diff；忽略 `-alt-` 备选稿 |
 | | `tt_search_ledger` | 台账历史与开头式/结尾式轮换推荐 |
 | | `tt_quality_gate` | 纯内存质检 + `verifyClaimsAgainstSources` 逐字核验；传入 `beforeText` 时附加 `evaluateAntiGaming`（只警告，不扣分） |
-| 写入（2） | `tt_plan_stage` | **直接写** `card.json`、`titles.json` 与 `meta.chosenTitle`；标题矩阵不合规时只在返回值报告，不阻止落盘 |
-| | `tt_draft_stage` | 带写锁写 `drafts/draft-NNN.md` 与 `qa-report.json`；质检通过时把「初稿待改 / 验收退回」推进到「待验收」，在「已验收」上写入则退回「初稿待改」 |
+| 写入（2） | `tt_plan_stage` | 带写锁与 `guardDelivery` 写 `card.json`、`titles.json` 与 `meta.chosenTitle`；拒绝「已交稿」，标题矩阵不合规时拒绝写入 `titles.json`/`card.json`（返回 `saved: false`），改动「已验收」文章时自动退回「初稿待改」并清空验收快照 |
+| | `tt_draft_stage` | 带写锁与 `guardDelivery` 写 `drafts/draft-NNN.md` 与 `qa-report.json`；仅在质检与硬闸全通过时推进到「待验收」，在「已验收」上写入则退回「初稿待改」，状态流转错误显式上抛不吞错 |
 | 提案（2，只读 + hostOnly） | `tt_patch_propose` | 行内补丁 |
 | | `tt_propose_mutation` | 3 类：`source.register`、`article.transition`、`article.deliver` |
 
@@ -171,7 +171,7 @@
 
 ## 6. 内置技能维护
 
-- **真源目录**：`packages/fanqie/skills/`（45 份）与 `packages/toutiao/skills/`（33 份），登记在 [sources.json](../assets/sources.json)，清单 [manifest.json](../assets/manifest.json)（`schemaVersion: 4`，共 78 份）。
+- **真源目录**：`packages/fanqie/skills/`（28 份）与 `packages/toutiao/skills/`（33 份），登记在 [sources.json](../assets/sources.json)，清单 [manifest.json](../assets/manifest.json)（`schemaVersion: 4`，共 61 份）。
 - **修改流程**：
   1. 保证 `SKILL.md` frontmatter 完整；每份 `references/*.md` 都要被 `SKILL.md` 引用，并写明加载时机。
   2. 运行 `npm run assets -- manifest` 刷新哈希。

@@ -2,7 +2,7 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论](WRITING.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文描述 `4cf622a` 时代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、前端规范，以及日常开发与扩展方法。数字均可在所列文件中核对。
+本文描述 `v6.0.0` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。数字均可在所列文件中核对。
 
 ---
 
@@ -74,23 +74,23 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 
 ### 2.3 `@zhizhang/ui`（23 个 TS/TSX + 8 个 CSS）
 
-- 令牌三层：`tokens/palette.css`（81 个 `--zz-raw-*`，唯一允许写色值的文件）→ `semantic.css`（196 个）→ `component.css`（37 个）。
+- 静墨书案令牌三层：`tokens/palette.css`（83 个 `--zz-raw-*`，唯一允许写色值的文件）→ `semantic.css`（198 个）→ `component.css`（40 个）。
 - 19 个原语组件，分布在 `primitives/{actions,controls,display,feedback}.tsx`；另有 `Markdown`、`notify`、`useRequestGuard`、`status.ts`。
 - 文案门面 `@zhizhang/ui/copy`：`COMMON_COPY`、`DESKTOP_COPY`（6 个模块展开合并）、`WORKBENCH_COPY`、`ERROR_COPY`（覆盖全部 20 个错误码）等。
 
-### 2.4 `@zhizhang/fanqie`（86 个 TS 文件 + `skills/` 45 份 Markdown）
+### 2.4 `@zhizhang/fanqie`（88 个 TS 文件 + `skills/` 28 份 Markdown）
 
 | 目录 | 职责 |
 | --- | --- |
-| `index.ts` | `fanqieModule`：系统规则、三态策略、修稿信号判定、工作锚点、增量快照、风格包解析 |
+| `index.ts` | `fanqieModule`：V6 系统规则、三态策略、修稿信号判定、对齐 `resolveWorkPace` 与 `writingProfile` 的工作锚点、增量快照、风格包解析 |
 | `bible/` | 单文件设定集 `bible/bible.json`，8 种 BibleOp，审计、追溯、`as_of` 视图、热态账 |
 | `commands/` | 落盘命令：作品、章节（保存/重开/审读/定稿）、候选稿、历史、规划与提案、导入、导出、检查、拆书库、合章及恢复 |
-| `context/` | 章节上下文装配（11 个块，见 [写作方法论](WRITING.md#32-上下文装配)） |
-| `domain/` | 纯规则（零 `node:*`）：16 码诊断、节奏指标、声线基准卡、章节状态、试写开局、技法库 |
+| `context/` | 章节上下文装配（11 个块，含 `trial.ts` 多章试读谱系回溯、`pace-resolve.ts`、`early-retrieval.ts`，见 [写作方法论](WRITING.md#32-上下文装配)） |
+| `domain/` | 纯规则（零 `node:*`）：`writing-profile.ts` 独立创作基因、16 码诊断、节奏指标、声线基准卡、章节状态、试写开局 `opening.ts`、技法库 |
 | `learning/` | 编辑 diff 分类与个人风格学习 |
 | `tools/` | 10 个 Agent 工具与上下文票据 `context-ticket.ts` |
 | `mcp/server.ts` | 零依赖 stdio JSON-RPC 只读 MCP |
-| `storage/` `view/` | 作品元数据与布局、存稿续航计算 |
+| `storage/` `view/` | 作品元数据与布局（含可选 `writing`）、存稿续航计算 |
 | `studio.ts` `schemas.ts` | 浏览器安全出口 |
 
 ### 2.5 `@zhizhang/toutiao`（31 个 TS 文件 + `skills/` 33 份 Markdown）
@@ -98,21 +98,21 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 | 目录 | 职责 |
 | --- | --- |
 | `index.ts` | `toutiaoModule`（工作区目录名 `头条`） |
-| `tools/` | 7 个 Agent 工具 |
+| `tools/` | 7 个 Agent 工具（`tt_plan_stage` / `tt_draft_stage` 接入 `guardDelivery` 与写锁） |
 | `domain/` | 状态机与固定末句、标题矩阵、反刷分、来源核验 |
 | `rules/` | 纯 TS 规则引擎；`constants.ts` 是单一规则源（`RULES_VERSION="4.0.0"`）；根导出只暴露 `createRulesBridge` |
 | `storage/articles.ts` | 文章读写、来源登记、草稿列表、交稿单（经日志提交） |
-| `commands/` | 文章与台账命令 |
+| `commands/` | 文章与台账命令（全部台账命令支持注入宿主 `LockService`） |
 
-### 2.6 `@zhizhang/desktop`（172 个 TS/TSX + 17 个 CSS）
+### 2.6 `@zhizhang/desktop`（175 个 TS/TSX + 17 个 CSS）
 
 | 目录 | 职责 |
 | --- | --- |
 | `src/main/` | 宿主无关组合根 `app-runtime.ts`、`ModeRegistry`、命令实现 `commands-{fanqie,toutiao,skills,shared}.ts`、IPC、服务（备份、配置、诊断、导出、导入快照、存储健康、作品列表、工作区）、窗口与 CSP、自动更新 |
 | `src/server/` | Web 预览宿主：`web-server.ts`、`auth.ts`、`http-io.ts`、`sse.ts`、`seed.ts`（首启写入示例数据） |
 | `src/session/` | PI 模型适配，仅 3 个文件：`pi-adapter.ts`、`pi-messages.ts`、`pi-helpers.ts`（含上下文溢出判定与系统代理） |
-| `src/shared/` | 命令契约 `contract/`（单一真源）、IPC 类型、事件、设置 Schema、视图与角色 |
-| `src/renderer/` | React 渲染层：`app/`、`features/`（17 个子目录）、`state/`、`styles/` |
+| `src/shared/` | 命令契约 `contract/`（单一真源）、IPC 类型、事件、设置 Schema、视图与角色（含浏览器安全 `normalizePathCompareKey`） |
+| `src/renderer/` | 静墨书案 React 渲染层：`app/`、`features/`（含 `StudioInspector`、`WritingProfileDialog`、`WritingProfileFields`）、`state/`、`styles/` |
 | 根文件 | `preload.ts`、`network.ts`（SSRF 防护）、`exports.ts` + `docx-worker.ts`（`.docx` 导出线程） |
 
 **命令契约**：`COMMAND_SPECS` 共 **54 条**（读 22 / 写 32），定义在 `src/shared/contract/`：
@@ -237,17 +237,18 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 | Web 监听与鉴权 | `apps/desktop/src/server/` | 默认 `127.0.0.1:3000`；非回环监听时必须设口令（或显式 `ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN=1`）；口令 SHA-256 + 定时比较；Cookie `zhizhang_session`（`HttpOnly; SameSite=Strict`，HTTPS 下加 `Secure`），TTL 24 h，最多 64 个会话，兼容 Bearer；登录失败 15 分钟 10 次限流 |
 | Web 请求 | `http-io.ts`、`sse.ts` | `/api/*` 校验 Host（回环绑定只认 127.0.0.1 / localhost / ::1；`ZHIZHANG_ALLOWED_HOSTS` 仅在 `ZHIZHANG_TRUST_PROXY=1` 时生效）与同源；请求体 ≤ 25 MB；SSE ≤ 32 连接、单连接积压 > 256,000 字节即断开、128 条重放环、缺口或重启时发 `resync` |
 | SSRF 与路径 | `apps/desktop/src/network.ts`、`core/src/fs/sandbox.ts`、`core/src/text/safety.ts` | 拦截内网、回环、IPv4 映射 IPv6、Teredo 等地址并固定解析 IP；路径沙箱防符号链接与穿越；拦截 Windows 保留设备名；`openExternal` 只放行 http(s) |
-| 模型去向 | `apps/desktop/src/main/models.ts` | 按作品路径的 `modelPolicies`（`local` / `primary` / `allowed`）；未配置时，主模型在本机则快模型不会落到远端 |
+| 模型去向 | `apps/desktop/src/main/models.ts`、`apps/desktop/src/shared/roles.ts` | 按作品路径的 `modelPolicies`（`local` / `primary` / `allowed`，主进程与渲染层统一使用 `normalizePathCompareKey` 归一化 Windows 盘符与斜杠）；未配置时，主模型在本机则快模型不会落到远端 |
 | Electron | `main/window.ts`、`electron-builder.yml` | `contextIsolation`、`sandbox` 开启，禁止新窗口与跨源导航；Fuses：禁用 `RunAsNode`、`NODE_OPTIONS`、CLI inspect，启用 `OnlyLoadAppFromAsar`；`[G-pack]` 禁止把 `out/web`、`out/server` 打进安装包 |
 | 浏览器安全入口 | `[G-browser-safe]` | `fanqie/src/schemas.ts`、`fanqie/src/studio.ts`、`core/src/text/index.ts`、`desktop/src/shared/contract/index.ts`、`desktop/src/shared/events.ts`、`desktop/src/renderer/features/writing/editor/index.ts` 的传递依赖禁止 `node:*` |
 
 ---
 
-## 6. 前端规范
+## 6. 前端规范（静墨书案）
 
+- **空间骨架**：去除常驻 56px 图标轨（全局入口收入顶栏品牌菜单），将「伴写侧屉」与「Agent 指挥舱」统一为单右栏 `StudioInspector`（`助手` / `资料` / `出稿` / `版本` 四签），Standard 档位（`1200–1439 px`）下左侧目录（`232 px`）+ 中央稿纸 + 右侧伴写栏（`328 px`）三区共存。
 - **CSS 级联**：`renderer/styles/index.css` 声明 `@layer primitives, layout, features;`。全仓 25 份 CSS，无 `!important`；色值、px 字号、圆角、动效时长只能来自令牌（`[G-css*]` 守卫）。`maintain invariants` 同时检查源码与 Web/桌面构建产物的层序。
 - **断点**：Fluid ≥ 1680 / Wide ≥ 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（`renderer/state/breakpoints.ts`）；媒体查询只允许 `959/960/1199/1200/1439/1440/1680`（`[G-css-bp]`）。
-- **对比度**：[tokens-and-contrast.test.mjs](../test/unit/ui/tokens-and-contrast.test.mjs) 要求日/夜主题 7 种表面上的 3 级文字与 5 种语义色对比度 ≥ 4.5，夜间主题块排在日间之后。
+- **对比度**：[tokens-and-contrast.test.mjs](../test/unit/ui/tokens-and-contrast.test.mjs) 要求日/夜主题 7 种表面上的 3 级文字与 5 种语义色对比度 ≥ 4.5（且 `text2`/`text3` 层次比 ≥ 1.45），夜间主题块排在日间之后。
 - **状态订阅**：`desktopStore` / `chatStore` 使用 `useDesktopShallow` / `useChatShallow`；流式输出 55 ms 节流（`STREAM_FLUSH_MS`）后再 rAF 刷新；只读查询经 `resourceCache`，按 `workspace.changed` 失效。
 - **文案**：界面文案应放在 `packages/ui/src/copy/`。现状仍有部分组件内联中文（见 [项目状态 · 待办](STATUS.md#5-技术债与待办)）。
 - **测试标识**：交互元素提供唯一 `data-testid`，E2E 用 `assertNoDuplicateTestIds` 检查。
@@ -271,7 +272,7 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 | --- | --- | --- |
 | 新增工作台命令 | `apps/desktop/src/shared/contract/{fanqie,toutiao,skills,library}.ts` 声明 → `src/main/commands-*.ts` 实现 → `src/main/commands.ts` 汇总 | [workbench-commands.test.mjs](../test/contract/workbench-commands.test.mjs) 要求契约全覆盖 |
 | 新增 Agent 工具 | `packages/<mode>/src/tools/` → 模式 `index.ts` 注入 | [skills-and-tools.test.mjs](../test/contract/skills-and-tools.test.mjs)、[tools-and-mcp.test.mjs](../test/integration/fanqie/tools-and-mcp.test.mjs) |
-| 新增提案类型 | 工具生成 → 模式 `proposalKinds` → `apps/desktop/src/renderer/features/agent/proposal-apply.ts` 与 `ProposalCard.tsx` | 同上；注意 `applyProposal` 的 switch 没有 default 分支 |
+| 新增提案类型 | 工具生成 → 模式 `proposalKinds` → `apps/desktop/src/renderer/features/agent/proposal-apply.ts` 与 `ProposalCard.tsx` | 同上；`applyProposal` 的 `default` 分支对未知类型显式抛错 |
 | 修改内置技能 | `packages/<mode>/skills/<id>/SKILL.md` 与 `references/` → `npm run assets -- manifest` | `npm run assets -- check`、`npm run check`（链接）、`npm test` |
 | 新增创作模式 | 新建 `packages/<mode>/` 导出完整 `ModeAgentSpec` → 在 `apps/desktop/src/main/modes.ts` 注册；不得修改 `core` / `agent` / `ui` 的模式无关性 | `[G-core]` `[G-agent]` `[G-layer]` |
 | 新增子代理角色 | 角色名目前分散在 5 处：`core/src/tool/roles.ts`、`core/src/skills/frontmatter.ts`、`agent/src/universal-tools.ts`（2 处）、`agent/src/projection.ts` | `npm test` |
