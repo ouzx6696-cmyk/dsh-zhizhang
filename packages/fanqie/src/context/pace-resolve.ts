@@ -1,3 +1,4 @@
+import { readWorkMeta } from "../storage/work.js";
 import path from "node:path";
 import { readJson } from "@zhizhang/core/fs";
 import { lit, obj, opt, str } from "@zhizhang/core/schema";
@@ -14,6 +15,8 @@ const CardPaceSchema = obj(
 );
 
 export async function resolveWorkPace(workPath: string): Promise<BookPace> {
+  const meta = await readWorkMeta(workPath).catch(() => undefined);
+  if (meta?.writing?.pace) return meta.writing.pace;
   const card = await readJson(path.join(workPath, "plan", "card.json"), CardPaceSchema).catch(
     () => undefined,
   );

@@ -164,9 +164,9 @@ export const DESKTOP_WORKSPACE_COPY = {
       })[phase ?? ""] ?? "",
     phaseHint: (phase?: string | null): string =>
       ({
-        plan: "只看长篇工程与总账：立项、卷幕章纲、幕末结算与旧书接管",
-        write: "严格清场纯正向起稿：只吃 L0-L4 装包与写作内核，禁混审改清单",
-        edit: "定点手术去 AI 味：仅轨 1 卫生红线强制一轮微创，误报即止损",
+        plan: "按范围构盘，选择故事类型、叙述风格与兑现节奏",
+        write: "首章从人物处境起笔，后续章节承接采用稿",
+        edit: "先实读并核对范围，只问原因时保留原稿",
       })[phase ?? ""] ?? "",
     revisionCapPill: (round: number, max: number) => `审改止损 ${round}/${max} 轮`,
     revisionCapNotice: (round: number, max: number) =>
@@ -177,7 +177,7 @@ export const DESKTOP_WORKSPACE_COPY = {
           id: "plan-book",
           label: "全书立项规划",
           skill: "plan-book",
-          text: "按番茄快爽立项契约，为当前作品梳理核心情绪商品、卷幕结构与首幕承重墙。",
+          text: "按本书约定、定稿样段和读者期待选择类型、口吻、节奏，说明混合写法如何影响人物行动，规划首幕。",
         },
         {
           id: "plan-outline",
@@ -200,6 +200,12 @@ export const DESKTOP_WORKSPACE_COPY = {
       ],
       write: [
         {
+          id: "write-opening",
+          label: "试写第一段",
+          skill: "write",
+          text: "结合本书材料和首章起笔手册，只试写第一段，直接交文字，不建章、不暂存。",
+        },
+        {
           id: "write",
           label: "写本章",
           skill: "write",
@@ -209,7 +215,7 @@ export const DESKTOP_WORKSPACE_COPY = {
           id: "write-continue",
           label: "续写下一段",
           skill: "write",
-          text: "承接当前正文末段与热态现场，保持 L0 原生声线与轻段节奏继续推进本章主戏。",
+          text: "承接当前正文末段与热态现场，保持本书人称与气口，只续一段，不改前文。",
         },
         {
           id: "write-tension",
@@ -227,15 +233,15 @@ export const DESKTOP_WORKSPACE_COPY = {
         },
         {
           id: "review",
-          label: "独立审读诊毒",
+          label: "只读诊断",
           skill: "review",
-          text: "派独立审读编辑实读本章，先揪隐蔽结构毒点与时间线硬伤，再结合轨 1 报警给出带原文引用的问题清单。",
+          text: "实读本章，找出读者最先不信或不再关心的位置，只交判断、逐字依据与影响，不改稿。",
         },
         {
           id: "health-edit",
           label: "掉追读复盘",
-          skill: "health",
-          text: "对照番茄五节点完读率契约与近期章节声线，复盘当前段落的掉追读隐患。",
+          skill: "review",
+          text: "核对追读数据口径，回看前三章承诺，连读掉点章及前后各两章。没有可比数据只给文本判断。",
         },
       ],
     },

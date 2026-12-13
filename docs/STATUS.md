@@ -2,25 +2,25 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论与创作内核](WRITING.md) ｜ [系统架构与工程基线](ARCHITECTURE.md) ｜ [更新日志](../CHANGELOG.md)
 
-当前包版本：`5.4.0` ｜ 基准前提交：`424cc1c` ｜ 界面体系：**浮岛工坊 5.0** ｜ 磁盘格式：`zhizhang/5.0`（严格校验，不兼容旧版格式）｜ Node 基线：`>= 22.13.0`（CI Node `24`）
+当前包版本：`5.4.0` ｜ 工作流：番茄 V6.0.0（基于 `9ca2fc5`） ｜ 界面体系：**浮岛工坊 5.0** ｜ 磁盘格式：`zhizhang/5.0`（严格校验，不兼容旧版格式）｜ Node 基线：`>= 22.13.0`（CI Node `24`）
 
 ---
 
 ## 1. 代码库与资产量化基线
 
-以下数据基于 `v5.4.0` 仓库源码实测统计，作为后续重构与演进的对照基线：
+以下数据基于番茄 V6 工作流开发版源码统计，作为后续重构与演进的对照基线：
 
 | 作用域 | 文件数 | 代码行数 | 说明 |
 | --- | --- | --- | --- |
 | `packages/core/src` | `55` TS | `4,811` | L0 零外部依赖基础机制层（含三态契约、Big5 安全解码与零 `as` Schema） |
 | `packages/agent/src` | `23` TS | `6,324` | L1.5 独立 Agent 会话、三态认知隔离与 KV-Cache 内核 |
-| `packages/ui/src` | `23` TS/TSX + `8` CSS | `2,934` + `1,827` | L1 令牌（日夜双主题级联校验）、原语与单源中文文案 |
-| `packages/fanqie/src` | `83` TS | `17,163` | L2 番茄长篇写作引擎（双轨 16 码、声线基准卡、单调 L0–L4 与两遍切章） |
+| `packages/ui/src` | `23` TS/TSX + `8` CSS | `2,953` + `1,827` | L1 令牌（日夜双主题级联校验）、原语与单源中文文案 |
+| `packages/fanqie/src` | `85` TS | `17,407` | L2 番茄长篇写作引擎（双轨 16 码、声线基准卡、单调 L0–L4 与两遍切章） |
 | `packages/toutiao/src` | `31` TS | `4,708` | L2 今日头条图文引擎 |
-| `apps/desktop/src` | `168` TS/TSX + `17` CSS | `30,249` + `6,518` | L3 桌面端与 Web 宿主（52 条单源命令契约、三态驾驶舱与稿纸编辑内核） |
-| **全仓源码汇总** | **`383` TS/TSX + `25` CSS** | **`66,189` + `8,345`** | **全仓单文件 `< 600` 行（TS 最大 `593` 行，CSS 最大 `580` 行）** |
+| `apps/desktop/src` | `169` TS/TSX + `17` CSS | `30,409` + `6,518` | L3 桌面端与 Web 宿主（52 条单源命令契约、三态驾驶舱与稿纸编辑内核） |
+| **全仓源码汇总** | **`386` TS/TSX + `25` CSS** | **`66,612` + `8,345`** | **全仓单文件 `< 600` 行（TS 最大 `593` 行，CSS 最大 `580` 行）** |
 
-- **业务与技能资产规模**：`52` 条单源命令（`COMMAND_SPECS`，含 `fanqie.work.inspect`）、`5` 类子代理角色（`researcher`/`reviewer`/`drafter`/`extractor`/`planner`）、番茄 `10` 工具 / `9` 三态 Skill / `4` 篇跨题材审改黄金样本 / `3` 风格包 / `6` 冷启动样稿 / `9` 类 `70` 张内置技法卡、头条 `7` 工具 / `4` Skill（`TITLE_MAX = 34`、`PASS_SCORE = 84`）；[manifest.json](../assets/manifest.json) `schemaVersion: 4`（共 `78` 份技能文件：番茄 `45` 份含 `6` 共享参考与 `7` 样本 + 头条 `33` 份）；工程脚本 `scripts/` 共 `19` 份（`18` 份 `.mjs` + `any-baseline.json`）。
+- **业务与技能资产规模**：`52` 条单源命令（`COMMAND_SPECS`，含 `fanqie.work.inspect`）、`5` 类子代理角色（`researcher`/`reviewer`/`drafter`/`extractor`/`planner`）、番茄 `10` 工具 / `9` 三态 Skill / `4` 篇跨题材审改黄金样本 / `3` 风格包 / `8` 种类型、`5` 种口吻、`4` 档节奏 / `9` 类 `70` 张内置技法卡、头条 `7` 工具 / `4` Skill（`TITLE_MAX = 34`、`PASS_SCORE = 84`）；[manifest.json](../assets/manifest.json) `schemaVersion: 4`（共 `61` 份技能文件：番茄 `28` 份含 `11` 共享参考与 `4` 样本 + 头条 `33` 份）；工程脚本 `scripts/` 共 `19` 份（`18` 份 `.mjs` + `any-baseline.json`）。
 
 ---
 
@@ -59,8 +59,8 @@
 | 检查项 | 命令 | 覆盖与通过标准 |
 | --- | --- | --- |
 | 静态门禁 | `npm run check` | `tsc -b` + `eslint --max-warnings=0 .` + `prettier --check .` + `guard.mjs`（零错误零警告） |
-| 技能资产清单 | `npm run assets -- check` | `schemaVersion: 4`（78 份文件哈希、Frontmatter、链接、触发与零重复/孤儿） |
-| 自动化测试 | `npm test` | `22` 份套件（`unit` 11 + `contract` 2 + `integration` 9，共 `92+` 条用例） |
+| 技能资产清单 | `npm run assets -- check` | `schemaVersion: 4`（61 份文件哈希、Frontmatter、链接、触发与零重复/孤儿） |
+| 自动化测试 | `npm test` | `22` 份套件（`unit` 11 + `contract` 2 + `integration` 9，共 `94+` 条用例） |
 | 增量闭环 | `npm run maintain:changed` | 基于 Git 改动精确执行受影响 lint / prettier / guard / 单测 / invariants |
 | 构建与桌面暂存 | `npm run build` / `npm run desktop:build` | 全仓包 + Web/MCP/桌面产物 + 统一内联 `out/worker/docx-worker.js` |
 | 维护体检与不变量 | `npm run maintain -- doctor --build` | 全阶段零错误零警告，校验编译产物 CSS `@layer` 层序并输出 `.cache/maintain/report.json` |

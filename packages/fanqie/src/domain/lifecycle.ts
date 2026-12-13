@@ -2,7 +2,7 @@
  * 作品创作生命周期脉搏、存稿续航与阶段体检纯 TS 计算器（零 node:* 依赖，浏览器与主进程共用）：
  *  - 自动识别创作阶段：冷启动立项 / 黄金三章 / 旧书待接管配平 / 常规连载；
  *  - 基于 publishedThrough 与 dailyTargetChars 计算已发边界、未发存稿章数与续航天数；
- *  - 按番茄 2万/8万/10万/15万字验证节点与 30/80/150 章节奏节点输出非侵入式体检提示。
+ *  - 按作品字数回看节点与 30/80/150 章节奏节点输出非侵入式体检提示。
  */
 import type { BibleHotState, Thread } from "../bible/types.js";
 import { assessHotStateHealth, type HotStateHealth } from "../bible/view.js";
@@ -111,7 +111,15 @@ export function computeWorkLifecyclePulse(input: LifecyclePulseInput): WorkLifec
       detail: `已有 ${totalChapters} 章存量但尚未建立热态账与原生品味样段，建议运行 /takeover 完成摸底配平。`,
       suggestedSkill: "takeover-book",
     });
-  } else if (totalChapters >= 3 && input.voiceSamplesCount < 2) {
+  } else if (
+    [1, 2, 3].every((n) =>
+      chapters.some(
+        (c) =>
+          c.position === n && c.wordCount > 0 && (c.status === "final" || n <= publishedPosition),
+      ),
+    ) &&
+    input.voiceSamplesCount < 2
+  ) {
     reminders.push({
       kind: "voice_lock",
       label: "锁定原生品味样段",
@@ -147,8 +155,8 @@ export function computeWorkLifecyclePulse(input: LifecyclePulseInput): WorkLifec
     if (crossedWords) {
       reminders.push({
         kind: "milestone_words",
-        label: `${Math.round(crossedWords / 10_000)} 万字验证体检`,
-        detail: `全书已达 ${totalWords.toLocaleString("zh-CN")} 字，建议在提审或推荐评估前做一次接缝与面板体检。`,
+        label: `${Math.round(crossedWords / 10_000)} 万字回看`,
+        detail: `全书已达 ${totalWords.toLocaleString("zh-CN")} 字，可按实际进度回读接缝与长线承诺。`,
         suggestedSkill: "book-health",
       });
     }

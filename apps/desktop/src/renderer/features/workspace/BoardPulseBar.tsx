@@ -1,3 +1,5 @@
+import { WritingProfileFields } from "./WritingProfileFields";
+import type { WritingProfile } from "@zhizhang/fanqie/schemas";
 import React, { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Sparkles } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
@@ -26,6 +28,7 @@ const SKILL_SLASH_COMMAND: Record<string, string> = {
 export function BoardPulseBar({
   workPath,
   chapters,
+  writing,
   buffer,
   volumesCount,
   readonly,
@@ -33,6 +36,7 @@ export function BoardPulseBar({
 }: {
   workPath: string;
   chapters: readonly ChapterRowView[];
+  writing?: WritingProfile;
   buffer?: SerialBufferMetrics;
   volumesCount: number;
   readonly: boolean;
@@ -46,6 +50,7 @@ export function BoardPulseBar({
   const [dailyTargetChars, setDailyTargetChars] = useState<number>(
     buffer?.dailyTargetChars ?? 4000,
   );
+  const [profilePatch, setProfilePatch] = useState<WritingProfile>({});
   const [editing, setEditing] = useState(false);
   const [showAllReminders, setShowAllReminders] = useState(false);
   const [pubInput, setPubInput] = useState("");
@@ -88,6 +93,7 @@ export function BoardPulseBar({
       (/^\d+$/.test(raw) ? chapters.find((c) => c.position === Number(raw)) : undefined);
     setPubInput(matched ? matched.id : raw);
     setDailyInput(String(dailyTargetChars));
+    setProfilePatch({});
     setEditing(true);
   };
 
@@ -102,6 +108,7 @@ export function BoardPulseBar({
       const nextPub = pubInput.trim();
       const updated = await desktop.workbench("fanqie.work.settings", {
         work: workPath,
+        ...(Object.keys(profilePatch).length ? { writing: profilePatch } : {}),
         publishedThrough: nextPub,
         dailyTargetChars: nextDaily,
       });
@@ -229,6 +236,10 @@ export function BoardPulseBar({
           }
         >
           <div className="zz-outline-form">
+            <WritingProfileFields
+              value={{ ...writing, ...profilePatch }}
+              onChange={setProfilePatch}
+            />
             {chapters.length > 0 ? (
               <div className="zz-field">
                 <span className="zz-field__label">{C.outlineBoard.publishedThroughLabel}</span>

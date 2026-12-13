@@ -20,6 +20,7 @@ export interface SerialBufferMetrics {
 }
 
 export interface FanqieSnapshotDelta {
+  writing?: import("../domain/writing-profile.js").WritingProfile;
   revision: string;
   full: boolean;
   rows: ChapterRowView[];

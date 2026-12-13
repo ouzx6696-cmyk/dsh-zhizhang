@@ -141,6 +141,7 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     const created = await run(mark("fanqie.work.create"), {
       root: roots.fanqie,
       title: "夜航",
+      writing: { story: "权谋群像", voice: "冷峻克制" },
       premise: "雨夜",
       grade: "economy",
     });
@@ -196,6 +197,11 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     assert.match(chapter.body, /攥紧拳头/);
     const same = await run("fanqie.snapshot", { work, since: snap.revision });
     assert.equal(same.full, false);
+    assert.equal(snap.writing.voice, "冷峻克制");
+    await run("fanqie.work.settings", { work, writing: { pace: "layered" } });
+    const changed = await run("fanqie.snapshot", { work, since: snap.revision });
+    assert.equal(changed.full, true);
+    assert.deepEqual(changed.writing, { story: "权谋群像", voice: "冷峻克制", pace: "layered" });
     const histList = await run(mark("fanqie.chapter.history"), { work, chapter: "ch-001" });
     assert.equal(histList.snapshots.length, 1);
     const histSnap = await run("fanqie.chapter.history", {

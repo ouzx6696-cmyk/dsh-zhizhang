@@ -5,14 +5,13 @@ import { readJson, readTextIfExists, resolveResourcePathAsync, sha256 } from "@z
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import { createBibleStore } from "../bible/store.js";
-import { readCandidate } from "../commands/candidate.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
 import { readWorkPlan } from "../commands/plan.js";
 import { chapterPositionFromId, parseChapterMarkdown } from "../domain/chapter.js";
 import { DEFAULT_TARGET_WORDS, resolvePreviousTextMode } from "../domain/draft-rules.js";
 import type { DerivedFrom, WritingBrief } from "../domain/draft-schemas.js";
 import { parsePublishedPosition } from "../domain/lifecycle.js";
-import type { BookPace } from "../domain/pace.js";
+import { inferPaceFromGenre, type BookPace } from "../domain/pace.js";
 import { resolveChapterPlan, type ResolvedChapterPlan } from "../domain/plan.js";
 import {
   TAKEOVER_PUBLISHED_MIN,
@@ -38,7 +37,8 @@ import {
   lintL0NativeSamples,
   type ContextCompileWarnings,
 } from "./l0-lint.js";
-import { resolveWorkPace } from "./pace-resolve.js";
+
+import { loadTrialProse } from "./trial.js";
 import { loadChapterReferenceCards } from "./prepare-refs.js";
 
 const DEFAULT_CONTEXT_TOKENS = 16_000;
@@ -57,6 +57,7 @@ export interface ChapterContextRequest {
   noProse?: boolean;
   continueFromExisting?: boolean;
   previousCandidateId?: string;
+  previousChapterId?: string;
 }
 
 export interface PreparedChapter {
@@ -93,7 +94,7 @@ function buildBookPlanContext(
   workTitle: string | undefined,
   plan: Awaited<ReturnType<typeof readWorkPlan>>,
   resolved: ResolvedChapterPlan,
-  pace: BookPace,
+  pace: BookPace | undefined,
 ): BookPlanContext {
   const { volume: vol, act, nextChapter: next, actProgress } = resolved;
   const actSummary = act
@@ -165,7 +166,7 @@ export async function assembleChapterContext(
       req.brief?.boundCardIds,
     ),
   ]);
-  const fallbackPace: BookPace = plan.card?.pace ?? (await resolveWorkPace(workPath));
+  const selectedPace = workMeta?.writing?.pace || plan.card?.pace;
 
   const parsedChapter = chapterRaw ? parseChapterMarkdown(chapterRaw) : undefined;
   const existingPrefix = req.continueFromExisting ? (parsedChapter?.body.trim() ?? "") : undefined;
@@ -194,50 +195,69 @@ export async function assembleChapterContext(
     fallbackText: req.note ?? `章节 ${req.chapterId}`,
   });
   const outlineText = resolvedPlan.outlineText || (req.note ?? `章节 ${req.chapterId}`);
-  const pace: BookPace = plan.card?.pace ?? fallbackPace;
+  const pace = selectedPace ?? inferPaceFromGenre(plan.card?.genre);
 
-  const view = bibleStore.asOf(bible, position);
-  const prevRecord = bible.chapters
-    .filter((c) => c.position < position)
-    .sort((a, b) => b.position - a.position)[0];
-
-  const previous = [...chapters]
-    .filter((chapter) => chapter.position < position)
-    .sort((a, b) => b.position - a.position)[0];
+  const previousRows = chapters.filter((c) => c.position === position - 1);
+  const previous = previousRows[0];
+  const actStart = resolvedPlan.act?.startChapter ?? Math.max(1, position - 6);
+  const minActPos = position === actStart && actStart > 1 ? actStart - 1 : actStart;
+  const candidateChapter =
+    req.previousChapterId ?? (previousRows.length === 1 ? previous?.id : undefined);
+  if (
+    req.previousCandidateId &&
+    (!candidateChapter || position <= 1 || chapterPositionFromId(candidateChapter) !== position - 1)
+  ) {
+    throw new AppError(
+      "input.invalid",
+      "试读续接须指定紧邻上章的 previousChapterId 和 previousCandidateId。",
+    );
+  }
+  const trial = await loadTrialProse(
+    workPath,
+    req.previousCandidateId && candidateChapter
+      ? { kind: "candidate", chapterId: candidateChapter, candidateId: req.previousCandidateId }
+      : undefined,
+    minActPos,
+  );
+  const trialPrevious = trial.get(position - 1);
+  const useFormalPrevSummary = !trialPrevious;
   let previousBody: string | undefined;
   let derivedFrom: DerivedFrom | undefined;
-  let useFormalPrevSummary = true;
-  if (previous) {
-    if (req.previousCandidateId) {
-      const prevCand = await readCandidate(workPath, previous.id, req.previousCandidateId);
-      previousBody = prevCand.body;
-      derivedFrom = {
-        kind: "candidate",
-        chapterId: previous.id,
-        candidateId: req.previousCandidateId,
-        sourceHash: sha256(prevCand.body),
-      };
-      useFormalPrevSummary = false;
-    } else {
-      const prevDoc = await readChapter(workPath, previous.id);
-      previousBody = prevDoc.body;
-      const prevKind: DerivedFrom["kind"] =
-        prevDoc.meta.status === "final"
-          ? "final"
-          : prevDoc.meta.status === "reviewed"
-            ? "reviewed"
-            : "drafted";
-      derivedFrom = {
-        kind: prevKind,
-        chapterId: previous.id,
-        sourceHash: sha256(prevDoc.body),
-      };
-    }
+  if (trialPrevious) {
+    previousBody = trialPrevious.body;
+    derivedFrom = {
+      kind: "candidate",
+      chapterId: trialPrevious.id,
+      candidateId: req.previousCandidateId,
+      sourceHash: sha256(previousBody),
+    };
+  } else if (previous) {
+    const doc = await readChapter(workPath, previous.id);
+    previousBody = doc.body;
+    derivedFrom = {
+      kind:
+        doc.meta.status === "final" || doc.meta.status === "reviewed" ? doc.meta.status : "drafted",
+      chapterId: previous.id,
+      sourceHash: sha256(doc.body),
+    };
   }
 
-  const prevSummary = useFormalPrevSummary ? prevRecord?.summary : undefined;
+  // 试读分支只继承分岔前的正式事实，重写隔离目标章已发生的结果。
+  const rewriting =
+    (req.purpose ?? "draft") === "draft" && !req.continueFromExisting && parsedChapter?.body.trim();
+  const boundary = Math.min(
+    rewriting ? position - 1 : position,
+    ...Array.from(trial.keys(), (n) => n - 1),
+  );
+  const view = bibleStore.asOf(bible, boundary);
+  if (boundary < position) {
+    view.rollups = (bible.rollups ?? []).filter((r) => r.endChapter <= boundary);
+  }
+  const prevRecord = bible.chapters.find((c) => c.position === position - 1);
+  const prevSummary =
+    useFormalPrevSummary && prevRecord?.position === position - 1 ? prevRecord.summary : undefined;
   const prevHandoff =
-    useFormalPrevSummary && prevRecord
+    useFormalPrevSummary && prevRecord?.position === position - 1
       ? formatHandoffNatural(prevRecord.handoff, prevRecord.hook, prevRecord.emotion)
       : undefined;
 
@@ -272,23 +292,27 @@ export async function assembleChapterContext(
   let appliedCardIds: string[] = [];
 
   // Load current-act prior chapters (for monotonic L2 progressive degradation) & last-10 voice baseline
-  const priorRows = [...chapters]
+  const priorRows = chapters
     .filter((c) => c.position > 0 && c.position < position)
     .sort((a, b) => a.position - b.position);
-  const actStart = resolvedPlan.act?.startChapter ?? Math.max(1, position - 6);
-  const minActPos = position === actStart && actStart > 1 ? actStart - 1 : actStart;
-  const actPriorRows = priorRows.filter((c) => c.position >= minActPos && c.position < position);
+  const actPriorRows = [
+    ...priorRows.filter((c) => c.position >= minActPos && !trial.has(c.position)),
+    ...trial.values(),
+  ].sort((a, b) => a.position - b.position);
   const voiceRows =
-    priorRows.length >= VOICE_BASELINE_MIN_CHAPTERS ? priorRows.slice(-VOICE_BASELINE_WINDOW) : [];
+    !trial.size && priorRows.length >= VOICE_BASELINE_MIN_CHAPTERS
+      ? priorRows.slice(-VOICE_BASELINE_WINDOW)
+      : [];
 
   const bodyLoadIds = new Set<string>([
     ...actPriorRows.map((r) => r.id),
     ...voiceRows.map((r) => r.id),
   ]);
   const loadedBodyMap = new Map<string, { title: string; body: string }>();
-  if (previous && previousBody !== undefined) {
+  if (!trialPrevious && previous && previousBody !== undefined) {
     loadedBodyMap.set(previous.id, { title: previous.title, body: previousBody });
   }
+  for (const row of trial.values()) loadedBodyMap.set(row.id, row);
   const toLoad = [...bodyLoadIds].filter((id) => !loadedBodyMap.has(id));
   if (toLoad.length > 0) {
     const docs = await Promise.all(
@@ -352,7 +376,21 @@ export async function assembleChapterContext(
   const overdueForeshadowing = findOverdueForeshadowing(view.threads, position);
   const sampleHygiene = lintL0NativeSamples(voiceSamples, { isTakeover });
   const aiCollapsedNames = detectAiCollapsedCastNames(view.entities, resolvedPlan.involvedEntities);
+  const continuity: string[] = [];
+  if (position > 1) {
+    if (!trialPrevious && !previous)
+      continuity.push(`缺第 ${position - 1} 章，先核对章序，勿用更早正文冒充上章。`);
+    else if (!previousBody?.trim()) continuity.push("上章为空稿，先核对采用稿。");
+    else if (req.previousCandidateId) continuity.push("沿候选暂续，仅供多章试读，不得记入正式账。");
+    else if (previous && previous.status !== "final" && previous.position > publishedPos)
+      continuity.push("上章尚未定稿，正式连载先确认采用版本。");
+    if (!req.previousCandidateId && previousRows.length > 1)
+      continuity.push("上章有同号版本，须核对采用顺序。");
+    if (position === actStart && resolvedPlan.act && bible.hotState?.asOfChapter !== position - 1)
+      continuity.push("跨幕前请核对上幕实际结算和热态账。");
+  }
   const compileWarnings: ContextCompileWarnings = {
+    continuity,
     missingOutline,
     missingCharacters,
     missingForeshadowing,
@@ -379,7 +417,7 @@ export async function assembleChapterContext(
   const { packet, diagnostics } = buildChapterContextWithDiagnostics({
     chapterId: req.chapterId,
     position,
-    ...(req.purpose ? { purpose: req.purpose } : {}),
+    purpose: req.purpose ?? "draft",
     ...(resolvedPlan.outlineItem?.rhythmIntent
       ? { rhythmIntent: resolvedPlan.outlineItem.rhythmIntent }
       : {}),
@@ -394,16 +432,22 @@ export async function assembleChapterContext(
     ...(req.noProse ? { noProse: true } : {}),
     voiceBaseline,
     compileWarnings,
-    bookPlan: buildBookPlanContext(workMeta?.title, plan, resolvedPlan, pace),
+    bookPlan: {
+      ...buildBookPlanContext(workMeta?.title, plan, resolvedPlan, selectedPace),
+      writing: workMeta?.writing,
+    },
     referenceCards,
     previousHandoff: prevHandoff,
-    bible,
+    bible:
+      trial.size && bible.hotState && bible.hotState.asOfChapter > boundary
+        ? { ...bible, hotState: undefined }
+        : bible,
     view,
     hits,
     recentSummaries: bible.chapters
-      .filter((c) => c.position < position)
+      .filter((c) => c.position < position && !trial.has(c.position))
       .sort((a, b) => a.position - b.position)
-      .slice(-10)
+      .slice(-15)
       .map((c) => ({ position: c.position, summary: c.summary })),
     earlyChapters: earlyChapters.length > 0 ? earlyChapters : undefined,
     extraRetrievalTerms,
@@ -489,7 +533,7 @@ export async function previewChapterContext(
     ...(rp.actProgress
       ? { actProgress: `第 ${rp.actProgress.index}/${rp.actProgress.total} 章` }
       : {}),
-    ...(rp.nextChapter
+    ...((req.purpose ?? "draft") !== "draft" && rp.nextChapter
       ? { nextChapterTitle: `第${rp.nextChapter.position}章 ${rp.nextChapter.title}` }
       : {}),
     diagnostics: prepared.diagnostics,

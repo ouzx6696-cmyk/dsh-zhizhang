@@ -24,6 +24,7 @@ type BoardMode = "tree" | "table";
 export function OutlineBoard({
   target,
   chapters,
+  writing,
   buffer,
   readonly,
   onOpen,
@@ -32,6 +33,7 @@ export function OutlineBoard({
 }: {
   target: Target;
   chapters: readonly ChapterRowView[];
+  writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
   buffer?: SerialBufferMetrics;
   readonly: boolean;
   onOpen: (id: string) => void;
@@ -207,6 +209,7 @@ export function OutlineBoard({
       <BoardPulseBar
         workPath={target.path}
         chapters={chapters}
+        writing={writing}
         buffer={buffer}
         volumesCount={plan.volumes.length}
         readonly={readonly}

@@ -1,3 +1,4 @@
+import { WritingProfileSchema, type WritingProfile } from "../domain/writing-profile.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
@@ -17,6 +18,7 @@ export const WorkMetaSchema = obj({
   id: str({ min: 1 }),
   title: str({ min: 1, max: 100 }),
   created: str({ min: 1 }),
+  writing: opt(WritingProfileSchema),
   profile: str({ min: 1 }),
   grade: lit("economy", "standard", "premium"),
   scale: opt(lit(...WORK_SCALES)),
@@ -42,6 +44,7 @@ export async function createWorkLayout(
   input: {
     id: string;
     title: string;
+    writing?: WritingProfile;
     profile?: string;
     grade?: "economy" | "standard" | "premium";
     scale?: WorkScale;
@@ -61,6 +64,7 @@ export async function createWorkLayout(
     id: input.id,
     title: input.title,
     created: input.nowIso,
+    ...(input.writing ? { writing: WritingProfileSchema(input.writing, "writing") } : {}),
     profile: input.profile ?? "default",
     grade: input.grade ?? "standard",
     ...(input.scale ? { scale: input.scale } : {}),

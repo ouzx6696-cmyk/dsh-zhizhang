@@ -15,6 +15,7 @@ import {
   type ToolCtx,
   type ToolDefinition,
 } from "@zhizhang/core/tool";
+import { DerivedFromSchema } from "../domain/draft-schemas.js";
 import { stageCandidateDraft } from "../commands/candidate-stage.js";
 import { readChapter } from "../commands/chapter.js";
 import { stagePlanProposal } from "../commands/plan-proposals.js";
@@ -29,6 +30,10 @@ const DraftStageArgs = obj({
   chapterId: desc(str({ min: 1 }), "目标章节 ID，例如 ch-003"),
   title: desc(str({ min: 1, max: 120 }), "章节标题"),
   body: desc(str({ min: 50, max: 60_000 }), "完整候选正文段落（不含 # 标题行）"),
+  previousSource: desc(
+    opt(DerivedFromSchema),
+    "原样传入 context_build 返回的 previousSource，记录沿用的上一章版本",
+  ),
   routeGroup: desc(opt(str({ min: 1, max: 80 })), "多路线分组 ID（并行多路线起稿时传入）"),
   routeIndex: desc(opt(int({ min: 0, max: 5 })), "路线序号（0 起）"),
   routeLabel: desc(opt(str({ min: 1, max: 40 })), "路线标签，如 快爽强压 / 悬念暗线 / 奇招破局"),
@@ -68,6 +73,7 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
           chapterId: args.chapterId,
           title: args.title,
           body: args.body,
+          ...(args.previousSource ? { derivedFrom: args.previousSource } : {}),
           ...(args.routeGroup ? { routeGroup: args.routeGroup } : {}),
           ...(args.routeIndex !== undefined ? { routeIndex: args.routeIndex } : {}),
           ...(args.routeLabel ? { routeLabel: args.routeLabel } : {}),

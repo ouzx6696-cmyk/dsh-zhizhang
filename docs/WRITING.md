@@ -8,14 +8,10 @@
 
 ## 1. 顶层创作哲学与四大第一性原则
 
-1. **读者体验密度优先（人在现场，不看仪表盘写小说）**
-   - 遵循严格**裁决序**：**不可逆底线 > 已采用叙事事实 > 本书立项硬核与 `L0` 创作基因 > 默认赛道策略**；章长服从戏剧呼吸而非死板字数盒，设定是底色而非每章打卡清单。
-2. **三态正交认知隔离与跨态回跳（`构盘` / `写手` / `审改`）**
-   - 每次只加载当前阶段规则手册，严禁写手态混载审改清单或案例导致合规反噬；写手可自补生活细节，涉因果、能力边界或既成事实缺口须停笔回构盘态改设定并重装上下文，再回写手态继续；仅当轨 1 卫生红线亮红时切审改态执行**每章一轮微创**（误报说明止损，轨 2 生命力指标仅入幕末漂移复盘）。
-3. **AI 起草与暂存，作者裁决落盘**
-   - Lead Agent 与专家子代理负责检索、规划、单轨/多路线起稿、双轨机械质检、事实核验、红笔审读与提案生成；**正文采纳、逐段合并、定稿、提案卡确认入库、规划晋升与头条交稿始终由作者显式确认**。
-4. **单轨轻快为主，关键节点扇出多路线与反套路活人语感**
-   - 日常章节与文章默认单轨高效推进，仅在黄金三章、大高潮、重大转折或头条双切角触发 **Shared-Prefix Fan-Out**；根治「脱离现场报告腔 / 精装镜头水肿腔 / 合规反噬应试腔」，严禁切逗号伪造短段、批量替感叹号或堆叠口语词凑分，头条内置 `evaluateAntiGaming` 监测刷分异常。
+1. **先定交付范围**。脑洞、起笔、诊断、接管各有停止处。试写可以直接交文字。整章重写或改动超过三成先留旧版，原件、参考稿和锁稿段保持原样。
+2. **沿用本书写法**。作者新决定管后续，过去事实以采用稿为准。卡账按出处与生效章校正，未落稿计划排在最后。混合题材明确主线与辅助作用。
+3. **依次构盘、写作与审改**。主笔只带基座、选定写法、必要事实和当章材料。明确疑点才交审改，轨一先读语境，轨二用于幕末比较。误报可保留。
+4. **采用后再续**。作者确认提案与正文采纳。候选不入账，连续正稿逐章承接采用版本，授权跨幕先结算。独立助手只在授权后分派。
 
 ---
 
@@ -29,19 +25,11 @@
 
 ### 内置技能与风格包清单
 
-- **番茄长篇 9 套三态隔离内置 Skill**（`packages/fanqie/skills/`，每份均声明 `phase: plan | write | edit`）：
-  - **写手态（`write`）**：
-    - `/write` (`write-chapter`)：加载纯正向高电压写作内核（`references/craft.md` 四引擎与四条叙事真实律），支持单轨起稿、半章锁定续写、黄金三章多路线扇出与风格包叠加；附 **6 份流派冷启动样稿** `references/samples-{urban,system,fast,steady,slow,firstperson}.md`（硬约束仅 `voiceSamplesCount < 2` 时校准语感，严禁写手态混读审改手册与案例）
-  - **审改态（`edit`）**：
-    - `/review` (`review-chapter`)：融合双轨 16 码诊断（`references/edit.md`）、三源出戏诊所与按幕验收四问执行红笔审读
-    - `/revise` (`revise-chapter`)：按 **16 码微创手术表** 与 **每章一轮轨 1 止损上限** 精准去 AI 腔、Ⅰ–Ⅳ 级手术面控创面与 Retcon 四步清查；附 **4 篇跨题材黄金呼吸样本**（`references/examples-{suspense-game,wild-comedy,epic-spark,history-intrigue}.md`，仅审改态按需抽读 1 篇对照）
-  - **构盘态（`plan`，共享 `_shared/serial-engineering.md` 长篇工程手册与 `2026-12` 平台基线）**：
-    - `/plan-book` (`plan-book`)：概念立项、情绪商品契约、作品简介（`plan/premise.md`）、活设定悖论三问与卷幕承重墙规划
-    - `/plan-outline` (`plan-outline`)：选定卷/幕滚动生成带 `rhythmIntent` 呼吸意图、多方私心矩阵与长线伏笔三拍的轻量细纲
-    - `/ledger` (`extract-ledger`)：按已定稿事实结算实体、四层知情边界、伏笔核销（部分兑现只记部分）、单一动态热态账（60 行三向沉降）与幕/卷阶段记忆（`rollups`）
-    - `/health` (`book-health`)：跨章双轨质检、接缝同质（连 3 章时间跳转开篇与章尾模板套句）、声线漂移趋势、面板数值单调性、溢出引用审计与平台验证前全检
-    - `/dissect` (`dissect-source`)：分层抽样、四层机制拆解、原文逐字核验与防抄袭技法卡沉淀
-    - `/takeover` (`takeover-book`)：旧书与生肉 TXT 接管闭环（两遍序号连续切分 + `onDuplicate: suffix` 已发保护 + 满 20 章旧书 `L0` 样段二阶词豁免 + 反推四卡与热态配平）
+- **番茄工作台 V6.0.0** 继续使用 9 个技能命令。每次只读当前步骤需要的参考。
+  - 构盘用 `/plan-book` 与 `/plan-outline`。按需读取 `plan.md`、`types.md`、`voice.md`、`pace.md`。长期约定存入 `work.json` 的可选 `writing` 对象。故事类型、叙述风格、兑现节奏和作者约定分别使用 `story`、`voice`、`pace`、`agreement`。通过 `work.settings` 提案更新时，省略的维度保持原值，空字符串恢复沿用。统计推导的节奏不作为写作指令。
+  - 写作用 `/write` 和 [写作基座](../packages/fanqie/skills/_shared/base.md)。仅首章或起笔加读 [首章起笔](../packages/fanqie/skills/_shared/opening.md)。临时技法从 `scene.md` 选一条放进 `context_build.note`。正式起稿不附下章预览。检查 `warnings.continuity`，多章试读用 `previousChapterId` 和 `previousCandidateId` 选上章候选，沿元数据回溯本幕内同一分支。暂存续稿时将 `context_build` 返回的 `previousSource` 传给 `draft_stage`，校验来源内容哈希并记录版本。连续交接见 `dispatch.md`。
+  - 审改用 `/review` 和 `/revise`。按 [审改](../packages/fanqie/skills/_shared/edit.md) 判断可改范围。首章问题另看起笔，必要时选一篇异题材样章借鉴处理方式。追读复盘缺可比数据时只做文本判断。
+  - `/dissect` 提取可迁移机制，`/takeover` 复原旧书，`/ledger` 从定稿结算，`/health` 核查接缝、声线、引用和交付范围。平台规则以当期官方说明及作者合同为准。
 - **番茄 3 套内置垂直风格包**（`packages/fanqie/skills/styles/`）：`urban-fast`（都市快爽）、`mystery-noir`（悬疑诡秘）、`ancient-female`（古言大女主）
 - **今日头条 4 套内置 Skill**（`packages/toutiao/skills/`）：`/tt-plan`（立项与标题矩阵）、`/tt-write`（`news`/`story`/`micro` 三赛道起稿与双切角）、`/tt-polish`（内存 QA + 逐字证据核验 + 反刷分精修）、`/tt-deliver`（终稿复核与交稿台账同步）
 
@@ -62,7 +50,7 @@
   - **轨 1 硬卫生红线（8 码，带行号，触发每章一轮微创上限）**：`first_order_cliche`、`ai_tone_density`（20 条 AI 腔句式）、`second_order_density`（23 项加权二阶套话）、`symmetric_cliche`、`dash_dense`、`para_brick_wall`、`ai_collapsed_name`（18 组塌缩名 + 8 条经典典故豁免）、`fourth_wall`（含古籍/律法卷次豁免）。
   - **轨 2 非阻断生命力雷达（8 码，仅入幕末漂移复盘）**：`para_thick`（支持历史/古风/古言/世情与稳推/慢燃宽段白名单）、`colloq_dehydration`、`modal_flat`、`semi_classical_hardening`（现代 `15` / 混合 `40` / 古风 `80` 三档阈值）、`low_dialogue_share`（兼容 `“”`/`「」`/`『』`/`"` 与 `【...】` UI 交互模态）、`dash_overuse`、`cliche_cross_repeat`（10 章窗口复现）、`excl_overuse`。
   - **声线基准卡与接缝同质雷达**：满 10 章且 `>= 3,000` 纯汉字自动输出近 10 章 **声线基准卡（`VoiceBaselineCard`）**（仅作漂移对照，绝不凌驾 `L0` 创作基因）与字数加权漂移趋势；`inspectRangeSeams` 同步监测连 3 章时间跳转开篇与章尾模板套句同质告警。
-- **单调 5 层 L0–L4 上下文装配（`context_build`）**：严格按前缀稳定性排序编译 **L0 创作基因**（立项硬核/铁律/世界刻度/原生样段/近 10 章声线漂移对照卡 + `L0` 自检与 `published >= 20` 旧书豁免）→ **L1 幕态总账**（幕合同/热态/不可逆台账）→ **L2 本幕正文**（支持 `budgetTokens` / `maxActHan` 从幕首逐章渐进降级为正文末段摘录 `extractMeaningfulTail`，永不以旧纲覆盖既成事实，支持 `noProse`）→ **L3 本场召唤**（实体/规则/四层知情边界/伏笔，修复单字子串误配并输出 `overdueForeshadowing` 逾期提醒）→ **L4 本章轻纲**（附悬空引用 Lint）。
+- **单调 5 层 L0–L4 上下文装配（`context_build`）**：严格按前缀稳定性排序编译 **L0 创作基因**（立项硬核/铁律/世界刻度/原生样段/近 10 章声线漂移对照卡 + `L0` 自检与 `published >= 20` 旧书豁免）→ **L1 幕态总账**（幕合同/热态/最近 15 条章节摘要/已完成阶段记忆）→ **L2 本幕正文**（支持 `budgetTokens` / `maxActHan` 从幕首逐章渐进降级为正文末段摘录 `extractMeaningfulTail`，永不以旧纲覆盖既成事实，支持 `noProse`）→ **L3 本场召唤**（实体/规则/四层知情边界/伏笔，修复单字子串误配并输出 `overdueForeshadowing` 逾期提醒）→ **L4 本章轻纲**（附悬空引用 Lint）。
 - **自然呼吸窗口与记忆新陈代谢**：章纲支持 `short_cliff` / `steady` / `buildup` / `climax` 四档自然呼吸窗口；`assessHotStateHealth` 守住热态 60 行红线与三向沉降；`mergeChapters` 硬拦截 `publishedThrough` 已发区并原子重映射关联索引。
 - **两遍序号连续性 TXT 切章与导出预检**：`import-parse.ts` 与 `import-numerals.ts` 支持全角/财务/口语中文数字、卷内重编号偏移、序言/番外无损落盘、`onDuplicate: "refuse" | "suffix" | "sequential"`、`prefaceMode`、`stripNotes`、UTF-8 稀疏恢复与 Big5 误解保护；导出支持单次读盘双轨预检、`strictHygiene` 与 `includeExtras`。
 
@@ -85,7 +73,7 @@
 | --- | --- |
 | 番茄双轨 16 码规则与状态机 | [fanqie/rules.ts](../packages/fanqie/src/domain/rules.ts)、[fanqie/status.ts](../packages/fanqie/src/domain/status.ts) |
 | 头条标题上限（`34`）、及格分（`84`）与状态机 | [constants.ts](../packages/toutiao/src/rules/constants.ts)、[toutiao/status.ts](../packages/toutiao/src/domain/status.ts) |
-| 番茄平台创作基线 | [platform.md](../packages/fanqie/skills/_shared/platform.md) |
+| 番茄作品管理与交付 | [production.md](../packages/fanqie/skills/_shared/production.md) |
 
 ---
 

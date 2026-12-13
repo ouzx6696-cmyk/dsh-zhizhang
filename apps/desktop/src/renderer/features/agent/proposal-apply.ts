@@ -4,7 +4,11 @@
  */
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
-import { BIBLE_OP_TYPES } from "@zhizhang/fanqie/schemas";
+import {
+  BIBLE_OP_TYPES,
+  WritingProfileSchema,
+  type WritingProfile,
+} from "@zhizhang/fanqie/schemas";
 import type { TechniqueCardView } from "../../../shared/contract/index.js";
 import type { ActionProposal } from "../../../shared/types";
 import type { Target } from "../../../shared/views";
@@ -322,6 +326,7 @@ export async function applyProposal(
         targetTotalWords?: number;
         grade?: "economy" | "standard" | "premium";
         scale?: "short" | "medium" | "long";
+        writing?: WritingProfile;
         profile?: string;
         synopsis?: string;
         tags?: string[];
@@ -338,6 +343,8 @@ export async function applyProposal(
       if (scaleRaw === "short" || scaleRaw === "medium" || scaleRaw === "long") {
         patch.scale = scaleRaw;
       }
+      if (payload.writing !== undefined)
+        patch.writing = WritingProfileSchema(payload.writing, "writing");
       if (profile) patch.profile = profile;
       if (typeof payload.synopsis === "string") patch.synopsis = payload.synopsis;
       if (tagsRaw.length) patch.tags = tagsRaw;

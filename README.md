@@ -6,6 +6,10 @@
 
 ---
 
+## 番茄工作台 V6
+
+在新建长篇或大纲看板的「写法与发布」中，独立设置故事类型、叙述风格和兑现节奏。可以只试写开头、从采用稿续章，或按指定范围诊断和修稿。详见[使用指南](docs/USER-GUIDE.md)与[写作方法](docs/WRITING.md)。沿用现有作品目录，无需批量迁移。
+
 ## 核心模块
 
 | 层级 | 工作区包 | 职责定位 |
@@ -48,7 +52,7 @@ npm run maintain -- invariants          # 校验跨层不变量与编译 CSS @la
 npm run maintain -- logs                # 聚合运行期诊断日志异常事件
 
 # 3. 自动化测试
-npm test                                # 运行全部 22 份单元、契约与集成测试套件（92+ 用例）
+npm test                                # 运行全部 22 份单元、契约与集成测试套件（94+ 用例）
 npm run test:coverage                   # 附带 V8 覆盖率报告
 npm run test:e2e:web                    # Web 预览 Playwright E2E + axe-core 无障碍测试
 npm run test:e2e                        # Electron 桌面端 Playwright E2E + axe-core 无障碍测试
@@ -82,7 +86,9 @@ npm run mcp -- --work <番茄作品目录>     # 启动番茄长篇只读 stdio 
 
 ## 文档体系与阅读路径
 
-全仓文档严格收敛为 **6 份职责单一的核心文档**（受 [guard.mjs](scripts/guard.mjs) `[G-docs]` 与 `[G-links]` 门禁保护，杜绝多处维护与信息漂移）：
+下一代前端的[「静墨书案」设计提案与交互示意](design/studio/README.md)涵盖番茄 V6、头条图文、响应式布局和验收计划。当前版本的界面与操作以使用指南为准。
+
+当前产品由 **6 份职责单一的核心文档**说明（受 [guard.mjs](scripts/guard.mjs) `[G-docs]` 与 `[G-links]` 门禁保护）：
 
 | 角色 | 推荐阅读文档 | 核心职责 |
 | --- | --- | --- |

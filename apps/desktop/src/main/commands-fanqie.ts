@@ -135,13 +135,14 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const meta = await fanqie.getWork(work);
     const rows = await fanqie.listChapters(work, ctx.readonly?.() ? { readonly: true } : undefined);
     const bufferConfig = {
+      writing: meta.writing,
       publishedThrough: meta.publishedThrough,
       dailyTargetChars: meta.dailyTargetChars,
     };
     const revision = await snapshotRevision(work, rows, bufferConfig);
     if (input.since === revision) return { revision, full: false, rows: [], removedIds: [] };
     const buffer = computeSerialBuffer(rows, bufferConfig);
-    return { revision, full: true, rows, removedIds: [], buffer };
+    return { revision, full: true, rows, removedIds: [], buffer, writing: meta.writing };
   },
   async "fanqie.chapter.get"(input, ctx) {
     const doc = await fanqie.readChapter(ctx.inside(input.work), input.chapter);
@@ -291,6 +292,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     await fanqie.createWork(
       workPath,
       {
+        writing: input.writing,
         id: `w-${ctx.clock.now().toString(36)}`,
         title: input.title,
         grade: input.grade,

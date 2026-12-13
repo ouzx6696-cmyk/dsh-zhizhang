@@ -136,7 +136,9 @@ export async function sendMessage(
   const focus = desktopStore.get().focus;
   const cursor = captureCursor(target);
   const currentConvId = cursor.conversationId || undefined;
-  const effectivePhase = cognitivePhase ?? chatStore.get().cognitivePhase ?? undefined;
+  // 明确的技能命令应由技能声明选态，避免沿用上次阶段拦截 /review 等跨态请求。
+  const effectivePhase =
+    cognitivePhase ?? (skillCommand ? undefined : (chatStore.get().cognitivePhase ?? undefined));
   const optimisticId = `local-${++localId}`;
   setDock(true);
   chatStore.set((chat) => ({

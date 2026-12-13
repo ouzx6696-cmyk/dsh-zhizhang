@@ -9,6 +9,7 @@ import type {
   MemoryRollup,
   PendingItem,
 } from "@zhizhang/fanqie/bible";
+import { WritingProfileSchema } from "@zhizhang/fanqie/schemas";
 import type { WorkMeta } from "@zhizhang/fanqie/storage";
 import type { ChapterRowView, FanqieSnapshotDelta } from "@zhizhang/fanqie/view";
 import type {
@@ -186,6 +187,7 @@ export const FANQIE_COMMAND_SPECS = {
     input: obj({
       root: pathField,
       title: str({ min: 1, max: 100, trim: true }),
+      writing: opt(WritingProfileSchema),
       premise: str({ max: 20000 }),
       grade: workGradeField,
       scale: opt(workScaleField),
@@ -248,6 +250,7 @@ export const FANQIE_COMMAND_SPECS = {
       work: pathField,
       grade: opt(workGradeField),
       scale: opt(workScaleField),
+      writing: opt(WritingProfileSchema),
       profile: opt(idField),
       tags: opt(arr(str({ min: 1, max: 40 }), { max: 20 })),
       pinned: opt(bool),

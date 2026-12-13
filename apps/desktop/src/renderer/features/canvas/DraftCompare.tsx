@@ -61,7 +61,13 @@ function clearStagedChapter(chapter: string): void {
  * 解耦双稿纸对照视图：
  * 直接读取本章沙箱候选稿列表（支持多路线切换），经 fanqie.candidate.accept / reject / chapter.save 裁决。
  */
-export function CompareView({ request }: { request: CompareRequest }) {
+export function CompareView({
+  request,
+  pace,
+}: {
+  request: CompareRequest;
+  pace?: import("@zhizhang/fanqie/studio").BookPace;
+}) {
   const [activeCandidateId, setActiveCandidateId] = useState(request.candidateId ?? "");
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -146,10 +152,12 @@ export function CompareView({ request }: { request: CompareRequest }) {
     const off = inspectChapterDualTrack(sides.official.body, {
       title: sides.official.title,
       genre: workGenre,
+      pace,
     });
     const cand = inspectChapterDualTrack(sides.candidate.body, {
       title: sides.candidate.title,
       genre: workGenre,
+      pace,
     });
     return {
       beforeT1: off.hardIssues.length + off.track1.length,
@@ -157,7 +165,7 @@ export function CompareView({ request }: { request: CompareRequest }) {
       beforeT2: off.track2.length,
       afterT2: cand.track2.length,
     };
-  }, [sides, workGenre]);
+  }, [sides, workGenre, pace]);
   const changeCount = diff?.changeIndices.length ?? 0;
   const activeRow = diff && changeCount > 0 ? (diff.changeIndices[cursor % changeCount] ?? -1) : -1;
   const hunkNumberByRow = useMemo(() => {

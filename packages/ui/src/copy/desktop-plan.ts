@@ -32,13 +32,25 @@ export const DESKTOP_PLAN_COPY = {
     actLocks: "双端状态锁",
     actAcceptedBadge: "已验收",
     readActContinuously: "连读本幕",
-    publishSettings: "发布进度",
-    publishSettingsTitle: "发布进度与日更目标",
+    writing: {
+      title: "创作基因",
+      inherit: "沿用本书",
+      custom: "作者约定",
+      story: "故事类型",
+      voice: "叙述风格",
+      pace: "兑现节奏",
+      hint: "各项可独立选择。留空沿用定稿与原生样段，新书从人物处境起笔。",
+      agreement: "作者约定与混合写法（最多 600 字）",
+      example: "查案推动情节，民俗决定证人隐瞒什么。只在谈及旧事时放慢。",
+      fast: "套用 V5.6 快爽白话（保留类型）",
+    },
+    publishSettings: "写法与发布",
+    publishSettingsTitle: "创作基因与发布设置",
     publishedThroughLabel: "已公开发布至",
     publishedThroughHint: "用于合章保护与存稿续航计算，留空表示全书尚未发布。",
     unpublishedOption: "尚未公开发布",
     dailyTargetLabel: "日更目标（字/天）",
-    publishSaved: "发布进度与日更目标已保存",
+    publishSaved: "创作基因与发布设置已保存",
     runwayBadge: (published: number, bufferChapters: number, runwayDays: number) =>
       published > 0
         ? `已发至第 ${published} 章 · 存稿 ${bufferChapters} 章（约 ${runwayDays} 天）`

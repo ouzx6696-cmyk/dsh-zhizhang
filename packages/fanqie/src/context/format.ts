@@ -11,6 +11,7 @@ export interface BookPlanContext {
   title?: string;
   genre?: string;
   pace?: BookPace;
+  writing?: import("../domain/writing-profile.js").WritingProfile;
   readerPromise?: string;
   coreConflict?: string;
   currentVolume?: {

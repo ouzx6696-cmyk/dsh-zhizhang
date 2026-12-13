@@ -26,6 +26,7 @@ export async function createWork(
   input: {
     id: string;
     title: string;
+    writing?: WorkMeta["writing"];
     profile?: string;
     grade?: WorkMeta["grade"];
     scale?: WorkMeta["scale"];
@@ -37,6 +38,7 @@ export async function createWork(
     {
       id: input.id,
       title: input.title,
+      writing: input.writing,
       profile: input.profile,
       grade: input.grade,
       ...(input.scale ? { scale: input.scale } : {}),
@@ -90,6 +92,7 @@ export async function updateWorkSettings(
   patch: Partial<WorkMeta["settings"]> & {
     grade?: WorkMeta["grade"];
     scale?: WorkMeta["scale"];
+    writing?: WorkMeta["writing"];
     profile?: string;
     tags?: string[];
     pinned?: boolean;
@@ -120,6 +123,7 @@ export async function updateWorkSettings(
       ...baseMeta,
       grade: patch.grade ?? meta.grade,
       ...(patch.scale !== undefined ? { scale: patch.scale } : {}),
+      ...(patch.writing ? { writing: { ...meta.writing, ...patch.writing } } : {}),
       profile: patch.profile ?? meta.profile,
       ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
       ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),

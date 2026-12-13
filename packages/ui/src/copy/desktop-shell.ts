@@ -141,6 +141,7 @@ export const DESKTOP_SHELL_COPY = {
     importPrefaceMerge: "并入第 1 章",
     importPrefaceSkip: "跳过",
     importStripNotes: "剥离段末「作者有话说」与施工批注",
+    importPublishedConflict: "已发作品请选「后缀保留」或「遇重报错」，以保留原章号。",
     importPublishedThrough: "已公开发布至（可选）",
     importPublishedPlaceholder: "例如 ch-050 或 50（留空表示尚未发布）",
     importPickFile: "选择本地 TXT 文件",

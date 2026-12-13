@@ -43,7 +43,7 @@ const ContextBuildArgs = obj({
     opt(lit("draft", "review", "revise", "plan")),
     "装包意图：draft(默认，单调 L0–L4 写手清场装包)/review/revise/plan",
   ),
-  note: desc(opt(str({ max: 2000 })), "可选写作要求"),
+  note: desc(opt(str({ max: 2000 })), "本章限定要求，可附一条场景技法或临时变调，仅本次有效"),
   budgetTokens: desc(
     opt(int({ min: 800, max: 200_000 })),
     "可选上下文 token 预算（触发 L2 幕首渐进降级）",
@@ -51,6 +51,10 @@ const ContextBuildArgs = obj({
   maxActHan: desc(opt(int({ min: 500, max: 200_000 })), "可选本幕连续正文最大汉字数上限"),
   noProse: desc(opt(bool), "是否输出纯结构包（不内联正文，改为正文清单）"),
   continueFromExisting: desc(opt(bool), "是否半章断点续写"),
+  previousChapterId: desc(
+    opt(str({ min: 1, max: 64 })),
+    "多章试读的上章 ID，可指向尚无正式稿的候选目录",
+  ),
   previousCandidateId: desc(opt(str({ min: 1 })), "可选上一章候选 ID"),
   renderText: desc(opt(bool), "是否同时返回渲染后的前缀/后缀上下文文本（供 drafter 共享前缀使用）"),
 });
@@ -151,7 +155,7 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
   const contextBuildTool = defineTool({
     name: "context_build",
     description:
-      "零模型调用装配指定章节的 L0–L6 分层上下文包（含前文交接、L5 检索、在场实体声线与到期伏笔），可渲染文本用于起稿或传给 drafter 共享前缀。",
+      "零模型调用装配指定章节的 写前包（首章读 opening.md，续写核对上章采用版本与 warnings.continuity；pace 只作统计口径），可渲染文本用于起稿或传给 drafter 共享前缀。",
     params: ContextBuildArgs,
     roles: ALL_ROLES,
     readonly: true,
@@ -167,6 +171,7 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
         ...(args.maxActHan !== undefined ? { maxActHan: args.maxActHan } : {}),
         ...(args.noProse ? { noProse: true } : {}),
         ...(args.continueFromExisting ? { continueFromExisting: true } : {}),
+        ...(args.previousChapterId ? { previousChapterId: args.previousChapterId } : {}),
         ...(args.previousCandidateId ? { previousCandidateId: args.previousCandidateId } : {}),
       };
       if (!args.renderText) {
@@ -185,6 +190,8 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
       return {
         chapterId: args.chapterId,
         position: prepared.position,
+        route: prepared.position === 1 ? "opening" : "continuation",
+        ...(prepared.derivedFrom ? { previousSource: prepared.derivedFrom } : {}),
         title: prepared.existingTitle ?? args.chapterId,
         targetWords: prepared.targetWords,
         pace: prepared.pace,

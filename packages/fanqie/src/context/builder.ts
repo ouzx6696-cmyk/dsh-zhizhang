@@ -1,3 +1,4 @@
+import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock, ContextPacket } from "@zhizhang/core/agent";
 import { findOverdueForeshadowing } from "../domain/voice-baseline.js";
 import {
@@ -46,11 +47,14 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
 
   const l0Block = buildL0TaskBlock(input);
   const l3Block = buildL3Block(input);
-  const baseRequiredTokens = l0Block.tokens + (l3Block?.tokens ?? 0);
+  const staticCoreText = buildStaticCoreText(input);
+  const reserve =
+    input.purpose === "draft" && staticCoreText ? estimateTokensRaw(staticCoreText) : 0;
+  const baseRequiredTokens = l0Block.tokens + (l3Block?.tokens ?? 0) + reserve;
   const actProseRes = buildActProseBlockWithQuota(input, baseRequiredTokens, omitted);
   const l1Block = actProseRes.block;
 
-  const usedCore = (l1Block?.tokens ?? 0) + baseRequiredTokens;
+  const usedCore = (l1Block?.tokens ?? 0) + baseRequiredTokens - reserve;
   let remaining = Math.max(0, input.budget - usedCore);
 
   const craftCards = (input.referenceCards ?? []).filter(isCraftCard);
@@ -58,17 +62,16 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
 
   // 1. Static prefix blocks allocated first so dynamic suffix churn never shifts prefix membership
   let l6StaticCore: ContextBlock | undefined;
-  const staticCoreText = buildStaticCoreText(input);
   if (staticCoreText) {
     const candidate = makeBlock(
       "l6-static-core",
       6,
       staticCoreText,
-      false,
+      input.purpose === "draft",
       "全书静态核心定位、全局铁律与叙事文风（可跨章缓存）",
       { kind: "plan", ref: "static-core" },
     );
-    if (candidate.tokens <= remaining) {
+    if (candidate.required || candidate.tokens <= remaining) {
       l6StaticCore = candidate;
       remaining = Math.max(0, remaining - candidate.tokens);
     } else {
@@ -187,7 +190,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
         4,
         `${header}\n${chronological.join("\n")}`,
         false,
-        "近10章摘要",
+        "最近 15 条章节摘要",
         { kind: "bible", ref: "chapters" },
       );
       remaining = Math.max(0, remaining - l4RecentBlock.tokens);
@@ -266,7 +269,7 @@ export function buildChapterContext(input: ChapterContextInput): ContextPacket {
 
   // 8. Dynamic L0 next-chapter lookahead guard
   let l0LookaheadBlock: ContextBlock | undefined;
-  if (input.bookPlan?.nextChapter) {
+  if (input.purpose !== "draft" && input.bookPlan?.nextChapter) {
     const next = input.bookPlan.nextChapter;
     const lookText = [
       "【下章衔接预览（仅供本章末尾铺垫与边界把控，严禁提前剧透或抢写下章剧情）】",

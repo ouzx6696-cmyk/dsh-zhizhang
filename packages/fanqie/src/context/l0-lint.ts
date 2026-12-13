@@ -22,6 +22,7 @@ const AUTHOR_NOTE_TAIL_RE =
   /^(?:PS|P\.S\.|ps|作者有话说|作者的话|求(?:月票|推荐票|催更|助力|打赏|好评|书架)|(?:第[一二三四五六七八九十0-9]+更|加更|爆更|今日(?:第|已)|感谢.*?(?:打赏|礼物|助力)))/i;
 
 export interface ContextCompileWarnings {
+  continuity?: string[];
   missingOutline: string[];
   missingCharacters: string[];
   missingForeshadowing: string[];

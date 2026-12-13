@@ -104,9 +104,14 @@ export async function boot(): Promise<void> {
   if (last && app.workspace.configured) await select(last.target).catch(() => undefined);
 }
 
+let refreshSeq = 0;
 export async function refreshTargets(): Promise<void> {
-  const { workspace, selected } = desktopStore.get();
+  const seq = ++refreshSeq;
+  const { workspace } = desktopStore.get();
   const targets = workspace?.configured ? await desktop.targets() : [];
+  // 书架可能在切换作品期间完成刷新，不能把请求开始时的选中项写回。
+  if (seq !== refreshSeq || workspace !== desktopStore.get().workspace) return;
+  const { selected } = desktopStore.get();
   const nextSelected = selected
     ? (targets.find((t) => scopeKey(t.target) === scopeKey(selected.target)) ?? selected)
     : null;
@@ -295,6 +300,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
 }
 
 export async function createWork(input: {
+  writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
   title: string;
   premise: string;
   grade: "economy" | "standard" | "premium";

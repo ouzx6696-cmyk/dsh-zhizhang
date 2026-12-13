@@ -144,6 +144,10 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
   await expect(tid("new-work-dialog")).toBeVisible();
   await tid("new-work-title").fill("夜航");
   await tid("new-work-premise").fill("雨夜码头的寻人故事");
+  await tid("writing-profile").locator("summary").click();
+  await tid("writing-story").selectOption("悬疑揭秘");
+  await tid("writing-fast").click();
+  await tid("writing-pace").selectOption("layered");
   await tid("new-work-submit").click();
   await expect(tid("new-work-dialog")).toHaveCount(0);
   await expect(tid("target-label")).toContainText("夜航");
@@ -174,6 +178,16 @@ test("(b) 番茄：新建作品、新建章节、编辑保存、看板", async (
 
   await tid("view-board").click();
   await expect(tid("board")).toBeVisible();
+  await tid("board-publish-settings").click();
+  await tid("writing-profile").locator("summary").click();
+  await expect(tid("writing-voice")).toHaveValue("松弛白话");
+  await expect(tid("writing-pace")).toHaveValue("layered");
+  await expect(tid("writing-story")).toHaveValue("悬疑揭秘");
+  await tid("writing-agreement").fill("证人只说亲眼见过的事");
+  await tid("publish-settings-save").click();
+  await expect(tid("publish-settings-dialog")).toHaveCount(0);
+  const meta = JSON.parse(await readFile(path.join(root, "长篇", works[0], "work.json"), "utf8"));
+  expect(meta.writing.agreement).toBe("证人只说亲眼见过的事");
   await tid("board-mode-table").click();
   await expect(tid("board-row")).toHaveCount(1);
   await tid("view-writing").click();
