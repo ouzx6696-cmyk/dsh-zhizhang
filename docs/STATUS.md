@@ -59,7 +59,11 @@
 | 静态门禁 | `npm run check` | 通过；guard 扫描 396 TS/TSX、25 CSS、6 份文档，`any / ! / !: / doubleCast / as` 全为 0，`[G-version]` 6.0.0 一致 |
 | 技能资产 | `npm run assets -- check` | 通过（61 份：番茄 28 + 头条 33） |
 | 单元 / 契约 / 集成 | `npm test` | **131 / 131 通过**（24 个套件：unit 11 + contract 2 + integration 11） |
-| 构建 / 不变量 / 双端 E2E | `build`、`desktop:build`、`invariants`、`test:e2e:web`、`test:e2e` | 静墨书案分支单独实测全通过（Web 7/7、Electron 6/6、0 告警），合并后待最终全量验收复测 |
+| Web 与 MCP 构建 | `npm run build` | 通过 |
+| 桌面构建 | `npm run desktop:build` | 通过 |
+| 构建不变量 | `npm run maintain -- invariants` | **0 错误 0 警告** |
+| Web E2E + 无障碍 | `npm run test:e2e:web` | **7 / 7 通过**（含静墨书案 1280×800 日/夜主题视觉巡检） |
+| Electron E2E + 无障碍 | `npm run test:e2e` | **6 / 6 通过** |
 
 构建时 Vite 对 `lucide-react` 的 `"use client"` 指令给出提示，不影响产物。
 
