@@ -163,7 +163,7 @@
 | 番茄默认章长 `DEFAULT_TARGET_WORDS = 3000` | [draft-rules.ts](../packages/fanqie/src/domain/draft-rules.ts) |
 | 头条常量 | [constants.ts](../packages/toutiao/src/rules/constants.ts) |
 | 头条状态机与固定末句 | [status.ts](../packages/toutiao/src/domain/status.ts) |
-| 番茄平台创作基线 | [platform.md](../packages/fanqie/skills/_shared/platform.md) |
+| 番茄作品管理与交付 | [production.md](../packages/fanqie/skills/_shared/production.md) |
 
 `[G-copy]` 守卫禁止在 `constants.ts` / `status.ts` 之外以字面量重新定义 `TITLE_MAX`、`PASS_SCORE`、文章状态和固定末句。系统规则、子代理提示与工具描述均从单源插值；**但头条 `SKILL.md` 正文仍硬写了 34 / 84**，修改常量时需同步检查。
 

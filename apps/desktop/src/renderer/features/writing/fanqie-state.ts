@@ -21,6 +21,7 @@ export interface FanqieState {
   selection: number;
   work: string;
   rowSnapshot: RowSnapshotState<ChapterRowView>;
+  writing?: FanqieSnapshotDelta["writing"];
   buffer?: SerialBufferMetrics;
   loading: boolean;
   error: string | null;
@@ -99,6 +100,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         lastRefresh: new Date().toISOString(),
         work: action.work || state.work,
         rowSnapshot,
+        ...(action.delta.full ? { writing: action.delta.writing } : {}),
         ...(action.delta.buffer !== undefined ? { buffer: action.delta.buffer } : {}),
         chapterId,
         bodyEpoch: state.chapter.status === "error" ? state.bodyEpoch + 1 : state.bodyEpoch,
@@ -123,6 +125,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         work: action.work,
         selection: state.selection + 1,
         rowSnapshot: createRowSnapshotState<ChapterRowView>(),
+        writing: undefined,
         buffer: undefined,
         chapterId: "",
         chapter: idleBody,

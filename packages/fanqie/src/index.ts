@@ -1,3 +1,4 @@
+import { describeWritingProfile } from "./domain/writing-profile.js";
 import { systemClock } from "@zhizhang/core/clock";
 import path from "node:path";
 import type {
@@ -14,7 +15,7 @@ import { createBibleStore } from "./bible/store.js";
 import { listChapters } from "./commands/chapter.js";
 import { getWork } from "./commands/work.js";
 import { BookCardFileSchema, BookFoundationSchema } from "./domain/plan-schemas.js";
-import { inferPaceFromGenre, PACE_LABELS } from "./domain/pace.js";
+import { PACE_LABELS } from "./domain/pace.js";
 import { findOverdueForeshadowing } from "./domain/voice-baseline.js";
 import { fanqieSubagentConfigs } from "./subagents.js";
 import { fanqieTools } from "./tools/index.js";
@@ -23,11 +24,11 @@ export type FanqiePhase = "plan" | "write" | "edit";
 export type CognitivePhase = FanqiePhase;
 
 const FANQIE_SYSTEM_RULES = [
-  "当前模式：番茄长篇小说（v5.6.0 三态隔离方法论）。裁决序：不可逆底线 > 已采用叙事事实 > 本书立项硬核与 L0 创作基因 > 默认赛道策略。",
-  "三态互斥隔离：构盘态（plan：立项/卷幕/章纲/定稿结算/旧书接管/拆书/全书体检）、写手态（write：纯净起稿续写，只读正向写作手册与当前 L0–L4 上下文包，严禁混载审改手册或负面词表）、审改态（edit：双轨 16 码定点手术与独立红笔审读，仅轨 1 [卫生/...] 触发每章一轮微创，轨 2 [生命力/...] 仅入幕末漂移复盘）。",
-  "按需加载技能：写章前调 skill_load('write')；审读调 skill_load('review')；修稿/去AI腔调 skill_load('revise')；立项/滚动章纲调 skill_load('plan-book' / 'plan-outline')；定稿记账调 skill_load('ledger')；全书体检调 skill_load('health')；旧书接管调 skill_load('takeover')；拆书调 skill_load('dissect')。",
-  "写→检→独立审闭环：写章前用 context_build 装单调 L0–L4 包，正文通过 draft_stage 写入候选暂存区并核验双轨 quality_gate；关键章多路线用 subagent_run(kind: 'drafter', sharedContext, branches) 共享前缀并行起稿；客观挑刺派 reviewer；海量检索/体检派 researcher；定稿抽取派 extractor。",
-  "暂存沙箱与作者裁决边界：你可以在 candidates/ 与 plan/proposals/ 自由迭代草稿并自检，局部小改用 patch_propose 推原地红删绿增 Diff；但正式设定集写入、章纲变更、建章、作品设置、规划晋升、定稿与合章必须经 propose_mutation 生成提案确认卡由作者一键拍板；已发章严禁合/拆/改号。",
+  "番茄工作台 V6.0.0。总控按动词和范围交付，省去派工和检查过程。作者最新决定管后续，过去事实以采用正文为准，卡账按出处和生效章校正，未落稿计划排最后。原件只读、锁稿段不动、已发章不合拆改号，整章重写或超过三成先留版。",
+  "按需 skill_load：脑洞、书名简介、正式立项 plan-book，排纲 plan-outline，拆书 dissect，接管 takeover，体检与导出核对 health，定稿结算 ledger。只接管不续写。按本书约定和样段选择类型、口吻、兑现节奏，混合时说明辅选作用。只指定番茄平台不改调性。明确沿用 V5.6 番茄快爽才合用快爽、松弛白话、手机分段与来回交锋。",
+  "起笔、第一段、首章与试写加载 write 和 base.md，首章另读 opening.md。贴文续段直接接，轻任务免建档。正式续章现调 context_build，核对前章采用状态，跨幕先结算。只带选定写法、相关事实和当章材料，临时技法用完即撤。黄金三章逐章接采用稿，试读可沿同一临时候选。只在作者授权时分派独立助手。",
+  "只问原因、掉追读或诊断用 review，只交引文和判断。润色、去 AI 腔、合章用 revise，首章问题加读 opening.md。授权重写再转 write，重排故事回构盘。机检辅助实读，误报保留，不按统计配额改稿。切态不会清空已读内容。",
+  "正式候选用 draft_stage，规划用 plan_stage，局部用 patch_propose。正式变更通过 propose_mutation 提案由作者确认。只从采用稿记必要变化再续，不给候选记账。到指定范围即停。",
 ] as const;
 
 const FANQIE_PHASE_MAP = new Map<string, FanqiePhase>([
@@ -57,7 +58,7 @@ const FANQIE_PHASES: CognitivePhaseSpec = {
       id: "plan",
       label: "构盘态",
       directive:
-        "构盘态职责：立项定盘、活设定与人物圈、三级卷幕章纲、旧书接管、幕末按定稿结算与全书体检。严禁把未写计划当既成事实写入记忆；伏笔只核销正文已实收部分。",
+        "构盘态按要求只交指定层级。新书按需选择故事类型、口吻和节奏。旧书从定稿反推，只重选变化维度。区分读者期待、人物动机、揭示上限与实际已发生事实。",
       skillIds: [
         "plan-book",
         "plan-outline",
@@ -73,7 +74,7 @@ const FANQIE_PHASES: CognitivePhaseSpec = {
       id: "write",
       label: "写手态",
       directive:
-        "写手态严格清场：只读正向写作手册与当前 context_build 单调 L0–L4 包，调性与手感以固定 L0 创作基因与原生样段为准（近 10 章声线仅作漂移对照）；严禁加载审改手册、16 码负面表、远期卷纲或旧卷正文。",
+        "写手态只读基座、本书写法、必要事实和当章材料。第一段与第一章加读 opening.md，后续章开头从前文接。没有样段也可起笔。写完回读主戏、动机与下一章可承接的变化。",
       skillIds: ["write-chapter"],
       blockedSkillIds: ["review-chapter", "revise-chapter"],
       blockedReferences: [
@@ -86,14 +87,13 @@ const FANQIE_PHASES: CognitivePhaseSpec = {
         "examples-history-intrigue.md",
       ],
       subagentKinds: ["drafter"],
-      bounceBackHint:
-        "跨态回跳：生活细节可当场自补；凡涉因果、能力边界或既成事实的设定缺口，须停笔切回构盘态改设定并更新热态账，重跑 context_build 后再回写手态。写完仅当轨 1 [卫生/...] 亮红时才切审改态一轮微创。",
+      bounceBackHint: "只有影响因果或既成事实的缺口才回构盘补该项。有具体疑点再交审改。",
     },
     {
       id: "edit",
       label: "审改态",
       directive:
-        "审改态手术纪律：先通读语境再按行号与 16 诊断码精准动刀。仅轨 1 [卫生/...] 码强制每章一轮微创并复检 quality_gate（误报说明不追修，事实与硬伤必修，一轮后残余真病如实交代）；轨 2 [生命力/...] 码非阻断，仅记幕末复盘，严禁反复抛光修平活人野气。",
+        "审改先认授权范围，实读原稿与接缝。只问原因时只交判断、逐字依据与影响。授权精修集中处理最影响阅读的一两项，轨一核语境，轨二看趋势，误报保留。",
       skillIds: ["review-chapter", "revise-chapter"],
       subagentKinds: ["reviewer"],
       maxRevisionRounds: 1,
@@ -153,11 +153,12 @@ async function buildFanqieWorkAnchor(target: ModeTarget, lock?: LockService): Pr
       .read(target.path)
       .catch(() => undefined),
   ]);
-  const pace = card?.pace ?? inferPaceFromGenre(card?.genre);
+  const pace = meta?.writing?.pace || card?.pace;
   const lines: string[] = [];
   if (meta?.title) lines.push(`作品：《${meta.title}》`);
   lines.push(
-    `题材与节奏：${card?.genre ?? "长篇网文"}（${PACE_LABELS[pace]}档｜风格包：${meta?.profile ?? "default"}）`,
+    `题材：${card?.genre ?? "长篇网文"}${pace ? `｜节奏：${PACE_LABELS[pace]}` : ""}｜风格包：${meta?.profile ?? "default"}`,
+    describeWritingProfile(meta?.writing),
   );
   const promise = card?.readerPromise?.trim() || card?.hook?.trim();
   if (promise) lines.push(`核心看点与承诺：${promise.slice(0, 180)}`);
@@ -203,6 +204,7 @@ async function buildFanqieDeltaSnapshot(
     `当前章节总数：${chapters.length}（已定稿 ${chapters.filter((c) => c.status === "final").length}）`,
     `设定集实体 ${bible?.entities.length ?? 0} 条、伏笔 ${bible?.threads.length ?? 0} 条${overdueCount > 0 ? `（逾期 ${overdueCount} 条）` : ""}、待决 ${bible?.pending.length ?? 0} 条、品味样段 ${bible?.style.voiceSamples.length ?? 0} 段`,
     hotSummary,
+    describeWritingProfile(meta?.writing),
     meta?.settings.targetWords ? `每章目标字数：${meta.settings.targetWords}` : "",
     meta?.profile ? `当前风格包：${meta.profile}` : "",
     rules.length > 0 ? `生效个人风格规则：${rules.join("；")}` : "",

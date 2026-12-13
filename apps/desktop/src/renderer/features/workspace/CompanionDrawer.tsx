@@ -24,6 +24,7 @@ import { CompanionHistoryTab } from "./CompanionHistoryTab";
 import { CompanionPreflightTab } from "./CompanionPreflightTab";
 
 export function CompanionDrawer({
+  pace,
   workPath,
   chapterId,
   chapterPosition,
@@ -33,6 +34,7 @@ export function CompanionDrawer({
   readonly,
   onRestored,
 }: {
+  pace?: import("@zhizhang/fanqie/studio").BookPace;
   workPath: string;
   chapterId: string;
   chapterPosition: number;
@@ -363,6 +365,7 @@ export function CompanionDrawer({
             chapterTitle={chapterTitle}
             body={chapterBody}
             genre={genre}
+            pace={pace}
             readonly={readonly}
             onJumpLine={(line) => desktopStore.set({ jumpLine: { line, nonce: Date.now() } })}
           />

@@ -6,7 +6,12 @@ import { isAppError } from "@zhizhang/core/errors";
 import { readJson, sha256 } from "@zhizhang/core/fs";
 import { createLockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
-import { commands as fanqieCommands, previewChapterContext } from "@zhizhang/fanqie";
+import {
+  assembleChapterContext,
+  resolveWorkPace,
+  commands as fanqieCommands,
+  previewChapterContext,
+} from "@zhizhang/fanqie";
 import {
   createBibleStore,
   hotStateAsOf,
@@ -19,6 +24,73 @@ import { createLearningStore } from "../../../packages/fanqie/src/learning/store
 import { ArticleMetaSchema } from "../../../packages/toutiao/src/storage/articles.js";
 import { createFakeClock } from "../../support/clock.mjs";
 import { withTempDir } from "../../support/fixtures.mjs";
+
+test("V6 写法逐维生效，首章免前文，临时技法不过章，缺章与候选风险可见", async () => {
+  await withTempDir("zz-writing-", async (root) => {
+    const work = path.join(root, "novel");
+    await createWork(work, { id: "novel", title: "门外" });
+    const build = (id, note) =>
+      assembleChapterContext(work, { chapterId: id, note, budgetTokens: 800 });
+    const text = ({ packet }) => [...packet.prefix, ...packet.suffix].map((b) => b.text).join("\n");
+    const blank = await build("C001");
+    assert.doesNotMatch(text(blank), /快爽|松弛白话/);
+    assert.deepEqual(blank.diagnostics.warnings.continuity, []);
+    await updateWorkSettings(work, {
+      writing: {
+        story: "悬疑揭秘",
+        voice: "古意白描",
+        pace: "layered",
+        agreement: "礼俗让证人隐瞒身份",
+      },
+    });
+    await updateWorkSettings(work, { writing: { pace: "slow" } });
+    assert.equal(await resolveWorkPace(work), "slow");
+    const first = await build("C001", "只在此处换视角");
+    for (const phrase of [
+      "悬疑揭秘",
+      "古意白描",
+      "慢燃",
+      "礼俗让证人隐瞒身份",
+      "只在此处换视角",
+      "opening.md",
+    ])
+      assert.ok(text(first).includes(phrase));
+    assert.doesNotMatch(text(first), /叠档|松弛白话/);
+    await saveChapter(work, { chapterId: "C001", title: "旧门", body: "他把门闩拨开。" });
+    const second = await build("C002");
+    assert.match(text(second), /他把门闩拨开/);
+    assert.doesNotMatch(text(second), /opening.md|只在此处换视角/);
+    assert.match(second.diagnostics.warnings.continuity.join(""), /未定稿/);
+    assert.match((await build("C003")).diagnostics.warnings.continuity.join(""), /缺第 2 章/);
+    await updateWorkSettings(work, { writing: { voice: "" } });
+    assert.doesNotMatch(text(await build("C002")), /古意白描/);
+  });
+});
+
+test("V6 已发旧书拒绝顺序改号，默认保留重号与原件", async () => {
+  await withTempDir("zz-number-", async (root) => {
+    const sourcePath = path.join(root, "old.txt");
+    const original =
+      "第1章 甲\n甲来了。\n第2章 乙\n乙来了。\n第2章 丙\n丙来了。\n第3章 丁\n丁来了。";
+    await fs.writeFile(sourcePath, original);
+    const input = {
+      worksRoot: root,
+      workId: "old",
+      title: "旧稿",
+      sourcePath,
+      sourceKind: "single_txt",
+      allowedRoot: root,
+      publishedThrough: "C003",
+    };
+    await assert.rejects(
+      () => importLegacyWork({ ...input, onDuplicate: "sequential" }),
+      (e) => isAppError(e, "gate.denied"),
+    );
+    const result = await importLegacyWork(input);
+    assert.deepEqual(result.chapterIds, ["C001", "C002", "C002b", "C003"]);
+    assert.equal(await fs.readFile(sourcePath, "utf8"), original);
+  });
+});
 
 const {
   acceptCandidate,
@@ -632,7 +704,10 @@ test("stagePlanProposal/promotePlanProposal、候选谱系、定稿/历史/冲�
     );
     const preview = await previewChapterContext(dir, { chapterId: "ch-006" });
     assert.equal(preview.outlineSource, "book-outline");
-    assert.equal(preview.nextChapterTitle, "第7章 黎明搜捕");
+    assert.equal(preview.nextChapterTitle, undefined);
+    assert.equal(preview.diagnostics.hasLookahead, false);
+    const planning = await previewChapterContext(dir, { chapterId: "ch-006", purpose: "plan" });
+    assert.equal(planning.nextChapterTitle, "第7章 黎明搜捕");
   });
 
   // 候选谱系 + 三态设定沉淀 + LearningStore

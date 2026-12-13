@@ -192,6 +192,9 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   await page.getByTestId("target-menu").getByRole("menuitem", { name: "新建长篇" }).click();
   await tid("new-work-title").fill("雾港档案");
   await tid("new-work-premise").fill("雾夜里的港务档案谜案");
+  await tid("writing-profile").locator("summary").click();
+  await tid("writing-voice").selectOption("冷峻克制");
+  await tid("writing-pace").selectOption("slow");
   await tid("new-work-submit").click();
   await expect(tid("target-label")).toContainText("雾港档案");
 
@@ -217,6 +220,7 @@ test("(3) 番茄建书写章 + Agent 提案确认卡一键入库", async () => {
   await tid("agent-phase-edit").click();
   await expect(tid("agent-phase-edit")).toHaveAttribute("aria-selected", "true");
   await tid("agent-phase-write").click();
+  await expect(tid("agent-quick-write-opening")).toBeVisible();
   await expect(tid("agent-phase-write")).toHaveAttribute("aria-selected", "true");
   await expect(tid("rail-shelf")).toHaveCount(0);
   await tid("dock-close").click();

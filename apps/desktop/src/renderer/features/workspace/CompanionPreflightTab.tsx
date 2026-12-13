@@ -26,12 +26,14 @@ export function CompanionPreflightTab({
   chapterTitle,
   body,
   genre,
+  pace,
   readonly = false,
   onJumpLine,
 }: {
   chapterTitle: string;
   body: string;
   genre?: string;
+  pace?: import("@zhizhang/fanqie/studio").BookPace;
   readonly?: boolean;
   onJumpLine?: (line: number) => void;
 }) {
@@ -48,8 +50,8 @@ export function CompanionPreflightTab({
   const [saving, setSaving] = useState(false);
 
   const report = useMemo(
-    () => inspectChapterDualTrack(body, { title: chapterTitle, genre }),
-    [body, chapterTitle, genre],
+    () => inspectChapterDualTrack(body, { title: chapterTitle, genre, pace }),
+    [body, chapterTitle, genre, pace],
   );
   const semiLimit = useMemo(() => semiClassicalLimit(genre ?? ""), [genre]);
   const scan = useMemo(() => scanForbiddenWords(body, customWords, true), [body, customWords]);

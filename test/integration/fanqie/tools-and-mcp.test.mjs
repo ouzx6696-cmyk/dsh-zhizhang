@@ -140,6 +140,8 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
       ctx,
     );
     assert.equal(draftCtxRes.ok, true);
+    assert.equal(draftCtxRes.route, "opening");
+    assert.match(draftCtxRes.suffixText, /opening.md/);
     assert.equal(typeof draftCtxRes.prefixText, "string");
 
     for (const scope of ["chapter", "seam", "panels", "profile_compare", "audit_refs"]) {
@@ -202,9 +204,15 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
 
     const settingsPropRes = await executeTool(
       mutTool,
-      { kind: "work.settings", publishedThrough: "ch-001", dailyTargetChars: 4000 },
+      {
+        kind: "work.settings",
+        writing: { story: "民俗怪谈", pace: "steady" },
+        publishedThrough: "ch-001",
+        dailyTargetChars: 4000,
+      },
       ctx,
     );
+    assert.equal(settingsPropRes.proposal.payload.writing.story, "民俗怪谈");
     assert.equal(settingsPropRes.proposal.kind, "fanqie.work.settings");
     assert.equal(
       (await executeTool(mutTool, { kind: "work.settings", publishedThrough: "第 30 章!!" }, ctx))
@@ -364,15 +372,54 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
     );
     assert.equal(metaJson.sourceConversationId, "conv-v41-src");
 
+    const trial = await executeTool(
+      byName("context_build"),
+      {
+        chapterId: "ch-002",
+        renderText: true,
+        previousChapterId: "ch-001",
+        previousCandidateId: stagedRes.candidateId,
+      },
+      ctx,
+    );
+    assert.equal(trial.route, "continuation");
+    assert.match(trial.suffixText, /风灯骤灭/);
+    assert.equal(trial.previousSource.candidateId, stagedRes.candidateId);
     const stagedCh2 = await executeTool(
       byName("draft_stage"),
       {
         chapterId: "ch-002",
         title: "第二章 雨夜",
+        previousSource: trial.previousSource,
         body: "清晨的阳光洒在旧城路面。林川推开门，檐角铜铃在雨夜里轻轻摇晃。".repeat(3),
       },
       ctx,
     );
+    assert.equal(stagedCh2.ok, true);
+    const trialThree = await executeTool(
+      byName("context_build"),
+      {
+        chapterId: "ch-003",
+        renderText: true,
+        previousChapterId: "ch-002",
+        previousCandidateId: stagedCh2.candidateId,
+      },
+      ctx,
+    );
+    assert.match(trialThree.suffixText, /清晨的阳光/);
+    assert.match(trialThree.suffixText, /风灯骤灭/);
+    assert.equal(trialThree.previousSource.kind, "candidate");
+    const invalid = await executeTool(
+      byName("draft_stage"),
+      {
+        chapterId: "ch-002",
+        title: "过期",
+        body: "旧版本".repeat(30),
+        previousSource: { ...trial.previousSource, sourceHash: "stale" },
+      },
+      ctx,
+    );
+    assert.equal(invalid.code, "storage.conflict");
     const candSeam = await executeTool(
       byName("quality_gate"),
       { scope: "seam", chapterId: "ch-002", candidateId: stagedCh2.candidateId },

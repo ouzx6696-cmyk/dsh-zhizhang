@@ -3,6 +3,7 @@
  * propose_mutation — 收敛全部正式真源变更提案（批量设定/大纲、建章、作品设置、规划晋升、审读入库、定稿、合章、绑定与保存技法卡）。
  * 绝不静默写盘，由聊天流渲染结构化 ProposalCard 交由作者一键确认后经单源命令落盘。
  */
+import { WritingProfileSchema, describeWritingProfile } from "../domain/writing-profile.js";
 import crypto from "node:crypto";
 import { systemClock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
@@ -79,6 +80,10 @@ const ProposeMutationArgs = obj({
   ),
   grade: desc(opt(lit("economy", "standard", "premium")), "kind=work.settings 写作档位"),
   scale: desc(opt(lit(...WORK_SCALES)), "kind=work.settings 作品体量"),
+  writing: desc(
+    opt(WritingProfileSchema),
+    "kind=work.settings 长期写法，按需提交 story、voice、pace、agreement（混合题材的辅选作用与具体写法）。",
+  ),
   stylePack: desc(opt(str({ min: 1, max: 60 })), "kind=work.settings 垂直风格包 ID"),
   synopsis: desc(opt(str({ max: 1000 })), "kind=work.settings 作品简介"),
   tags: desc(opt(arr(str({ min: 1, max: 40 }), { max: 20 })), "kind=work.settings 题材标签"),
@@ -298,6 +303,7 @@ export function fanqieMutationTools(work: string): ToolDefinition[] {
         ["targetTotalWords", "全书目标字数", args.targetTotalWords, `${args.targetTotalWords} 字`],
         ["grade", "写作档位", args.grade, args.grade],
         ["scale", "作品体量", args.scale, args.scale],
+        ["writing", "创作基因", args.writing, describeWritingProfile(args.writing)],
         ["profile", "风格包", args.stylePack, args.stylePack],
         ["synopsis", "简介", args.synopsis, args.synopsis],
         ["tags", "标签", args.tags?.length ? args.tags : undefined, args.tags?.join("、")],

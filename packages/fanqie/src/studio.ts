@@ -3,6 +3,7 @@
  * 供渲染层中栏按幕连读接缝透视、双轨质检、声线基准卡、热态 60 行健康度与大纲看板生命周期脉搏本地 1ms 计算。
  */
 export { openingGuide } from "./domain/opening.js";
+export type { BookPace } from "./domain/pace.js";
 export {
   assessHotStateHealth,
   hotStateAsOf,

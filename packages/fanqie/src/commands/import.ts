@@ -129,13 +129,14 @@ function assignChapterIds(
   const result: Array<{ chunk: LegacyChapterChunk; chapterId: string; effectiveNum: number }> = [];
   const dupSeen = new Map<number, number>();
   let seq = 0;
+  const reserved = new Set(chunks.map((c) => c.number));
 
   for (const chunk of chunks) {
     if (chunk.kind === "prelude") {
       result.push({ chunk, chapterId: formatChapterId(0), effectiveNum: 0 });
       continue;
     }
-    if (onDuplicate === "suffix" && chunk.number !== null && chunk.number > 0) {
+    if (onDuplicate !== "sequential" && chunk.number !== null && chunk.number > 0) {
       const n = chunk.number;
       const occ = dupSeen.get(n) ?? 0;
       dupSeen.set(n, occ + 1);
@@ -143,7 +144,9 @@ function assignChapterIds(
       result.push({ chunk, chapterId: `${formatChapterId(n)}${sfx}`, effectiveNum: n });
       continue;
     }
-    seq += 1;
+    do {
+      seq += 1;
+    } while (onDuplicate !== "sequential" && reserved.has(seq));
     result.push({ chunk, chapterId: formatChapterId(seq), effectiveNum: seq });
   }
   return result;
@@ -250,6 +253,12 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
       const { title: chTitle, body } = extractMarkdownTitleAndBody(decoded.text, stem);
       if (body.length > 0) {
         const ord = extractFilenameOrder(fileName);
+        if (
+          ord !== Number.MAX_SAFE_INTEGER &&
+          chapters.at(-1)?.number === ord &&
+          duplicates.at(-1) !== ord
+        )
+          duplicates.push(ord);
         chapters.push({
           number: ord === Number.MAX_SAFE_INTEGER ? null : ord,
           title: chTitle,
@@ -373,10 +382,24 @@ export async function importLegacyWork(
   }
 
   const publishedThrough = input.publishedThrough?.trim() || undefined;
+  if (publishedThrough && !/^(?:ch-?|c)?0*[1-9]\d*[a-z]?(?:_\d+)?$/i.test(publishedThrough)) {
+    throw new AppError("input.invalid", "已发布边界应为正章号或章节 ID，例如 50 或 C050");
+  }
   const nowIso = clock.iso();
   const chapterStatus = input.chapterStatus ?? "final";
-  const strategy: LegacyDuplicateStrategy = input.onDuplicate ?? "sequential";
+  const strategy: LegacyDuplicateStrategy =
+    input.onDuplicate ?? (publishedThrough ? "suffix" : "sequential");
   const assigned = assignChapterIds(loaded.chapters, strategy);
+  if (
+    publishedThrough &&
+    strategy === "sequential" &&
+    assigned.some(
+      ({ chunk, effectiveNum }) =>
+        chunk.number !== null && chunk.number > 0 && chunk.number !== effectiveNum,
+    )
+  ) {
+    throw new AppError("gate.denied", "已发作品不能顺序改号，请使用后缀保留原章号。");
+  }
   const backupDir = path.join(workPath, "sources", "legacy-import");
   const chapterIds: string[] = [];
   let totalWords = 0;

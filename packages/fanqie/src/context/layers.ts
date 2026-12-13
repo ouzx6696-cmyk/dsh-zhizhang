@@ -2,6 +2,7 @@ import { estimateTokensRaw } from "@zhizhang/core/model";
 import type { ContextBlock } from "@zhizhang/core/agent";
 import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import { hotStateAsOf } from "../bible/view.js";
+import { describeWritingProfile } from "../domain/writing-profile.js";
 import { PACE_LABELS } from "../domain/pace.js";
 import { RHYTHM_INTENT_LABELS, type ChapterRhythmIntent } from "../domain/plan-fields.js";
 import { countHan } from "../domain/rules.js";
@@ -95,10 +96,14 @@ export function buildStaticCoreText(input: ChapterContextInput): string {
   const sections: string[] = [];
   if (input.bookPlan) {
     const cardLines: string[] = [];
+    const writing = describeWritingProfile(input.bookPlan.writing);
+    if (writing) cardLines.push("【本书创作基因】\n" + writing);
     if (input.bookPlan.title) cardLines.push(`书名：${input.bookPlan.title}`);
     const meta = [
       input.bookPlan.genre ? `题材：${input.bookPlan.genre}` : "",
-      input.bookPlan.pace ? `节奏：${PACE_LABELS[input.bookPlan.pace]}` : "",
+      input.bookPlan.pace && !input.bookPlan.writing?.pace
+        ? `节奏：${PACE_LABELS[input.bookPlan.pace]}`
+        : "",
     ]
       .filter(Boolean)
       .join(" | ");
@@ -163,7 +168,7 @@ export function buildPlanArcBlock(
   const vol = input.bookPlan?.currentVolume;
   const act = input.bookPlan?.currentAct;
   const arcLines: string[] = [];
-  if (vol && (input.purpose !== "draft" || !act)) {
+  if (vol && input.purpose !== "draft") {
     arcLines.push(`当前卷：第${vol.volume}卷「${vol.title}」——${vol.summary}`);
     if (vol.entryCondition) arcLines.push(`- 卷入口：${vol.entryCondition}`);
     if (vol.exitGoal) arcLines.push(`- 卷终目标：${vol.exitGoal}`);
@@ -180,7 +185,7 @@ export function buildPlanArcBlock(
     if (act.climax) arcLines.push(`- 本幕高潮目标：${act.climax}`);
     if (act.stateLockIn || act.stateLockOut) {
       arcLines.push(
-        `- 双端状态锁：幕初「${act.stateLockIn || "承接上幕"}」→ 幕末「${act.stateLockOut || "待锁"}」`,
+        `- 状态边界（幕末为预期，尚未发生）：幕初「${act.stateLockIn || "承接上幕"}」→ 幕末「${act.stateLockOut || "待锁"}」`,
       );
     }
   }
@@ -243,7 +248,15 @@ export function buildL0TaskBlock(input: ChapterContextInput): ContextBlock {
       `戏剧呼吸：${RHYTHM_INTENT_LABELS[input.rhythmIntent]}（章长服从戏剧，不硬凑均质字数）`,
     );
   }
-  const noteBlock = input.authorNote ? `\n\n【作者要求】\n${input.authorNote}` : "";
+  if (input.purpose === "draft")
+    coordParts.push(
+      input.position === 1
+        ? "首章起笔：从人物此刻在做的事入场，读 opening.md，只写本次范围"
+        : "续写：接住上章实际结果，沿用已采用稿的声音",
+    );
+  const noteBlock = input.authorNote
+    ? `\n\n【本章作者要求与临时技法（仅本次有效）】\n${input.authorNote}`
+    : "";
   const briefParts: string[] = [];
   if (input.brief?.goal) briefParts.push(`目标：${input.brief.goal}`);
   if (input.brief?.agreedBeats?.length) {

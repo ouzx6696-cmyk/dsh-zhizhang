@@ -1,3 +1,5 @@
+import { WritingProfileFields } from "../workspace/WritingProfileFields";
+import type { WritingProfile } from "@zhizhang/fanqie/schemas";
 import React, { useState } from "react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, Dialog, Notice, Segmented } from "@zhizhang/ui/primitives";
@@ -34,6 +36,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const defaultGrade = useDesktop((s) => s.settings?.engine.grade ?? "standard");
   const [mode, setMode] = useState<FanqieCreateMode>("new");
   const [title, setTitle] = useState("");
+  const [writing, setWriting] = useState<WritingProfile>({});
   const [premise, setPremise] = useState("");
   const [scale, setScale] = useState<WorkScale>("long");
   const [sourceKind, setSourceKind] = useState<LegacySourceKind>("single_txt");
@@ -41,7 +44,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const webFile = !window.zhizhangBridge && sourceKind === "single_txt";
   const [sourcePath, setSourcePath] = useState("");
   const [chapterStatus, setChapterStatus] = useState<LegacyChapterStatus>("drafted");
-  const [onDuplicate, setOnDuplicate] = useState<LegacyDuplicateStrategy>("sequential");
+  const [onDuplicate, setOnDuplicate] = useState<LegacyDuplicateStrategy>("suffix");
   const [duplicateTouched, setDuplicateTouched] = useState(false);
   const [prefaceMode, setPrefaceMode] = useState<LegacyPrefaceMode>("file");
   const [stripNotes, setStripNotes] = useState(false);
@@ -58,7 +61,9 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
     ? mode === "import"
       ? title.trim() !== "" &&
         sourcePath.trim() !== "" &&
-        (!webFile || Boolean(preview?.snapshotId))
+        (!webFile || Boolean(preview?.snapshotId)) &&
+        !preview?.blockingReasons?.length &&
+        !(publishedThrough.trim() && onDuplicate === "sequential")
       : title.trim() !== ""
     : genre.trim() !== "" && driver.trim() !== "";
   const runPreview = async () => {
@@ -111,7 +116,13 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
           ...(trimmedPub ? { publishedThrough: trimmedPub } : {}),
         });
       } else if (fanqie) {
-        await createWork({ title: title.trim(), premise, grade, scale });
+        await createWork({
+          title: title.trim(),
+          premise,
+          grade,
+          scale,
+          ...(Object.keys(writing).length ? { writing } : {}),
+        });
       } else {
         await createArticle({
           genre: genre.trim(),
@@ -270,6 +281,11 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                 label={C.create.importPublishedThrough}
                 value={publishedThrough}
                 onChange={setPublishedThrough}
+                hint={
+                  publishedThrough.trim() && onDuplicate === "sequential"
+                    ? C.create.importPublishedConflict
+                    : undefined
+                }
                 testId="import-published-through"
                 placeholder={C.create.importPublishedPlaceholder}
               />
@@ -376,6 +392,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
                 multiline
                 placeholder={C.create.premiseHint}
               />
+              <WritingProfileFields value={writing} onChange={setWriting} />
               <Segmented<WorkScale>
                 label={C.create.scale}
                 testId="new-work-scale"

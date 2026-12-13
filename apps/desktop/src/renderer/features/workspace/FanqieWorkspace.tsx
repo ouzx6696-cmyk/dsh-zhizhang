@@ -201,7 +201,11 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       set({ chapterTrack1: null });
       return;
     }
-    const dt = inspectChapterDualTrack(body, { title: chTitle, genre: workGenre });
+    const dt = inspectChapterDualTrack(body, {
+      title: chTitle,
+      genre: workGenre,
+      pace: state.writing?.pace || undefined,
+    });
     const count = dt.hardIssues.length + dt.track1.length;
     const codes = [...new Set(dt.track1.map((d) => d.code))];
     const lines = [
@@ -216,6 +220,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     state.chapter.status,
     state.chapter.title,
     state.chapter.body,
+    state.writing?.pace,
     workGenre,
   ]);
 
@@ -304,7 +309,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       <section className="zz-workspace__center" ref={centerRef}>
         {comparing ? (
           <Suspense fallback={null}>
-            <CompareView request={comparing} />
+            <CompareView request={comparing} pace={state.writing?.pace || undefined} />
           </Suspense>
         ) : route.kind === "bible" ? (
           <Suspense fallback={null}>
@@ -316,6 +321,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
               <OutlineBoard
                 target={target}
                 chapters={view.chapters}
+                writing={state.writing}
                 buffer={state.buffer}
                 readonly={readonly}
                 onOpen={selectChapter}
@@ -408,6 +414,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
             {splitRefOpen && current ? (
               <Suspense fallback={null}>
                 <CompanionDrawer
+                  pace={state.writing?.pace || undefined}
                   workPath={target.path}
                   chapterId={current.id}
                   chapterPosition={current.position}

@@ -140,6 +140,7 @@ export function fanqieReadTools(work: string): ToolDefinition[] {
           title: meta.title,
           grade: meta.grade,
           scale: meta.scale ?? null,
+          writing: meta.writing,
           stylePack: meta.profile,
           publishedThrough: meta.publishedThrough ?? null,
           dailyTargetChars: meta.dailyTargetChars ?? null,
