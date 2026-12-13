@@ -1,10 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyzeSourceAst, checkModuleSpecifier } from "./guard-ast.mjs";
+import {
+  analyzeSourceAst,
+  checkModuleSpecifier,
+  checkWorkspaceDependencies,
+} from "./guard-ast.mjs";
+
+import { readProject, checkReleaseVersions, projectDependencies } from "./guard-project.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const errors = [];
+const project = readProject(ROOT);
+const dependencies = projectDependencies(project.packages);
+const errors = checkWorkspaceDependencies(dependencies);
 const warnings = [];
 
 function walk(dir, exts, out = []) {
@@ -109,7 +117,7 @@ for (const file of allTs) {
   }
 
   for (const spec of ast.specifiers) {
-    errors.push(...checkModuleSpecifier(rel, spec, pkgExportsMap));
+    errors.push(...checkModuleSpecifier(rel, spec, pkgExportsMap, dependencies));
   }
 
   if (rel !== "packages/toutiao/src/rules/constants.ts" && ast.duplicateRuleConstants.length > 0) {
@@ -180,7 +188,9 @@ if (typeof baseline?.mainRawError === "number" && mainRawErrorCount > baseline.m
 
 // 3. G-pack: desktop installer must not bundle out/**/*, out/web, or out/server
 const builderCfgPath = path.join(ROOT, "apps/desktop/electron-builder.yml");
-if (fs.existsSync(builderCfgPath)) {
+if (!fs.existsSync(builderCfgPath))
+  errors.push("[G-pack] Missing apps/desktop/electron-builder.yml");
+else {
   const builderCfg = fs.readFileSync(builderCfgPath, "utf8");
   if (/^\s*-\s*["']?out\/(?:\*\*\/\*|web|server)/m.test(builderCfg)) {
     errors.push(
@@ -189,29 +199,8 @@ if (fs.existsSync(builderCfgPath)) {
   }
 }
 
-// 5b. G-version: root package.json, workspace packages, and core APP_VERSION must stay identical
-const rootVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-const versionManifests = [
-  "apps/desktop/package.json",
-  "packages/agent/package.json",
-  "packages/core/package.json",
-  "packages/fanqie/package.json",
-  "packages/toutiao/package.json",
-  "packages/ui/package.json",
-];
-for (const rel of versionManifests) {
-  const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")).version;
-  if (pkgVer !== rootVersion) {
-    errors.push(`[G-version] ${rel} version (${pkgVer}) !== root package.json (${rootVersion})`);
-  }
-}
-const coreVerText = fs.readFileSync(path.join(ROOT, "packages/core/src/version.ts"), "utf8");
-const coreVerMatch = /APP_VERSION\s*=\s*"([^"]+)"/.exec(coreVerText);
-if (!coreVerMatch || coreVerMatch[1] !== rootVersion) {
-  errors.push(
-    `[G-version] packages/core/src/version.ts APP_VERSION (${coreVerMatch?.[1] ?? "missing"}) !== root package.json (${rootVersion})`,
-  );
-}
+// 5b. G-version: 单一应用版本，含锁文件工作区与更新日志
+errors.push(...checkReleaseVersions(project));
 
 // 6. G-docs: root markdown docs + docs/ directory limited to 6 core docs
 const rootDocs = fs
@@ -267,6 +256,10 @@ const BROWSER_SAFE_ENTRIES = [
   "apps/desktop/src/shared/events.ts",
 ];
 for (const entryRel of BROWSER_SAFE_ENTRIES) {
+  if (!runtimeImportsByRel.has(entryRel)) {
+    errors.push(`[G-browser-safe] Missing audited entry ${entryRel}`);
+    continue;
+  }
   const queue = [entryRel];
   const visited = new Set();
   while (queue.length > 0) {

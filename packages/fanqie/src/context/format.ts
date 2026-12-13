@@ -13,6 +13,7 @@ export interface BookPlanContext {
   pace?: BookPace;
   writing?: import("../domain/writing-profile.js").WritingProfile;
   readerPromise?: string;
+  promiseSource?: string;
   coreConflict?: string;
   currentVolume?: {
     volume: number;
@@ -72,6 +73,10 @@ export interface ContextLayerDiagnostic {
 }
 
 export interface ContextDiagnostics {
+  overBy?: number;
+  canStage?: boolean;
+  blockers?: string[];
+  promiseSource?: string;
   budget: number;
   estimate: number;
   prefixTokens: number;

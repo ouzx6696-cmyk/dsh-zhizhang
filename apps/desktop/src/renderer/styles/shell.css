@@ -5,6 +5,10 @@ body,
   height: 100%;
 }
 
+#root {
+  container: shell / inline-size;
+}
+
 .zz-desktop {
   display: grid;
   grid-template-columns: var(--zz-nav-width) minmax(0, 1fr);

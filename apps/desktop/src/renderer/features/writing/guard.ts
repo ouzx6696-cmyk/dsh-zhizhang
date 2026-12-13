@@ -6,6 +6,8 @@ const LEAVE_MESSAGE = W.editor.leave;
 export interface EditorGuardSnapshot {
   dirty: boolean;
   saving: boolean;
+  recovering?: boolean;
+  version?: number;
   discard: () => void;
 }
 
@@ -19,4 +21,8 @@ export function canLeaveEdit(
     return false;
   }
   return !current?.dirty || ask(LEAVE_MESSAGE);
+}
+
+export function isEditorPending(snapshot: EditorGuardSnapshot | null): boolean {
+  return Boolean(snapshot && (snapshot.dirty || snapshot.saving || snapshot.recovering));
 }

@@ -146,12 +146,22 @@ export function formatOutlineRecord(outline: Record<string, string>): string {
     .join("\n");
 }
 
+function promiseFields(item: ChapterOutlineItem) {
+  return {
+    ...(item.promiseChoice?.trim() ? { 承诺相关选择: item.promiseChoice } : {}),
+    ...(item.promiseConsequence?.trim() ? { 选择造成的后果: item.promiseConsequence } : {}),
+    ...(item.deferUntil ? { 延至: "第" + item.deferUntil + "章" } : {}),
+    ...(item.deferReason?.trim() ? { 暂缓缘由: item.deferReason } : {}),
+  };
+}
+
 export function formatChapterOutlineItem(item: ChapterOutlineItem): string {
   const lines = [
     `标题：${item.title}`,
     `梗概：${item.synopsis}`,
     `核心冲突：${item.conflict}`,
     `章末钩子：${item.hook}`,
+    ...Object.entries(promiseFields(item)).map(([k, v]) => k + "：" + v),
   ];
   if (item.rhythmIntent) {
     lines.push(`戏剧呼吸：${RHYTHM_INTENT_LABELS[item.rhythmIntent]}`);
@@ -171,6 +181,7 @@ export function outlineItemToRecord(item: ChapterOutlineItem): Record<string, st
     梗概: item.synopsis,
     冲突: item.conflict,
     钩子: item.hook,
+    ...promiseFields(item),
     ...(item.emotionBeat ? { 情绪节拍: item.emotionBeat } : {}),
     ...(item.involvedEntities?.length ? { 出场实体: item.involvedEntities.join("、") } : {}),
     ...(item.payoffThreads?.length ? { 关联伏笔: item.payoffThreads.join("；") } : {}),

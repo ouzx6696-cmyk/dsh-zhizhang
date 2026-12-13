@@ -1,5 +1,5 @@
 /** Agent 会话动作（与外壳 controller 解耦，全链路显式绑定 conversationId）。 */
-import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import type {
   CognitivePhaseId,
@@ -303,8 +303,12 @@ export async function compactConversation(): Promise<void> {
   chatStore.set({ actionPending: "compact" });
   try {
     const result = await desktop.compact(target, undefined, convId);
-    notify({ tone: "success", text: C.agent.compacted(result.tokensBefore, result.tokensAfter) });
     if (!isSameConversation(cursor)) return;
+    if (result.tokensAfter >= result.tokensBefore) {
+      notify({ tone: "info", text: W.compactUnchanged });
+      return;
+    }
+    notify({ tone: "success", text: C.agent.compacted(result.tokensBefore, result.tokensAfter) });
     await loadChat(target, { ...(convId ? { conversationId: convId } : {}) });
     await refreshUsage();
   } finally {

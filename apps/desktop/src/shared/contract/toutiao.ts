@@ -28,6 +28,22 @@ export const TOUTIAO_COMMAND_SPECS = {
     access: "write",
     refresh: "article",
   }),
+  "toutiao.draft.choices": defineCommand<
+    Array<{ file: string; digest: string; preview: string }>
+  >()({
+    input: obj({ articleDir: pathField }),
+    access: "read",
+  }),
+  "toutiao.draft.select": defineCommand<{ file: string }>()({
+    input: obj({
+      articleDir: pathField,
+      file: str({ min: 1, max: 255 }),
+      digest: str({ min: 64, max: 64 }),
+    }),
+    access: "write",
+    refresh: "draft",
+    extraRefresh: ["article"],
+  }),
   "toutiao.draft.get": defineCommand<{
     /** 最新草稿；尚无草稿时 file 为空串。revision 与 toutiao.draft.save 的版本口径一致。 */
     file: string;

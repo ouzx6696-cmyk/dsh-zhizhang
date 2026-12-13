@@ -4,7 +4,8 @@
 
 | 项 | 当前值 |
 | --- | --- |
-| 包版本 | `6.0.0`（7 份 `package.json` 与 `APP_VERSION` 一致） |
+| 包版本 | `6.1.0`（7 份 `package.json`、锁文件与 `APP_VERSION` 一致） |
+| 本轮交付 | [V6.1.0 迭代交付与验收](docs/STATUS.md#7-v610-迭代交付与验收) |
 | 界面与工作流 | **静墨书案**前端 + 番茄工作流 **V6** + 今日头条三赛道 |
 | 磁盘格式 | `zhizhang/5.0`（严格校验，不兼容更早格式） |
 | 运行环境 | Node.js `>= 22.19.0`（依赖内置 `node:sqlite`） |
@@ -48,9 +49,9 @@ Windows PowerShell 如果禁止运行 `npm.ps1`，请改用 `npm.cmd`，例如 `
 | 静态门禁 | `npm run check`（`tsc -b` + ESLint 零告警 + Prettier + `guard.mjs`） |
 | 技能资产校验 | `npm run assets -- check`；修改技能后先 `npm run assets -- manifest` |
 | 单元 / 契约 / 集成测试 | `npm test`（可加 `-- --unit`、`--contract`、`--integration` 或路径子串过滤） |
-| 增量闭环 | `npm run maintain:changed`；常驻监听 `npm run maintain:watch` |
+| 增量闭环 | `npm run maintain:changed`；常驻监听 `npm run maintain:watch`；无 Git 源码包请用 `npm run verify` |
 | 一键验收 | `npm run verify`（静态检查、测试、双端构建、不变量、Web E2E） |
-| 端到端测试 | `npm run test:e2e:web`（Web）/ `npm run test:e2e`（Electron） |
+| 端到端与视觉 | `npm run test:e2e:web` / `npm run test:e2e:interaction` / `npm run test:visual` / `npm run test:e2e`（Electron） |
 | 构建 | `npm run build`（Web + MCP）/ `npm run desktop:build`（桌面） |
 | 打包 | `npm run desktop:pack`（NSIS）/ `npm run desktop:portable`（ZIP） |
 | 发行前总检 | `npm run release:verify`（仅 Windows） |
@@ -62,6 +63,7 @@ Windows PowerShell 如果禁止运行 `npm.ps1`，请改用 `npm.cmd`，例如 `
 
 - **应用状态**：桌面端为 `~/.zhizhang/`（可用 `ZHIZHANG_STATE_ROOT` 覆盖），包含设置、加密密钥 `secrets.bin`、会话库 `state.sqlite`、用户技能 `skills/` 和诊断日志。Web 预览固定使用仓库内的 `.cache/web-preview/`。
 - **写作文件夹**：`长篇/`（番茄作品）、`头条/`（文章与 `ledger.csv`）、`拆书库/`，以及元数据目录 `.zhizhang/`（租约、索引、回收站、随书技能）。完整布局见 [系统架构 · 存储](docs/ARCHITECTURE.md#4-存储布局)。
+- **备份与还原**：作品与会话分开选取，请参考 [使用指南 · 备份](docs/USER-GUIDE.md#6-提案中断备份与恢复)，不要递归备份整个状态目录。
 - **内置技能真源**：`packages/fanqie/skills/` 与 `packages/toutiao/skills/`，由 [manifest.json](assets/manifest.json) 校验哈希。
 
 ## 文档

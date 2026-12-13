@@ -2,7 +2,7 @@ import { WritingProfileSchema, type WritingProfile } from "../domain/writing-pro
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readJson } from "@zhizhang/core/fs";
+import { atomicWrite, createResource, readJson } from "@zhizhang/core/fs";
 import type { LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION, formatTag } from "@zhizhang/core/paths";
 import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
@@ -52,13 +52,6 @@ export async function createWorkLayout(
   },
   lock: LockService,
 ): Promise<WorkMeta> {
-  const exists = await fs.stat(workPath).then(
-    () => true,
-    () => false,
-  );
-  if (exists) {
-    throw new AppError("input.invalid", `作品已存在：${input.title}`, { field: "title" });
-  }
   const meta: WorkMeta = {
     format: FORMAT_VERSION,
     id: input.id,
@@ -82,20 +75,26 @@ export async function createWorkLayout(
       previousTextMode: "auto",
     },
   };
-  await lock.write({ kind: "work", path: workPath }, async () => {
-    await fs.mkdir(path.join(workPath, "plan"), { recursive: true });
-    await fs.mkdir(path.join(workPath, "chapters"), { recursive: true });
-    await fs.mkdir(path.join(workPath, "candidates"), { recursive: true });
-    await fs.mkdir(path.join(workPath, "history"), { recursive: true });
-    await fs.mkdir(path.join(workPath, "bible"), { recursive: true });
-    await fs.mkdir(path.join(workPath, ".cache"), { recursive: true });
-    await atomicWrite(path.join(workPath, "work.json"), JSON.stringify(meta, null, 2));
-    await atomicWrite(path.join(workPath, "plan", "structure.json"), JSON.stringify([], null, 2));
-    await atomicWrite(
-      path.join(workPath, "bible", BIBLE_FILE_NAME),
-      serializeBibleDocument(EMPTY_BIBLE),
-    );
-  });
+  await createResource(
+    lock,
+    { kind: "work", path: workPath },
+    "work.json",
+    new AppError("input.invalid", `作品已存在：${input.title}`, { field: "title" }),
+    async () => {
+      await fs.mkdir(path.join(workPath, "plan"), { recursive: true });
+      await fs.mkdir(path.join(workPath, "chapters"), { recursive: true });
+      await fs.mkdir(path.join(workPath, "candidates"), { recursive: true });
+      await fs.mkdir(path.join(workPath, "history"), { recursive: true });
+      await fs.mkdir(path.join(workPath, "bible"), { recursive: true });
+      await fs.mkdir(path.join(workPath, ".cache"), { recursive: true });
+      await atomicWrite(path.join(workPath, "plan", "structure.json"), JSON.stringify([], null, 2));
+      await atomicWrite(
+        path.join(workPath, "bible", BIBLE_FILE_NAME),
+        serializeBibleDocument(EMPTY_BIBLE),
+      );
+      await atomicWrite(path.join(workPath, "work.json"), JSON.stringify(meta, null, 2));
+    },
+  );
   return meta;
 }
 

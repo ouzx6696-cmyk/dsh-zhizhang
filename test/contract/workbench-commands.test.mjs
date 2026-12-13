@@ -253,16 +253,29 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       (await run(mark("fanqie.candidate.list"), { work, chapter: "ch-001" })).candidates.length,
       2,
     );
-    assert.match(
-      (await run(mark("fanqie.candidate.get"), { work, chapter: "ch-001", candidateId: "c1" }))
-        .body,
-      /候选正文一/,
+    const c1 = await run(mark("fanqie.candidate.get"), {
+      work,
+      chapter: "ch-001",
+      candidateId: "c1",
+    });
+    const c2 = await run("fanqie.candidate.get", { work, chapter: "ch-001", candidateId: "c2" });
+    assert.match(c1.body, /候选正文一/);
+    assert.ok(c1.revision && c2.revision && c1.revision !== c2.revision);
+    await expectCode(
+      run("fanqie.candidate.accept", {
+        work,
+        chapter: "ch-001",
+        candidateId: "c1",
+        base: finalized.revision,
+      }),
+      "input.invalid",
     );
     await expectCode(
       run(mark("fanqie.candidate.accept"), {
         work,
         chapter: "ch-001",
         candidateId: "c1",
+        candidateRevision: c1.revision,
         base: "rev-stale",
       }),
       "storage.conflict",
@@ -273,7 +286,11 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       "gate.denied",
     );
     await expectCode(
-      run("fanqie.candidate.accept", { ...finalInput, candidateId: "c1" }),
+      run("fanqie.candidate.accept", {
+        ...finalInput,
+        candidateId: "c1",
+        candidateRevision: c1.revision,
+      }),
       "gate.denied",
     );
     await expectCode(
@@ -287,12 +304,19 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       work,
       chapter: "ch-001",
       candidateId: "c1",
+      candidateRevision: c1.revision,
       base: reopened.revision,
     });
     assert.ok(accepted.revision);
     assert.ok(
-      (await run(mark("fanqie.candidate.reject"), { work, chapter: "ch-001", candidateId: "c2" }))
-        .rejectedAt,
+      (
+        await run(mark("fanqie.candidate.reject"), {
+          work,
+          chapter: "ch-001",
+          candidateId: "c2",
+          candidateRevision: c2.revision,
+        })
+      ).rejectedAt,
     );
 
     const bible = await run(mark("fanqie.bible.get"), { work });
@@ -489,6 +513,11 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
       revision: "",
     });
     await fs.writeFile(path.join(articleDir, "card.json"), JSON.stringify(sampleCard));
+    assert.deepEqual(await run(mark("toutiao.draft.choices"), { articleDir }), []);
+    await expectCode(
+      run(mark("toutiao.draft.select"), { articleDir, file: "rev-001.md", digest: "0".repeat(64) }),
+      "storage.conflict",
+    );
     const draft1 = await run(mark("toutiao.draft.save"), {
       articleDir,
       title: sampleTitle,
@@ -727,6 +756,8 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     await run(mark("fanqie.plan.promote"), {
       work: createdWork.workPath,
       proposalId: stagedPlan.proposalId,
+      revision: stagedPlan.revision,
+      baseRevision: stagedPlan.baseRevision,
     });
     assert.equal((await run("fanqie.plan.get", { work: createdWork.workPath })).outlines.length, 1);
 

@@ -1,5 +1,5 @@
 import { AppError } from "../errors/app-error.js";
-import type { SubagentKind } from "../tool/roles.js";
+import { isSubagentKind, type SubagentKind } from "../tool/roles.js";
 
 export interface SkillFrontmatter {
   id: string;
@@ -31,16 +31,7 @@ export interface ParseSkillOptions {
 }
 
 function parseSubagentKind(raw: string | undefined): SubagentKind | undefined {
-  switch (raw) {
-    case "researcher":
-    case "reviewer":
-    case "drafter":
-    case "extractor":
-    case "planner":
-      return raw;
-    default:
-      return undefined;
-  }
+  return isSubagentKind(raw) ? raw : undefined;
 }
 
 function unquote(raw: string): string {

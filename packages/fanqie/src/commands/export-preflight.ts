@@ -1,3 +1,5 @@
+import { AppError } from "@zhizhang/core/errors";
+import { stripExportMarkers } from "../domain/export-text.js";
 import type { ChapterDocument } from "../domain/chapter.js";
 import { inspectChapterText } from "../domain/inspect.js";
 import { VOICE_BASELINE_MIN_CHAPTERS } from "../domain/rules.js";
@@ -80,7 +82,17 @@ export async function loadChaptersBatch(
   for (let i = 0; i < rows.length; i += EXPORT_READ_BATCH) {
     const batch = rows.slice(i, i + EXPORT_READ_BATCH);
     const loaded = await Promise.all(
-      batch.map(async (row) => [row.id, await readChapter(workPath, row.id)] as const),
+      batch.map(async (row) => {
+        const doc = await readChapter(workPath, row.id);
+        if (
+          doc.meta.id !== row.id ||
+          doc.meta.status !== row.status ||
+          doc.meta.revision !== row.revision
+        ) {
+          throw new AppError("storage.conflict", row.id + " 与章节索引版本不一致，请刷新再导出。");
+        }
+        return [row.id, doc] as const;
+      }),
     );
     for (const [id, doc] of loaded) {
       docs.set(id, doc);
@@ -149,9 +161,19 @@ export async function preflightBookExportInternal(
       });
     }
   }
-  const maxPos = posCount.size > 0 ? Math.max(...posCount.keys()) : 0;
+  // A mistyped serial number must not allocate one issue per missing chapter indefinitely.
+  let maxPos = 0;
+  for (const pos of posCount.keys()) maxPos = Math.max(maxPos, pos);
   for (let pos = 1; pos <= maxPos; pos++) {
     if (!posCount.has(pos)) {
+      if (missingPositions.length === 1000) {
+        issues.push({
+          severity: "error",
+          code: "missing_chapter",
+          detail: "缺章超过 1000 处，仅列出前 1000 处，请核对章号。",
+        });
+        break;
+      }
       missingPositions.push(pos);
       issues.push({
         position: pos,
@@ -169,8 +191,16 @@ export async function preflightBookExportInternal(
 
   for (const row of targetRows) {
     const doc = loaded.get(row.id);
-    if (!doc) continue;
+    if (!doc) throw new AppError("storage.conflict", row.id + " 在检查时缺失。");
     docs.set(row.id, doc);
+    if (doc.approvalChanged)
+      issues.push({
+        chapterId: row.id,
+        position: row.position,
+        severity: "error",
+        code: "approval_changed",
+        detail: row.id + " 审定后发生改动或缺少可验证的版本。请核对正文，重开后重新审读并定稿。",
+      });
     const inspected = inspectChapterText(doc.body, {
       title: doc.meta.title || row.title,
       pace,
@@ -191,7 +221,8 @@ export async function preflightBookExportInternal(
         });
       }
     }
-    const hasEmpty = inspected.hardIssues.some((i) => i.code === "empty");
+    const hasEmpty =
+      !stripExportMarkers(doc.body) || inspected.hardIssues.some((i) => i.code === "empty");
     if (hasEmpty) {
       emptyChapterIds.push(row.id);
       issues.push({

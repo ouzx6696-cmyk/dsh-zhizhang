@@ -10,7 +10,14 @@ import type {
   WriterSettings,
 } from "../../../shared/settings";
 import { useDesktop } from "../../state/store";
-import { modelDestination, normalizePathCompareKey } from "../../../shared/roles";
+import {
+  destinationLabel,
+  modelDestination,
+  normalizePathCompareKey,
+  policyForPath,
+  resolveModelRoute,
+  type ModelRoute,
+} from "../../../shared/roles";
 import { saveSettings } from "../../state/controller";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
@@ -19,17 +26,36 @@ import { NumberField, Section } from "./fields";
 type Grade = EngineSettings["grade"];
 type CacheRetention = NonNullable<EngineSettings["cacheRetention"]>;
 
+function routeLabel(models: PublicSettings["models"], route: ModelRoute) {
+  const r = C.engine.modelRoute;
+  switch (route.reason) {
+    case "expired":
+      return r.expired;
+    case "local_required":
+      return r.localRequired;
+    case "missing":
+      return r.missing;
+    case "local_fallback":
+      return r.localFallback(destinationLabel(models, route.binding));
+    case "primary_only":
+      return r.primaryOnly(destinationLabel(models, route.binding));
+    case "fast_unset":
+      return r.fastUnset(destinationLabel(models, route.binding));
+    default:
+      return destinationLabel(models, route.binding);
+  }
+}
+
 export function EngineTab({ settings }: { settings: PublicSettings }) {
   const [engine, setEngine] = useState<EngineSettings>(settings.engine);
   const selected = useDesktop((s) => s.selected);
   const current = selected?.target.path;
   const currentKey = current ? normalizePathCompareKey(current) : "";
-  const rule = currentKey
-    ? engine.modelPolicies?.find((r) => normalizePathCompareKey(r.path) === currentKey)
-    : undefined;
+  const rule = policyForPath(engine.modelPolicies, current);
+  const savedRule = policyForPath(settings.engine.modelPolicies, current);
   const primary = modelDestination(settings.models, "primary");
   const fast = modelDestination(settings.models, "fast");
-  const outdated = rule?.policy === "allowed" && (rule.primary !== primary || rule.fast !== fast);
+  const outdated = resolveModelRoute(settings.models, "primary", rule).reason === "expired";
   const [context, setContext] = useState<ContextSettings>(settings.context);
   const [preferences, setPreferences] = useState(settings.assistant.preferences);
   const [writer, setWriter] = useState<WriterSettings>(
@@ -62,17 +88,17 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
         {current && selected && selected.kind !== "library" ? (
           <>
             <Select
-              label={"《" + selected.label + "》模型去向"}
+              label={C.engine.modelPolicyLabel(selected.label)}
               testId="engine-model-policy"
               value={outdated ? "expired" : (rule?.policy ?? "auto")}
               options={[
                 ...(outdated
-                  ? [{ value: "expired", label: "地址已改变，暂停调用，请重新选择" }]
+                  ? [{ value: "expired", label: C.engine.modelPolicyOptions.expired }]
                   : []),
-                { value: "auto", label: "默认（本机主模型禁止自动转到远端）" },
-                { value: "local", label: "仅本机（回环地址）" },
-                { value: "primary", label: "全部使用主模型" },
-                { value: "allowed", label: "允许当前主模型和轻快模型" },
+                { value: "auto", label: C.engine.modelPolicyOptions.auto },
+                { value: "local", label: C.engine.modelPolicyOptions.local },
+                { value: "primary", label: C.engine.modelPolicyOptions.primary },
+                { value: "allowed", label: C.engine.modelPolicyOptions.allowed },
               ]}
               onChange={(policy) => {
                 if (policy === "expired") return;
@@ -87,15 +113,41 @@ export function EngineTab({ settings }: { settings: PublicSettings }) {
               }}
             />
             <p className="zz-muted">
-              按作品路径保存，适用于新发起的写作、压缩及子任务。试写使用全局主模型。
+              {C.engine.modelPolicyHint}
               {(["primary", "fast"] as const).map((tier) => {
-                const role = settings.models.roles[tier] ?? settings.models.roles.primary;
-                const conn = settings.models.connections.find((c) => c.id === role?.connection);
+                const configured = destinationLabel(settings.models, settings.models.roles[tier]);
+                const active = routeLabel(
+                  settings.models,
+                  resolveModelRoute(settings.models, tier, savedRule),
+                );
+                const preview = routeLabel(
+                  settings.models,
+                  resolveModelRoute(settings.models, tier, rule),
+                );
                 return (
-                  <span key={tier}>
+                  <span key={tier} data-testid={`engine-route-${tier}`}>
                     <br />
-                    {tier === "primary" ? "主模型" : "轻快模型"} · {role?.model ?? "未配置"}{" "}
-                    {conn?.baseUrl}
+                    <strong>
+                      {tier === "primary"
+                        ? C.engine.modelRoute.tierPrimary
+                        : C.engine.modelRoute.tierFast}
+                    </strong>
+                    {C.engine.modelRoute.activePrefix}
+                    {active}
+                    {configured !== active && (
+                      <>
+                        <br />
+                        {C.engine.modelRoute.globalPrefix}
+                        {configured}
+                      </>
+                    )}
+                    {preview !== active && (
+                      <>
+                        <br />
+                        {C.engine.modelRoute.previewPrefix}
+                        {preview}
+                      </>
+                    )}
                   </span>
                 );
               })}

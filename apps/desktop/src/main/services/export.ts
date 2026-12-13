@@ -4,9 +4,9 @@
  */
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readJson, readTextIfExists } from "@zhizhang/core/fs";
+import { atomicWrite, readJson } from "@zhizhang/core/fs";
 import { commands as fanqie } from "@zhizhang/fanqie";
-import { ArticleMetaSchema, readLatestDraftFile } from "@zhizhang/toutiao/storage";
+import { ArticleMetaSchema, commands as toutiao } from "@zhizhang/toutiao";
 import { wordDocument } from "../../exports.js";
 import type { ExportRequest, ExportResult, Target } from "../../shared/views.js";
 import type { CommandCtx } from "../commands.js";
@@ -17,26 +17,17 @@ export interface ExportHost {
   copy(text: string): void;
 }
 
-/** 头条正文：交稿单（若要求且存在）或最新一版草稿；标题取已选标题或首行标题。 */
+/** 头条正文：严格区分经核验的交稿单与草稿；草稿标题以当前文件为准。 */
 async function readArticleText(
   articleDir: string,
   includeDelivery: boolean,
 ): Promise<{ title: string; text: string }> {
+  if (includeDelivery) return toutiao.readVerifiedDelivery(articleDir);
   const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
-  if (!meta) throw new AppError("input.not_found", `未找到文章：${articleDir}`, { articleDir });
-  let raw = includeDelivery
-    ? await readTextIfExists(path.join(articleDir, "交稿单.md"))
-    : undefined;
-  if (raw === undefined) {
-    raw = (await readLatestDraftFile(articleDir))?.text;
-  }
-  if (raw === undefined)
-    throw new AppError("input.not_found", "这篇文章还没有可导出的稿件", { articleDir });
-  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
-  const heading = /^#\s+(.+)$/.exec(lines[0] ?? "")?.[1]?.trim();
-  const title = meta.chosenTitle ?? heading ?? meta.id;
-  const text = (heading ? lines.slice(1) : lines).join("\n").trim();
-  return { title, text };
+  if (!meta) throw new AppError("input.not_found", "未找到文章");
+  const draft = await toutiao.readDraftCommand(articleDir);
+  if (!draft.body.trim()) throw new AppError("input.not_found", "这篇文章还没有可导出的正文");
+  return { title: draft.title || meta.chosenTitle || meta.id, text: draft.body };
 }
 
 function fileResult(host: ExportHost, outPath: string, count: number): Exclude<ExportResult, null> {
@@ -63,6 +54,7 @@ export async function exportTarget(
     const finalOnly = request.finalOnly ?? true;
     const exportOpts = {
       onlyFinal: finalOnly,
+      visibleChapter: request.visibleChapter,
       ...(request.numberFormat ? { numberFormat: request.numberFormat } : {}),
       ...(request.strict !== undefined ? { strict: request.strict } : {}),
       ...(request.strictHygiene !== undefined ? { strictHygiene: request.strictHygiene } : {}),
@@ -79,11 +71,7 @@ export async function exportTarget(
     if (request.format === "md") {
       throw new AppError("input.invalid", "长篇导出支持 TXT 与 DOCX", { field: "format" });
     }
-    if (result.chapterCount === 0) {
-      throw new AppError("input.invalid", "没有可导出的章节", { onlyFinal: finalOnly });
-    }
-    const meta = await fanqie.getWork(work);
-    const outPath = await host.pickSave(meta.title, request.format);
+    const outPath = await host.pickSave(result.title, request.format);
     if (!outPath) return null;
     if (request.format === "txt") {
       await atomicWrite(outPath, result.content);
@@ -116,10 +104,7 @@ export async function exportTarget(
   }
   const formatted =
     request.format === "txt"
-      ? `${article.title}\n\n${article.text
-          .replace(/^#+\s+/gm, "")
-          .replace(/\r\n/g, "\n")
-          .trim()}\n`
+      ? `${article.title}\n\n${article.text}\n`
       : `# ${article.title}\n\n${article.text}\n`;
   await atomicWrite(outPath, formatted);
   return fileResult(host, outPath, 1);

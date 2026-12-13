@@ -38,6 +38,7 @@ const WorkSearchArgs = obj({
   limit: desc(opt(int({ min: 1, max: 30 })), "最多返回条数"),
 });
 
+const CONTEXT_RESULT_CHARS = 24000;
 const ContextBuildArgs = obj({
   chapterId: desc(str({ min: 1 }), "目标章节 ID，例如 ch-003"),
   purpose: desc(
@@ -157,7 +158,7 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
     params: ContextBuildArgs,
     roles: ALL_ROLES,
     readonly: true,
-    maxResultChars: 24_000,
+    maxResultChars: CONTEXT_RESULT_CHARS,
     async run(args: Infer<typeof ContextBuildArgs>, ctx: ToolCtx) {
       const libraryRoot =
         ctx.libraryRoot ?? (ctx.workspaceRoot ? path.join(ctx.workspaceRoot, "拆书库") : undefined);
@@ -177,32 +178,58 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
         libraryRoot,
         readonly: ctx.readonly,
       });
-      const contextId = recordContext(ctx, work, args.chapterId, prepared);
-      const source = { contextId, derivedFrom: prepared.derivedFrom };
-      if (!args.renderText) return { ...source, ...describePreparedContext(req, prepared) };
-      const rendered = renderContextPacket(prepared.packet);
-      return {
-        chapterId: args.chapterId,
-        ...source,
-        position: prepared.position,
-        route: prepared.position === 1 ? "opening" : "continuation",
-        ...(prepared.derivedFrom ? { previousSource: prepared.derivedFrom } : {}),
-        title: prepared.existingTitle ?? args.chapterId,
-        targetWords: prepared.targetWords,
-        pace: prepared.pace,
-        estimate: prepared.packet.estimate,
-        prefixText: rendered.system,
-        suffixText: rendered.user,
-        omitted: prepared.packet.omitted,
-        ...(prepared.diagnostics.voiceBaseline !== undefined
-          ? { voiceBaseline: prepared.diagnostics.voiceBaseline }
-          : {}),
-        ...(prepared.diagnostics.overdueForeshadowing
-          ? { overdueForeshadowing: prepared.diagnostics.overdueForeshadowing }
-          : {}),
-        ...(prepared.diagnostics.warnings ? { warnings: prepared.diagnostics.warnings } : {}),
-        degraded: prepared.diagnostics.degraded ?? false,
+      const blockers = prepared.diagnostics.blockers ?? [];
+      const source = {
+        derivedFrom: prepared.derivedFrom,
+        budgetTokens: prepared.diagnostics.budget,
+        overBy: prepared.diagnostics.overBy,
+        canStage: prepared.diagnostics.canStage,
+        blockers,
+        promiseSource: prepared.diagnostics.promiseSource,
       };
+      const rendered = renderContextPacket(prepared.packet);
+      const output = !args.renderText
+        ? { ...source, ...describePreparedContext(req, prepared) }
+        : {
+            chapterId: args.chapterId,
+            ...source,
+            position: prepared.position,
+            route: prepared.position === 1 && !prepared.existingPrefix ? "opening" : "continuation",
+            ...(prepared.derivedFrom ? { previousSource: prepared.derivedFrom } : {}),
+            title: prepared.existingTitle ?? args.chapterId,
+            targetWords: prepared.targetWords,
+            pace: prepared.pace,
+            estimate: prepared.packet.estimate,
+            prefixText: rendered.system,
+            suffixText: rendered.user,
+            omitted: prepared.packet.omitted,
+            ...(prepared.diagnostics.voiceBaseline !== undefined
+              ? { voiceBaseline: prepared.diagnostics.voiceBaseline }
+              : {}),
+            ...(prepared.diagnostics.overdueForeshadowing
+              ? { overdueForeshadowing: prepared.diagnostics.overdueForeshadowing }
+              : {}),
+            ...(prepared.diagnostics.warnings ? { warnings: prepared.diagnostics.warnings } : {}),
+            degraded: prepared.diagnostics.degraded ?? false,
+          };
+      // The model sees a JSON tool envelope, not just the token-budgeted prose.
+      // If the envelope would be clipped, do not hand out a usable context ID.
+      if (JSON.stringify(output).length + 128 > CONTEXT_RESULT_CHARS) {
+        const reason =
+          "写前包超过工具返回上限，请减小 maxActHan，或用 noProse 配合 chapter_read 实读后再暂存。";
+        recordContext(ctx, work, args.chapterId, prepared, reason);
+        return {
+          chapterId: args.chapterId,
+          canStage: false,
+          blockers: [...blockers, reason],
+          degraded: true,
+          estimate: prepared.packet.estimate,
+          budgetTokens: source.budgetTokens,
+          overBy: source.overBy,
+        };
+      }
+      const contextId = recordContext(ctx, work, args.chapterId, prepared, blockers.join("；"));
+      return { ...output, ...(contextId ? { contextId } : {}) };
     },
   });
 

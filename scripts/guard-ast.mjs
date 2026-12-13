@@ -75,7 +75,8 @@ export function analyzeSourceAst(filePath, src) {
       if (!isTypeOnly) runtimeSpecifiers.push(spec);
     } else if (
       ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
       node.arguments.length >= 1 &&
       ts.isStringLiteralLike(node.arguments[0])
     ) {
@@ -178,11 +179,49 @@ function matchesExportSubpath(subpath, exportsSet) {
   return false;
 }
 
+const CORE_ONLY = new Set(["@zhizhang/core"]);
+const EXTERNALS_ALLOWED = new Set(["apps/desktop", "packages/ui"]);
+const ALLOWED_WORKSPACE_IMPORTS = new Map([
+  ["packages/core", new Set()],
+  ["packages/agent", CORE_ONLY],
+  ["packages/fanqie", CORE_ONLY],
+  ["packages/toutiao", CORE_ONLY],
+  ["packages/ui", CORE_ONLY],
+  [
+    "apps/desktop",
+    new Set([
+      "@zhizhang/core",
+      "@zhizhang/agent",
+      "@zhizhang/fanqie",
+      "@zhizhang/toutiao",
+      "@zhizhang/ui",
+    ]),
+  ],
+]);
+
+export function checkWorkspaceDependencies(dependencies) {
+  const errors = [];
+  for (const [dir, names] of dependencies) {
+    if (dir === "") continue;
+    const allowed = ALLOWED_WORKSPACE_IMPORTS.get(dir);
+    if (!allowed) {
+      errors.push(`[G-layer] Unknown workspace '${dir}' must declare its dependency boundary`);
+      continue;
+    }
+    for (const name of names) {
+      if (name.startsWith("@zhizhang/") && !allowed.has(name)) {
+        errors.push(`[G-layer] ${dir}/package.json must not depend on ${name}`);
+      }
+    }
+  }
+  return errors;
+}
+
 /**
  * 校验单条模块导入说明符是否违反架构分层、Facade 导出或运行时边界。
  * 返回错误消息数组（空数组表示合规）。
  */
-export function checkModuleSpecifier(rel, spec, pkgExportsMap) {
+export function checkModuleSpecifier(rel, spec, pkgExportsMap, dependencies) {
   const errs = [];
   const normRel = rel.split(path.sep).join("/");
 
@@ -239,24 +278,27 @@ export function checkModuleSpecifier(rel, spec, pkgExportsMap) {
     }
   }
 
-  // [G-layer] 包分层隔离
-  if (
-    normRel.startsWith("packages/fanqie/") &&
-    (spec === "@zhizhang/toutiao" || spec.startsWith("@zhizhang/toutiao/"))
-  ) {
-    errs.push(`[G-layer] fanqie imports toutiao ('${spec}') in ${normRel}`);
-  }
-  if (
-    normRel.startsWith("packages/toutiao/") &&
-    (spec === "@zhizhang/fanqie" || spec.startsWith("@zhizhang/fanqie/"))
-  ) {
-    errs.push(`[G-layer] toutiao imports fanqie ('${spec}') in ${normRel}`);
-  }
-  if (
-    normRel.startsWith("packages/ui/") &&
-    /^@zhizhang\/(?:fanqie|toutiao|desktop)(?:\/|$)/.test(spec)
-  ) {
-    errs.push(`[G-layer] ui must not depend on mode or app packages ('${spec}') in ${normRel}`);
+  // [G-layer] 按工作区检查实际 AST 依赖；模式与 Agent 都只下沉到 core。
+  const dir = normRel.split("/").slice(0, 2).join("/");
+  const layer = ALLOWED_WORKSPACE_IMPORTS.get(dir);
+  if (layer && spec.startsWith(".")) {
+    const resolved = path.posix.join(path.posix.dirname(normRel), spec);
+    if (!resolved.startsWith(dir + "/")) {
+      errs.push(`[G-layer] ${dir} relative import leaves workspace ('${spec}') in ${normRel}`);
+    }
+  } else if (layer && spec.startsWith("node:")) {
+    if (dir === "packages/ui") errs.push(`[G-layer] UI imports Node '${spec}' in ${normRel}`);
+  } else if (layer) {
+    const pkg = spec
+      .split("/")
+      .slice(0, spec.startsWith("@") ? 2 : 1)
+      .join("/");
+    if (pkg.startsWith("@zhizhang/") ? !layer.has(pkg) : !EXTERNALS_ALLOWED.has(dir)) {
+      errs.push(`[G-layer] ${dir} must not import '${spec}' in ${normRel}`);
+    }
+    if (dependencies && !dependencies.get(dir)?.has(pkg)) {
+      errs.push(`[G-layer] ${pkg} is not declared in ${dir}/package.json (${normRel})`);
+    }
   }
 
   // [G-app] session/renderer 禁止导入 main/

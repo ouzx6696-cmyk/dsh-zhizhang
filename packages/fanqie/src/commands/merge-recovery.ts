@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
-import { AppError } from "@zhizhang/core/errors";
+import { AppError, classify } from "@zhizhang/core/errors";
 import {
   atomicWrite,
   isEnoent,
@@ -233,7 +233,7 @@ export async function listPendingMerges(workPath: string): Promise<PendingMergeS
     entries = await fs.readdir(historyDir);
   } catch (err) {
     if (isEnoent(err)) return [];
-    throw err;
+    throw classify(err);
   }
   const out: PendingMergeSummary[] = [];
   for (const name of entries) {
@@ -309,7 +309,10 @@ export async function resumePendingMerge(
           ".journal",
           `${rec.intentId}.json`,
         );
-        const intentExists = await fs.stat(intentFile).catch(() => undefined);
+        const intentExists = await fs.stat(intentFile).catch((err) => {
+          if (isEnoent(err)) return undefined;
+          throw classify(err);
+        });
         if (intentExists?.isFile()) {
           const result = await replayIntents(journalDir, {
             allowedRoots: [workPath],

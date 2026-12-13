@@ -30,6 +30,12 @@ import {
   initialState,
   reducer,
 } from "../../../apps/desktop/src/renderer/features/writing/fanqie-state.js";
+import {
+  chapterDraftKey,
+  recoveries,
+  releaseRecovered,
+} from "../../../apps/desktop/src/renderer/features/writing/editor/drafts.js";
+import { isEditorPending } from "../../../apps/desktop/src/renderer/features/writing/guard.js";
 
 test("D3 reader state preserves editor across background snapshot updates", () => {
   const row = (revision) => ({
@@ -230,6 +236,12 @@ test("章节引用保留精确 ID、首个同号、序位、标题和引文优�
   assert.equal(extractCitation("ch-0007", index).ordinal, 1);
   assert.equal(extractCitation("第7章", index).ordinal, 1);
   assert.equal(extractCitation("第3章", index).ordinal, 3);
+  const gaps = buildCitationIndex([
+    { id: "ch-001", position: 1, title: "旧梦" },
+    { id: "ch-003", position: 3, title: "归途" },
+  ]);
+  assert.equal(extractCitation("第3章", gaps).ordinal, 3);
+  assert.equal(extractCitation("第2章", gaps), null);
   assert.equal(
     extractCitation("雪落「风雪中他终于回到了故乡」", index).excerpt,
     "风雪中他终于回到了故乡",
@@ -271,4 +283,99 @@ test("normalizePathCompareKey 统一 Windows 盘符大小写与斜杠并保留 P
     normalizePathCompareKey("/users/alice/book"),
   );
   assert.equal(normalizePathCompareKey(""), "");
+});
+
+test("isEditorPending 识别 recovering 态；releaseRecovered 支持强删死窗口孤儿暂存并校验字节一致", () => {
+  assert.equal(
+    isEditorPending({
+      dirty: false,
+      saving: false,
+      recovering: true,
+      version: 1,
+      discard: () => {},
+    }),
+    true,
+  );
+  assert.equal(
+    isEditorPending({
+      dirty: false,
+      saving: false,
+      recovering: false,
+      version: 1,
+      discard: () => {},
+    }),
+    false,
+  );
+
+  const mem = new Map();
+  const prevWindow = globalThis.window;
+  const mockStorage = {
+    get length() {
+      return mem.size;
+    },
+    key(i) {
+      return [...mem.keys()][i] ?? null;
+    },
+    getItem(k) {
+      return mem.has(k) ? mem.get(k) : null;
+    },
+    setItem(k, v) {
+      mem.set(k, String(v));
+    },
+    removeItem(k) {
+      mem.delete(k);
+    },
+    clear() {
+      mem.clear();
+    },
+  };
+  globalThis.window = {
+    localStorage: mockStorage,
+    sessionStorage: {
+      getItem: () => null,
+      setItem: () => {},
+    },
+  };
+  try {
+    const key = chapterDraftKey({ work: "/book", chapter: "ch-001", slot: "official" });
+    const orphanSlot = `${key}:instance:deadwindow01`;
+    const raw = JSON.stringify({
+      text: "崩溃窗口留下的正文",
+      title: "第一章",
+      baseRevision: "rev-1",
+      savedAt: 1700000000000,
+    });
+    mem.set(orphanSlot, raw);
+
+    const found = recoveries(key, "磁盘原正文", "第一章");
+    assert.equal(found.length, 1);
+    assert.equal(found[0].own, false);
+
+    // 默认非强制释放仅忽略，不删其他窗口的槽位
+    releaseRecovered(found[0], false);
+    assert.equal(mem.has(orphanSlot), true);
+
+    // 若槽位内容在确认期间被并发改写，强制删除亦不会误删
+    mem.set(
+      orphanSlot,
+      JSON.stringify({
+        text: "并发更新后的新内容",
+        title: "第一章",
+        baseRevision: "rev-1",
+        savedAt: 1700000005000,
+      }),
+    );
+    releaseRecovered(found[0], true);
+    assert.equal(mem.has(orphanSlot), true);
+
+    // 重新读取到最新快照后强制丢弃，永久清理死窗口槽位
+    const latest = recoveries(key, "磁盘原正文", "第一章");
+    assert.equal(latest.length, 1);
+    releaseRecovered(latest[0], true);
+    assert.equal(mem.has(orphanSlot), false);
+    assert.equal(recoveries(key, "磁盘原正文", "第一章").length, 0);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });

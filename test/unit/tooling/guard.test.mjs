@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeSourceAst, checkModuleSpecifier } from "../../../scripts/guard-ast.mjs";
+import {
+  checkWorkspaceDependencies,
+  analyzeSourceAst,
+  checkModuleSpecifier,
+} from "../../../scripts/guard-ast.mjs";
+
+import {
+  checkReleaseVersions,
+  readProject,
+  projectDependencies,
+} from "../../../scripts/guard-project.mjs";
+import { REPO_ROOT } from "../../support/harness.mjs";
 
 const PKG_EXPORTS = new Map([
   ["@zhizhang/core", new Set([".", "./fs", "./errors", "./locks"])],
@@ -127,4 +138,38 @@ test("AST 守卫：拦截深层 src、未导出子路径、跨包相对逃逸、
     checkModuleSpecifier("packages/agent/src/ok.ts", "node:crypto", PKG_EXPORTS),
     [],
   );
+});
+
+test("工作区依赖：宿主组合、模式与 Agent 并列；未声明、跨层或反向依赖均失败", () => {
+  const deps = projectDependencies(readProject(REPO_ROOT).packages);
+  assert.deepEqual(checkWorkspaceDependencies(deps), []);
+  const check = (dir, spec) =>
+    checkModuleSpecifier(dir + "/src/example.ts", spec, PKG_EXPORTS, deps);
+  for (const module of ["core", "fanqie", "toutiao", "agent", "ui"]) {
+    assert.deepEqual(check("apps/desktop", "@zhizhang/" + module), []);
+  }
+  for (const dir of ["packages/fanqie", "packages/toutiao", "packages/ui"]) {
+    assert.deepEqual(check(dir, "@zhizhang/core"), []);
+    assert.ok(check(dir, "@zhizhang/agent").some((e) => e.includes("[G-layer]")));
+    assert.ok(check(dir, "../../../apps/desktop/src/module").some((e) => e.includes("[G-layer]")));
+  }
+  assert.ok(check("packages/ui", "node:fs").some((e) => e.includes("[G-layer]")));
+  assert.ok(check("apps/desktop", "not-a-dependency").some((e) => e.includes("not declared")));
+  const bad = analyzeSourceAst("x.ts", 'const foo = require("@zhizhang/fanqie");');
+  assert.deepEqual(bad.specifiers, ["@zhizhang/fanqie"]);
+  deps.get("packages/agent").add("@zhizhang/fanqie");
+  assert.ok(checkWorkspaceDependencies(deps).some((e) => e.includes("packages/agent")));
+});
+
+test("发行版本：根、工作区、锁文件、运行时和更新日志须同版，磁盘和技能版本独立", () => {
+  const project = readProject(REPO_ROOT);
+  assert.deepEqual(checkReleaseVersions(project), []);
+  project.lock.packages["packages/ui"].version = "0.0.1";
+  project.lock.version = "0.0.2";
+  project.coreVersion = undefined;
+  project.changeVersion = "0.0.3";
+  project.packages.get("apps/desktop").version = "0.0.4";
+  const mismatches = checkReleaseVersions(project);
+  assert.equal(mismatches.length, 5);
+  assert.ok(mismatches.every((e) => e.startsWith("[G-version]")));
 });

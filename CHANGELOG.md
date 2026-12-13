@@ -1,5 +1,31 @@
 # 更新日志
 
+## 6.1.0
+
+### 全链路数据一致性、规划与稿件版本化、Agent 并发生命周期与静墨书案深度打磨
+
+作品磁盘格式保持 `zhizhang/5.0`、会话库保持 Schema v5、技能资产清单与平台规则版本不变；章节派生索引升至 Schema v3（打开作品时自动重建）。建议试用前对现有作品目录做一次备份。
+
+- **存储安全、SQLite v3 索引与会话在线备份**（`packages/core/`、`apps/desktop/src/main/`、`scripts/backup.mjs`）：
+  - 新增 `createResource` 独占创建协议与失败自动隔离回滚（`.zhizhang-incomplete-*`），统一修复同名建书、旧书接管、头条立项并发冲突；`replayIntents` 区分真实冲突与瞬时 I/O 故障，避免误隔离合法日志；
+  - 章节索引升级至 Schema v3（`chapter_key` 整型主键联动 `chapters_fts`、原子事务批量更新、受限并发 I/O），大幅减少首次建索引与单章质检读取开销；
+  - 桌面端会话备份对齐 `state.sqlite` 真实路径，改用 SQLite online backup 单文件一致性快照（含已提交 WAL 与当前指针，剥离设置与密钥），v2 备份清单记录校验和与行数并支持 `--restore-sessions` 独立目录还原；
+  - 统一 `shared/roles.ts` 模型路由策略解析，Agent 工具列表按名称确定性排序以稳固 Prompt 缓存前缀。
+- **Agent 生命周期、检查点隔离与并发提案修复**（`packages/agent/`、`apps/desktop/src/session/`）：
+  - 拆分持久化轮次、活跃会话指针原子提交、取消与迟到结果隔离；子代理预算报告与路由说明显式透出；
+  - 修复纪元压缩误删未决提案或复活已裁决提案的问题；修复同一目标并发修改提案状态时先读后写丢失裁决的竞态；
+  - 会话自动注入最新作品锚点与书卡变更感知，避免过时上下文污染长程对话。
+- **番茄长篇与头条图文版本化工作流**（`packages/{fanqie,toutiao}/`、`apps/desktop/src/shared/contract/`）：
+  - 候选稿全链路校验正文版本号、候选修订号与前章正文摘要（不因前章审读/定稿等仅元数据动作误杀后章候选），部分采纳纳入单一原子日志事务；左栏未决候选探测（`pendingOnly`）跳过已处置正文读取；
+  - 规划提案改用内容摘要版本化暂存与双基线核验；写前票与候选绑定**按章粒度规划版本（`chapterPlanRevision`）**——修改本书核心设定、所属卷/幕或当章纲要时要求刷新，调整无关后续章节纲要不再误杀已写好的当章候选；
+  - 支持章纲 4 项读者承诺字段（`promiseChoice` / `promiseConsequence` / `deferUntil` / `deferReason`）随确认卡落盘，采用 **Opt-in 激活**（仅在显式填写书卡 `readerPromise` 或章纲承诺字段时注入写前检查点）；合章重排同步 `history-slots.json` 历史归属与 `deferUntil` 延期章号，冲突时阻断并提示手工整理；
+  - 区分番茄**正式导出**（`finalOnly: true, strict: true`，仅定稿、拒绝过期预览与正文未清理批注、保留数学公式与下划线代号、自动跳过空 `extras/*.md`）与**含草稿预览导出**（支持 TXT 与 Word 双格式，修复 `finalOnly && preview` 误判）；
+  - 头条新增 `draft-state.json` 显式追踪活动稿/已验收/已交稿文件名与摘要，消除基于 `mtime` 的猜稿问题；无变化保存不再空增版本号；旧稿库存在歧义时通过 `toutiao.draft.choices` / `toutiao.draft.select` 交由作者核对选稿；交稿导出严格核验交稿单，绝不静默回退草稿。
+- **静墨书案前端交互、孤儿暂存治理与工程门禁**（`packages/ui/`、`apps/desktop/src/renderer/`、`scripts/`、`test/`）：
+  - 统一 `editor-policy` 与 `EditorGuardSnapshot`（含 `recovering` 态与显式版本计数），脏稿与恢复态保护覆盖切章、建章、导出、历史恢复与采纳撤回；编辑器按窗口实例独立分槽暂存标题/正文/光标，并为崩溃或关闭的死窗口孤儿暂存提供二次确认后的永久清理入口（字节核对防并发误删）；
+  - 目录、阅读器与引文统一按真实章号定位（兼容断号与序章）；统一阅读/编辑版心、右栏拖拽/键盘调宽、窄窗响应式工具栏、双主题高对比度与全量文案收口至 `@zhizhang/ui/copy`；
+  - 升级工程门禁（`scripts/guard-project.mjs` 与工作区 AST 依赖方向守卫、`maintain invariants --target` 按目标校验产物与资产清单摘要），收敛子代理角色（`SUBAGENT_KINDS` / `AGENT_ROLES`）与头条 `ArticleMetaSchema` 状态列表为单源定义，全量核心界面组件文案收口至 `@zhizhang/ui/copy`；新增 Playwright 交互专项（`test:e2e:interaction`）与双主题响应式视觉脚本（`test:visual`）。
+
 ## 6.0.0
 
 ### 番茄工作流 V6、静墨书案前端重构与全链路数据安全加固

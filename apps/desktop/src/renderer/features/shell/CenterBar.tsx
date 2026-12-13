@@ -1,3 +1,5 @@
+import { moveTabFocus } from "../../state/tab-navigation";
+import { requireSavedEditor } from "../../state/editor-policy";
 import { undoAdoption } from "../../state/undo-adoption";
 import React, { useMemo, useState } from "react";
 import {
@@ -13,7 +15,7 @@ import {
   Settings as SettingsIcon,
   Sun,
 } from "lucide-react";
-import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { COPY, DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Brand, Button, IconButton, Menu, type MenuItem } from "@zhizhang/ui/primitives";
 import type { ExportRequest, TargetItem } from "../../../shared/views";
@@ -40,8 +42,15 @@ const set = desktopStore.set;
 
 async function exportAs(request: ExportRequest) {
   const target = desktopStore.get().selected?.target;
-  if (!target) return;
-  const result = await desktop.exportFile(target, request);
+  if (!target || !requireSavedEditor()) return;
+  const visible = desktopStore.get().activeChapterDoc;
+  if (target.mode === "fanqie" && visible?.workPath === target.path && visible.revision)
+    request = { ...request, visibleChapter: { id: visible.chapterId, revision: visible.revision } };
+  const payload =
+    target.mode === "fanqie" && !request.preview && request.finalOnly !== false
+      ? { ...request, finalOnly: true, strict: request.strict ?? true }
+      : request;
+  const result = await desktop.exportFile(target, payload);
   if (!result) return;
   if ("copied" in result) {
     if (result.content !== undefined) {
@@ -122,8 +131,7 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
   const isFanqie = item?.target.mode === "fanqie";
   const pendingBible = item?.pendingBible ?? 0;
   const activePos = useMemo(() => {
-    const idx = chapters.findIndex((c) => c.id === activeChapter);
-    return idx >= 0 ? idx + 1 : 1;
+    return chapters.find((c) => c.id === activeChapter)?.position ?? 1;
   }, [chapters, activeChapter]);
 
   const toggleTheme = () => {
@@ -213,24 +221,41 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
           { id: "copy", label: C.topbar.exportFormat.copy, request: { format: "copy" } },
         ]
       : [
-          { id: "txt", label: C.topbar.exportFormat.txt, request: { format: "txt" } },
+          {
+            id: "txt",
+            label: C.topbar.exportFormat.txt,
+            request: { format: "txt", finalOnly: true, strict: true },
+          },
           {
             id: "txt-chinese",
             label: C.topbar.exportFormat.txtChinese,
-            request: { format: "txt", numberFormat: "chinese" },
+            request: { format: "txt", numberFormat: "chinese", finalOnly: true, strict: true },
           },
           {
             id: "txt-preview",
             label: C.topbar.exportFormat.txtPreview,
-            request: { format: "txt", finalOnly: false, preview: true },
+            request: { format: "txt", finalOnly: false, strict: false, preview: true },
           },
-          { id: "docx", label: C.topbar.exportFormat.docx, request: { format: "docx" } },
+          {
+            id: "docx",
+            label: C.topbar.exportFormat.docx,
+            request: { format: "docx", finalOnly: true, strict: true },
+          },
           {
             id: "docx-chinese",
             label: C.topbar.exportFormat.docxChinese,
-            request: { format: "docx", numberFormat: "chinese" },
+            request: { format: "docx", numberFormat: "chinese", finalOnly: true, strict: true },
           },
-          { id: "copy", label: C.topbar.exportFormat.copy, request: { format: "copy" } },
+          {
+            id: "docx-preview",
+            label: C.topbar.exportFormat.docxPreview,
+            request: { format: "docx", finalOnly: false, strict: false, preview: true },
+          },
+          {
+            id: "copy",
+            label: C.topbar.exportFormat.copy,
+            request: { format: "copy", finalOnly: true, strict: true },
+          },
         ];
 
   const canUndo = Boolean(
@@ -313,6 +338,7 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
           <nav
             className="zz-centerbar__seg zz-centerbar__views"
             role="tablist"
+            onKeyDown={moveTabFocus}
             aria-label={C.topbar.views}
           >
             <button
@@ -320,6 +346,8 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
               role="tab"
               data-testid="view-writing"
               aria-selected={view === "writing"}
+              tabIndex={view === "writing" ? 0 : -1}
+              aria-controls="zz-studio-view"
               className="zz-centerbar__seg-btn"
               onClick={() => run(() => navigate({ kind: "writing" }))}
             >
@@ -331,6 +359,8 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
                 role="tab"
                 data-testid="toggle-act-read"
                 aria-selected={actRead}
+                tabIndex={actRead ? 0 : -1}
+                aria-controls="zz-studio-view"
                 className="zz-centerbar__seg-btn"
                 onClick={() => run(() => openActReadForPosition(item.target.path, activePos))}
               >
@@ -342,6 +372,8 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
               role="tab"
               data-testid="view-board"
               aria-selected={view === "board"}
+              tabIndex={view === "board" ? 0 : -1}
+              aria-controls="zz-studio-view"
               className="zz-centerbar__seg-btn"
               onClick={() => run(() => navigate({ kind: "board" }))}
             >
@@ -353,6 +385,8 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
                 role="tab"
                 data-testid="view-bible"
                 aria-selected={view === "bible"}
+                tabIndex={view === "bible" ? 0 : -1}
+                aria-controls="zz-studio-view"
                 className="zz-centerbar__seg-btn"
                 onClick={() => run(() => navigate({ kind: "bible" }))}
               >
@@ -369,6 +403,8 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
                 type="button"
                 role="tab"
                 aria-selected={comparing}
+                tabIndex={comparing ? 0 : -1}
+                aria-controls="zz-studio-view"
                 data-testid="center-compare-tab"
                 className="zz-centerbar__seg-btn"
                 onClick={() => {
@@ -515,7 +551,10 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
                 className="zz-menu--end"
                 items={exportOptions.map((opt) => ({
                   id: opt.id,
-                  label: opt.label,
+                  label:
+                    opt.request.preview || opt.request.includeDelivery
+                      ? opt.label
+                      : W.editor.exportScope(opt.label, isFanqie),
                   onSelect: () => exportAs(opt.request).catch(notifyError),
                 }))}
                 onClose={() => setExportOpen(false)}

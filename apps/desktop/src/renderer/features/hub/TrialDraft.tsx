@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { inspectChapterText } from "@zhizhang/fanqie/studio";
-import { COPY } from "@zhizhang/ui/copy";
+import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, Dialog, Segmented } from "@zhizhang/ui/primitives";
 import { desktop } from "../../state/desktop";
 import { createWork } from "../../state/controller";
@@ -59,18 +59,18 @@ export function TrialDraft() {
   return (
     <>
       <Button data-testid="trial-open" onClick={() => setOpen(true)}>
-        试写一段
+        {C.trial.trigger}
       </Button>
       {open ? (
         <Dialog
-          title="试写一段"
+          title={C.trial.title}
           testId="trial-dialog"
           closeLabel={COPY.close}
           onClose={close}
           footer={
             <>
               <Button onClick={close} disabled={Boolean(busy)}>
-                舍弃并退出
+                {C.trial.discardExit}
               </Button>
               <Button
                 disabled={!body.trim()}
@@ -80,7 +80,7 @@ export function TrialDraft() {
                     .catch(notifyError)
                 }
               >
-                复制正文
+                {C.trial.copyBody}
               </Button>
               <Button
                 variant="primary"
@@ -95,30 +95,28 @@ export function TrialDraft() {
                 }
                 onClick={() => void save()}
               >
-                存为第一章
+                {C.trial.saveChapter}
               </Button>
             </>
           }
         >
           <div className="zz-stack">
-            <p className="zz-muted">
-              试写内容仅在当前窗口保留。点击生成会将灵感和节奏偏好发给主模型，关闭后舍弃未保存内容。
-            </p>
+            <p className="zz-muted">{C.trial.hint}</p>
             <TextField
-              label="灵感"
+              label={C.trial.ideaLabel}
               testId="trial-idea"
               value={idea}
               onChange={setIdea}
-              placeholder="例如，停电那晚，楼道里多了一扇门。"
+              placeholder={C.trial.ideaPlaceholder}
             />
             <Segmented<Style>
-              label="节奏"
+              label={C.trial.paceLabel}
               value={style}
               onChange={setStyle}
               options={[
-                { value: "fast", label: "快爽" },
-                { value: "slow", label: "慢燃" },
-                { value: "steady", label: "现实稳推" },
+                { value: "fast", label: C.trial.paceFast },
+                { value: "slow", label: C.trial.paceSlow },
+                { value: "steady", label: C.trial.paceSteady },
               ]}
             />
             <Button
@@ -127,41 +125,45 @@ export function TrialDraft() {
               disabled={Boolean(busy) || !idea.trim()}
               onClick={() => void generate()}
             >
-              生成候选段落
+              {C.trial.generate}
             </Button>
             {options.map((item, index) => (
               <div className="zz-panel-box" key={index}>
                 <p>{item}</p>
                 <Button size="sm" onClick={() => setBody(item)}>
-                  采用第 {index + 1} 段
+                  {C.trial.adoptOption(index + 1)}
                 </Button>
               </div>
             ))}
             <label className="zz-brief-field">
-              正文
+              {C.trial.bodyLabel}
               <textarea
                 data-testid="trial-body"
                 className="zz-input"
                 rows={6}
                 value={body}
                 maxLength={20000}
-                placeholder="也可以直接在这里写下第一段。"
+                placeholder={C.trial.bodyPlaceholder}
                 onChange={(e) => setBody(e.target.value)}
               />
             </label>
             <p className="zz-muted">
-              {report.metrics.hanCount} 个汉字 · {report.metrics.paragraphCount} 段 · 对白占比{" "}
-              {report.metrics.dialogueRatio}% · 待核对 {report.hardIssues.length} 项
+              {C.trial.metricsSummary(
+                report.metrics.hanCount,
+                report.metrics.paragraphCount,
+                report.metrics.dialogueRatio,
+                report.hardIssues.length,
+              )}
             </p>
             {workspace?.configured && !workspace.readonly ? (
               <TextField
-                label="书名（保存时填写）"
+                label={C.trial.titleLabel}
                 testId="trial-title"
                 value={title}
                 onChange={setTitle}
               />
             ) : (
-              <p>配置可写工作区后即可保存为作品。</p>
+              <p>{C.trial.needWritableWorkspace}</p>
             )}
           </div>
         </Dialog>

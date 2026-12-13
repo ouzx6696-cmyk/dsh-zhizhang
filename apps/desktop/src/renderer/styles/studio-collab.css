@@ -493,3 +493,12 @@
 .zz-preflight-track2__body {
   padding: 0 var(--zz-space-3) var(--zz-space-3);
 }
+
+@container shell (max-width: 700px) {
+  .zz-inbox-popover {
+    position: fixed;
+    top: var(--zz-centerbar-height);
+    right: var(--zz-space-2);
+    max-height: calc(100dvh - var(--zz-centerbar-height) - var(--zz-space-4));
+  }
+}

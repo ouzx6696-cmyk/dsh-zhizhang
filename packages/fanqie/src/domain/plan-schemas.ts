@@ -85,6 +85,10 @@ export interface ChapterOutlineItem {
   emotionBeat?: string;
   involvedEntities?: string[];
   payoffThreads?: string[];
+  promiseChoice?: string;
+  promiseConsequence?: string;
+  deferUntil?: number;
+  deferReason?: string;
 }
 
 export interface BookOutlineOutput {

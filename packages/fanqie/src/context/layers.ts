@@ -44,6 +44,8 @@ export interface ChapterContextInput {
   outlineText: string;
   outlineSource?: "chapter-override" | "book-outline" | "none";
   authorNote?: string;
+  continuation?: boolean;
+  checkpoint?: string;
   brief?: {
     goal?: string;
     agreedBeats?: string[];
@@ -108,7 +110,12 @@ export function buildStaticCoreText(input: ChapterContextInput): string {
       .filter(Boolean)
       .join(" | ");
     if (meta) cardLines.push(meta);
-    if (input.bookPlan.readerPromise) cardLines.push(`读者承诺：${input.bookPlan.readerPromise}`);
+    if (input.bookPlan.readerPromise) {
+      const source = input.bookPlan.promiseSource;
+      const label =
+        source && source !== "readerPromise" ? "（据" + source + "暂拟，作者要求优先）" : "";
+      cardLines.push("读者承诺：" + input.bookPlan.readerPromise + label);
+    }
     if (input.bookPlan.coreConflict) cardLines.push(`主线冲突：${input.bookPlan.coreConflict}`);
     if (cardLines.length > 0) sections.push(`【全书核心定位】\n${cardLines.join("\n")}`);
   }
@@ -250,9 +257,11 @@ export function buildL0TaskBlock(input: ChapterContextInput): ContextBlock {
   }
   if (input.purpose === "draft")
     coordParts.push(
-      input.position === 1
-        ? "首章起笔：从人物此刻在做的事入场，读 opening.md，只写本次范围"
-        : "续写：接住上章实际结果，沿用已采用稿的声音",
+      input.continuation
+        ? "半章续写：从锁定前缀的断点接写，不重开第一屏"
+        : input.position === 1
+          ? "首章起笔：从人物此刻在做的事入场，读 opening.md，只写本次范围"
+          : "续写：接住上章实际结果，沿用已采用稿的声音",
     );
   const noteBlock = input.authorNote
     ? `\n\n【本章作者要求与临时技法（仅本次有效）】\n${input.authorNote}`
@@ -298,7 +307,8 @@ export function buildL0TaskBlock(input: ChapterContextInput): ContextBlock {
   return makeBlock(
     "l0-task",
     0,
-    `【本章坐标】${coordParts.join(" / ")}${hotBlock}\n\n【本章章纲】\n${input.outlineText}${noteBlock}${briefBlock}`,
+    (input.checkpoint ? input.checkpoint + "\n\n" : "") +
+      `【本章坐标】${coordParts.join(" / ")}${hotBlock}\n\n【本章章纲】\n${input.outlineText}${noteBlock}${briefBlock}`,
     true,
     "本章任务目标、单一热态账与写作任务单",
     { kind: "outline", ref: input.chapterId },
@@ -445,7 +455,7 @@ export function buildActProseBlockWithQuota(
     proseSection ? `【本幕连续正文】\n${proseSection}` : "",
   ].filter(Boolean);
 
-  let block =
+  const block =
     handoffParts.length > 0
       ? makeBlock("l1-continuity", 1, handoffParts.join("\n\n"), true, "本幕连续正文与前章交接", {
           kind: "chapter",
@@ -455,13 +465,22 @@ export function buildActProseBlockWithQuota(
 
   if (block && block.tokens > hardAvailable) {
     // Last single chapter still exceeds budget: fall back to sentence-snapped tail on latest chapter
-    degraded = true;
     const fallback = buildL1BlockWithQuota(
       { ...input, previousBody: kept.at(-1)?.body ?? input.previousBody },
       baseRequiredTokens,
       omitted,
     );
-    block = fallback;
+    const latest = kept.at(-1);
+    omitted.push({
+      id: "l1-continuity:act-degrade",
+      why: "章群超出预算，完整章节未纳入；请按需读取原稿。",
+    });
+    return {
+      block: fallback,
+      degraded: true,
+      includedChapters: [],
+      summarizedChapters: fallback && latest ? [latest.chapterId] : [],
+    };
   } else if (dropped.length > 0) {
     omitted.push({
       id: "l1-continuity:act-degrade",
@@ -523,7 +542,8 @@ export function buildL1BlockWithQuota(
     let bestTail = "";
     let bestBlock: ContextBlock | undefined = metaOnly;
     while (lo <= hi) {
-      let mid = (lo + hi) >> 1;
+      const probe = (lo + hi) >> 1;
+      let mid = probe;
       const startIdx = origLen - mid;
       const code = startIdx > 0 && startIdx < origLen ? prevText.charCodeAt(startIdx) : 0;
       if (code >= 0xdc00 && code <= 0xdfff) mid -= 1;
@@ -533,9 +553,9 @@ export function buildL1BlockWithQuota(
       if (!candidateBlock || candidateBlock.tokens <= targetL1Budget) {
         bestTail = candidateTail;
         bestBlock = candidateBlock;
-        lo = mid + 1;
+        lo = probe + 1;
       } else {
-        hi = mid - 1;
+        hi = probe - 1;
       }
     }
 

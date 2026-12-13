@@ -11,8 +11,8 @@ import { chapterPositionFromId } from "../domain/chapter.js";
 import { DEFAULT_TARGET_WORDS, gateDraft } from "../domain/draft-rules.js";
 import type { DerivedFrom, GateReport, ReviewResult } from "../domain/draft-schemas.js";
 import { readWorkMeta } from "../storage/work.js";
-import { readCandidate } from "./candidate.js";
-import { readChapter } from "./chapter.js";
+import { assertUndecided, checkPredecessor } from "./candidate-identity.js";
+import { assertChapterPlanRevision } from "./plan-version.js";
 import { readWorkPlan } from "./plan.js";
 
 export interface StageCandidateInput {
@@ -27,6 +27,7 @@ export interface StageCandidateInput {
   isPrimary?: boolean;
   review?: ReviewResult;
   derivedFrom?: DerivedFrom;
+  expectedPlanRevision?: string;
   expectedTargetHash?: string | null;
   baselineWords?: number;
   sourceConversationId?: string;
@@ -52,6 +53,9 @@ export async function stageCandidateDraft(
   clock: Clock = systemClock,
 ): Promise<StagedCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
+    const chPos = chapterPositionFromId(input.chapterId);
+    if (input.expectedPlanRevision !== undefined)
+      await assertChapterPlanRevision(workPath, chPos, input.expectedPlanRevision);
     if (input.expectedTargetHash !== undefined) {
       const current = await readTextIfExists(
         resolveResourcePath(workPath, "chapters", input.chapterId + ".md"),
@@ -64,22 +68,8 @@ export async function stageCandidateDraft(
       resolveWorkPace(workPath),
       readWorkPlan(workPath).catch(() => undefined),
     ]);
-    const source = input.derivedFrom;
-    if (source && source.sourceHash) {
-      if (
-        chapterPositionFromId(source.chapterId) !== chapterPositionFromId(input.chapterId) - 1 ||
-        (source.kind === "candidate" && !source.candidateId)
-      )
-        throw new AppError("input.invalid", "上章版本信息与目标章不匹配。");
-      const current =
-        source.kind === "candidate" && source.candidateId
-          ? await readCandidate(workPath, source.chapterId, source.candidateId)
-          : await readChapter(workPath, source.chapterId);
-      if (sha256(current.body) !== source.sourceHash)
-        throw new AppError("storage.conflict", "上章版本已变化，请重新核对接续处并装包。");
-    }
+    await checkPredecessor(workPath, input.chapterId, input.derivedFrom, "stage");
     const targetWords = workMeta?.settings.targetWords ?? DEFAULT_TARGET_WORDS;
-    const chPos = chapterPositionFromId(input.chapterId);
     const rhythmIntent = plan?.outlines.find((o) => o.position === chPos)?.rhythmIntent;
     const cleanTitle = input.title.trim();
     let normalizedBody = input.body.replace(/\r\n?/g, "\n").trim();
@@ -100,6 +90,7 @@ export async function stageCandidateDraft(
     const candidateId = input.candidateId?.trim()
       ? input.candidateId.trim()
       : `cand-${clock.now().toString(36)}-${randomBytes(2).toString("hex")}`;
+    await assertUndecided(workPath, { chapterId: input.chapterId, candidateId });
     const mdFile = resolveResourcePath(
       workPath,
       "candidates",
@@ -116,6 +107,7 @@ export async function stageCandidateDraft(
     const metaJson = JSON.stringify(
       {
         runId: candidateId,
+        planRevision: input.expectedPlanRevision,
         chapterId: input.chapterId,
         title: cleanTitle,
         wordCount: gate.wordCount,

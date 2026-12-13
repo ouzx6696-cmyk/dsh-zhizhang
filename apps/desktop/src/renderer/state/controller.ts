@@ -3,7 +3,7 @@
  */
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
-import { canLeaveEdit, type EditorGuardSnapshot } from "../features/writing/guard";
+import { canLeave, prepareLeave, requireSavedEditor } from "./editor-policy";
 import type { ModelsInput, PublicSettings, SettingsPatch } from "../../shared/settings";
 import { bindingFor } from "../../shared/roles";
 import type { CognitivePhaseId, ContextMention, Focus, Target } from "../../shared/views";
@@ -33,36 +33,7 @@ export function modelReady(settings: PublicSettings | null): boolean {
   return Boolean(connection && (connection.keyless || connection.configured));
 }
 
-// ── 未保存修改守卫 ───────────────────────────────────────────────────────────
-
-let editor: EditorGuardSnapshot | null = null;
-
-export function trackEditor(snapshot: EditorGuardSnapshot | null): void {
-  editor = snapshot;
-  const nextDirty = Boolean(snapshot?.dirty);
-  const curFocus = desktopStore.get().focus;
-  if (Boolean(curFocus.dirty) !== nextDirty) {
-    set({ focus: { ...curFocus, dirty: nextDirty } });
-  }
-}
-
-export function hasUnsavedChanges(): boolean {
-  return Boolean(editor && (editor.dirty || editor.saving));
-}
-
-export async function canLeave(): Promise<boolean> {
-  const ok = await canLeaveEdit(
-    editor,
-    (message) => askConfirm(message),
-    () => notify({ tone: "warning", text: C.shell.savingBlocked }),
-  );
-  if (ok && editor) {
-    const current = editor;
-    editor = null;
-    if (current.dirty) current.discard();
-  }
-  return ok;
-}
+export { canLeave, hasUnsavedChanges, trackEditor } from "./editor-policy";
 
 // ── 启动与外壳 ───────────────────────────────────────────────────────────────
 
@@ -119,9 +90,10 @@ export async function refreshTargets(): Promise<void> {
 }
 
 export async function chooseWorkspace(): Promise<boolean> {
-  if (!(await canLeave())) return false;
+  const commit = await prepareLeave();
+  if (!commit) return false;
   const workspace = await desktop.chooseWorkspace();
-  if (!workspace) return false;
+  if (!workspace || !commit()) return false;
   set({
     workspace,
     selected: null,
@@ -179,43 +151,39 @@ export function addFocusMention(mention: ContextMention): void {
 }
 
 export async function openActReadForPosition(workPath: string, pos: number): Promise<void> {
-  if (!(await canLeave())) return;
+  const route = desktopStore.get().route;
   const plan = await getCachedPlan(workPath).catch(() => ({
     volumes: [],
     outlines: [],
   }));
+  if (desktopStore.get().selected?.target.path !== workPath || desktopStore.get().route !== route)
+    return;
   for (const vol of plan.volumes) {
     const hit = vol.acts.find((a) => pos >= a.startChapter && pos <= a.endChapter);
     if (hit) {
-      await navigate(
-        {
-          kind: "act-read",
-          request: {
-            title: hit.title,
-            goal: hit.goal,
-            actId: hit.id,
-            volume: vol.volume,
-            startChapter: hit.startChapter,
-            endChapter: hit.endChapter,
-          },
+      await navigate({
+        kind: "act-read",
+        request: {
+          title: hit.title,
+          goal: hit.goal,
+          actId: hit.id,
+          volume: vol.volume,
+          startChapter: hit.startChapter,
+          endChapter: hit.endChapter,
         },
-        { guard: false },
-      );
+      });
       return;
     }
   }
   const start = Math.max(1, pos - 2);
-  await navigate(
-    {
-      kind: "act-read",
-      request: {
-        title: C.outlineBoard.chapterRange(start, start + 5),
-        startChapter: start,
-        endChapter: start + 5,
-      },
+  await navigate({
+    kind: "act-read",
+    request: {
+      title: C.outlineBoard.chapterRange(start, start + 5),
+      startChapter: start,
+      endChapter: start + 5,
     },
-    { guard: false },
-  );
+  });
 }
 
 export async function openCompare(chapter: string, candidateId?: string): Promise<void> {
@@ -270,7 +238,8 @@ export async function navigate(next: AppRoute, opts?: { guard?: boolean }): Prom
   return true;
 }
 
-export async function select(target: Target, focus: Focus = {}, guard = true): Promise<void> {
+export async function select(target: Target, focus: Focus = {}, guard = true): Promise<boolean> {
+  const seq = ++selectSeq;
   const current = desktopStore.get().selected;
   if (current && scopeKey(current.target) === scopeKey(target)) {
     const prevFocus = desktopStore.get().focus;
@@ -278,22 +247,20 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
       (focus.chapter && focus.chapter !== prevFocus.chapter) ||
       (focus.article && focus.article !== prevFocus.article);
     if (guard && focusChanged) {
-      const seq = ++selectSeq;
-      if (!(await canLeave())) return;
-      if (seq !== selectSeq) return;
+      const commit = await prepareLeave();
+      if (seq !== selectSeq || !commit?.()) return false;
     }
-    const mergedFocus: Focus = { ...prevFocus, ...focus };
+    const mergedFocus: Focus = { ...desktopStore.get().focus, ...focus };
     set({
       focus: mergedFocus,
       route: { kind: "writing", ...(focus.chapter ? { chapterId: focus.chapter } : {}) },
     });
-    return;
+    return true;
   }
-  const seq = ++selectSeq;
-  if (guard && !(await canLeave())) return;
-  if (seq !== selectSeq) return;
+  const commit = guard ? await prepareLeave() : requireSavedEditor;
+  if (!commit || seq !== selectSeq) return false;
   const item = await desktop.select(target);
-  if (seq !== selectSeq) return;
+  if (seq !== selectSeq || !commit()) return false;
   set({
     selected: item,
     focus,
@@ -310,6 +277,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
     writingProfileOpen: false,
   });
   await loadChat(item.target);
+  return seq === selectSeq;
 }
 
 export async function createWork(input: {

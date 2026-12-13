@@ -305,6 +305,7 @@ export function replaceActiveBranchWithSummary(
     text: summaryNode.text,
     at: summaryNode.at,
     replaced: summaryNode.replaced,
+    ...(summaryNode.pendingCards?.length ? { pendingCards: summaryNode.pendingCards } : {}),
   };
   conv.nodes[cleanSummary.id] = cleanSummary;
   let parentId: string = cleanSummary.id;

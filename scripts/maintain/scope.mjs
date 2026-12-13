@@ -11,6 +11,27 @@ const PRETTIER_EXT = /\.(?:[cm]?js|tsx?|json|css|md)$/i;
 
 export const PACKAGE_RULES = [
   {
+    name: "release-config",
+    match:
+      /^(?:(?:(?:apps|packages)\/[^/]+\/)?(?:package(?:-lock)?\.json|tsconfig[^/]*\.json)|apps\/desktop\/(?:electron-builder\.yml|[^/]+\.config\.[cm]?[jt]s)|scripts\/(?:build-[^/]+|stage-desktop|verify-release|check-desktop-package)\.mjs|\.github\/workflows\/[^/]+\.yml|assets\/.*)$/,
+    tests: ["all"],
+    needInvariants: true,
+    needAssets: true,
+    e2e: ["web", "desktop"],
+  },
+  {
+    name: "e2e",
+    match: /^test\/desktop\//,
+    tests: ["all"],
+    needInvariants: true,
+    e2e: ["web", "desktop"],
+  },
+  {
+    name: "desktop-backup",
+    match: /^apps\/desktop\/src\/main\/(?:app-runtime|services\/backup)\.ts$/,
+    tests: ["test/integration/storage/session-backup.test.mjs"],
+  },
+  {
     name: "test-support",
     match: /^test\/support\//,
     tests: ["all"],
@@ -90,7 +111,7 @@ export const PACKAGE_RULES = [
   },
   {
     name: "scripts-guard",
-    match: /^scripts\/(?:guard(?:-ast)?\.mjs|any-baseline\.json)$/,
+    match: /^scripts\/(?:guard(?:-ast|-project)?\.mjs|any-baseline\.json)$/,
     tests: ["test/unit/tooling/guard.test.mjs"],
   },
   {
@@ -101,7 +122,10 @@ export const PACKAGE_RULES = [
   {
     name: "scripts-backup",
     match: /^scripts\/backup\.mjs$/,
-    tests: ["test/integration/storage/backup-cli.test.mjs"],
+    tests: [
+      "test/integration/storage/backup-cli.test.mjs",
+      "test/integration/storage/session-backup.test.mjs",
+    ],
   },
   {
     name: "scripts-runner-assets",
@@ -122,25 +146,48 @@ function runGit(rootDir, args) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
-  } catch {
-    return "";
+  } catch (err) {
+    throw new Error(
+      `Git ${args[0]} 失败：${err.stderr?.trim() || err.message}。无 Git 的源码包请运行 npm run verify。`,
+      { cause: err },
+    );
   }
 }
 
 export function readChangedFiles(rootDir, baseRef) {
+  const top = runGit(rootDir, ["rev-parse", "--show-toplevel"]).trimEnd();
+  if (fs.realpathSync(top) !== fs.realpathSync(rootDir)) {
+    throw new Error("项目不是当前仓库根目录，不能使用外层仓库推断变更；请运行 npm run verify。");
+  }
   const files = new Set();
-  const addLines = (out) => {
-    for (const raw of out.split(/\r?\n/)) {
-      const norm = raw.trim().replace(/\\/g, "/");
-      if (norm) files.add(norm);
+  const add = (args) => {
+    for (const file of runGit(rootDir, args).split("\0")) {
+      if (file) files.add(file);
     }
   };
-  if (baseRef) {
-    addLines(runGit(rootDir, ["diff", "--name-only", `${baseRef}...HEAD`]));
+  const diff = ["diff", "--no-renames", "--name-only", "-z"];
+  if (baseRef !== undefined) {
+    if (!baseRef || baseRef.startsWith("-")) throw new Error("--base 需要有效的基线提交。");
+    let commit;
+    try {
+      commit = runGit(rootDir, [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        `${baseRef}^{commit}`,
+      ]).trim();
+    } catch (error) {
+      throw new Error(
+        `无效基线 ${baseRef}，请核对分支或本地提交。
+${error.message}`,
+        { cause: error },
+      );
+    }
+    add([...diff, `${commit}...HEAD`, "--"]);
   } else {
-    addLines(runGit(rootDir, ["diff", "--name-only"]));
-    addLines(runGit(rootDir, ["diff", "--cached", "--name-only"]));
-    addLines(runGit(rootDir, ["ls-files", "--others", "--exclude-standard"]));
+    add([...diff, "--"]);
+    add([...diff, "--cached", "--"]);
+    add(["ls-files", "-z", "--others", "--exclude-standard"]);
   }
   return [...files].sort();
 }
@@ -150,6 +197,8 @@ export function planScope(changedFiles, allTests, rootDir) {
   const testSet = new Set();
   const lintSet = new Set();
   const prettierSet = new Set();
+  const requiredE2e = new Set();
+  const unmatchedTargets = new Set();
   let needAssets = false;
   let needInvariants = false;
   let fullTest = false;
@@ -157,14 +206,18 @@ export function planScope(changedFiles, allTests, rootDir) {
   const addMatchingTests = (target) => {
     if (target === "all") {
       fullTest = true;
+      if (!allTests.length) unmatchedTargets.add(target);
       for (const t of allTests) testSet.add(t);
       return;
     }
+    let matched = false;
     for (const candidate of allTests) {
-      if (candidate === target || candidate.startsWith(target)) {
+      if (candidate === target || (target.endsWith("/") && candidate.startsWith(target))) {
+        matched = true;
         testSet.add(candidate);
       }
     }
+    if (!matched) unmatchedTargets.add(target);
   };
 
   for (const file of normFiles) {
@@ -174,23 +227,23 @@ export function planScope(changedFiles, allTests, rootDir) {
     if (exists && PRETTIER_EXT.test(file)) prettierSet.add(file);
 
     if (/^test\/(?:unit|contract|integration)\/.+\.test\.mjs$/.test(file)) {
-      if (exists) testSet.add(file);
+      addMatchingTests(exists ? file : "all");
       continue;
     }
 
-    if (
-      file === "package.json" ||
-      /^packages\/[^/]+\/package\.json$/.test(file) ||
-      /^assets\//.test(file)
-    ) {
-      needAssets = true;
-    }
-
+    let covered = false;
     for (const rule of PACKAGE_RULES) {
       if (!rule.match.test(file)) continue;
+      covered = true;
       for (const target of rule.tests) addMatchingTests(target);
+      for (const target of rule.e2e ?? []) requiredE2e.add(target);
       if (rule.needAssets) needAssets = true;
       if (rule.needInvariants) needInvariants = true;
+    }
+    // 新模块未建映射时保守跑全量，不能将未命中等同于无需测试。
+    if (!covered && (CODE_EXT.test(file) || /\.(?:css|html|json|ya?ml)$/i.test(file))) {
+      addMatchingTests("all");
+      needInvariants = true;
     }
   }
 
@@ -199,6 +252,8 @@ export function planScope(changedFiles, allTests, rootDir) {
     tests: [...testSet].sort(),
     lintFiles: [...lintSet].sort(),
     prettierFiles: [...prettierSet].sort(),
+    unmatchedTargets: [...unmatchedTargets],
+    requiredE2e: [...requiredE2e],
     needAssets,
     needInvariants,
     fullTest,

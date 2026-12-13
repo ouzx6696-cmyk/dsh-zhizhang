@@ -86,8 +86,8 @@ export function LeftRail() {
     document.title = awaiting ? `${C.topbar.awaitingPrefix}${COPY["app.name"]}` : COPY["app.name"];
   }, [awaiting]);
 
-  const chaptersTotal = selected?.chapterCount ?? 0;
-  const chaptersFinal = selected?.finalCount ?? 0;
+  const chaptersTotal = selected?.chapterCount;
+  const chaptersFinal = selected?.finalCount;
 
   return (
     <>
@@ -114,7 +114,7 @@ export function LeftRail() {
                 {selected ? (
                   <span className="zz-rail__work-sub">
                     {selected.kind === "work"
-                      ? `${C.rail.modeFanqie} · ${C.hub.chaptersCount(chaptersTotal, chaptersFinal)}`
+                      ? `${C.rail.modeFanqie} · ${chaptersTotal === undefined || chaptersFinal === undefined ? C.hub.statsUnavailable : C.hub.chaptersCount(chaptersTotal, chaptersFinal)}`
                       : selected.qaScore !== undefined
                         ? `${C.rail.modeToutiao} · ${C.hub.qaBadge(selected.qaScore)}`
                         : selected.genre || C.topbar.articles}
@@ -209,7 +209,9 @@ export function LeftRail() {
                             <span className="zz-rail__nav-text">{item.label}</span>
                             <span className="zz-rail__nav-meta">
                               {item.kind === "work"
-                                ? C.fanqie.boardChapters(item.chapterCount ?? 0)
+                                ? item.chapterCount === undefined
+                                  ? C.hub.statsUnavailable
+                                  : C.fanqie.boardChapters(item.chapterCount)
                                 : item.genre || C.topbar.articles}
                             </span>
                           </button>

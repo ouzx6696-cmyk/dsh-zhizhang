@@ -127,6 +127,7 @@ function upsertSkill(
 export function extractDeterministicFacts(
   messages: readonly AgentMessage[],
   prev?: StructuredCompactionState,
+  decisions?: Readonly<Record<string, string>>,
 ): DeterministicFacts {
   let cognitivePhase: CognitivePhaseId | undefined = prev?.cognitivePhase;
   const skills = new Map<string, LoadedSkillEntry>();
@@ -282,7 +283,9 @@ export function extractDeterministicFacts(
     ...(cognitivePhase ? { cognitivePhase } : {}),
     loadedSkills: [...skills.values()],
     stagedArtifacts: [...artifacts.values()].slice(-64),
-    pendingProposals: [...proposals.values()].slice(-64),
+    pendingProposals: [...proposals.values()]
+      .filter((entry) => !decisions || !Object.hasOwn(decisions, entry.id))
+      .slice(-64),
     ...(checkpoint ? { checkpoint } : {}),
   };
 }

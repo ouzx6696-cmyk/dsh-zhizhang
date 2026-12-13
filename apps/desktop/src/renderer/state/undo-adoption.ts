@@ -1,5 +1,6 @@
 import { desktop } from "./desktop";
-import { desktopStore, type AdoptedUndo } from "./store";
+import { requireSavedEditor } from "./editor-policy";
+import { desktopStore, sameTarget, type AdoptedUndo } from "./store";
 
 const pending = new WeakSet<AdoptedUndo>();
 
@@ -10,6 +11,14 @@ export async function undoAdoption(snapshot: AdoptedUndo): Promise<boolean> {
     !snapshot.afterRevision
   )
     return false;
+  const { selected, focus } = desktopStore.get();
+  if (
+    selected &&
+    (!sameTarget(selected.target, snapshot.target) ||
+      (snapshot.target.mode === "fanqie" && focus.chapter !== snapshot.chapter))
+  )
+    return false;
+  if (!requireSavedEditor()) return false;
   pending.add(snapshot);
   try {
     const { target, chapter, title, body, afterRevision } = snapshot;
@@ -30,7 +39,13 @@ export async function undoAdoption(snapshot: AdoptedUndo): Promise<boolean> {
         allowEmpty: true,
       });
     }
-    if (desktopStore.get().adoptedUndo === snapshot) desktopStore.set({ adoptedUndo: null });
+    if (desktopStore.get().adoptedUndo === snapshot) {
+      const scope = target.mode === "toutiao" ? "draft" : "chapter";
+      desktopStore.set((s) => ({
+        adoptedUndo: null,
+        revisions: { ...s.revisions, [scope]: s.revisions[scope] + 1 },
+      }));
+    }
     return true;
   } finally {
     pending.delete(snapshot);

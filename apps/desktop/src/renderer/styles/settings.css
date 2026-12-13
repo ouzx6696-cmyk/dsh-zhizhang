@@ -339,3 +339,97 @@
   font-size: calc(var(--zz-body-size) * 1.25);
   line-height: 1.4;
 }
+
+.zz-settings__panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.zz-settings__panel .zz-role > *,
+.zz-settings__panel .zz-connection-form > * {
+  min-width: 0;
+}
+
+/* 与 SettingsDialog 的键盘轴向一起切换；只让标签列本身横向滚动。 */
+@media (max-width: 959px) {
+  .zz-settings__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .zz-settings__body > .zz-tabs {
+    padding: var(--zz-space-1) var(--zz-space-3);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--zz-border);
+    background: var(--zz-surface-1);
+  }
+
+  .zz-settings__panel {
+    padding: var(--zz-space-4);
+  }
+
+  .zz-settings__panel > .zz-stack {
+    margin-inline: auto;
+  }
+
+  .zz-settings .zz-dialog__header {
+    padding: var(--zz-space-3) var(--zz-space-4);
+  }
+}
+
+.zz-settings {
+  container: settings / inline-size;
+}
+
+@container settings (max-width: 600px) {
+  .zz-role,
+  .zz-appearance,
+  .zz-connection-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .zz-role--head {
+    display: none;
+  }
+
+  .zz-role .zz-field {
+    gap: var(--zz-space-1);
+  }
+
+  .zz-role .zz-field__label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    white-space: normal;
+    clip-path: none;
+  }
+
+  .zz-role + .zz-role {
+    padding-top: var(--zz-space-3);
+    border-top: 1px solid var(--zz-border);
+  }
+
+  .zz-appearance__preview {
+    position: static;
+  }
+
+  .zz-theme-cards {
+    gap: var(--zz-space-1);
+  }
+
+  .zz-theme-card {
+    min-width: 0;
+    padding: var(--zz-space-1);
+  }
+
+  .zz-theme-card__label {
+    gap: var(--zz-space-half);
+    padding: 0;
+  }
+
+  .zz-settings__section > .zz-btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+}

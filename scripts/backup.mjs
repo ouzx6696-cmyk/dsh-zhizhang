@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /** Offline, non-overwriting backup of explicit asset roots; no automatic restore or migration. */
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { constants } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import {
+  chmod,
   copyFile,
+  link,
   lstat,
   mkdir,
   readFile,
@@ -34,6 +35,8 @@ async function scan(root, includeRecovery = false) {
   const entries = [];
   async function visit(dir, rel) {
     const names = (await readdir(dir)).sort();
+    if (names.some((name) => /^(?:state\.sqlite(?:[-.].*)?|secrets\.bin)$/i.test(name)))
+      fail("发现应用状态文件。请勿以状态目录作为作品根，备份会话请单独指定 --state-db。");
     for (const name of names) {
       const relPosix = rel.split(path.sep).join("/");
       if (
@@ -62,7 +65,158 @@ async function scan(root, includeRecovery = false) {
   await visit(root, "");
   return entries;
 }
-async function makeBackup(sources, output, includeRecovery) {
+// 该脚本也会单文件随桌面端分发。保持 Node 内置依赖，禁止递归复制应用状态目录。
+const SESSION_FILE = "state.sqlite";
+async function statIfPresent(file) {
+  try {
+    return await lstat(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+function inspectSessionDb(db) {
+  const version = db
+    .prepare("SELECT value FROM meta_info WHERE key = 'schema_version'")
+    .get()?.value;
+  const tables = db
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+    .all();
+  if (
+    version !== "5" ||
+    tables.map((row) => row.name).join(",") !== "conversation_pointers,conversations,meta_info"
+  )
+    fail("会话库结构与受支持的 v5 格式不符，未备份其他应用状态。");
+  // 只支持当前会话表。若将来同库出现设置、密钥等额外字段或元数据，应先另行设计导出。
+  const columns = [
+    ["conversations", "target_key,id,title,updated,user_messages,kind,scope_ref,archived,payload"],
+    ["conversation_pointers", "target_key,current_id"],
+    ["meta_info", "key,value"],
+  ];
+  for (const [table, expected] of columns) {
+    const names = db
+      .prepare(`PRAGMA table_xinfo(${table})`)
+      .all()
+      .map((row) => row.name);
+    if (names.join(",") !== expected) fail("会话库存在未知或缺失字段，未生成快照。");
+  }
+  if (db.prepare("SELECT COUNT(*) AS n FROM meta_info").get().n !== 1)
+    fail("会话库包含未声明的元数据，未生成快照。");
+  return {
+    schema: version,
+    conversations: db.prepare("SELECT COUNT(*) AS n FROM conversations").get().n,
+    pointers: db.prepare("SELECT COUNT(*) AS n FROM conversation_pointers").get().n,
+  };
+}
+async function validateSessionFile(file, expected) {
+  const stat = await statIfPresent(file);
+  if (!stat?.isFile() || !stat.size) fail("会话库快照缺失或不是普通文件。");
+  if (
+    (await statIfPresent(file + "-wal")) ||
+    (await statIfPresent(file + "-shm")) ||
+    (await statIfPresent(file + "-journal"))
+  )
+    fail("会话快照需要独立单文件，不能携带运行中的日志。");
+  const digest = await sha(file);
+  if (
+    expected &&
+    (expected.file !== SESSION_FILE || expected.size !== stat.size || expected.sha256 !== digest)
+  )
+    fail("会话快照校验失败：大小或 SHA-256 不一致。");
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    if (db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok")
+      fail("会话快照 SQLite 完整性检查失败。");
+    const counts = inspectSessionDb(db);
+    if (expected && Object.entries(counts).some(([key, value]) => expected[key] !== value))
+      fail("会话快照版本或记录数不一致。");
+    return { status: "snapshot", file: SESSION_FILE, ...counts, size: stat.size, sha256: digest };
+  } finally {
+    db.close();
+  }
+}
+async function createSessionSnapshot(stateDb, dest, allowEmpty) {
+  if (!stateDb) return { status: "excluded" };
+  const stat = await statIfPresent(stateDb);
+  if (!stat && allowEmpty) {
+    for (const suffix of ["-wal", "-shm", "-journal"]) {
+      if (await statIfPresent(stateDb + suffix)) fail("缺少会话主库但仍有日志，不能声明空会话。");
+    }
+    return { status: "empty" };
+  }
+  if (!stat?.isFile()) fail("请指定现有的 state.sqlite 普通文件。");
+  const { DatabaseSync, backup } = await import("node:sqlite");
+  const target = path.join(dest, SESSION_FILE);
+  const db = new DatabaseSync(stateDb, { readOnly: true });
+  try {
+    // online backup 读取已提交的 WAL 数据；不复制主文件或额外配置。
+    db.exec("PRAGMA busy_timeout = 5000; BEGIN");
+    inspectSessionDb(db);
+    await backup(db, target);
+  } finally {
+    db.close();
+  }
+  await chmod(target, 0o600);
+  const snapshot = new DatabaseSync(target);
+  try {
+    // 单独副本切换回 DELETE、回收未使用页，不修改源库的日志模式。
+    if (snapshot.prepare("PRAGMA journal_mode = DELETE").get().journal_mode !== "delete")
+      fail("未能生成独立会话快照。");
+    snapshot.exec("VACUUM");
+  } finally {
+    snapshot.close();
+  }
+  return validateSessionFile(target);
+}
+async function verifySessions(dest, manifest) {
+  const file = path.join(dest, SESSION_FILE);
+  const state = manifest.sessions;
+  if (manifest.version === 1) {
+    if (state || manifest.includeSessions || (await statIfPresent(file)))
+      fail("旧版备份清单不支持会话快照。");
+    return;
+  }
+  if (typeof manifest.includeSessions !== "boolean") fail("缺少会话备份选择。");
+  if (manifest.includeSessions && state?.status === "snapshot") {
+    await validateSessionFile(file, state);
+  } else if (
+    state?.status !== (manifest.includeSessions ? "empty" : "excluded") ||
+    (await statIfPresent(file))
+  )
+    fail("会话快照状态与清单不一致。");
+}
+async function restoreSessions(source, output) {
+  if (!output) fail("--restore-sessions 需要 --output 指定全新的独立状态目录。");
+  const { dest, manifest } = await verifyBackup(source);
+  if (manifest.sessions?.status !== "snapshot")
+    fail("此备份没有可恢复的会话数据库；旧清单仅验证其声明的文件。");
+  const target = path.join(
+    await realpath(path.dirname(path.resolve(output))),
+    path.basename(path.resolve(output)),
+  );
+  if (inside(dest, target) || inside(target, dest)) fail("恢复位置不能与备份目录重叠。");
+  await mkdir(target, { mode: 0o700 });
+  const staged = path.join(target, INCOMPLETE);
+  const published = path.join(target, SESSION_FILE);
+  await copyFile(path.join(dest, SESSION_FILE), staged, constants.COPYFILE_EXCL);
+  await chmod(staged, 0o600);
+  await validateSessionFile(staged, manifest.sessions);
+  // 完整校验后才发布文件；优先 link 排他发布，不支持硬链接的文件系统（如 FAT32/exFAT）降级为 COPYFILE_EXCL。
+  try {
+    await link(staged, published);
+  } catch (err) {
+    if (err?.code === "EPERM" || err?.code === "ENOTSUP" || err?.code === "EXDEV") {
+      await copyFile(staged, published, constants.COPYFILE_EXCL);
+      await chmod(published, 0o600);
+    } else {
+      throw err;
+    }
+  }
+  await rm(staged);
+  console.log(`会话快照已还原到新的状态目录：${target}。作品路径关联未改动。`);
+}
+async function makeBackup(sources, output, includeRecovery, stateDb, allowEmpty) {
   if (!sources.length || !output)
     fail("用法：node scripts/backup.mjs --source 目录 [--source 目录 ...] --output 新目录");
   const roots = [];
@@ -72,6 +226,12 @@ async function makeBackup(sources, output, includeRecovery) {
     if (roots.some((other) => inside(other, root) || inside(root, other)))
       fail("来源目录重复或互相包含，请只选择不重叠的根目录。");
     roots.push(root);
+  }
+  if (stateDb) {
+    if (path.basename(stateDb) !== SESSION_FILE) fail("--state-db 只能指定 state.sqlite。");
+    const stateRoot = await realpath(path.dirname(path.resolve(stateDb)));
+    if (roots.some((root) => inside(root, stateRoot) || inside(stateRoot, root)))
+      fail("作品根不能与应用状态目录重叠。");
   }
   const dest = path.join(
     await realpath(path.dirname(path.resolve(output))),
@@ -84,7 +244,13 @@ async function makeBackup(sources, output, includeRecovery) {
     flag: "wx",
     mode: 0o600,
   });
-  const manifest = { version: 1, includeRecovery, createdAt: new Date().toISOString(), roots: [] };
+  const manifest = {
+    version: 2,
+    includeSessions: Boolean(stateDb),
+    includeRecovery,
+    createdAt: new Date().toISOString(),
+    roots: [],
+  };
   for (let i = 0; i < roots.length; i++) {
     const root = roots[i],
       name = `root-${i + 1}`,
@@ -107,6 +273,7 @@ async function makeBackup(sources, output, includeRecovery) {
       fail(`来源 ${root} 在备份期间变化或校验失败；保留未完成标记，请检查后重新备份。`);
     manifest.roots.push({ name, source: root, entries: before });
   }
+  manifest.sessions = await createSessionSnapshot(stateDb, dest, allowEmpty);
   await writeFile(path.join(dest, MANIFEST), JSON.stringify(manifest, null, 2) + "\n", {
     flag: "wx",
     mode: 0o600,
@@ -127,7 +294,11 @@ async function verifyBackup(output) {
     if (err?.code !== "ENOENT") throw err;
   }
   const manifest = JSON.parse(await readFile(path.join(dest, MANIFEST), "utf8"));
-  if (manifest?.version !== 1 || !Array.isArray(manifest.roots) || !manifest.roots.length)
+  if (
+    ![1, 2].includes(manifest?.version) ||
+    !Array.isArray(manifest.roots) ||
+    !manifest.roots.length
+  )
     fail("备份清单格式无效。");
   for (let i = 0; i < manifest.roots.length; i++) {
     const root = manifest.roots[i];
@@ -141,12 +312,17 @@ async function verifyBackup(output) {
     )
       fail(`校验失败：${root.name} 的文件或目录内容发生变化。`);
   }
+  await verifySessions(dest, manifest);
   console.log(`备份校验通过：${dest}；符号链接仅核对清单元数据。`);
+  return { dest, manifest };
 }
 try {
   const args = process.argv.slice(2),
     sources = [];
-  let includeRecovery = false;
+  let includeRecovery = false,
+    allowEmpty = false,
+    stateDb = "",
+    restore = "";
   let output = "",
     verify = "";
   for (let i = 0; i < args.length; i++) {
@@ -155,17 +331,29 @@ try {
       includeRecovery = true;
       continue;
     }
+    if (flag === "--allow-empty-state") {
+      allowEmpty = true;
+      continue;
+    }
     const value = args[++i];
     if (!value || value.startsWith("--")) fail(`缺少参数值：${flag}`);
     if (flag === "--source") sources.push(value);
     else if (flag === "--output") output = value;
     else if (flag === "--verify") verify = value;
+    else if (flag === "--state-db") stateDb = value;
+    else if (flag === "--restore-sessions") restore = value;
     else fail(`未知参数：${flag}`);
   }
+  if (allowEmpty && !stateDb) fail("--allow-empty-state 需要 --state-db。");
   if (verify) {
-    if (sources.length || output || includeRecovery) fail("--verify 不能与备份参数同时使用。");
+    if (sources.length || output || includeRecovery || stateDb || restore)
+      fail("--verify 不能与备份参数同时使用。");
     await verifyBackup(verify);
-  } else await makeBackup(sources, output, includeRecovery);
+  } else if (restore) {
+    if (sources.length || includeRecovery || stateDb)
+      fail("--restore-sessions 不能与备份参数混用。");
+    await restoreSessions(restore, output);
+  } else await makeBackup(sources, output, includeRecovery, stateDb, allowEmpty);
 } catch (err) {
   console.error(`备份失败：${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;

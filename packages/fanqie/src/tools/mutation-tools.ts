@@ -10,6 +10,7 @@ import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { defineTool, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { describeOpConflict, detectOpConflict } from "../bible/audit.js";
+import { inspectPlanProposal, planRevision } from "../commands/plan-version.js";
 import { readBible } from "../commands/bible.js";
 import { TechniqueCardSchema } from "../domain/dissect.js";
 import { ChapterOutlineSchema } from "../domain/plan-schemas.js";
@@ -160,6 +161,10 @@ export function fanqieMutationTools(work: string): ToolDefinition[] {
             o.synopsis,
             o.conflict ? `冲突：${o.conflict}` : "",
             `钩子：${o.hook}`,
+            o.promiseChoice ? "选择：" + o.promiseChoice : "",
+            o.promiseConsequence ? "代价：" + o.promiseConsequence : "",
+            o.deferUntil ? "延期至第" + o.deferUntil + "章" : "",
+            o.deferReason ? "缘由：" + o.deferReason : "",
             o.emotionBeat ? `情绪：${o.emotionBeat}` : "",
           ].filter(Boolean);
           fields.push({
@@ -174,7 +179,7 @@ export function fanqieMutationTools(work: string): ToolDefinition[] {
             title: args.title?.trim() || `更新章纲（${list.length} 章）`,
             summary: "确认后合并写入本书章纲",
             fields,
-            payload: { outlines: list },
+            payload: { outlines: list, baseRevision: await planRevision(work) },
           },
         };
       }
@@ -208,14 +213,39 @@ export function fanqieMutationTools(work: string): ToolDefinition[] {
             field: "proposalId",
           });
         }
+        const { payload, files, revision, baseRevision } = await inspectPlanProposal(
+          work,
+          proposalId,
+        );
         return {
           proposal: {
             id: makeId(),
             kind: "fanqie.plan.promote",
             title: args.title?.trim() || `晋升规划提案（${proposalId}）`,
-            summary: "确认后将暂存区规划原子写入正式 plan/ 与设定集",
-            fields: [{ label: "提案编号", value: proposalId }],
-            payload: { proposalId },
+            summary:
+              files.length === 4 ? "替换整套规划并更新设定集" : "仅更新所列规划，章纲按章号合并",
+            fields: [
+              { label: "提案编号", value: proposalId },
+              { label: "展示版", value: revision.slice(0, 12) },
+              { label: "正式基线", value: baseRevision.slice(0, 12) },
+              { label: "范围", value: files.join(" / ") },
+              ...(payload.card
+                ? [
+                    {
+                      label: "书卡",
+                      value:
+                        payload.card.title +
+                        "｜" +
+                        (payload.card.readerPromise || payload.card.hook),
+                    },
+                  ]
+                : []),
+              ...(payload.outlines ?? []).slice(0, 5).map((row) => ({
+                label: "第" + row.position + "章",
+                value: row.title + "｜" + row.synopsis.slice(0, 100),
+              })),
+            ],
+            payload: { proposalId, revision, baseRevision, preview: payload },
           },
         };
       }

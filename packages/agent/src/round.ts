@@ -37,7 +37,11 @@ export interface RoundInvokeOptions {
   onReset?: () => void;
 }
 
+/** 与预算页和压缩器共用的消息封装余量。 */
+export const requestOverhead = (messages: number): number => 128 + 8 * messages;
+
 export async function runAssistantRound(opts: RoundInvokeOptions): Promise<AssistantTurnAnswer> {
+  opts.signal.throwIfAborted();
   const request = {
     ...opts.request,
     messages: opts.request.messages.map((message) => {
@@ -52,7 +56,7 @@ export async function runAssistantRound(opts: RoundInvokeOptions): Promise<Assis
   };
   if (opts.contextWindow) {
     const used = contextTokens(request.system, request.messages, request.tools, request.model);
-    const available = opts.contextWindow - used - 128 - 8 * request.messages.length;
+    const available = opts.contextWindow - used - requestOverhead(request.messages.length);
     if (available < Math.min(128, request.maxOutput ?? 128))
       throw new AppError(
         "model.context_overflow",
@@ -63,17 +67,33 @@ export async function runAssistantRound(opts: RoundInvokeOptions): Promise<Assis
   }
   return withRetry(
     async () => {
+      opts.signal.throwIfAborted();
       opts.onStart?.();
       return await opts.limiter.run(
         `session:${opts.scope}`,
         async () => {
           opts.signal.throwIfAborted();
           const watchdog = createWatchdog(opts.signal);
+          // 协作取消由适配器负责，宿主不能依赖其及时响应；迟到的 delta / 结果均不得发布。
+          let listening = true;
+          let abort: (() => void) | undefined;
+          const stopped = new Promise<never>((_resolve, reject) => {
+            abort = () => reject(watchdog.signal.reason);
+            watchdog.signal.addEventListener("abort", abort, { once: true });
+          });
           try {
-            return await opts.port.turn(request, watchdog.signal, (ev) => {
-              watchdog.poke();
-              opts.onDelta?.(ev);
-            });
+            const answer = await Promise.race([
+              stopped,
+              opts.port.turn(request, watchdog.signal, (ev) => {
+                if (!listening || watchdog.signal.aborted) return;
+                watchdog.poke();
+                opts.onDelta?.(ev);
+              }),
+            ]);
+            watchdog.signal.throwIfAborted();
+            if (answer.stopReason === "aborted")
+              throw new AppError("run.stopped", "模型已停止生成");
+            return answer;
           } catch (err) {
             if (watchdog.signal.aborted && !opts.signal.aborted) {
               const reason: unknown = watchdog.signal.reason;
@@ -83,6 +103,8 @@ export async function runAssistantRound(opts: RoundInvokeOptions): Promise<Assis
             }
             throw err;
           } finally {
+            listening = false;
+            if (abort) watchdog.signal.removeEventListener("abort", abort);
             watchdog.dispose();
           }
         },

@@ -7,6 +7,7 @@
 @import "./shell-rail.css" layer(layout);
 @import "./writing.css" layer(layout);
 @import "./workspace.css" layer(layout);
+@import "./writing-compact.css" layer(layout);
 
 @import "./compare.css" layer(features);
 @import "./agent.css" layer(features);

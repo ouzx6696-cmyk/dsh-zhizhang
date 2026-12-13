@@ -1,5 +1,6 @@
 interface ChapterLike {
   readonly id: string;
+  readonly position?: number;
   readonly title: string;
 }
 
@@ -12,11 +13,12 @@ export interface CitationMatch {
 export function buildCitationIndex(chapters: readonly ChapterLike[]) {
   const byId = new Map<string, number>();
   const byNumber = new Map<number, number>();
-  chapters.forEach(({ id }, i) => {
+  chapters.forEach(({ id, position }, i) => {
     const key = id.toLowerCase();
     if (!byId.has(key)) byId.set(key, i);
     const digits = /(\d+)$/.exec(id);
-    if (digits && !byNumber.has(Number(digits[1]))) byNumber.set(Number(digits[1]), i);
+    const number = position ?? (digits ? Number(digits[1]) : undefined);
+    if (number !== undefined && !byNumber.has(number)) byNumber.set(number, i);
   });
   return { chapters, byId, byNumber };
 }
@@ -38,7 +40,14 @@ export function extractCitation(
     if (cnMatch) {
       const n = Number(cnMatch[1]);
       chapterIndex = byNumber.get(n) ?? -1;
-      if (chapterIndex < 0 && n >= 1 && n <= chapters.length) chapterIndex = n - 1;
+      if (
+        chapterIndex < 0 &&
+        n >= 1 &&
+        n <= chapters.length &&
+        chapters[n - 1].position === undefined
+      )
+        chapterIndex = n - 1;
+      if (chapterIndex < 0) return null;
     }
   }
   if (chapterIndex < 0) {
@@ -50,7 +59,7 @@ export function extractCitation(
   const quoteMatch = /[「“]([^」”]{10,120})[」”]/.exec(text);
   return {
     chapter: chapters[chapterIndex],
-    ordinal: chapterIndex + 1,
+    ordinal: chapters[chapterIndex].position ?? chapterIndex + 1,
     excerpt: quoteMatch ? quoteMatch[1] : "",
   };
 }

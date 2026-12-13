@@ -17,6 +17,7 @@ export const DerivedFromSchema = obj(
     chapterId: str({ min: 1 }),
     candidateId: opt(str({ min: 1 })),
     sourceHash: opt(str({ min: 1 })),
+    sourceRevision: opt(str({ min: 1 })),
   },
   { strict: false },
 );
@@ -26,6 +27,7 @@ export interface DerivedFrom {
   chapterId: string;
   candidateId?: string;
   sourceHash?: string;
+  sourceRevision?: string;
 }
 
 export interface DraftOutput {

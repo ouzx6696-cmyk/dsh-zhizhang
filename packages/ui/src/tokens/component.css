@@ -8,7 +8,10 @@
   --zz-nav-width: 232px;
   --zz-nav-width-compact: 232px;
   --zz-dock-width: 328px;
-  --zz-dock-handle: 8px;
+  --zz-dock-min: 304px;
+  --zz-dock-max: 560px;
+  --zz-manuscript-min: 632px;
+  --zz-dock-handle: 9px;
   --zz-centerbar-height: 48px;
   --zz-island-radius: 0px;
   --zz-island-gap: 0px;
@@ -29,7 +32,7 @@
   --zz-dialog-radius: var(--zz-radius-lg);
 
   --zz-field-bg: var(--zz-surface);
-  --zz-field-border: var(--zz-border-strong);
+  --zz-field-border: var(--zz-control-outline);
   --zz-disabled-bg: var(--zz-hover);
   --zz-disabled-fg: var(--zz-text-3);
 

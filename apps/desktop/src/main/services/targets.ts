@@ -5,6 +5,7 @@ import { AppError } from "@zhizhang/core/errors";
 import {
   isPathInside,
   loadRecentTargets,
+  mapFiles,
   readTextIfExists,
   recordRecentTarget,
 } from "@zhizhang/core/fs";
@@ -25,6 +26,9 @@ function articleRowToTargetItem(target: Target, row: ArticleRowView): TargetItem
     ...(row.qaScore !== undefined ? { qaScore: row.qaScore } : {}),
   };
 }
+
+// 每部作品内部已有分批读取；外层限制同时扫描的书数，且保持列表顺序。
+const WORK_SCAN_LIMIT = 4;
 
 const PREMISE_HEADING_LABEL = /^(?:作品简介|故事简介|简介|核心卖点|premise|synopsis)[:：]?$/i;
 
@@ -61,23 +65,26 @@ async function enrichWork(
   options?: { readonly?: boolean },
 ): Promise<TargetItem> {
   const [chapters, bible, rawPremise] = await Promise.all([
-    fanqie.listChapters(work.workPath, options).catch(() => []),
+    fanqie.listChapters(work.workPath, options).catch(() => undefined),
     fanqie.readBible(work.workPath).catch(() => undefined),
     readTextIfExists(path.join(work.workPath, "plan", "premise.md")).catch(() => undefined),
   ]);
   const premise = compactPremise(rawPremise);
-  const wordCount = chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
-  const finalCount = chapters.filter((ch) => ch.status === "final").length;
   return {
     target: { mode: "fanqie", path: work.workPath },
     label: work.title,
     ...(premise ? { premise } : {}),
     kind: "work",
     updated: work.updatedAt ?? work.created,
-    wordCount,
-    chapterCount: chapters.length,
-    finalCount,
-    pendingBible: bible?.pending.length ?? 0,
+    // 册级故障不拖垮整个书架，缺失计数也不等于一部零章作品。
+    ...(chapters
+      ? {
+          wordCount: chapters.reduce((sum, ch) => sum + ch.wordCount, 0),
+          chapterCount: chapters.length,
+          finalCount: chapters.filter((ch) => ch.status === "final").length,
+        }
+      : {}),
+    ...(bible ? { pendingBible: bible.pending.length } : {}),
     profile: work.profile,
     ...(work.scale ? { scale: work.scale } : {}),
     ...(work.tags ? { tags: work.tags } : {}),
@@ -95,7 +102,7 @@ export async function listTargets(
     fanqie.listWorks(roots.fanqie),
     toutiao.listArticleRowsCommand(roots.toutiao),
   ]);
-  const enrichedWorks = await Promise.all(works.map((work) => enrichWork(work, options)));
+  const enrichedWorks = await mapFiles(works, (work) => enrichWork(work, options), WORK_SCAN_LIMIT);
   return [
     ...enrichedWorks,
     ...rows.map((row) =>
@@ -160,8 +167,9 @@ export async function recentTargets(
         ),
       )
     : undefined;
-  const resolved = await Promise.all(
-    entries.map(async (entry): Promise<TargetItem | undefined> => {
+  const resolved = await mapFiles(
+    entries,
+    async (entry): Promise<TargetItem | undefined> => {
       if (!isMode(entry.mode)) return undefined;
       if (entry.mode === "toutiao" && toutiaoById) {
         const row = toutiaoById.get(path.basename(entry.path));
@@ -171,7 +179,8 @@ export async function recentTargets(
       return describeTarget({ mode: entry.mode, path: entry.path }, roots, options).catch(
         () => undefined,
       );
-    }),
+    },
+    WORK_SCAN_LIMIT,
   );
   return resolved.filter((item): item is TargetItem => item !== undefined);
 }

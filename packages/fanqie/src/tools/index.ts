@@ -20,5 +20,5 @@ export function fanqieTools(role: Role, target: ModeTarget): ToolDefinition[] {
   ];
   return all
     .filter((tool) => tool.roles.includes(role))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }

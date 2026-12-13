@@ -107,7 +107,13 @@ export function CompareSheets({
   const sheetSpan = { gridRow: `1 / span ${1 + (hasTitle ? 1 : 0) + bodyRows}` };
 
   return (
-    <div className="zz-compare-scroll">
+    <div
+      className="zz-compare-scroll"
+      id="zz-route-panel"
+      role="tabpanel"
+      tabIndex={0}
+      aria-label={C.compare.title}
+    >
       <div className="zz-compare-sheets" data-testid="compare-diff-list">
         <article
           className="zz-compare-sheet"

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, isEnoent, resolveResourcePathAsync, sha256 } from "@zhizhang/core/fs";
+import { HISTORY_SLOTS } from "./chapter-history.js";
 import type { PendingMergeRecord } from "./merge-recovery.js";
 
 function conflict(file: string) {
@@ -97,6 +98,11 @@ export async function prepareRollback(work: string, rec: PendingMergeRecord) {
       if (name.endsWith(".json")) entries.push([folder, name]);
     }
   }
+  if (
+    targets.has(path.join("plan", HISTORY_SLOTS)) &&
+    !entries.some(([folder, name]) => folder === "plan" && name === HISTORY_SLOTS)
+  )
+    entries.push(["plan", HISTORY_SLOTS]);
   for (const [folder, name] of entries) {
     const entry = await inspect(folder, name);
     if (entry) changes.push(entry);

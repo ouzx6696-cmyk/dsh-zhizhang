@@ -1,4 +1,10 @@
-import { numCol, strCol, withIndexDb, type SqlRow } from "./sqlite-helpers.js";
+import {
+  numCol,
+  strCol,
+  withIndexDb,
+  withWriteTransaction,
+  type SqlRow,
+} from "./sqlite-helpers.js";
 
 export interface StoredConversationMeta {
   id: string;
@@ -38,6 +44,9 @@ const STATE_INDEX_SQL = `
 `;
 
 const STATE_DB_OPTS = { onCorrupt: "quarantine", synchronous: "FULL" } as const;
+
+const UPSERT_POINTER_SQL = `INSERT INTO conversation_pointers (target_key, current_id) VALUES (?, ?)
+  ON CONFLICT(target_key) DO UPDATE SET current_id = excluded.current_id`;
 
 const UPSERT_CONVERSATION_SQL = `INSERT INTO conversations
   (target_key, id, title, updated, user_messages, kind, scope_ref, archived, payload)
@@ -93,23 +102,34 @@ export function readConversationPayload(
   );
 }
 
-export function saveConversationRecord(dbPath: string, record: StoredConversationRecord): void {
+export function saveConversationRecord(
+  dbPath: string,
+  record: StoredConversationRecord,
+  makeCurrent = false,
+): void {
   withIndexDb(
     dbPath,
     STATE_INDEX_SQL,
     SCHEMA_VERSION,
     (db) => {
-      db.prepare(UPSERT_CONVERSATION_SQL).run(
-        record.targetKey,
-        record.id,
-        record.title,
-        record.updated,
-        record.userMessages,
-        record.kind ?? "",
-        record.scopeRef ?? "",
-        record.archived ? 1 : 0,
-        record.payload,
-      );
+      const save = () => {
+        db.prepare(UPSERT_CONVERSATION_SQL).run(
+          record.targetKey,
+          record.id,
+          record.title,
+          record.updated,
+          record.userMessages,
+          record.kind ?? "",
+          record.scopeRef ?? "",
+          record.archived ? 1 : 0,
+          record.payload,
+        );
+      };
+      if (!makeCurrent) return save();
+      withWriteTransaction(db, () => {
+        save();
+        db.prepare(UPSERT_POINTER_SQL).run(record.targetKey, record.id);
+      });
     },
     STATE_DB_OPTS,
   );
@@ -171,10 +191,7 @@ export function setCurrentConversationId(dbPath: string, targetKey: string, id: 
         db.prepare("DELETE FROM conversation_pointers WHERE target_key = ?").run(targetKey);
         return;
       }
-      db.prepare(
-        `INSERT INTO conversation_pointers (target_key, current_id) VALUES (?, ?)
-         ON CONFLICT(target_key) DO UPDATE SET current_id = excluded.current_id`,
-      ).run(targetKey, id);
+      db.prepare(UPSERT_POINTER_SQL).run(targetKey, id);
     },
     STATE_DB_OPTS,
   );

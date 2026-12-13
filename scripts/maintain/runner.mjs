@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import path from "node:path";
 import { checkBuildWarnings, runInvariants } from "./invariants.mjs";
 import {
@@ -60,10 +61,22 @@ function runCmd(cmd, args, cwd, extraEnv) {
   });
 }
 
-function finalizeStage(name, res, parse, fallbackCode) {
-  const parsed = parse(res.output);
+export function finalizeStage(name, res, parse, fallbackCode) {
+  const output = stripVTControlCharacters(res.output);
+  const parsed = parse(output);
+  const isTest = name === "test" || name.startsWith("e2e-");
+  const passPattern = name === "test" ? /^(?:ℹ|#) pass [1-9]\d*\b/m : /^\s*[1-9]\d* passed\b/m;
+  const noTest = isTest && res.ok && !passPattern.test(output);
+  if (noTest) {
+    parsed.push({
+      category: name,
+      severity: "error",
+      code: "NO_TEST_PASSED",
+      message: `${name} 未检测到通过用例；请检查测试筛选范围和输出格式。`,
+    });
+  }
   if (!res.ok && parsed.length === 0) {
-    const tail = res.output.trim().split(/\r?\n/).slice(-3).join(" | ");
+    const tail = output.trim().split(/\r?\n/).slice(-3).join(" | ");
     parsed.push({
       category: name,
       severity: "error",
@@ -74,11 +87,11 @@ function finalizeStage(name, res, parse, fallbackCode) {
   return {
     stage: {
       name,
-      ok: res.ok,
+      ok: res.ok && !noTest,
       durationMs: res.durationMs,
-      ...(name === "test" || name.startsWith("e2e-")
+      ...(isTest
         ? {
-            summary: res.output
+            summary: output
               .split(/\r?\n/)
               .filter((line) =>
                 /^(?:[ℹ#] (?:tests|pass|fail|skipped) \d+|\s*\d+ (?:passed|failed|skipped)\b)/.test(
@@ -197,8 +210,14 @@ export async function runDoctor(rootDir, opts = {}) {
   }
 
   const inv0 = Date.now();
-  const invFindings = runInvariants(rootDir);
-  stages.push({ name: "invariants", ok: invFindings.length === 0, durationMs: Date.now() - inv0 });
+  const targets = opts.build || opts.e2e ? ["web", "desktop"] : opts.webE2e ? ["web"] : [];
+  const invFindings = runInvariants(rootDir, targets);
+  stages.push({
+    name: "invariants",
+    ok: invFindings.length === 0,
+    summary: targets.join("+") || "仅源代码",
+    durationMs: Date.now() - inv0,
+  });
   findings.push(...invFindings);
 
   if (opts.e2e || opts.webE2e) {
@@ -235,19 +254,53 @@ async function runTargetedTests(rootDir, testFiles) {
 }
 
 export async function runChanged(rootDir, opts = {}) {
-  const changed = opts.files ?? readChangedFiles(rootDir, opts.baseRef);
-  if (changed.length === 0) {
-    console.log("[maintain:changed] 无待检文件改动。");
-    return 0;
-  }
-  const allTests = listAllTestFiles(rootDir);
-  const scope = planScope(changed, allTests, rootDir);
-  console.log(
-    `[maintain:changed] 改动 ${scope.changedFiles.length} 个文件 → 目标测试 ${scope.tests.length} 份`,
-  );
-
   const stages = [];
   const findings = [];
+  let scope;
+  const start = Date.now();
+  try {
+    const changed = opts.files ?? readChangedFiles(rootDir, opts.baseRef);
+    if (changed.length === 0) {
+      return finalizeReport(
+        rootDir,
+        "changed",
+        [
+          {
+            name: "scope",
+            ok: true,
+            durationMs: Date.now() - start,
+            summary: "无待检文件改动，未执行测试。",
+          },
+        ],
+        [],
+      );
+    }
+    scope = planScope(changed, listAllTestFiles(rootDir), rootDir);
+    if (scope.unmatchedTargets.length)
+      throw new Error(`测试映射零命中：${scope.unmatchedTargets.join(", ")}`);
+  } catch (error) {
+    return finalizeReport(
+      rootDir,
+      "changed",
+      [{ name: "scope", ok: false, durationMs: Date.now() - start }],
+      [{ category: "scope", code: "CHANGE_SCOPE", severity: "error", message: error.message }],
+    );
+  }
+  const summary = [
+    `改动 ${scope.changedFiles.length} 个文件`,
+    scope.tests.length ? `Node 测试 ${scope.tests.length} 份` : "仅静态检查，未执行测试",
+  ];
+  if (scope.requiredE2e.length)
+    summary.push(
+      `未运行 ${scope.requiredE2e.join("/")} E2E，需另跑 npm run maintain -- doctor --e2e`,
+    );
+  stages.push({
+    name: "scope",
+    ok: true,
+    durationMs: Date.now() - start,
+    summary: summary.join("；"),
+  });
+
   const tscBin = resolveBin(rootDir, ["typescript", "bin", "tsc"]);
   const eslintBin = resolveBin(rootDir, ["eslint", "bin", "eslint.js"]);
   const prettierBin = resolveBin(rootDir, ["prettier", "bin", "prettier.cjs"]);
@@ -307,21 +360,34 @@ export async function runChanged(rootDir, opts = {}) {
 
   if (scope.needInvariants) {
     const t0 = Date.now();
-    const inv = runInvariants(rootDir);
-    stages.push({ name: "invariants", ok: inv.length === 0, durationMs: Date.now() - t0 });
+    const inv = runInvariants(rootDir, []);
+    stages.push({
+      name: "invariants",
+      ok: inv.length === 0,
+      summary: "仅源代码",
+      durationMs: Date.now() - t0,
+    });
     findings.push(...inv);
   }
 
   return finalizeReport(rootDir, "changed", stages, findings);
 }
 
-export function runInvariantsCmd(rootDir) {
+export function runInvariantsCmd(rootDir, target = "all") {
   const t0 = Date.now();
-  const merged = dedupeFindings(runInvariants(rootDir));
+  const targets = target === "all" ? ["web", "desktop"] : target === "source" ? [] : [target];
+  const merged = dedupeFindings(runInvariants(rootDir, targets));
   return finalizeReport(
     rootDir,
     "invariants",
-    [{ name: "invariants", ok: merged.length === 0, durationMs: Date.now() - t0 }],
+    [
+      {
+        name: "invariants",
+        ok: merged.length === 0,
+        summary: targets.join("+") || "仅源代码",
+        durationMs: Date.now() - t0,
+      },
+    ],
     merged,
   );
 }

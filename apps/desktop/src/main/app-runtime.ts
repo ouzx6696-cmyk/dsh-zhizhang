@@ -170,12 +170,13 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
     },
   });
 
+  const stateDbPath = path.join(opts.stateRoot, "state.sqlite");
   const sessions = createSessionManager<Target>({
     clock,
     store: createConversationStore<Target>(
       path.join(opts.stateRoot, "sessions"),
       clock,
-      undefined,
+      stateDbPath,
       {
         isSupportedMode: isMode,
       },
@@ -229,7 +230,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
 
   const workspaceSerial = createSerialRunner();
   const backup = createBackupController({
-    sessionsRoot: path.join(opts.stateRoot, "sessions"),
+    stateDbPath,
     getRoot: () => workspace.status().root,
     backupScriptPath: opts.backupScriptPath,
     host: opts.host,

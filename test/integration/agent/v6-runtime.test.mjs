@@ -176,6 +176,7 @@ test("真实上下文继承候选 B，改采纳 A 时下游进入待核，跨分
     const accepted = await f.acceptCandidate(work, {
       chapterId,
       candidateId: "a",
+      expectedCandidateRevision: (await f.readCandidate(work, chapterId, "a")).revision,
       expectedRevision: doc.meta.revision,
     });
     assert.equal(accepted.staleDownstreamCandidates.length, 1);

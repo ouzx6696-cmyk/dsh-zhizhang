@@ -2,22 +2,19 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论](WRITING.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文描述 `v6.0.0` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。数字均可在所列文件中核对。
+本文描述 `v6.1.0` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。规模数字为 `v6.0.0` 基线参考值，当前值以实际源码与守卫输出为准。
 
 ---
 
 ## 1. 分层与依赖边界
 
 ```text
-L3   apps/desktop        Electron 主进程 · Web 预览服务 · PI 适配 · React 渲染层 · 命令契约
-       │
-L2   packages/fanqie     packages/toutiao      两个创作模式，互不引用，各自导出 ModeAgentSpec 与技能目录
-       │
-L1.5 packages/agent      会话内核，与具体模式无关
-       │
-L1   packages/ui         令牌、原语、文案
-       │
-L0   packages/core       纯机制层，只用 node: 内置模块
+apps/desktop（组合根：Electron、Web、PI、React）
+  ├── @zhizhang/agent    ───┐  会话与编排
+  ├── @zhizhang/fanqie   ───┤  番茄长篇
+  ├── @zhizhang/toutiao  ───┤  头条图文
+  ├── @zhizhang/ui       ───┤  令牌与原语
+  └─────────────────────────┴──→ @zhizhang/core  机制层
 ```
 
 依赖规则由 [guard.mjs](../scripts/guard.mjs) 与 [guard-ast.mjs](../scripts/guard-ast.mjs) 机械执行：
@@ -27,7 +24,7 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 | `[G-core]` | `core` 只允许 `node:*` 与包内相对导入 |
 | `[G-agent]` | `agent` 只允许 `node:*` 与 `@zhizhang/core`，禁止出现模式业务词 |
 | `[G-exports]` `[G-facade]` | 跨包只能经 `package.json` `exports` 声明的子路径导入，禁止深入 `src/` |
-| `[G-layer]` | 禁止跨包相对路径逃逸，`ui` 不得依赖模式包或宿主 |
+| `[G-layer]` | 上图四个并列包之间无依赖，只能引用 `core`。宿主组合各包，外部依赖须在本工作区声明；UI 禁用 `node:*`。同时校验清单声明方向及 TS/TSX 字面量导入 |
 | `[G-app]` | `session/` 与 `renderer/` 不得导入 `main/` |
 | `[G-pi]` | `@earendil-works/pi-*` 只允许出现在 `apps/desktop/src/session/pi-{adapter,messages}.ts` |
 | `[G-browser-safe]` | 6 个浏览器入口的传递依赖中禁止 `node:*`（见 §5） |
@@ -200,15 +197,15 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 ├── .zhizhang/
 │   ├── root.json          工作区标识
 │   ├── lease.json         跨进程租约 {format, owner, pid, host, acquiredAt}
-│   ├── index.sqlite       章节索引侧车（Schema v2，可重建，损坏时直接重建）
+│   ├── index.sqlite       章节索引侧车（Schema v3，可重建，损坏时直接重建）
 │   ├── skills/            随书技能
 │   └── trash/             回收站
 ├── 长篇/<作品>/
-│   ├── work.json  plan/（premise.md、opening.json、proposals/）  bible/bible.json
+│   ├── work.json  plan/（premise.md、opening.json、history-slots.json、proposals/）  bible/bible.json
 │   ├── chapters/*.md  candidates/<chapterId>/  history/  extras/  sources/legacy-import/
 │   └── .journal/          意图日志
 ├── 头条/
-│   ├── <文章>/ meta.json  card.json  titles.json  sources/  drafts/  qa-report.json  交稿单.md  .journal/
+│   ├── <文章>/ meta.json  card.json  titles.json  sources/  drafts/  draft-state.json  qa-report.json  交稿单.md  .journal/
 │   ├── ledger.csv         发稿台账（UTF-8 BOM + CRLF）
 │   └── feedback.md
 └── 拆书库/                用户拆书来源与技法卡（内置 70 张随引擎只读提供）
@@ -217,9 +214,14 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 - 写锁目录建在被锁资源的同级：`.zhizhang-lock-<kind>-<basename>/owner.json`，`kind ∈ {work, article, library, ledger}`。
 - 所有正式写入走原子写；跨文件写入（合章、交稿、设定提交）走 `.journal/` 意图日志，可回放。
 - 章节 ID 有两种规范：原生建章为 `ch-NNN`，旧书导入为 `CNNN`（序言 `C000`）。
-- 编辑器里尚未保存的内容存在渲染层 `localStorage`（停顿 800 ms 写入，见 `renderer/features/writing/useDraftStash.ts`），不在写作文件夹内；命令行备份不会包含它。
+- `plan/proposals/<id>/active.json` 引用按内容摘要命名的暂存版本。确认时在作品锁内同时校验暂存版本与正式规划（含 `premise.md`）；写前票与候选绑定按章粒度规划版本（`chapterPlanRevision`），修改无关后续章节纲要不误杀当章候选。`history-slots.json` 使历史归属独立于合章重排后的章号。
+- 头条 `draft-state.json` 记录活动稿和已验收、已交稿版本的文件名及摘要，随草稿、验收或交稿写入同一意图日志；旧库存在歧义时不按 mtime 猜测，由作者在正文页显式选稿。两种侧车随作品备份，不属于可删索引缓存。
+- 编辑器里尚未保存的内容按标签页编辑实例分槽存在渲染层 `localStorage`（停顿 800 ms 写入，见 `renderer/features/writing/editor/useDraftStash.ts`），不在写作文件夹内；死窗口孤儿暂存支持二次确认后按精确字节核对永久清理。
 
 ### 4.3 SQLite
+
+- 会话库与派生的章节索引是不同的持久性边界。`app-runtime.ts` 将相同的 `state.sqlite` 路径传给 `ConversationStore` 与备份服务；桌面端勾选会话时，子进程通过 SQLite online backup 读取含已提交 WAL 的一致性快照以单文件打包，绝不复制整个应用状态目录。v2 备份清单记录快照状态、Schema 版本、字节数、SHA-256 与会话/指针行数；`--restore-sessions` 只向新目录发布经核验副本，保留原目标路径。
+- 以下是索引侧车的约定：
 
 - 连接池挂在 `globalThis.__zhizhangIndexDbPool`，空闲 5 s 回收，进程退出时统一关闭。
 - 打开时设置 `busy_timeout=5000`、WAL；`meta_info.schema_version` 不一致即重建。
@@ -246,11 +248,11 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 ## 6. 前端规范（静墨书案）
 
 - **空间骨架**：去除常驻 56px 图标轨（全局入口收入顶栏品牌菜单），将「伴写侧屉」与「Agent 指挥舱」统一为单右栏 `StudioInspector`（`助手` / `资料` / `出稿` / `版本` 四签），Standard 档位（`1200–1439 px`）下左侧目录（`232 px`）+ 中央稿纸 + 右侧伴写栏（`328 px`）三区共存。
-- **CSS 级联**：`renderer/styles/index.css` 声明 `@layer primitives, layout, features;`。全仓 25 份 CSS，无 `!important`；色值、px 字号、圆角、动效时长只能来自令牌（`[G-css*]` 守卫）。`maintain invariants` 同时检查源码与 Web/桌面构建产物的层序。
+- **CSS 级联**：`renderer/styles/index.css` 声明 `@layer primitives, layout, features;`。样式无 `!important`；色值、px 字号、圆角、动效时长只能来自令牌（`[G-css*]` 守卫）。`maintain invariants` 同时检查源码与 Web/桌面构建产物的层序。
 - **断点**：Fluid ≥ 1680 / Wide ≥ 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（`renderer/state/breakpoints.ts`）；媒体查询只允许 `959/960/1199/1200/1439/1440/1680`（`[G-css-bp]`）。
 - **对比度**：[tokens-and-contrast.test.mjs](../test/unit/ui/tokens-and-contrast.test.mjs) 要求日/夜主题 7 种表面上的 3 级文字与 5 种语义色对比度 ≥ 4.5（且 `text2`/`text3` 层次比 ≥ 1.45），夜间主题块排在日间之后。
 - **状态订阅**：`desktopStore` / `chatStore` 使用 `useDesktopShallow` / `useChatShallow`；流式输出 55 ms 节流（`STREAM_FLUSH_MS`）后再 rAF 刷新；只读查询经 `resourceCache`，按 `workspace.changed` 失效。
-- **文案**：界面文案应放在 `packages/ui/src/copy/`。现状仍有部分组件内联中文（见 [项目状态 · 待办](STATUS.md#5-技术债与待办)）。
+- **文案**：核心界面文案统一收敛至 `packages/ui/src/copy/`（仅部分底层参数校验报错仍位于逻辑层）。
 - **测试标识**：交互元素提供唯一 `data-testid`，E2E 用 `assertNoDuplicateTestIds` 检查。
 
 ---
@@ -266,6 +268,10 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 
 `maintain doctor` 的阶段依次为：tsc → eslint / prettier / guard / assets（并行）→ test →（可选）build-web、build-desktop → invariants →（可选）e2e-web、e2e-desktop，报告写入 `.cache/maintain/report.json`。
 
+- `doctor` 未要求构建时与 `changed` 仅验证源码不变量。独立运行 `npm run maintain -- invariants` 默认验证双端构建；按目标验证可用 `--target web`、`--target desktop` 或 `--target source`。校验 HTML 实际引用的 CSS/JS、层序与共用 worker；Web 另查服务与 MCP，桌面另查主进程、预加载、脚本/清单及逐项技能摘要。
+- `changed --base <ref>` 比对指定基线到 HEAD；无 Git、无效基线或测试映射零命中均显式报错。清单、构建脚本或 E2E 变更回退全量 Node 并提示额外 E2E。
+- 版本由 [guard-project.mjs](../scripts/guard-project.mjs) 统一比对根包、工作区、锁文件、运行时与首条更新日志，不联动技能版本和磁盘格式。
+
 ### 7.2 扩展清单
 
 | 变更 | 需要改的地方 | 校验 |
@@ -275,7 +281,7 @@ L0   packages/core       纯机制层，只用 node: 内置模块
 | 新增提案类型 | 工具生成 → 模式 `proposalKinds` → `apps/desktop/src/renderer/features/agent/proposal-apply.ts` 与 `ProposalCard.tsx` | 同上；`applyProposal` 的 `default` 分支对未知类型显式抛错 |
 | 修改内置技能 | `packages/<mode>/skills/<id>/SKILL.md` 与 `references/` → `npm run assets -- manifest` | `npm run assets -- check`、`npm run check`（链接）、`npm test` |
 | 新增创作模式 | 新建 `packages/<mode>/` 导出完整 `ModeAgentSpec` → 在 `apps/desktop/src/main/modes.ts` 注册；不得修改 `core` / `agent` / `ui` 的模式无关性 | `[G-core]` `[G-agent]` `[G-layer]` |
-| 新增子代理角色 | 角色名目前分散在 5 处：`core/src/tool/roles.ts`、`core/src/skills/frontmatter.ts`、`agent/src/universal-tools.ts`（2 处）、`agent/src/projection.ts` | `npm test` |
+| 新增子代理角色 | 修改单源常量 `SUBAGENT_KINDS`（`packages/core/src/tool/roles.ts`，`frontmatter.ts` / `universal-tools.ts` / `projection.ts` 均从其派生）并在模式 `subagents` 中配置白名单 | `npm test` |
 | 新增视图 / 组件 / 样式 | 文案入 `ui/copy`；样式只用 `--zz-*` 令牌并归入 `@layer`；订阅用 `use*Shallow` | `npm run check`、`maintain invariants`、对比度测试、E2E |
 | 升级版本号 | 根 `package.json` + 6 个工作区 `package.json` + `packages/core/src/version.ts` + `CHANGELOG.md` 的 `## x.y.z` 段 | `[G-version]`；发布由 [release.yml](../.github/workflows/release.yml) 校验 tag 与版本一致 |
 | 升级磁盘格式 | `packages/core/src/paths.ts` 与各存储层；必须先设计迁移与兼容策略 | 全量测试 + 备份恢复演练 |

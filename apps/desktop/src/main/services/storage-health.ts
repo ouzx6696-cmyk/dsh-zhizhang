@@ -6,8 +6,8 @@ import { commands as toutiao } from "@zhizhang/toutiao";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Clock } from "@zhizhang/core/clock";
-import { AppError } from "@zhizhang/core/errors";
-import { isPathInside, normalizePathKey } from "@zhizhang/core/fs";
+import { AppError, classify } from "@zhizhang/core/errors";
+import { isEnoent, isPathInside, mapFiles, normalizePathKey } from "@zhizhang/core/fs";
 import { replayIntents } from "@zhizhang/core/journal";
 import type { LockService } from "@zhizhang/core/lock";
 import { commands as fanqie } from "@zhizhang/fanqie";
@@ -19,43 +19,39 @@ import type {
   WorkspaceStatus,
 } from "../../shared/views.js";
 
+// 只有未创建的目录可以视为空；磁盘故障时不能给出“无待恢复项”的结论。
+function emptyIfMissing(error: unknown): never[] {
+  if (isEnoent(error)) return [];
+  throw classify(error);
+}
+
 async function childDirs(dir: string): Promise<string[]> {
-  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(emptyIfMissing);
   return entries
     .filter((e) => e.isDirectory() && !e.name.startsWith("."))
     .map((e) => path.join(dir, e.name));
 }
 
-async function pendingIntents(status: WorkspaceStatus): Promise<PendingIntentView[]> {
-  if (!status.root) return [];
-  const [fanqieDirs, toutiaoDirs] = await Promise.all([
-    childDirs(status.roots.fanqie),
-    childDirs(status.roots.toutiao),
-  ]);
-  const resources = [...fanqieDirs, ...toutiaoDirs, status.roots.library];
-  const nested = await Promise.all(
-    resources.map(async (resource) => {
-      const dir = path.join(resource, ".journal");
-      const list = async (folder: string, conflict: boolean) => {
-        const names: string[] = await fs.readdir(folder).catch(() => []);
-        return names
-          .filter((name) => name.endsWith(".json"))
-          .map((name) => ({
-            dir: folder,
-            id: name.slice(0, -5),
-            ...(conflict ? { conflict: true } : {}),
-          }));
-      };
-      return [...(await list(dir, false)), ...(await list(path.join(dir, "conflicts"), true))];
-    }),
-  );
+async function pendingIntents(resources: readonly string[]): Promise<PendingIntentView[]> {
+  const nested = await mapFiles(resources, async (resource) => {
+    const dir = path.join(resource, ".journal");
+    const list = async (folder: string, conflict: boolean) => {
+      const names: string[] = await fs.readdir(folder).catch(emptyIfMissing);
+      return names
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => ({
+          dir: folder,
+          id: name.slice(0, -5),
+          ...(conflict ? { conflict: true } : {}),
+        }));
+    };
+    return [...(await list(dir, false)), ...(await list(path.join(dir, "conflicts"), true))];
+  });
   return nested.flat();
 }
 
-async function pendingMerges(status: WorkspaceStatus): Promise<PendingMergeView[]> {
-  if (!status.root) return [];
-  const works = await childDirs(status.roots.fanqie);
-  const lists = await Promise.all(works.map((w) => fanqie.listPendingMerges(w).catch(() => [])));
+async function pendingMerges(works: readonly string[]): Promise<PendingMergeView[]> {
+  const lists = await mapFiles(works, (work) => fanqie.listPendingMerges(work));
   return lists.flat().map((item) => ({
     workPath: item.workPath,
     backupDir: item.backupDir,
@@ -85,11 +81,14 @@ export function createStorageHealth(deps: {
       const found = await deps.locks.inspectStale(parentDir);
       return found.filter((lock) => path.basename(lock.lockDir) === leaseLockName);
     };
+    const [works, articles] = status.root
+      ? await Promise.all([childDirs(status.roots.fanqie), childDirs(status.roots.toutiao)])
+      : [[], []];
     const [innerLocksNested, parentLeaseLocks, intents, merges] = await Promise.all([
       Promise.all(lockRoots.map((dir) => deps.locks.inspectStale(dir))),
       inspectParentLease(),
-      pendingIntents(status),
-      pendingMerges(status),
+      pendingIntents(status.root ? [...works, ...articles, status.roots.library] : []),
+      pendingMerges(works),
     ]);
     return {
       root: status.root,

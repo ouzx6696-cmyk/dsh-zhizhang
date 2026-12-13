@@ -108,7 +108,7 @@ export interface DesktopState {
   /** 当前番茄章节的实时快照，供统一右栏（资料/出稿/版本）与本书写法弹窗共享。 */
   activeChapterDoc: ActiveChapterSnapshot | null;
   /** 当前番茄作品的章节列表（左栏、@ 引用、设定集巡检与看板共用）。 */
-  chapters: { id: string; title: string; status: string; wordCount: number }[];
+  chapters: { position: number; id: string; title: string; status: string; wordCount: number }[];
   /** 当前头条工作区的文章列表（由左栏书架直接渲染）。 */
   articles: ArticleRowView[];
   articlesLoading: boolean;

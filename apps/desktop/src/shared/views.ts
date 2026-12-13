@@ -134,6 +134,7 @@ export interface ModelCatalogView {
 export type ExportFormat = "txt" | "docx" | "md" | "copy";
 
 export interface ExportRequest {
+  visibleChapter?: { id: string; revision: string };
   format: ExportFormat;
   /** 番茄：只导出已定稿章节（缺省 true）。 */
   finalOnly?: boolean;

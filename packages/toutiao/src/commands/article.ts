@@ -1,7 +1,7 @@
-import { systemClock } from "@zhizhang/core/clock";
+import { systemClock, type Clock } from "@zhizhang/core/clock";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { AppError } from "@zhizhang/core/errors";
+import { AppError, classify } from "@zhizhang/core/errors";
 import {
   assertRevisionMatch,
   atomicWrite,
@@ -14,11 +14,17 @@ import {
   resolveResourcePathAsync,
   sha256,
 } from "@zhizhang/core/fs";
-import { commitIntent, makeIntentWrite, replayIntents } from "@zhizhang/core/journal";
+import { makeIntentWrite, replayIntents } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
-import { FORMAT_VERSION } from "@zhizhang/core/paths";
+import { commitNewDraft, selectLegacyDraft } from "../storage/articles.js";
+export { legacyChoices } from "../storage/articles.js";
 import { lit, num, obj, opt, str } from "@zhizhang/core/schema";
-import { assertArticleTransition, ARTICLE_STATUSES, type ArticleStatus } from "../domain/status.js";
+import {
+  assertArticleTransition,
+  ARTICLE_STATUSES,
+  FIXED_DELIVERY_ENDING,
+  type ArticleStatus,
+} from "../domain/status.js";
 import { createRulesBridge, type LedgerMutateResult } from "../rules/bridge.js";
 import { runLedgerAdd } from "../rules/ledger-store.js";
 import { GENRE_MODE, RULES_VERSION, localTodayYmd } from "../rules/constants.js";
@@ -262,6 +268,35 @@ export async function transitionArticleCommand(
   });
 }
 
+/** The delivery sheet is a receipt, never a convenient alias for the latest draft. */
+export async function readVerifiedDelivery(articleDir: string) {
+  await guardDelivery(articleDir);
+  const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
+  if (meta?.status !== "已交稿")
+    throw new AppError("gate.denied", "这篇文章尚未交稿，请先验收并生成交稿单，或改为导出草稿。");
+  const deliveryPath = await resolveResourcePathAsync(articleDir, "交稿单.md");
+  const [raw, draft] = await Promise.all([
+    readTextIfExists(deliveryPath),
+    readDraftCommand(articleDir),
+  ]);
+  const title = meta.chosenTitle?.trim();
+  const body = draft.body.trim();
+  if (
+    !title ||
+    !body ||
+    !meta.deliveredRevision ||
+    draft.revision !== meta.deliveredRevision ||
+    (draft.title && draft.title !== title)
+  )
+    throw new AppError("storage.conflict", "草稿或标题与交稿版本不一致，无法核验交稿单。");
+  if (raw === undefined)
+    throw new AppError("input.not_found", "交稿单缺失，请恢复交稿单或明确选择草稿导出。");
+  const text = body.endsWith(FIXED_DELIVERY_ENDING) ? body : body + "\n\n" + FIXED_DELIVERY_ENDING;
+  if (raw.replace(/\r\n?/g, "\n") !== ("# " + title + "\n\n" + text + "\n").replace(/\r\n?/g, "\n"))
+    throw new AppError("storage.conflict", "交稿单与交稿时的标题或正文不一致，请先核对。");
+  return { title, text, body, revision: draft.revision, deliveryPath };
+}
+
 export async function deliverArticleCommand(
   rawInput: unknown,
   lock: LockService = defaultLockService,
@@ -273,7 +308,16 @@ export async function deliverArticleCommand(
     const meta = await readJson(path.join(input.articleDir, "meta.json"), ArticleMetaSchema);
     if (!meta) throw new AppError("input.not_found", "未找到文章");
     if (meta.status === "已交稿") {
-      return { deliveryPath: path.join(input.articleDir, "交稿单.md"), status: meta.status };
+      const saved = await readVerifiedDelivery(input.articleDir);
+      assertRevisionMatch(
+        input.expectedRevision,
+        saved.revision,
+        "交稿版本已变更，请刷新后核对。",
+        { requireExpected: true },
+      );
+      if (input.title.trim() !== saved.title || input.body.trim() !== saved.body)
+        throw new AppError("storage.conflict", "当前标题或正文与已交稿版本不一致。");
+      return { deliveryPath: saved.deliveryPath, status: meta.status };
     }
     assertArticleTransition(meta.status, "已交稿");
     const draft = await readDraftCommand(input.articleDir);
@@ -412,7 +456,10 @@ async function listPreview(dir: string) {
 }
 
 export async function listArticleRowsCommand(root: string): Promise<{ rows: ArticleRowView[] }> {
-  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  const entries = await fs.readdir(root, { withFileTypes: true }).catch((err) => {
+    if (isEnoent(err)) return [];
+    throw new AppError("storage.io", "无法读取文章目录，请核对存储位置后重试。");
+  });
   const results = await mapFiles(
     entries.filter((entry) => entry.isDirectory()),
     (entry) => listPreview(path.resolve(root, entry.name)),
@@ -471,53 +518,43 @@ export async function saveDraftCommand(
     if (!input.body.trim()) throw new AppError("input.invalid", "草稿正文不能为空");
     const text = `${input.title?.trim() ? `# ${input.title.trim()}\n\n` : ""}${input.body.trim()}\n`;
     const nextRevision = contentRevision(text);
-    const existing = (
-      await fs.readdir(path.join(input.articleDir, "drafts")).catch(() => [])
-    ).filter((n) => /^rev-\d{3,}\.md$/.test(n));
-    const next = existing.reduce((max, n) => Math.max(max, Number.parseInt(n.slice(4), 10)), 0) + 1;
-    const draftPath = path.join(
-      input.articleDir,
-      "drafts",
-      `rev-${String(next).padStart(3, "0")}.md`,
-    );
-    if (meta && meta.status === "已验收" && nextRevision !== latestRevision) {
-      const rolledBack: ArticleMeta = {
-        ...meta,
-        status: "初稿待改",
-        acceptedRevision: undefined,
-        history: [...meta.history, { to: "初稿待改", at: systemClock.iso() }],
+    if (latest?.text === text)
+      return {
+        draftPath: latest.path,
+        revision: latestRevision,
+        chars: text.replace(/\s+/g, "").length,
       };
-      const prevDraft = await readTextIfExists(draftPath);
-      const prevMeta = (await readTextIfExists(metaFile)) ?? "";
-      await commitIntent(
-        path.join(input.articleDir, ".journal"),
-        {
-          format: FORMAT_VERSION,
-          id: `draft-${next}`,
-          writes: [
-            {
-              path: draftPath,
-              beforeHash: prevDraft === undefined ? null : sha256(prevDraft),
-              after: text,
-            },
-            {
-              path: metaFile,
-              beforeHash: sha256(prevMeta),
-              after: JSON.stringify(rolledBack, null, 2),
-            },
-          ],
-          meta: { operation: "saveDraftRollback" },
-        },
-        lock,
-        { kind: "article", path: input.articleDir },
-      );
-    } else {
-      await atomicWrite(draftPath, text);
-    }
+    const draftNames = await fs.readdir(path.join(input.articleDir, "drafts")).catch((err) => {
+      if (isEnoent(err)) return [];
+      throw classify(err);
+    });
+    const existing = draftNames.filter((n) => /^rev-\d{3,}\.md$/.test(n));
+    const next = existing.reduce((max, n) => Math.max(max, Number.parseInt(n.slice(4), 10)), 0) + 1;
+    const draftPath = await commitNewDraft(
+      input.articleDir,
+      meta,
+      `rev-${String(next).padStart(3, "0")}.md`,
+      text,
+      systemClock.iso(),
+      lock,
+    );
     return {
       draftPath,
       revision: nextRevision,
       chars: text.replace(/\s+/g, "").length,
     };
+  });
+}
+
+export async function chooseLegacyDraft(
+  dir: string,
+  file: string,
+  digest: string,
+  lock: LockService = defaultLockService,
+  clock: Clock = systemClock,
+) {
+  return lock.write({ kind: "article", path: dir }, async () => {
+    await guardDelivery(dir);
+    return selectLegacyDraft(dir, { file, digest }, lock, clock);
   });
 }

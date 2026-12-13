@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React, { useId, useSyncExternalStore } from "react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Dialog, Tabs, tabPanelProps } from "@zhizhang/ui/primitives";
 import { desktopStore, useDesktop, type SettingsTab } from "../../state/store";
@@ -14,7 +14,19 @@ function isSettingsTab(value: string): value is SettingsTab {
   return TABS.some((tab) => tab === value);
 }
 
+const compactTabs = "(max-width: 959px)";
+
+function subscribeToWidth(notify: () => void) {
+  const query = window.matchMedia(compactTabs);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+}
+
 export function SettingsDialog() {
+  const compact = useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(compactTabs).matches,
+  );
   const base = useId();
   const tab = useDesktop((s) => s.settingsTab);
   const settings = useDesktop((s) => s.settings);
@@ -33,7 +45,7 @@ export function SettingsDialog() {
         <Tabs
           id={base}
           label={COPY["settings.title"]}
-          orientation="vertical"
+          orientation={compact ? "horizontal" : "vertical"}
           testId="settings-tab"
           items={TABS.map((id) => ({ id, label: C.settings.tabs[id] }))}
           value={tab}

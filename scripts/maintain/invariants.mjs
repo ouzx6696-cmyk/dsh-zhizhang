@@ -2,6 +2,7 @@
  * 跨层不变量守卫：检测 CSS @layer 优先级倒置、编译产物层序单调性与浏览器构建告警。
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 const EXPECTED_LAYERS = ["primitives", "layout", "features"];
@@ -10,7 +11,8 @@ export function checkCssLayerSource(rootDir) {
   const findings = [];
   const indexRel = "apps/desktop/src/renderer/styles/index.css";
   const indexAbs = path.join(rootDir, indexRel);
-  if (fs.existsSync(indexAbs)) {
+  if (!nonempty(indexAbs)) findings.push(issue("SOURCE_MISSING", indexRel, "缺少样式入口。"));
+  else {
     const css = fs.readFileSync(indexAbs, "utf8");
     const orderRe = /@layer\s+primitives\s*,\s*layout\s*,\s*features\s*;/;
     if (!orderRe.test(css)) {
@@ -46,7 +48,8 @@ export function checkCssLayerSource(rootDir) {
 
   const appRel = "apps/desktop/src/renderer/app/App.tsx";
   const appAbs = path.join(rootDir, appRel);
-  if (fs.existsSync(appAbs)) {
+  if (!nonempty(appAbs)) findings.push(issue("SOURCE_MISSING", appRel, "缺少应用入口。"));
+  else {
     const tsx = fs.readFileSync(appAbs, "utf8");
     if (/import\s+["']@zhizhang\/ui\/components\.css["']/.test(tsx)) {
       findings.push({
@@ -114,16 +117,109 @@ export function checkCompiledCssBundle(cssText, relFile) {
   return findings;
 }
 
-export function checkBuiltArtifacts(rootDir) {
+const OUT = "apps/desktop/out";
+const STAGE = "apps/desktop/resources/zhizhang";
+
+function issue(code, file, message) {
+  return { category: "invariant", severity: "error", code, file, message };
+}
+
+function nonempty(file) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat?.isFile() && stat.size > 0;
+}
+
+export function checkBuiltArtifacts(rootDir, targets = ["web", "desktop"]) {
   const findings = [];
-  for (const assetsRel of ["apps/desktop/out/web/assets", "apps/desktop/out/renderer/assets"]) {
-    const absDir = path.join(rootDir, assetsRel);
-    if (!fs.existsSync(absDir)) continue;
-    for (const name of fs.readdirSync(absDir)) {
-      if (!/^index-.*\.css$/.test(name)) continue;
-      const relFile = `${assetsRel}/${name}`;
-      const text = fs.readFileSync(path.join(absDir, name), "utf8");
-      findings.push(...checkCompiledCssBundle(text, relFile));
+  const abs = (file) => path.join(rootDir, file);
+  const need = (rel) => {
+    if (nonempty(abs(rel))) return true;
+    findings.push(issue("ARTIFACT_MISSING", rel, "缺失或为空。请先构建对应目标。"));
+    return false;
+  };
+  const digest = (rel) =>
+    createHash("sha256")
+      .update(fs.readFileSync(abs(rel)))
+      .digest("hex");
+  const checkDigest = (rel, sha) => {
+    if (need(rel) && digest(rel) !== sha)
+      findings.push(issue("ARTIFACT_STALE", rel, "构建副本与源清单不符，请重新构建。"));
+  };
+
+  for (const target of targets) {
+    if (target !== "web" && target !== "desktop") {
+      findings.push(
+        issue("UNKNOWN_TARGET", target, "--target 只能为 all、source、web 或 desktop。"),
+      );
+      continue;
+    }
+    const base = OUT + (target === "web" ? "/web" : "/renderer");
+    const entry = base + "/index.html";
+    const found = new Set();
+    if (need(entry)) {
+      // 校验 HTML 实际引用，不能用过期的另一份 index-* 代替丢失的入口。
+      const html = fs.readFileSync(abs(entry), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+      for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+        const js = /^<script\b/i.test(tag);
+        if (!js && !/\brel=["']stylesheet["']/i.test(tag)) continue;
+        const ref = (js ? /\ssrc=["']([^"']+)["']/i : /\shref=["']([^"']+)["']/i).exec(tag)?.[1];
+        if (!ref || !/^(?:\.?\/)?assets\/[\w.-]+\.(?:js|css)$/.test(ref)) continue;
+        const ext = js ? "js" : "css";
+        if (!ref.endsWith("." + ext)) continue;
+        const rel = base + "/" + ref.replace(/^\.?\//, "");
+        if (!need(rel)) continue;
+        if (js) {
+          found.add(ext);
+        } else {
+          const css = fs.readFileSync(abs(rel), "utf8");
+          // 只排除单独抽取的字体表；主题入口名无需固定为 index-*。
+          if (/^\s*@font-face/.test(css) && !css.includes("@layer")) continue;
+          found.add(ext);
+          findings.push(...checkCompiledCssBundle(css, rel));
+        }
+      }
+    }
+    for (const ext of ["css", "js"]) {
+      if (!found.has(ext))
+        findings.push(issue("ENTRY_MISSING", entry, `没有命中可用的 ${ext} 入口。`));
+    }
+    if (!found.has("css") && fs.existsSync(abs(base + "/assets"))) {
+      // 即使入口损坏，仍报告残留 CSS 中可定位的问题；不将其判定为有效入口。
+      for (const name of fs.readdirSync(abs(base + "/assets"))) {
+        const rel = base + "/assets/" + name;
+        if (/^index-.*\.css$/.test(name) && nonempty(abs(rel)))
+          findings.push(...checkCompiledCssBundle(fs.readFileSync(abs(rel), "utf8"), rel));
+      }
+    }
+    need(OUT + "/worker/docx-worker.js");
+    if (target === "web") {
+      need(OUT + "/server/web-server.mjs");
+      need("packages/fanqie/dist/mcp/zhizhang-mcp.mjs");
+      continue;
+    }
+    need(OUT + "/main/main.js");
+    need(OUT + "/preload/preload.cjs");
+    need(STAGE + "/licenses/noto-serif-sc-LICENSE");
+    for (const [source, staged] of [
+      ["scripts/backup.mjs", "scripts/zhizhang-backup.mjs"],
+      ["assets/manifest.json", "assets/manifest.json"],
+      ["assets/sources.json", "assets/sources.json"],
+    ]) {
+      if (need(source)) checkDigest(STAGE + "/" + staged, digest(source));
+    }
+    const manifest = "assets/manifest.json";
+    if (nonempty(abs(manifest))) {
+      try {
+        const { entries } = JSON.parse(fs.readFileSync(abs(manifest), "utf8"));
+        if (!Array.isArray(entries) || !entries.length) throw new Error("未命中技能文件");
+        for (const row of entries) {
+          const m = /^packages\/(fanqie|toutiao)\/skills\/(.+)$/.exec(row.path);
+          if (!m || m[2].split(/[\\/]/).includes("..")) throw new Error("技能路径格式错误");
+          checkDigest(`${STAGE}/skills/${m[1]}/${m[2]}`, row.sha256);
+        }
+      } catch (error) {
+        findings.push(issue("ARTIFACT_MANIFEST", manifest, error.message));
+      }
     }
   }
   return findings;
@@ -151,6 +247,6 @@ export function checkBuildWarnings(output, label) {
   return findings;
 }
 
-export function runInvariants(rootDir) {
-  return [...checkCssLayerSource(rootDir), ...checkBuiltArtifacts(rootDir)];
+export function runInvariants(rootDir, targets) {
+  return [...checkCssLayerSource(rootDir), ...checkBuiltArtifacts(rootDir, targets)];
 }

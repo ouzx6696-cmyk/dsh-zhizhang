@@ -23,7 +23,10 @@ import type {
   SessionSend,
   SessionView,
 } from "./contracts.js";
-import { compactConversation, type CompactOptions } from "./compact.js";
+import { conversationDraft, publishCheckpoint } from "./checkpoint.js";
+import { createOperations, type SessionOperation } from "./operations.js";
+import type { ConversationFile } from "./types.js";
+import { compactConversation } from "./compact.js";
 import { activeMessages, forkAtMessage, resolveBranchCognitivePhase } from "./history.js";
 import {
   buildPhaseDirectiveBlock,
@@ -38,8 +41,6 @@ import {
   buildSessionViewFromSlot,
   buildUsageView,
   collectRunningRows,
-  collectStopKeys,
-  disposeAllSlots,
   executeHandoff,
   executeManageAction,
   listSlotsWithRuntime,
@@ -100,8 +101,7 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
 ): SessionManager<TTarget> {
   const states = new Map<string, TargetState<TTarget>>();
   const activeByTarget = new Map<string, string>();
-  const pendingStops = new Set<string>();
-  const pendingSetups = new Map<string, Promise<unknown>>();
+  const operations = createOperations();
   const serial = createSerialRunner();
   let idCounter = 0;
   const nextId = (prefix: string) => {
@@ -122,13 +122,57 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
     ...(deps.fanOutStaggerMs !== undefined ? { staggerMs: deps.fanOutStaggerMs } : {}),
   });
 
-  const { createSlot, resolveSlot } = createSlotRegistry<TTarget>(
+  const { createSlot, resolveSlot, evictIdleSlots } = createSlotRegistry<TTarget>(
     deps,
     states,
     activeByTarget,
     keyOf,
     slotKeyOf,
+    operations.reserved,
   );
+
+  function withOperation<T>(
+    target: TTarget,
+    id: string | undefined,
+    run: (state: TargetState<TTarget>, op: SessionOperation) => Promise<T>,
+  ): Promise<T> {
+    const key = keyOf(target);
+    return operations.track(
+      key,
+      id || activeByTarget.get(key),
+      async (op) => {
+        const state = await resolveSlot(target, id);
+        op.bind(state.conversation.id);
+        return run(state, op);
+      },
+      evictIdleSlots,
+    );
+  }
+
+  function maintain<T>(
+    target: TTarget,
+    id: string | undefined,
+    action: "交接" | "压缩",
+    run: (state: TargetState<TTarget>, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    return withOperation(target, id, async (state, { signal }) => {
+      assertSlotIdle(state, action);
+      const execute = () =>
+        serial(slotKeyOf(target, state.conversation.id), async () => {
+          signal.throwIfAborted();
+          assertSlotIdle(state, action);
+          state.closing = true;
+          setBusy(state, true);
+          try {
+            return await run(state, signal);
+          } finally {
+            state.closing = false;
+            setBusy(state, false);
+          }
+        });
+      return action === "交接" ? serial(`target:${keyOf(target)}`, execute) : execute();
+    });
+  }
 
   function emit(state: TargetState<TTarget>, event: SessionEvent): void {
     deps.emit({
@@ -169,7 +213,8 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
 
   const compactCtxFor = (state: TargetState<TTarget>) => ({
     clock: deps.clock,
-    store: deps.store,
+    store: { save: (conv: ConversationFile) => publishCheckpoint(deps.store, state, conv) },
+    decisions: () => state.conversation.proposalDecisions,
     limiter: deps.limiter,
     port: deps.port,
     binding: (path: string) => deps.bindingForTier("fast", path),
@@ -180,14 +225,21 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
     emit: (event: SessionEvent) => emit(state, event),
   });
 
-  const runCompact = (state: TargetState<TTarget>, system: string, options?: CompactOptions) =>
-    compactConversation(
-      compactCtxFor(state),
-      state.conversation,
-      slotKeyOf(state.target, state.conversation.id),
-      system,
-      options,
-    );
+  // 轮次不独占整个会话锁。与作者的提案操作按同一槽串行提交，不用旧快照覆盖并发决定。
+  const saveTurn = (
+    state: TargetState<TTarget>,
+    draft: ConversationFile,
+    signal?: AbortSignal,
+    compacting = false,
+  ) =>
+    serial(slotKeyOf(state.target, draft.id), () => {
+      signal?.throwIfAborted();
+      // 合成后、保活技能异步加载期间若有新裁决，不发布与当前裁决冲突的摘要。
+      if (compacting && draft.proposalDecisions !== state.conversation.proposalDecisions)
+        throw new AppError("storage.conflict", "提案状态已更新，未替换原历史，请重试压缩");
+      draft.proposalDecisions = state.conversation.proposalDecisions;
+      return publishCheckpoint(deps.store, state, draft);
+    });
 
   const listWithRuntime = (target: TTarget) =>
     listSlotsWithRuntime(deps, states, activeByTarget, keyOf, target);
@@ -212,7 +264,23 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
     emit,
     setBusy,
     compactThreshold,
-    runCompact,
+    saveTurn,
+    runCompact(state, draft, system, options) {
+      draft.proposalDecisions = state.conversation.proposalDecisions;
+      return compactConversation(
+        {
+          ...compactCtxFor(state),
+          store: {
+            save: (conv) => saveTurn(state, conv, options?.signal, true),
+            saveUsage: (conv) => saveTurn(state, conv, options?.signal, false),
+          },
+        },
+        draft,
+        slotKeyOf(state.target, draft.id),
+        system,
+        options,
+      );
+    },
   };
 
   return {
@@ -223,8 +291,9 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
       const state = await resolveSlot(target, options.conversationId);
       const runView = () =>
         serial(slotKeyOf(target, state.conversation.id), async () => {
+          const view = await applyViewSelection(deps, state, target, options);
           activeByTarget.set(keyOf(target), state.conversation.id);
-          return applyViewSelection(deps, state, target, options);
+          return view;
         });
       return options.conversationId ? serial(`target:${keyOf(target)}`, runView) : runView();
     },
@@ -232,139 +301,138 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
     async send(target: TTarget, send: SessionSend): Promise<{ conversationId: string }> {
       const text = send.text.trim();
       if (!text) throw new AppError("input.invalid", "消息不能为空", { field: "text" });
-      const state = await resolveSlot(target, send.conversationId);
-      const sKey = slotKeyOf(target, state.conversation.id);
-      pendingStops.delete(sKey);
-      const cancelIfStopped = (convId: string) => {
-        if (!pendingStops.delete(sKey)) return null;
-        emit(state, { type: "end", reason: "cancelled" });
-        setBusy(state, false);
-        return { conversationId: convId };
-      };
-      const setup = serial(sKey, async () => {
-        if (state.busy) {
-          throw new AppError("gate.denied", "当前会话正在执行中，可直接发送实时纠偏或新开会话", {
-            busy: true,
-          });
-        }
-        deps.bindingForTier("primary", target.path);
-        const conv = state.conversation;
-        activeByTarget.set(keyOf(target), conv.id);
-        const earlyStop = cancelIfStopped(conv.id);
-        if (earlyStop) return earlyStop;
-        const { system, freshlyFrozen } = await buildStableSystemPrompt(prefixDeps, conv);
-        const { delta: workspaceDelta, snapshot: deltaSnapshot } = await computeWorkspaceDelta(
-          prefixDeps,
-          conv,
-          { freshlyFrozen },
-        );
-        const midStop = cancelIfStopped(conv.id);
-        if (midStop) return midStop;
-        const modeSpec = deps.modeSpec(conv.target.mode);
-        let injectedSkill:
-          | { id: string; command: string; name: string; content: string; phase?: string }
-          | undefined;
-        if (send.skillCommand?.trim()) {
-          const stylePack = await modeSpec.resolveStylePack?.(conv.target).catch(() => undefined);
-          const loaded = await loadSkill(
-            conv.target.mode,
-            send.skillCommand,
-            deps.skillRoots(conv.target.mode),
-            { ...(stylePack ? { stylePack } : {}) },
-          ).catch(() => undefined);
-          if (loaded) {
-            injectedSkill = {
-              id: loaded.id,
-              command: loaded.command,
-              name: loaded.name,
-              content: renderAdaptedSkillBody(modeSpec.compatToolMap, loaded),
-              ...(loaded.phase ? { phase: loaded.phase } : {}),
-            };
+      return withOperation(target, send.conversationId, async (state, op) => {
+        const sKey = slotKeyOf(target, state.conversation.id);
+        if (state.busy && state.closing) assertSlotIdle(state, "发送");
+        const cancelIfStopped = (convId: string) => {
+          if (!op.signal.aborted) return null;
+          emit(state, { type: "end", reason: "cancelled" });
+          return { conversationId: convId };
+        };
+        const result = await serial(sKey, async () => {
+          if (state.busy) {
+            throw new AppError("gate.denied", "当前会话正在执行中，可直接发送实时纠偏或新开会话", {
+              busy: true,
+            });
           }
-        }
-        const prevPhase = resolveBranchCognitivePhase(conv);
-        const phaseResolution = resolveTurnPhase({
-          spec: modeSpec.phases,
-          requestedPhase: send.cognitivePhase,
-          skillCommand: send.skillCommand,
-          skillDeclaredPhase: injectedSkill?.phase,
-          currentPhase: prevPhase,
-        });
-        if (
-          injectedSkill &&
-          send.cognitivePhase &&
-          isSkillBlockedInPhase(phaseResolution.policy, injectedSkill.id, injectedSkill.command)
-        ) {
-          injectedSkill = undefined;
-        }
-        const activeList = activeMessages(conv);
-        const needsFullPhaseBlock =
-          phaseResolution.changed ||
-          activeList.length === 0 ||
-          activeList[activeList.length - 1]?.role === "summary";
-        const prevPolicy = findPhasePolicy(modeSpec.phases, phaseResolution.previousPhase);
-        const phaseDirective = phaseResolution.policy
-          ? buildPhaseDirectiveBlock(phaseResolution.policy, {
-              ...(phaseResolution.changed && prevPolicy
-                ? { previousPhaseLabel: prevPolicy.label }
+          const earlyStop = cancelIfStopped(state.conversation.id);
+          if (earlyStop) return earlyStop;
+          deps.bindingForTier("primary", target.path);
+          const conv = conversationDraft(state.conversation);
+          const { system, freshlyFrozen } = await buildStableSystemPrompt(prefixDeps, conv);
+          const { delta: workspaceDelta, snapshot: deltaSnapshot } = await computeWorkspaceDelta(
+            prefixDeps,
+            conv,
+            { freshlyFrozen },
+          );
+          const midStop = cancelIfStopped(conv.id);
+          if (midStop) return midStop;
+          const modeSpec = deps.modeSpec(conv.target.mode);
+          let injectedSkill:
+            | { id: string; command: string; name: string; content: string; phase?: string }
+            | undefined;
+          if (send.skillCommand?.trim()) {
+            const stylePack = await modeSpec.resolveStylePack?.(conv.target).catch(() => undefined);
+            const loaded = await loadSkill(
+              conv.target.mode,
+              send.skillCommand,
+              deps.skillRoots(conv.target.mode),
+              { ...(stylePack ? { stylePack } : {}) },
+            ).catch(() => undefined);
+            if (loaded) {
+              injectedSkill = {
+                id: loaded.id,
+                command: loaded.command,
+                name: loaded.name,
+                content: renderAdaptedSkillBody(modeSpec.compatToolMap, loaded),
+                ...(loaded.phase ? { phase: loaded.phase } : {}),
+              };
+            }
+          }
+          const prevPhase = resolveBranchCognitivePhase(conv);
+          const phaseResolution = resolveTurnPhase({
+            spec: modeSpec.phases,
+            requestedPhase: send.cognitivePhase,
+            skillCommand: send.skillCommand,
+            skillDeclaredPhase: injectedSkill?.phase,
+            currentPhase: prevPhase,
+          });
+          if (
+            injectedSkill &&
+            send.cognitivePhase &&
+            isSkillBlockedInPhase(phaseResolution.policy, injectedSkill.id, injectedSkill.command)
+          ) {
+            injectedSkill = undefined;
+          }
+          const activeList = activeMessages(conv);
+          const needsFullPhaseBlock =
+            phaseResolution.changed ||
+            activeList.length === 0 ||
+            activeList[activeList.length - 1]?.role === "summary";
+          const prevPolicy = findPhasePolicy(modeSpec.phases, phaseResolution.previousPhase);
+          const phaseDirective = phaseResolution.policy
+            ? buildPhaseDirectiveBlock(phaseResolution.policy, {
+                ...(phaseResolution.changed && prevPolicy
+                  ? { previousPhaseLabel: prevPolicy.label }
+                  : {}),
+                ...(phaseResolution.reason ? { reason: phaseResolution.reason } : {}),
+                compact: !needsFullPhaseBlock,
+              })
+            : undefined;
+          const resetRevisionRounds = Boolean(
+            phaseResolution.changed && !phaseResolution.policy?.maxRevisionRounds,
+          );
+          if (phaseResolution.changed) conv.loadedSkills = [];
+          stampConversationTurnMeta(
+            conv,
+            send,
+            text,
+            workspaceDelta,
+            nextId,
+            deps.clock,
+            modeSpec.inferConversationKind,
+            injectedSkill,
+            {
+              deltaSnapshot,
+              ...(phaseResolution.policy ? { cognitivePhase: phaseResolution.policy.id } : {}),
+              ...(phaseDirective ? { phaseDirective } : {}),
+              resetRevisionRounds,
+            },
+          );
+          const beforeSave = cancelIfStopped(conv.id);
+          if (beforeSave) return beforeSave;
+          await publishCheckpoint(deps.store, state, conv, true);
+          activeByTarget.set(keyOf(target), conv.id);
+          const lateStop = cancelIfStopped(conv.id);
+          if (lateStop) return lateStop;
+          if (phaseResolution.changed && phaseResolution.policy) {
+            emit(state, {
+              type: "phase_changed",
+              phase: phaseResolution.policy.id,
+              label: phaseResolution.policy.label,
+              ...(phaseResolution.previousPhase
+                ? { previousPhase: phaseResolution.previousPhase }
                 : {}),
-              ...(phaseResolution.reason ? { reason: phaseResolution.reason } : {}),
-              compact: !needsFullPhaseBlock,
-            })
-          : undefined;
-        const resetRevisionRounds = Boolean(
-          phaseResolution.changed && !phaseResolution.policy?.maxRevisionRounds,
-        );
-        if (phaseResolution.changed) conv.loadedSkills = [];
-        stampConversationTurnMeta(
-          conv,
-          send,
-          text,
-          workspaceDelta,
-          nextId,
-          deps.clock,
-          modeSpec.inferConversationKind,
-          injectedSkill,
-          {
-            deltaSnapshot,
-            ...(phaseResolution.policy ? { cognitivePhase: phaseResolution.policy.id } : {}),
-            ...(phaseDirective ? { phaseDirective } : {}),
-            resetRevisionRounds,
-          },
-        );
-        await deps.store.save(conv);
-        const lateStop = cancelIfStopped(conv.id);
-        if (lateStop) return lateStop;
-        if (phaseResolution.changed && phaseResolution.policy) {
-          emit(state, {
-            type: "phase_changed",
-            phase: phaseResolution.policy.id,
-            label: phaseResolution.policy.label,
-            ...(phaseResolution.previousPhase
-              ? { previousPhase: phaseResolution.previousPhase }
-              : {}),
-            reason: phaseResolution.reason ?? "default",
-          });
+              reason: phaseResolution.reason ?? "default",
+            });
+          }
+          if (injectedSkill) {
+            emit(state, {
+              type: "skill_loaded",
+              skillId: injectedSkill.id,
+              title: injectedSkill.name,
+            });
+          }
+          state.task = undefined;
+          setBusy(state, true);
+          return { conversationId: conv.id, system };
+        });
+        // 退出 setup 的 AsyncLocalStorage 锁上下文后再启动后台轮次，避免保存时重入。
+        if ("system" in result && typeof result.system === "string") {
+          op.follow(runSessionTurn(runnerHost, state, send, result.system, op.signal));
         }
-        if (injectedSkill) {
-          emit(state, {
-            type: "skill_loaded",
-            skillId: injectedSkill.id,
-            title: injectedSkill.name,
-          });
-        }
-        const controller = new AbortController();
-        state.controller = controller;
-        setBusy(state, true);
-        state.pending = runSessionTurn(runnerHost, state, send, system, controller.signal);
-        return { conversationId: conv.id };
+        return { conversationId: result.conversationId };
       });
-      pendingSetups.set(sKey, setup);
-      try {
-        return await setup;
-      } finally {
-        if (pendingSetups.get(sKey) === setup) pendingSetups.delete(sKey);
-      }
     },
 
     async steer(
@@ -390,29 +458,16 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
       const state = await resolveSlot(target, conversationId);
       return serial(slotKeyOf(target, state.conversation.id), async () => {
         assertSlotIdle(state, "分叉对话");
-        forkAtMessage(state.conversation, fromMessageId, label, deps.clock.now());
-        state.conversation.updated = deps.clock.iso();
-        await deps.store.save(state.conversation);
+        const draft = conversationDraft(state.conversation);
+        forkAtMessage(draft, fromMessageId, label, deps.clock.now());
+        draft.updated = deps.clock.iso();
+        await publishCheckpoint(deps.store, state, draft);
         return buildSessionViewFromSlot(state, 80, deps.modeSpec(target.mode));
       });
     },
 
     async stop(target: TTarget, conversationId?: string): Promise<void> {
-      const targetKeys = collectStopKeys(
-        target,
-        conversationId,
-        states,
-        pendingSetups,
-        keyOf,
-        slotKeyOf,
-      );
-      for (const sKey of targetKeys) {
-        if (pendingSetups.has(sKey)) pendingStops.add(sKey);
-        states.get(sKey)?.controller?.abort();
-      }
-      await Promise.allSettled(
-        targetKeys.flatMap((k) => [pendingSetups.get(k), states.get(k)?.pending]),
-      );
+      return operations.wait(true, keyOf(target), conversationId);
     },
 
     list: listWithRuntime,
@@ -428,9 +483,14 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
     manage: (target: TTarget, action: ConversationManageAction) =>
       action.action === "delete"
         ? serial(`target:${keyOf(target)}`, () =>
-            serial(slotKeyOf(target, action.conversationId), () =>
-              executeManageAction(opsHost, target, action),
-            ),
+            serial(slotKeyOf(target, action.conversationId), () => {
+              if (operations.reserved(keyOf(target), action.conversationId)) {
+                throw new AppError("gate.denied", "当前会话正在运行，请先停止再删除", {
+                  busy: true,
+                });
+              }
+              return executeManageAction(opsHost, target, action);
+            }),
           )
         : serial(slotKeyOf(target, action.conversationId), () =>
             executeManageAction(opsHost, target, action),
@@ -440,11 +500,8 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
       target: TTarget,
       options: SessionHandoffOptions = {},
     ): Promise<SessionHandoffResult> {
-      const source = await resolveSlot(target, options.conversationId);
-      return serial(`target:${keyOf(target)}`, () =>
-        serial(slotKeyOf(target, source.conversation.id), () =>
-          executeHandoff(opsHost, target, source, options),
-        ),
+      return maintain(target, options.conversationId, "交接", (state, signal) =>
+        executeHandoff(opsHost, target, state, options, signal),
       );
     },
 
@@ -468,33 +525,33 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
       instructions?: string,
       conversationId?: string,
     ): Promise<CompactResult> {
-      const state = await resolveSlot(target, conversationId);
-      return serial(slotKeyOf(target, state.conversation.id), async () => {
-        assertSlotIdle(state, "压缩");
+      return maintain(target, conversationId, "压缩", async (state, signal) => {
         const binding = deps.bindingForTier("primary", target.path);
-        const { system } = await buildStableSystemPrompt(prefixDeps, state.conversation);
-        return runCompact(state, system, {
-          ...(instructions ? { instructions } : {}),
-          force: true,
-          tools: leadToolSpecs(target),
-          model: binding.model,
-        });
+        const draft = conversationDraft(state.conversation);
+        const { system } = await buildStableSystemPrompt(prefixDeps, draft);
+        return compactConversation(
+          compactCtxFor(state),
+          draft,
+          slotKeyOf(target, draft.id),
+          system,
+          {
+            ...(instructions ? { instructions } : {}),
+            signal,
+            force: true,
+            tools: leadToolSpecs(target),
+            model: binding.model,
+            contextWindow: binding.contextWindow,
+          },
+        );
       });
     },
 
     running: () => collectRunningRows(states),
-
-    async idle(target: TTarget, conversationId?: string): Promise<void> {
-      if (conversationId) {
-        await states.get(slotKeyOf(target, conversationId))?.pending;
-        return;
-      }
-      const tKey = keyOf(target);
-      await Promise.allSettled(
-        [...states.values()].filter((s) => keyOf(s.target) === tKey).map((s) => s.pending),
-      );
-    },
-
-    dispose: () => disposeAllSlots(states, activeByTarget, pendingSetups, pendingStops),
+    idle: (target, conversationId) => operations.wait(false, keyOf(target), conversationId),
+    dispose: () =>
+      operations.dispose(() => {
+        states.clear();
+        activeByTarget.clear();
+      }),
   };
 }

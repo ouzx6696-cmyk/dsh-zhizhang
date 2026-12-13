@@ -13,6 +13,7 @@ import {
 } from "@zhizhang/ui/status";
 
 export interface ChapterNavItem {
+  position: number;
   id: string;
   title: string;
   status: string;
@@ -34,13 +35,13 @@ function StatusDot({ status, mode = "fanqie" }: { status?: string; mode?: Status
 
 const ChapterRow = React.memo(function ChapterRow({
   chapter,
-  index,
+  previous,
   active,
   awaiting,
   onSelect,
 }: {
   chapter: ChapterNavItem;
-  index: number;
+  previous: number;
   active: boolean;
   awaiting: boolean;
   onSelect: (id: string) => void;
@@ -64,9 +65,14 @@ const ChapterRow = React.memo(function ChapterRow({
           <StatusDot status={chapter.status} mode="fanqie" />
         )}
         <span className="zz-nav-index" aria-hidden="true">
-          {W.list.ordinal(index + 1)}
+          {chapter.position === 0 ? W.list.prologueShort : W.list.ordinal(chapter.position)}
         </span>
-        <span className="zz-nav-title">{chapter.title || chapter.id}</span>
+        <span className="zz-nav-title">
+          {chapter.title || chapter.id}
+          {chapter.position > previous + 1 ? (
+            <small>{W.list.missingGap(chapter.position - previous - 1)}</small>
+          ) : null}
+        </span>
         <span className="zz-nav-meta">{W.list.words(chapter.wordCount)}</span>
       </button>
     </li>
@@ -123,7 +129,7 @@ export function ChapterList({
         <ChapterRow
           key={ch.id}
           chapter={ch}
-          index={index}
+          previous={chapters[index - 1]?.position ?? 0}
           active={ch.id === selectedId}
           awaiting={Boolean(awaitingIds?.has(ch.id))}
           onSelect={onSelect}

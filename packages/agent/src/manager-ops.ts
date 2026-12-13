@@ -12,6 +12,7 @@ import type {
   SessionSend,
   SessionView,
 } from "./contracts.js";
+import { conversationDraft, publishCheckpoint } from "./checkpoint.js";
 import { buildHandoffSummary, type CompactCtx } from "./compact.js";
 import {
   activeMessages,
@@ -164,8 +165,8 @@ export async function executeManageAction<TTarget extends ModeTarget = ModeTarge
   const sKey = host.slotKeyOf(target, action.conversationId);
   if (action.action === "delete") {
     assertSlotIdle(host.states.get(sKey), "删除");
-    host.states.delete(sKey);
     const nextCurrentId = await host.deps.store.remove(target, action.conversationId);
+    host.states.delete(sKey);
     const tKey = host.keyOf(target);
     if (host.activeByTarget.get(tKey) === action.conversationId) {
       if (nextCurrentId) host.activeByTarget.set(tKey, nextCurrentId);
@@ -174,11 +175,11 @@ export async function executeManageAction<TTarget extends ModeTarget = ModeTarge
     return host.listWithRuntime(target);
   }
   const state = await host.resolveSlot(target, action.conversationId);
+  const draft = conversationDraft(state.conversation);
   if (action.action === "decide_proposal") {
     const nextMap: Record<string, "applying" | "applied" | "dismissed"> = {
       ...(state.conversation.proposalDecisions ?? {}),
     };
-    const previous = state.conversation.proposalDecisions;
     const current = Object.hasOwn(nextMap, action.proposalId)
       ? nextMap[action.proposalId]
       : "pending";
@@ -197,23 +198,18 @@ export async function executeManageAction<TTarget extends ModeTarget = ModeTarge
     }
     delete nextMap[action.proposalId];
     if (action.decision !== "pending") nextMap[action.proposalId] = action.decision;
-    state.conversation.proposalDecisions = Object.keys(nextMap).length ? nextMap : undefined;
-    try {
-      await host.deps.store.save(state.conversation);
-    } catch (error) {
-      state.conversation.proposalDecisions = previous;
-      throw error;
-    }
+    draft.proposalDecisions = Object.keys(nextMap).length ? nextMap : undefined;
+    await publishCheckpoint(host.deps.store, state, draft);
     return host.listWithRuntime(target);
   }
   assertSlotIdle(state, action.action === "rename" ? "重命名" : "归档");
   if (action.action === "rename") {
-    state.conversation.title = action.title.trim();
+    draft.title = action.title.trim();
   } else {
-    state.conversation.archived = action.archived ? true : undefined;
+    draft.archived = action.archived ? true : undefined;
   }
-  state.conversation.updated = host.deps.clock.iso();
-  await host.deps.store.save(state.conversation);
+  draft.updated = host.deps.clock.iso();
+  await publishCheckpoint(host.deps.store, state, draft);
   return host.listWithRuntime(target);
 }
 
@@ -222,15 +218,17 @@ export async function executeHandoff<TTarget extends ModeTarget = ModeTarget>(
   target: TTarget,
   source: TargetState<TTarget>,
   options: SessionHandoffOptions,
+  signal: AbortSignal,
 ): Promise<SessionHandoffResult> {
-  assertSlotIdle(source, "交接");
+  signal.throwIfAborted();
   const srcKey = host.slotKeyOf(target, source.conversation.id);
   const summary = await buildHandoffSummary(
     host.compactCtxFor(source),
-    source.conversation,
+    conversationDraft(source.conversation),
     srcKey,
-    { ...(options.instructions ? { instructions: options.instructions } : {}) },
+    { signal, ...(options.instructions ? { instructions: options.instructions } : {}) },
   );
+  signal.throwIfAborted();
   const at = host.deps.clock.iso();
   const nextTitle =
     options.title?.trim() ||
@@ -238,21 +236,26 @@ export async function executeHandoff<TTarget extends ModeTarget = ModeTarget>(
   const nextKind = options.kind ?? source.conversation.kind;
   const nextScope = options.scopeRef ?? source.conversation.scopeRef;
   const nextPhase = options.cognitivePhase ?? resolveBranchCognitivePhase(source.conversation);
-  const created = await host.deps.store.create(target, {
-    title: nextTitle,
-    ...(nextKind ? { kind: nextKind } : {}),
-    ...(nextScope ? { scopeRef: nextScope } : {}),
-    ...(nextPhase ? { cognitivePhase: nextPhase } : {}),
-    handoffFrom: { fromConversationId: source.conversation.id, summary, at },
-  });
-  appendMessage(created, {
-    role: "summary",
-    id: host.nextId("s"),
-    text: `【跨会话交接胶囊 · 承接自「${source.conversation.title || source.conversation.id}」】\n${summary}`,
-    at: host.deps.clock.now(),
-    replaced: 0,
-  });
-  await host.deps.store.save(created);
+  const created = await host.deps.store.create(
+    target,
+    {
+      title: nextTitle,
+      ...(nextKind ? { kind: nextKind } : {}),
+      ...(nextScope ? { scopeRef: nextScope } : {}),
+      ...(nextPhase ? { cognitivePhase: nextPhase } : {}),
+      handoffFrom: { fromConversationId: source.conversation.id, summary, at },
+    },
+    (draft) => {
+      signal.throwIfAborted();
+      appendMessage(draft, {
+        role: "summary",
+        id: host.nextId("s"),
+        text: `【跨会话交接胶囊 · 承接自「${source.conversation.title || source.conversation.id}」】\n${summary}`,
+        at: host.deps.clock.now(),
+        replaced: 0,
+      });
+    },
+  );
   host.createSlot(target, created);
   host.activeByTarget.set(host.keyOf(target), created.id);
   return {
@@ -267,18 +270,16 @@ export async function applyViewSelection<TTarget extends ModeTarget = ModeTarget
   target: TTarget,
   options: { conversationId?: string; leafId?: string; branchId?: string; limit?: number },
 ): Promise<SessionView> {
-  if (options.conversationId) {
-    await deps.store.setCurrent(target, state.conversation.id).catch(() => undefined);
-  }
-  if (options.branchId && options.branchId !== resolveActiveBranch(state.conversation)?.id) {
+  const selectByBranch =
+    options.branchId && options.branchId !== resolveActiveBranch(state.conversation)?.id;
+  const selectByLeaf = options.leafId && options.leafId !== state.conversation.activeLeafId;
+  if (selectByBranch || selectByLeaf) {
     assertSlotIdle(state, "切换分支");
-    selectBranch(state.conversation, options.branchId);
-    await deps.store.save(state.conversation);
-  } else if (options.leafId && options.leafId !== state.conversation.activeLeafId) {
-    assertSlotIdle(state, "切换分支");
-    selectLeaf(state.conversation, options.leafId);
-    await deps.store.save(state.conversation);
-  }
+    const draft = conversationDraft(state.conversation);
+    if (selectByBranch && options.branchId) selectBranch(draft, options.branchId);
+    else if (options.leafId) selectLeaf(draft, options.leafId);
+    await publishCheckpoint(deps.store, state, draft, Boolean(options.conversationId));
+  } else if (options.conversationId) await deps.store.setCurrent(target, state.conversation.id);
   return buildSessionViewFromSlot(state, options.limit, deps.modeSpec(target.mode));
 }
 
@@ -385,40 +386,4 @@ export function collectRunningRows<TTarget extends ModeTarget = ModeTarget>(
       since: s.since,
       ...(s.activeSubagents.size > 0 ? { subagents: s.activeSubagents.size } : {}),
     }));
-}
-
-export function collectStopKeys<TTarget extends ModeTarget = ModeTarget>(
-  target: TTarget,
-  conversationId: string | undefined,
-  states: ReadonlyMap<string, TargetState<TTarget>>,
-  pendingSetups: ReadonlyMap<string, Promise<unknown>>,
-  keyOf: (t: TTarget) => string,
-  slotKeyOf: (t: TTarget, id: string) => string,
-): string[] {
-  if (conversationId) return [slotKeyOf(target, conversationId)];
-  const tKey = keyOf(target);
-  const prefix = `${tKey}#`;
-  const keys = new Set<string>();
-  for (const [k, s] of states.entries()) {
-    if (keyOf(s.target) === tKey && s.busy) keys.add(k);
-  }
-  for (const k of pendingSetups.keys()) {
-    if (k.startsWith(prefix)) keys.add(k);
-  }
-  return [...keys];
-}
-
-export async function disposeAllSlots<TTarget extends ModeTarget = ModeTarget>(
-  states: Map<string, TargetState<TTarget>>,
-  activeByTarget: Map<string, string>,
-  pendingSetups: ReadonlyMap<string, Promise<unknown>>,
-  pendingStops: Set<string>,
-): Promise<void> {
-  for (const key of pendingSetups.keys()) pendingStops.add(key);
-  for (const state of states.values()) state.controller?.abort();
-  await Promise.allSettled([...pendingSetups.values()]);
-  for (const state of states.values()) state.controller?.abort();
-  await Promise.allSettled([...states.values()].map((s) => s.pending));
-  states.clear();
-  activeByTarget.clear();
 }

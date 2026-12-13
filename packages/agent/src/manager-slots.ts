@@ -10,6 +10,7 @@ import type { ConversationFile } from "./types.js";
 const MAX_CACHED_SLOTS = 32;
 
 export interface SlotRegistry<TTarget extends ModeTarget = ModeTarget> {
+  evictIdleSlots(keep?: string): void;
   createSlot(target: TTarget, conversation: ConversationFile): TargetState<TTarget>;
   resolveSlot(target: TTarget, explicitId?: string): Promise<TargetState<TTarget>>;
 }
@@ -20,19 +21,20 @@ export function createSlotRegistry<TTarget extends ModeTarget = ModeTarget>(
   activeByTarget: Map<string, string>,
   keyOf: (target: TTarget) => string,
   slotKeyOf: (target: TTarget, conversationId: string) => string,
+  reserved: (target: string, id: string) => boolean = () => false,
 ): SlotRegistry<TTarget> {
   const loadingSlots = new Map<string, Promise<TargetState<TTarget>>>();
   const loadingCurrent = new Map<string, Promise<TargetState<TTarget>>>();
 
-  function evictIdleSlots(keep: string): void {
+  function evictIdleSlots(keep?: string): void {
     if (states.size <= MAX_CACHED_SLOTS) return;
     for (const [k, s] of states) {
       if (states.size <= MAX_CACHED_SLOTS) break;
       if (
         k !== keep &&
         !s.busy &&
-        !s.pending &&
-        activeByTarget.get(keyOf(s.target)) !== s.conversation.id
+        !reserved(keyOf(s.target), s.conversation.id) &&
+        (s.conversation.activeLeafId || activeByTarget.get(keyOf(s.target)) !== s.conversation.id)
       )
         states.delete(k);
     }
@@ -110,5 +112,5 @@ export function createSlotRegistry<TTarget extends ModeTarget = ModeTarget>(
     return loadCurrentSlot(target);
   }
 
-  return { createSlot, resolveSlot };
+  return { createSlot, resolveSlot, evictIdleSlots };
 }

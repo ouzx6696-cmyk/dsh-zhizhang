@@ -40,7 +40,7 @@
   width: 100%;
   min-height: var(--zz-control-height);
   padding: 0 var(--zz-space-3);
-  border: 1px solid var(--zz-border-strong);
+  border: 1px solid var(--zz-field-border);
   border-radius: var(--zz-field-radius);
   background: var(--zz-field-bg);
   color: var(--zz-text-1);

@@ -1,0 +1,162 @@
+/* 查找替换栏、头条进度条与小稿纸容器断点（与 writing.css 同属 @layer layout）。 */
+
+/* —— 查找替换栏 —— */
+.zz-find {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--zz-space-2);
+  padding: var(--zz-space-2) var(--zz-space-5);
+  border-bottom: 1px solid var(--zz-border);
+  background: color-mix(in srgb, var(--zz-surface) 70%, var(--zz-paper));
+}
+
+.zz-find-row {
+  display: flex;
+  align-items: center;
+  gap: var(--zz-space-1);
+}
+
+.zz-find-field {
+  display: flex;
+  flex: 0 1 360px;
+  min-width: 0;
+  align-items: center;
+  gap: var(--zz-space-2);
+  min-height: var(--zz-btn-height-sm);
+  padding: 0 var(--zz-space-2);
+  border: 1px solid var(--zz-field-border);
+  border-radius: var(--zz-field-radius);
+  background: var(--zz-field-bg);
+  color: var(--zz-text-3);
+}
+
+.zz-find-field:focus-within {
+  border-color: var(--zz-focus);
+  box-shadow: var(--zz-focus-ring);
+}
+
+.zz-find-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--zz-text-1);
+  font-size: var(--zz-text-body);
+  outline: none;
+}
+
+.zz-find-count {
+  color: var(--zz-text-3);
+  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.zz-find-case {
+  min-width: var(--zz-btn-height-sm);
+  min-height: var(--zz-btn-height-sm);
+  border: none;
+  border-radius: var(--zz-radius-sm);
+  background: transparent;
+  color: var(--zz-text-2);
+  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
+  cursor: pointer;
+}
+
+.zz-find-case:hover {
+  background: var(--zz-hover);
+}
+
+.zz-find-case-on {
+  background: var(--zz-surface-2);
+  color: var(--zz-text-1);
+}
+
+/* —— 头条进度条 —— */
+.zz-article-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zz-space-2) var(--zz-space-4);
+  min-height: 34px;
+  padding: 5px 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
+  background: transparent;
+}
+
+.zz-article-progress .zz-steps {
+  gap: var(--zz-space-1) var(--zz-space-2);
+  font-size: var(--zz-text-caption);
+}
+
+.zz-article-progress .zz-steps li > span {
+  width: 18px;
+  height: 18px;
+}
+
+.zz-article-meta {
+  margin-left: auto;
+  color: var(--zz-text-2);
+  font-size: var(--zz-text-caption);
+  letter-spacing: 0.02em;
+}
+
+.zz-article-progress .zz-notice {
+  flex-basis: 100%;
+}
+
+/* —— 双轨自检点击行号定位微光 —— */
+.zz-manuscript [data-jump-flash="true"] {
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-warn-soft);
+  transition: background-color var(--zz-dur-3) var(--zz-ease);
+}
+
+/* 编辑区宽度而非屏幕宽度决定小稿纸排版。 */
+@container manuscript (max-width: 540px) {
+  .zz-source-text,
+  .zz-source-backdrop,
+  .zz-reader-body,
+  .zz-editor-paper-head {
+    padding-inline: var(--zz-space-3);
+  }
+
+  .zz-editor-paper-head {
+    padding-block: var(--zz-space-4) var(--zz-space-2);
+  }
+
+  .zz-bar,
+  .zz-bar-actions {
+    flex-wrap: wrap;
+    gap: var(--zz-space-1);
+  }
+
+  .zz-bar-lead {
+    flex: 1 1 4em;
+  }
+
+  .zz-bar-actions {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .zz-bar .zz-btn {
+    padding-inline: var(--zz-space-2);
+  }
+
+  .zz-statusbar,
+  .zz-find {
+    gap: var(--zz-space-2);
+    padding-inline: var(--zz-space-3);
+  }
+
+  .zz-editor-note,
+  .zz-editor-offer,
+  .zz-editor-error {
+    padding-inline: var(--zz-space-3);
+    overflow-wrap: anywhere;
+  }
+}

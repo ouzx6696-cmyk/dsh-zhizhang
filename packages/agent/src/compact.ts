@@ -6,6 +6,7 @@
  *  - 严格守卫 Tool Pair 不拆散，配合 tree.ts CoW 重挂保留尾部原 ID，并维持 Tier 0+1 字节稳定。
  */
 import { addAgentUsage, type ModeAgentSpec } from "@zhizhang/core/agent";
+import { isAppError } from "@zhizhang/core/errors";
 import type { Clock } from "@zhizhang/core/clock";
 import type { ConcurrencyLimiter, ModelPrice } from "@zhizhang/core/model";
 import { isRecord } from "@zhizhang/core/schema";
@@ -30,8 +31,9 @@ import {
 } from "./history.js";
 import { findPhasePolicy, isSkillBlockedInPhase } from "./phase.js";
 import { contextTokens, messageTokens, toChatMessages } from "./projection.js";
+import { fitSummaryInput } from "./compact-budget.js";
 import { COMPACT_SYSTEM, stripInjectedSkillTags } from "./prompt.js";
-import { resolveTurnCost, runAssistantRound } from "./round.js";
+import { requestOverhead, resolveTurnCost, runAssistantRound, totalUsageTokens } from "./round.js";
 import type { AgentMessage, AssistantPort, AssistantToolSpec, ConversationFile } from "./types.js";
 
 export interface CompactBinding {
@@ -44,7 +46,11 @@ export interface CompactBinding {
 
 export interface CompactCtx {
   clock: Clock;
-  store: ConversationStore;
+  store: Pick<ConversationStore, "save"> & {
+    /** 仅记录摘要模型用量、未替换历史时的保存入口（不触发提案并发冲突）。 */
+    saveUsage?(conversation: ConversationFile): Promise<void>;
+  };
+  decisions?(): ConversationFile["proposalDecisions"];
   limiter(): ConcurrencyLimiter;
   port(): AssistantPort;
   binding(path: string): CompactBinding;
@@ -61,6 +67,7 @@ export interface CompactOptions {
   force?: boolean;
   tools?: readonly AssistantToolSpec[];
   model?: string;
+  contextWindow?: number;
 }
 
 function isSafeSplitBoundary(messages: readonly AgentMessage[], index: number): boolean {
@@ -141,65 +148,18 @@ function formatMessageForTranscript(msg: AgentMessage): string {
   return `工具 ${msg.name}：${msg.text.slice(0, 800)}`;
 }
 
-function clampTranscript(lines: string[], fastContextWindow: number): string {
-  const maxChars = Math.max(4000, Math.floor(fastContextWindow * 0.7 * 1.5));
-  const full = lines.join("\n");
-  if (full.length <= maxChars) return full;
-  const checkpointLine = [...lines].reverse().find((line) => line.startsWith("检查点："));
-  const kept: string[] = [];
-  let budget = maxChars - (checkpointLine ? checkpointLine.length + 40 : 0) - 80;
-  for (let i = lines.length - 1; i >= 0 && budget > 0; i--) {
-    const line = lines[i];
-    if (line.length + 1 <= budget) {
-      kept.push(line);
-      budget -= line.length + 1;
-    } else if (kept.length === 0) {
-      kept.push(line.slice(0, budget));
-      break;
-    }
-  }
-  kept.reverse();
-  const prefix = ["…（更早的对话片段已按摘要模型窗口截断）"];
-  if (checkpointLine && !kept.includes(checkpointLine)) prefix.push(checkpointLine);
-  return [...prefix, ...kept].join("\n");
-}
-
-function buildSynthesizerInput(
-  prev: StructuredCompactionState | undefined,
-  transcript: string,
-  instructions?: string,
-): string {
-  const parts: string[] = [];
-  if (instructions?.trim()) parts.push(`压缩要求：${instructions.trim()}`);
-  if (prev) {
-    parts.push(
-      `上一纪元已锁定状态（请在此基础上增量合并，绝不丢弃仍生效的 lockedDecisions）：\n${JSON.stringify(
-        {
-          activeTask: prev.activeTask,
-          scopeSummary: prev.scopeSummary,
-          lockedDecisions: prev.lockedDecisions,
-          continuityFacts: prev.continuityFacts,
-          openNextSteps: prev.openNextSteps,
-        },
-      )}`,
-    );
-  }
-  parts.push(transcript);
-  return parts.join("\n\n");
-}
-
 async function synthesizeCompaction(
   ctx: CompactCtx,
   conversation: ConversationFile,
   scope: string,
   messagesToSummarize: readonly AgentMessage[],
   options: { instructions?: string; signal?: AbortSignal },
-): Promise<{ state: StructuredCompactionState; markdown: string }> {
+): Promise<{ state: StructuredCompactionState; markdown: string; summaryTokens: number }> {
+  options.signal?.throwIfAborted();
   const binding = ctx.binding(conversation.target.path);
   const prevState = resolveBranchCompactionState(conversation);
-  const facts = extractDeterministicFacts(messagesToSummarize, prevState);
   const lines = messagesToSummarize.map(formatMessageForTranscript);
-  const transcript = clampTranscript(lines, binding.contextWindow ?? 128_000);
+  const input = fitSummaryInput(binding, prevState, lines, options.instructions);
   const controller = new AbortController();
   const answer = await runAssistantRound({
     clock: ctx.clock,
@@ -217,7 +177,7 @@ async function synthesizeCompaction(
           role: "user",
           id: ctx.nextId("u"),
           at: ctx.clock.now(),
-          text: buildSynthesizerInput(prevState, transcript, options.instructions),
+          text: input,
         },
       ],
       tools: [],
@@ -225,11 +185,18 @@ async function synthesizeCompaction(
       maxOutput: Math.min(2048, binding.maxTokens),
     },
   });
+  options.signal?.throwIfAborted();
   const compactCost = resolveTurnCost(answer, binding.price);
+  if (ctx.decisions) conversation.proposalDecisions = ctx.decisions();
+  const facts = extractDeterministicFacts(
+    messagesToSummarize,
+    prevState,
+    conversation.proposalDecisions,
+  );
   conversation.usage = addAgentUsage(conversation.usage, { ...answer.usage, cost: compactCost });
   const merged = mergeCompactionState(answer.text, facts, prevState);
   const markdown = renderCompactionMarkdown(merged.state, merged.fallbackMarkdown);
-  return { state: merged.state, markdown };
+  return { state: merged.state, markdown, summaryTokens: totalUsageTokens(answer.usage) };
 }
 
 const MAX_REINJECT_SKILLS = 3;
@@ -272,7 +239,6 @@ async function buildReinjectedSkillsBlock(
     if (!id || seen.has(id) || present.has(id)) continue;
     seen.add(id);
     candidates.push(id);
-    if (candidates.length >= MAX_REINJECT_SKILLS) break;
   }
   if (candidates.length === 0) return undefined;
 
@@ -286,7 +252,7 @@ async function buildReinjectedSkillsBlock(
   let remaining = Math.min(MAX_REINJECT_CHARS, maxChars) - wrapperOverhead;
   const sections: string[] = [];
   for (const skillId of candidates) {
-    if (remaining < 160) break;
+    if (remaining < 160 || sections.length >= MAX_REINJECT_SKILLS) break;
     if (isSkillBlockedInPhase(phasePolicy, skillId)) continue;
     const loaded = await loadSkill(conversation.target.mode, skillId, roots, {
       ...(stylePack ? { stylePack } : {}),
@@ -319,6 +285,7 @@ export async function compactConversation(
   system: string,
   options: CompactOptions = {},
 ): Promise<CompactResult> {
+  options.signal?.throwIfAborted();
   const binding = ctx.binding(conversation.target.path);
   const estimateModel = options.model ?? binding.model;
   const messages = activeMessages(conversation);
@@ -327,23 +294,20 @@ export async function compactConversation(
   const keepFrom = findSafeSplitIndex(messages, keepBudget, Boolean(options.force), estimateModel);
   const older = messages.slice(0, keepFrom);
   if (older.length === 0) {
-    return { tokensBefore, tokensAfter: tokensBefore, summary: "" };
+    return { tokensBefore, tokensAfter: tokensBefore, summary: "", skipped: "no_history" };
   }
 
   const keptSuffix = messages.slice(keepFrom);
-  const pendingCards = [
-    ...new Map(
-      toChatMessages(older)
-        .flatMap((message) => message.proposals ?? [])
-        .filter((card) => !conversation.proposalDecisions?.[card.id])
-        .map((card) => [card.id, card]),
-    ).values(),
-  ];
-  const { state, markdown } = await synthesizeCompaction(ctx, conversation, scope, older, options);
+  const { state, markdown, summaryTokens } = await synthesizeCompaction(
+    ctx,
+    conversation,
+    scope,
+    older,
+    options,
+  );
   const orderedLoadedSkills = [
     ...new Set(conversation.loadedSkills ?? state.loadedSkills.map((s) => s.skillId)),
   ];
-  conversation.loadedSkills = orderedLoadedSkills;
   const summaryAt = ctx.clock.now();
   const baseSummaryMsg: AgentMessage = {
     role: "summary",
@@ -358,7 +322,24 @@ export async function compactConversation(
     options.tools,
     estimateModel,
   );
-  const headroomTokens = tokensBefore - baseTokensAfter;
+  const ceiling = Math.min(
+    tokensBefore,
+    options.contextWindow
+      ? options.contextWindow - requestOverhead(keptSuffix.length + 1) - 128 + 1
+      : tokensBefore,
+  );
+  if (baseTokensAfter >= ceiling) {
+    options.signal?.throwIfAborted();
+    await (ctx.store.saveUsage ?? ctx.store.save)(conversation);
+    return {
+      tokensBefore,
+      tokensAfter: tokensBefore,
+      summary: "",
+      summaryTokens,
+      skipped: baseTokensAfter >= tokensBefore ? "not_smaller" : "window_too_small",
+    };
+  }
+  const headroomTokens = ceiling - baseTokensAfter;
   let reinjectedBlock: string | undefined;
   if (headroomTokens > 16) {
     let candidateBlock = await buildReinjectedSkillsBlock(
@@ -375,7 +356,7 @@ export async function compactConversation(
         options.tools,
         estimateModel,
       );
-      if (candidateTokens >= tokensBefore) {
+      if (candidateTokens >= ceiling) {
         const blockTokens = Math.max(1, candidateTokens - baseTokensAfter);
         const fittedChars = Math.floor(
           ((headroomTokens - 4) * candidateBlock.length * 0.9) / blockTokens,
@@ -399,13 +380,28 @@ export async function compactConversation(
           );
         }
       }
-      if (candidateBlock && candidateTokens < tokensBefore) {
+      if (candidateBlock && candidateTokens < ceiling) {
         reinjectedBlock = candidateBlock;
       }
     }
   }
   const summaryText = reinjectedBlock ? `${markdown}\n\n${reinjectedBlock}` : markdown;
 
+  options.signal?.throwIfAborted();
+  const proposalKinds = ctx.modeSpec?.(conversation.target.mode).proposalKinds;
+  const pendingCards = [
+    ...new Map(
+      toChatMessages(older, { proposalKinds })
+        .flatMap((message) => message.proposals ?? [])
+        .filter((card) => {
+          const map = conversation.proposalDecisions;
+          const decision = map && Object.hasOwn(map, card.id) ? map[card.id] : undefined;
+          return !decision || decision === "applying";
+        })
+        .map((card) => [card.id, card]),
+    ).values(),
+  ];
+  conversation.loadedSkills = orderedLoadedSkills;
   replaceActiveBranchWithSummary(
     conversation,
     {
@@ -432,16 +428,17 @@ export async function compactConversation(
     estimateModel,
   );
   ctx.emit({ type: "compacted", tokensBefore, tokensAfter });
-  return { tokensBefore, tokensAfter, summary: markdown };
+  return { tokensBefore, tokensAfter, summary: markdown, summaryTokens };
 }
 
-/** 为「沉淀交接并开新会话」生成 <=400 字跨会话交接胶囊（纯只读提炼，不改写源会话压缩纪元）。 */
+/** 为「沉淀交接并开新会话」生成 <=400 字跨会话交接胶囊（不改写源会话压缩纪元，会记录本次摘要模型用量）。 */
 export async function buildHandoffSummary(
   ctx: CompactCtx,
   conversation: ConversationFile,
   scope: string,
   options: { instructions?: string; signal?: AbortSignal } = {},
 ): Promise<string> {
+  options.signal?.throwIfAborted();
   const messages = activeMessages(conversation);
   const prevState = resolveBranchCompactionState(conversation);
   if (messages.length === 0) {
@@ -449,14 +446,24 @@ export async function buildHandoffSummary(
       ? renderHandoffCapsule(prevState)
       : `承接会话「${conversation.title || conversation.id}」`;
   }
+  let capsule: string;
   try {
     const { state } = await synthesizeCompaction(ctx, conversation, scope, messages, options);
-    conversation.updated = ctx.clock.iso();
-    await ctx.store.save(conversation);
-    return renderHandoffCapsule(state);
-  } catch {
-    const facts = extractDeterministicFacts(messages, prevState);
+    capsule = renderHandoffCapsule(state);
+  } catch (err) {
+    options.signal?.throwIfAborted();
+    if (
+      !isAppError(err) ||
+      !err.code.startsWith("model.") ||
+      isAppError(err, "model.context_overflow")
+    )
+      throw err;
+    const facts = extractDeterministicFacts(messages, prevState, conversation.proposalDecisions);
     const merged = mergeCompactionState("", facts, prevState);
     return renderHandoffCapsule(merged.state);
   }
+  options.signal?.throwIfAborted();
+  conversation.updated = ctx.clock.iso();
+  await (ctx.store.saveUsage ?? ctx.store.save)(conversation);
+  return capsule;
 }

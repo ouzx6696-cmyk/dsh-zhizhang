@@ -34,8 +34,8 @@ export function BibleVoiceCard({
       .then((res) => {
         if (!isCurrent()) return;
         const messages = [
-          res.changedIds.length ? "报告已过期，检查期间有修改：" + res.changedIds.join("、") : "",
-          res.failedIds.length ? "未能检查：" + res.failedIds.join("、") : "",
+          res.changedIds.length ? C.bibleCenter.voiceInspectChanged(res.changedIds) : "",
+          res.failedIds.length ? C.bibleCenter.voiceInspectFailed(res.failedIds) : "",
         ].filter(Boolean);
         setWarning(messages.join("。"));
         if (messages.length) {
@@ -48,7 +48,7 @@ export function BibleVoiceCard({
       })
       .catch(() => {
         if (isCurrent()) {
-          setWarning("体检失败，请重新打开作品后再试");
+          setWarning(C.bibleCenter.voiceInspectError);
           setBaseline(null);
           setDrift(null);
         }

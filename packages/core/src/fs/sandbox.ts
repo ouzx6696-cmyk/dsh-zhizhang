@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { AppError } from "../errors/app-error.js";
+import { AppError, isAppError } from "../errors/app-error.js";
+import { classify } from "../errors/classify.js";
+import { isEnoent } from "./read.js";
 import { hasControlChars, isValidResourceSegment, isWindowsReservedName } from "../text/safety.js";
 
 /** 规范化路径比较键：Windows 大小写不敏感路径统一转小写。 */
@@ -33,8 +35,9 @@ export async function isPathInsideAnyRootAsync(
     try {
       await resolveInsideAsync(base, rel);
       return true;
-    } catch {
-      // continue checking remaining roots
+    } catch (error) {
+      // 暂时的文件系统读取故障不是路径冲突，调用方应保留原记录供重试。
+      if (!isAppError(error, "input.invalid")) throw error;
     }
   }
   return false;
@@ -104,7 +107,10 @@ export async function resolveInsideAsync(root: string, rel: string): Promise<str
   let cur = base;
   for (const seg of segments) {
     cur = path.join(cur, seg);
-    const stat = await fsp.lstat(cur).catch(() => undefined);
+    const stat = await fsp.lstat(cur).catch((error) => {
+      if (isEnoent(error)) return undefined;
+      throw classify(error);
+    });
     if (stat?.isSymbolicLink()) {
       throw new AppError("input.invalid", `Symlink not allowed inside root: ${cur}`, { cur });
     }

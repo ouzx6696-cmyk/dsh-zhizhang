@@ -1,19 +1,27 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Empty, IconButton, Notice, Skeleton } from "@zhizhang/ui/primitives";
 import { inspectChapterDualTrack } from "@zhizhang/fanqie/studio";
 import { desktop } from "../../state/desktop";
-import { desktopStore, useDesktopShallow, type CompareRequest } from "../../state/store";
-import { errorCode, errorText, notifyError } from "../../format";
+import {
+  desktopStore,
+  sameTarget,
+  useDesktopShallow,
+  type CompareRequest,
+} from "../../state/store";
+import { moveTabFocus } from "../../state/tab-navigation";
+import { requireSavedEditor } from "../../state/editor-policy";
+import { errorCode, errorText } from "../../format";
 import { buildParagraphDiff, computeDiffStats, mergeParagraphChoices } from "./compare-diff";
+import { isPendingCandidate } from "./pending-candidate";
 import { CompareSheets } from "./CompareSheets";
 import { countNonWhitespaceChars as countChars } from "../writing/ManuscriptPane";
 
 export interface CompareSides {
   official: { title: string; body: string; revision: string; wordCount: number };
-  candidate: { title: string; body: string; wordCount: number };
+  candidate: { id: string; revision: string; title: string; body: string; wordCount: number };
 }
 
 interface RouteOption {
@@ -36,6 +44,9 @@ async function loadCompare(
     }),
     desktop.workbench("fanqie.candidate.get", { work, chapter, candidateId }),
   ]);
+  if (!("revision" in candidate) || typeof candidate.revision !== "string" || !candidate.revision) {
+    throw new Error(W.editor.compareUnavailable);
+  }
   return {
     official: official
       ? {
@@ -45,21 +56,28 @@ async function loadCompare(
           wordCount: countChars(official.body),
         }
       : { title: "", body: "", revision: "", wordCount: 0 },
-    candidate: { title: candidate.title, body: candidate.body, wordCount: candidate.wordCount },
+    candidate: {
+      id: candidateId,
+      revision: candidate.revision,
+      title: candidate.title,
+      body: candidate.body,
+      wordCount: candidate.wordCount,
+    },
   };
 }
 
-function clearStagedChapter(chapter: string): void {
-  desktopStore.set((s) => {
-    const next = { ...s.stagedChapters };
-    delete next[chapter];
-    return { stagedChapters: next };
-  });
+function updatePending(request: CompareRequest, remaining: readonly RouteOption[]): void {
+  const { selected, stagedChapters } = desktopStore.get();
+  if (!sameTarget(selected?.target, request.target)) return;
+  const next = { ...stagedChapters };
+  if (remaining.length) next[request.chapter] = remaining[0].id;
+  else delete next[request.chapter];
+  desktopStore.set({ stagedChapters: next });
 }
 
 /**
  * 解耦双稿纸对照视图：
- * 直接读取本章沙箱候选稿列表（支持多路线切换），经 fanqie.candidate.accept / reject / chapter.save 裁决。
+ * 直接读取本章沙箱候选稿列表（支持多路线切换），经 fanqie.candidate.accept / reject 单事务裁决。
  */
 export function CompareView({
   request,
@@ -68,7 +86,8 @@ export function CompareView({
   request: CompareRequest;
   pace?: import("@zhizhang/fanqie/studio").BookPace;
 }) {
-  const [activeCandidateId, setActiveCandidateId] = useState(request.candidateId ?? "");
+  const [activeCandidateId, setActiveCandidateId] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [sides, setSides] = useState<CompareSides | null>(null);
@@ -81,7 +100,11 @@ export function CompareView({
     pendingBible: s.selected?.pendingBible ?? 0,
     workGenre: s.selected?.genre,
   }));
-  const close = () => desktopStore.set({ route: { kind: "writing" } });
+  const close = useCallback(() => {
+    const route = desktopStore.get().route;
+    if (route.kind === "compare" && route.request === request)
+      desktopStore.set({ route: { kind: "writing" } });
+  }, [request]);
 
   useEffect(() => {
     let alive = true;
@@ -90,16 +113,15 @@ export function CompareView({
       .workbench("fanqie.candidate.list", { work: request.target.path, chapter: request.chapter })
       .then(({ candidates }) => {
         if (!alive) return;
-        const mapped = candidates
-          .filter((c) => !c.rejected)
-          .map((c, idx) => ({
-            id: c.id,
-            routeIndex: c.routeIndex ?? idx,
-            routeLabel: c.routeLabel ?? c.id,
-            routeSummary: c.routeSummary ?? "",
-            isPrimary: Boolean(c.isPrimary || idx === 0),
-          }));
+        const mapped = candidates.filter(isPendingCandidate).map((c, idx) => ({
+          id: c.id,
+          routeIndex: c.routeIndex ?? idx,
+          routeLabel: c.routeLabel ?? c.id,
+          routeSummary: c.routeSummary ?? "",
+          isPrimary: Boolean(c.isPrimary || idx === 0),
+        }));
         setRoutes(mapped);
+        updatePending(request, mapped);
         setActiveCandidateId(
           request.candidateId && mapped.some((r) => r.id === request.candidateId)
             ? request.candidateId
@@ -113,7 +135,7 @@ export function CompareView({
         setLoadingList(false);
       });
     return () => void (alive = false);
-  }, [request]);
+  }, [request, refresh]);
 
   useEffect(() => {
     if (!activeCandidateId) return setSides(null);
@@ -130,7 +152,7 @@ export function CompareView({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || busy || event.isComposing) return;
       if (
         document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="menu"]')
       ) {
@@ -140,7 +162,7 @@ export function CompareView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [busy, close]);
 
   const diff = useMemo(
     () => (sides ? buildParagraphDiff(sides.official.body, sides.candidate.body) : null),
@@ -184,95 +206,73 @@ export function CompareView({
     hunkRefs.current[activeRow]?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [activeRow]);
 
-  const runBusy = async (fn: () => Promise<void>) => {
+  // 两份版本都来自当前屏幕。即使候选 id 没变，外部重存的内容也必须重新核对。
+  const canDecide = !busy && !error && !loadingList && sides?.candidate.id === activeCandidateId;
+  const decide = async (action: "accept" | "reject" | "partial") => {
+    if (!canDecide || !sides || !diff || !requireSavedEditor()) return;
+    const input = {
+      work: request.target.path,
+      chapter: request.chapter,
+      candidateId: sides.candidate.id,
+      candidateRevision: sides.candidate.revision,
+    };
+    const remaining = routes.filter((r) => r.id !== activeCandidateId);
     setBusy(true);
     try {
-      await fn();
+      if (action === "reject") {
+        await desktop.workbench("fanqie.candidate.reject", input);
+        updatePending(request, remaining);
+        notify({ tone: "info", text: C.compare.discardDone });
+        if (remaining.length) {
+          setSides(null);
+          setRoutes(remaining);
+          setActiveCandidateId(remaining[0].id);
+        } else close();
+        return;
+      }
+      const res = await desktop.workbench("fanqie.candidate.accept", {
+        ...input,
+        base: sides.official.revision,
+        ...(action === "partial" ? { mergedBody: mergeParagraphChoices(diff.rows, choices) } : {}),
+      });
+      const stale = res.staleDownstreamCandidates?.length ?? 0;
+      updatePending(request, remaining);
+      if (sameTarget(desktopStore.get().selected?.target, request.target)) {
+        desktopStore.set((state) => ({
+          adoptedUndo: {
+            afterRevision: res.revision,
+            target: request.target,
+            chapter: request.chapter,
+            title: sides.official.title,
+            body: sides.official.body,
+          },
+          revisions: { ...state.revisions, chapter: state.revisions.chapter + 1 },
+        }));
+      }
+      notify({
+        tone: stale ? "warning" : "success",
+        text: stale
+          ? C.compare.staleDownstream(stale)
+          : action === "partial"
+            ? C.compare.mergeSaved
+            : C.rail.adoptedUndoHint,
+      });
+      close();
     } catch (err) {
-      notifyError(err);
+      // 保留错误，不自动重试写入；重新读到的稿件可能已经不再是作者看过的版本。
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
   };
 
-  const finishAdopt = (
-    afterRevision: string,
-    text: string,
-    tone: "success" | "warning" = "success",
-  ) => {
-    if (sides) {
-      desktopStore.set({
-        adoptedUndo: {
-          afterRevision,
-          target: request.target,
-          chapter: request.chapter,
-          title: sides.official.title,
-          body: sides.official.body,
-        },
-      });
-    }
-    clearStagedChapter(request.chapter);
-    notify({ tone, text });
-    close();
-  };
-
-  const acceptAll = () => {
-    if (!sides || !activeCandidateId) return;
-    void runBusy(async () => {
-      const res = await desktop.workbench("fanqie.candidate.accept", {
-        work: request.target.path,
-        chapter: request.chapter,
-        candidateId: activeCandidateId,
-        base: sides.official.revision,
-      });
-      const stale = res.staleDownstreamCandidates?.length ?? 0;
-      finishAdopt(
-        res.revision,
-        stale > 0 ? C.compare.staleDownstream(stale) : C.rail.adoptedUndoHint,
-        stale > 0 ? "warning" : "success",
-      );
-    });
-  };
-
-  const discardCurrent = () => {
-    if (!activeCandidateId) return;
-    void runBusy(async () => {
-      await desktop.workbench("fanqie.candidate.reject", {
-        work: request.target.path,
-        chapter: request.chapter,
-        candidateId: activeCandidateId,
-      });
-      const remaining = routes.filter((r) => r.id !== activeCandidateId);
-      setRoutes(remaining);
-      notify({ tone: "info", text: C.compare.discardDone });
-      if (remaining.length > 0) setActiveCandidateId(remaining[0].id);
-      else {
-        clearStagedChapter(request.chapter);
-        close();
-      }
-    });
-  };
-
-  const savePartial = () => {
-    if (!sides || !diff || !activeCandidateId) return;
-    void runBusy(async () => {
-      const saved = await desktop.workbench("fanqie.chapter.save", {
-        work: request.target.path,
-        chapter: request.chapter,
-        base: sides.official.revision,
-        body: mergeParagraphChoices(diff.rows, choices),
-        title: sides.candidate.title || sides.official.title || undefined,
-      });
-      await desktop
-        .workbench("fanqie.candidate.reject", {
-          work: request.target.path,
-          chapter: request.chapter,
-          candidateId: activeCandidateId,
-          reason: "partial-merge",
-        })
-        .catch(() => undefined);
-      finishAdopt(saved.revision, C.compare.mergeSaved);
-    });
+  const reload = () => {
+    setError("");
+    setSides(null);
+    setRoutes([]);
+    setActiveCandidateId("");
+    setLoadingList(true);
+    setRefresh((v) => v + 1);
   };
 
   const activeRoute = routes.find((r) => r.id === activeCandidateId);
@@ -314,7 +314,12 @@ export function CompareView({
             {changeCount ? ` · ${C.compare.selectedSummary(selectedCandCount, changeCount)}` : ""}
           </p>
           {routes.length > 1 ? (
-            <div className="zz-route-tabs" role="tablist" aria-label={C.compare.routesLabel}>
+            <div
+              className="zz-route-tabs"
+              role="tablist"
+              onKeyDown={moveTabFocus}
+              aria-label={C.compare.routesLabel}
+            >
               {routes.map((route, idx) => (
                 <button
                   key={route.id}
@@ -323,7 +328,15 @@ export function CompareView({
                   className="zz-route-tab"
                   data-testid={`compare-route-${idx}`}
                   aria-selected={route.id === activeCandidateId}
-                  onClick={() => setActiveCandidateId(route.id)}
+                  tabIndex={route.id === activeCandidateId ? 0 : -1}
+                  disabled={busy}
+                  aria-controls="zz-route-panel"
+                  onClick={() => {
+                    if (route.id !== activeCandidateId) {
+                      setSides(null);
+                      setActiveCandidateId(route.id);
+                    }
+                  }}
                 >
                   <span>{C.compare.routeTab(idx, route.routeLabel)}</span>
                   {route.isPrimary ? (
@@ -383,8 +396,8 @@ export function CompareView({
             size="sm"
             variant="text"
             data-testid="compare-discard"
-            disabled={busy || !sides}
-            onClick={() => void discardCurrent()}
+            disabled={!canDecide}
+            onClick={() => void decide("reject")}
           >
             {C.rail.decisionDiscard}
           </Button>
@@ -394,8 +407,8 @@ export function CompareView({
               variant="soft"
               data-testid="compare-merge-partial"
               loading={busy}
-              disabled={!sides}
-              onClick={() => void savePartial()}
+              disabled={!canDecide}
+              onClick={() => void decide("partial")}
             >
               {C.rail.decisionPartial}
             </Button>
@@ -405,8 +418,8 @@ export function CompareView({
             variant="decide"
             data-testid="compare-adopt"
             loading={busy}
-            disabled={!sides}
-            onClick={() => void acceptAll()}
+            disabled={!canDecide}
+            onClick={() => void decide("accept")}
           >
             {C.rail.decisionAccept}
           </Button>
@@ -416,19 +429,23 @@ export function CompareView({
             label={C.compare.close}
             data-testid="compare-close"
             icon={<X size={14} />}
+            disabled={busy}
             onClick={close}
           />
         </div>
       </header>
 
       {error ? (
-        <div className="zz-compare__error">
+        <div id="zz-route-panel" className="zz-compare__error">
           <Notice tone="bad" message={error} />
+          <Button size="sm" onClick={reload} data-testid="compare-reload">
+            {W.editor.reloadCompare}
+          </Button>
         </div>
       ) : !loadingList && !activeCandidateId ? (
         <Empty title={C.compare.empty} />
       ) : !sides || !diff ? (
-        <div className="zz-compare-sheets">
+        <div id="zz-route-panel" className="zz-compare-sheets" aria-busy="true">
           <div className="zz-compare-sheet">
             <Skeleton lines={10} />
           </div>
@@ -445,7 +462,9 @@ export function CompareView({
           choices={choices}
           hunkRefs={hunkRefs}
           onSelectCursor={setCursor}
-          onChoose={(rowIndex, side) => setChoices((prev) => ({ ...prev, [rowIndex]: side }))}
+          onChoose={(rowIndex, side) =>
+            !busy && setChoices((prev) => ({ ...prev, [rowIndex]: side }))
+          }
         />
       )}
     </section>

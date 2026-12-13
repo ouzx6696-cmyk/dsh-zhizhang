@@ -1,3 +1,4 @@
+import { moveTabFocus } from "../../state/tab-navigation";
 import React, { Suspense, lazy } from "react";
 import { BookOpen, PanelRightClose } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
@@ -69,7 +70,12 @@ export function StudioInspector({ item, readonly }: { item: TargetItem; readonly
   return (
     <aside className="zz-dock zz-inspector" data-testid="right-dock" aria-label={C.dock.label}>
       <header className="zz-inspector__head">
-        <div className="zz-inspector__tabs" role="tablist" aria-label={C.dock.label}>
+        <div
+          className="zz-inspector__tabs"
+          role="tablist"
+          onKeyDown={moveTabFocus}
+          aria-label={C.dock.label}
+        >
           {INSPECTOR_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -77,6 +83,8 @@ export function StudioInspector({ item, readonly }: { item: TargetItem; readonly
               role="tab"
               data-testid={tab.testId}
               aria-selected={inspectorTab === tab.id}
+              tabIndex={inspectorTab === tab.id ? 0 : -1}
+              aria-controls="zz-inspector-panel"
               className="zz-inspector__tab"
               onClick={() => openInspector(tab.id)}
             >
@@ -101,7 +109,13 @@ export function StudioInspector({ item, readonly }: { item: TargetItem; readonly
         />
       </header>
 
-      <div className="zz-inspector__body">
+      <div
+        className="zz-inspector__body"
+        id="zz-inspector-panel"
+        role="tabpanel"
+        aria-label={INSPECTOR_TABS.find((t) => t.id === inspectorTab)?.label}
+        tabIndex={0}
+      >
         {inspectorTab === "assistant" ? (
           <AgentPanel target={item.target} />
         ) : isFanqie ? (

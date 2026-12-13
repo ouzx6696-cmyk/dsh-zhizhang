@@ -13,7 +13,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,9 +57,15 @@ jobs:
           '
       - run: npm run assets -- check
       - run: npm run build
-      - run: npm run maintain -- invariants
+      - run: npm run maintain -- invariants --target web
+      - name: 安装 Web 验收浏览器
+        run: npx --no-install playwright install --with-deps chromium
       - name: Web 预览模式 E2E
         run: npx playwright test -c apps/desktop/playwright.web.config.mjs
+      - name: 写作操作与候选身份专项 E2E
+        run: npm run test:e2e:interaction
+      - name: 静墨书案响应式与双主题专项
+        run: npm run test:visual
       - name: 生产依赖安全审计
         run: npm audit --omit=dev --audit-level=high || echo "::warning::存在待关注的生产依赖安全通告"
 
@@ -143,7 +149,7 @@ jobs:
         shell: bash
         run: node node_modules/electron/install.js
       - run: npm run desktop:build
-      - run: npm run maintain -- invariants
+      - run: npm run maintain -- invariants --target desktop
       - run: npx electron-builder --win nsis zip --x64 --publish never
         working-directory: apps/desktop
         env:

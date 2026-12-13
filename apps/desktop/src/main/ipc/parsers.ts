@@ -257,6 +257,9 @@ export const IPC_PARSERS: { [K in IpcChannel]: (args: unknown[]) => IpcArgs<K> }
     target,
     obj({
       format: lit("txt", "docx", "md", "copy"),
+      visibleChapter: opt(
+        obj({ id: str({ min: 1, max: 200 }), revision: str({ min: 1, max: 200 }) }),
+      ),
       finalOnly: opt(bool),
       numberFormat: opt(lit("chinese", "arabic")),
       strict: opt(bool),

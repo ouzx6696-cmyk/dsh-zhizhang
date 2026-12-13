@@ -39,8 +39,11 @@ export async function runAgentLoop(opts: AgentLoopOptions): Promise<void> {
   for (let round = 0; round < opts.maxRounds; round++) {
     opts.signal.throwIfAborted();
     if (opts.beforeRound) await opts.beforeRound(round);
+    opts.signal.throwIfAborted();
     const answer = await opts.invokeRound(round);
+    opts.signal.throwIfAborted();
     await opts.onAnswer(answer);
+    opts.signal.throwIfAborted();
 
     if (answer.toolCalls.length === 0) {
       if (opts.shouldContinueWithoutTools && (await opts.shouldContinueWithoutTools())) {
@@ -48,6 +51,7 @@ export async function runAgentLoop(opts: AgentLoopOptions): Promise<void> {
         opts.signal.throwIfAborted();
         continue;
       }
+      opts.signal.throwIfAborted();
       completedNormally = true;
       break;
     }
@@ -81,9 +85,13 @@ export async function runAgentLoop(opts: AgentLoopOptions): Promise<void> {
     }
   }
 
-  if (!completedNormally && !opts.signal.aborted) {
+  opts.signal.throwIfAborted();
+  if (!completedNormally) {
     await opts.appendWrapUpMessage(loopBroken);
+    opts.signal.throwIfAborted();
     const closing = await opts.invokeWrapUpRound();
+    opts.signal.throwIfAborted();
     await opts.onWrapUpAnswer(closing, loopBroken);
+    opts.signal.throwIfAborted();
   }
 }

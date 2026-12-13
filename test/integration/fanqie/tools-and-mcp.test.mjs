@@ -338,7 +338,12 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
     await dispatchWorkbenchCommand(
       {
         command: "fanqie.plan.promote",
-        input: { work: workPath, proposalId: stagedPlan.proposalId },
+        input: {
+          work: workPath,
+          proposalId: stagedPlan.proposalId,
+          revision: stagedPlan.revision,
+          baseRevision: stagedPlan.baseRevision,
+        },
       },
       cmdCtx,
     );
@@ -354,11 +359,29 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
 
     // draft_stage 沙箱落盘 + quality_gate 验证
     const officialBefore = await fs.readFile(path.join(workPath, "chapters", "ch-001.md"), "utf8");
+    const stale = await executeTool(
+      byName("draft_stage"),
+      {
+        chapterId: "ch-001",
+        contextId: draftCtxRes.contextId,
+        title: "旧包",
+        body: "原规划下的素材，不得用于新书卡。".repeat(5),
+      },
+      ctx,
+    );
+    assert.equal(stale.code, "storage.conflict");
+    const refreshed = await executeTool(
+      byName("context_build"),
+      { chapterId: "ch-001", purpose: "draft" },
+      ctx,
+    );
+    assert.ok(refreshed.contextId);
     const stagedRes = await executeTool(
       byName("draft_stage"),
       {
         chapterId: "ch-001",
         title: "新标题",
+        contextId: refreshed.contextId,
         body: "林川推开木门，风灯骤灭，檐角铜铃在雨夜里轻轻摇晃。".repeat(3),
       },
       ctx,

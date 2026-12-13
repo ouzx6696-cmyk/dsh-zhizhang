@@ -304,10 +304,10 @@ export function BoardChapterTable({
           </tr>
         </thead>
         <tbody>
-          {chapters.map((c, index) => (
+          {chapters.map((c) => (
             <tr key={c.id} data-testid="board-row" data-chapter-id={c.id} data-status={c.status}>
               <td className="zz-table__num zz-table__muted">
-                {String(index + 1).padStart(2, "0")}
+                {String(c.position).padStart(2, "0")}
               </td>
               <td>
                 <button type="button" className="zz-link" onClick={() => onOpen(c.id)}>

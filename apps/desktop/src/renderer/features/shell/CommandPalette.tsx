@@ -158,8 +158,8 @@ export function CommandPalette() {
             label: C.palette.actionActRead,
             action: () => {
               const curCh = desktopStore.get().focus.chapter;
-              const idx = chapters.findIndex((c) => c.id === curCh);
-              void run(() => openActReadForPosition(selected.target.path, idx >= 0 ? idx + 1 : 1));
+              const position = chapters.find((c) => c.id === curCh)?.position;
+              void run(() => openActReadForPosition(selected.target.path, position ?? 1));
             },
           });
         }
@@ -319,6 +319,13 @@ export function CommandPalette() {
             type="text"
             className="zz-palette__input"
             data-testid="palette-input"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={true}
+            aria-controls="zz-palette-list"
+            aria-activedescendant={
+              visibleItems.length ? "zz-palette-option-" + safeIndex : undefined
+            }
             aria-label={C.palette.label}
             placeholder={C.palette.placeholder}
             value={query}
@@ -350,7 +357,12 @@ export function CommandPalette() {
             }}
           />
         </div>
-        <ul className="zz-palette__list" role="listbox" aria-label={C.palette.label}>
+        <ul
+          id="zz-palette-list"
+          className="zz-palette__list"
+          role="listbox"
+          aria-label={C.palette.label}
+        >
           {visibleItems.length ? (
             visibleItems.map((item, idx) => {
               const showHeading = idx === 0 || visibleItems[idx - 1].group !== item.group;
@@ -365,6 +377,8 @@ export function CommandPalette() {
                     <button
                       type="button"
                       role="option"
+                      id={"zz-palette-option-" + idx}
+                      tabIndex={-1}
                       aria-selected={idx === safeIndex}
                       className="zz-palette__item"
                       data-active={idx === safeIndex}

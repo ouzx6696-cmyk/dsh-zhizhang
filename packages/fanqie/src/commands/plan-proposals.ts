@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readJson, readTextIfExists, resolveResourcePath } from "@zhizhang/core/fs";
+import { atomicWrite, readJson, readTextIfExists, assertRevisionMatch } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -13,22 +13,19 @@ import { createBibleStore } from "../bible/store.js";
 import type { Entity, StateEntry } from "../bible/types.js";
 import { mergeUniqueStrings } from "../bible/view.js";
 import {
-  BookCardFileSchema,
-  BookFoundationSchema,
-  BookVolumeSchema,
   ChapterOutlineSchema,
-  type BookCardOutput,
-  type BookFoundationOutput,
   type BookPlanResult,
-  type BookVolume,
   type ChapterOutlineItem,
 } from "../domain/plan-schemas.js";
+import { normalizeVolumes } from "../domain/plan.js";
 import { WorkMetaSchema, type WorkScale } from "../storage/work.js";
-import { readWorkPlan, saveWorkPlan } from "./plan.js";
-
-export function proposalDirOf(workPath: string, proposalId: string): string {
-  return resolveResourcePath(workPath, "plan", "proposals", proposalId);
-}
+import { inspectPlanProposal, assertPlanRevision, type PlanConfirmation } from "./plan-version.js";
+export {
+  inspectPlanProposal,
+  proposalDirOf,
+  stagePlanProposal,
+  type StagedPlanInput,
+} from "./plan-version.js";
 
 export function mergeChapterOutlines(
   existing: readonly ChapterOutlineItem[],
@@ -40,56 +37,13 @@ export function mergeChapterOutlines(
   for (const item of incoming) {
     const resolvedVolume = item.volume ?? defaults.volume;
     map.set(item.position, {
+      ...map.get(item.position),
       ...item,
       ...(resolvedVolume !== undefined ? { volume: resolvedVolume } : {}),
       ...(item.actId || defaults.actId ? { actId: item.actId ?? defaults.actId } : {}),
     });
   }
   return [...map.values()].sort((a, b) => a.position - b.position);
-}
-
-export interface StagedPlanInput {
-  proposalId: string;
-  card?: BookCardOutput;
-  foundation?: BookFoundationOutput;
-  volumes?: BookVolume[];
-  outlines?: ChapterOutlineItem[];
-}
-
-/** 将 Agent 产出的全书/卷幕/滚动章纲提案写入 plan/proposals/<id>/ 暂存区，不改动正式规划。 */
-export async function stagePlanProposal(
-  workPath: string,
-  input: StagedPlanInput,
-): Promise<{ proposalId: string; files: string[]; dir: string }> {
-  const dir = proposalDirOf(workPath, input.proposalId);
-  const files: string[] = [];
-  if (input.card) {
-    const file = path.join(dir, "card.json");
-    await atomicWrite(file, JSON.stringify({ format: FORMAT_VERSION, ...input.card }, null, 2));
-    files.push("card.json");
-  }
-  if (input.foundation) {
-    const file = path.join(dir, "foundation.json");
-    await atomicWrite(file, JSON.stringify(input.foundation, null, 2));
-    files.push("foundation.json");
-  }
-  if (input.volumes) {
-    const file = path.join(dir, "structure.json");
-    await atomicWrite(file, JSON.stringify(input.volumes, null, 2));
-    files.push("structure.json");
-  }
-  if (input.outlines) {
-    const file = path.join(dir, "outline.json");
-    await atomicWrite(file, JSON.stringify(input.outlines, null, 2));
-    files.push("outline.json");
-  }
-  if (files.length === 0) {
-    throw new AppError(
-      "input.invalid",
-      "规划提案至少包含 card、foundation、volumes 或 outlines 之一",
-    );
-  }
-  return { proposalId: input.proposalId, files, dir };
 }
 
 function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
@@ -120,12 +74,17 @@ export async function applyBookPlan(
   plan: BookPlanResult,
   lock: LockService = defaultLockService,
   clock: Clock = systemClock,
-  opts: { scale?: WorkScale } = {},
+  opts: { scale?: WorkScale; baseRevision?: string } = {},
 ): Promise<{ backupDir: string; writtenPlanFiles: string[] }> {
   const bibleStore = createBibleStore(lock, clock);
   return lock.write({ kind: "work", path: workPath }, async () => {
     const planDir = path.join(workPath, "plan");
-    const backupDir = path.join(workPath, ".zhizhang", "trash", `plan-${proposalId}`);
+    const backupDir = path.join(
+      workPath,
+      ".zhizhang",
+      "trash",
+      `plan-${proposalId}-${clock.now()}`,
+    );
     await fs.mkdir(backupDir, { recursive: true });
     for (const file of ["card.json", "foundation.json", "structure.json", "outline.json"]) {
       const existing = await readTextIfExists(path.join(planDir, file));
@@ -229,6 +188,7 @@ export async function applyBookPlan(
       }
     }
 
+    if (opts.baseRevision) await assertPlanRevision(workPath, opts.baseRevision);
     await commitIntent(
       path.join(workPath, ".journal"),
       {
@@ -245,99 +205,80 @@ export async function applyBookPlan(
   });
 }
 
-/** 作者确认后晋升暂存提案（支持完整全书规划或增量滚动章纲/卷结构）。 */
+/** 单锁内重读展示版、检查正式基线，全案或增量都只提交一次日志。 */
 export async function promotePlanProposal(
   workPath: string,
   proposalId: string,
   lock: LockService = defaultLockService,
   clock: Clock = systemClock,
+  expected?: PlanConfirmation,
 ): Promise<{ proposalId: string; promoted: string[] }> {
-  const dir = proposalDirOf(workPath, proposalId);
-  const [card, foundation, volumes, outlines] = await Promise.all([
-    readJson(path.join(dir, "card.json"), BookCardFileSchema).catch(() => undefined),
-    readJson(path.join(dir, "foundation.json"), BookFoundationSchema).catch(() => undefined),
-    readJson(path.join(dir, "structure.json"), arr(BookVolumeSchema)).catch(() => undefined),
-    readJson(path.join(dir, "outline.json"), arr(ChapterOutlineSchema)).catch(() => undefined),
-  ]);
-  if (!card && !foundation && !volumes && !outlines) {
-    throw new AppError("input.not_found", `未找到可晋升的规划提案：${proposalId}`, { proposalId });
-  }
-  if (card && foundation && volumes && outlines) {
-    await applyBookPlan(
-      workPath,
-      proposalId,
-      {
-        card: {
-          title: card.title,
-          genre: card.genre,
-          hook: card.hook,
-          sellingPoints: card.sellingPoints,
-          targetAudience: card.targetAudience,
-          ...(card.pace ? { pace: card.pace } : {}),
-          ...(card.readerPromise ? { readerPromise: card.readerPromise } : {}),
-        },
-        foundation,
-        structure: { volumes },
-        outline: { chapters: outlines },
-        outlineCount: outlines.length,
-      },
-      lock,
-      clock,
-    );
-    return { proposalId, promoted: ["card", "foundation", "volumes", "outlines", "bible"] };
-  }
-
   return lock.write({ kind: "work", path: workPath }, async () => {
-    const promoted: string[] = [];
-    const current = await readWorkPlan(workPath);
-    if (volumes || outlines) {
-      const mergedOutlines = outlines
-        ? mergeChapterOutlines(current.outlines, outlines)
-        : undefined;
-      await saveWorkPlan(
+    const { payload, revision, baseRevision } = await inspectPlanProposal(workPath, proposalId);
+    assertRevisionMatch(expected?.revision, revision, "规划提案已重新暂存，请核对新提案后再确认", {
+      requireExpected: true,
+    });
+    assertRevisionMatch(
+      expected?.baseRevision,
+      baseRevision,
+      "原规划已改变，请重新生成并核对提案",
+      { requireExpected: true },
+    );
+    const { card, foundation, volumes, outlines } = payload;
+    if (card && foundation && volumes && outlines) {
+      await applyBookPlan(
         workPath,
+        proposalId,
         {
-          ...(volumes ? { volumes } : {}),
-          ...(mergedOutlines ? { outlines: mergedOutlines } : {}),
+          card,
+          foundation,
+          structure: { volumes },
+          outline: { chapters: outlines },
+          outlineCount: outlines.length,
         },
         lock,
         clock,
+        { baseRevision },
       );
-      if (volumes) promoted.push("volumes");
-      if (outlines) promoted.push("outlines");
+      return { proposalId, promoted: ["card", "foundation", "volumes", "outlines", "bible"] };
     }
-    const extraWrites = [];
+    const promoted: string[] = [];
+    const dir = path.join(workPath, "plan"),
+      writes = [];
+    const write = async (file: string, val: unknown) =>
+      makeIntentWrite(path.join(dir, file), JSON.stringify(val, null, 2));
+    if (volumes) {
+      writes.push(await write("structure.json", normalizeVolumes(volumes)));
+      promoted.push("volumes");
+    }
+    if (outlines) {
+      const current =
+        (await readJson(path.join(dir, "outline.json"), arr(ChapterOutlineSchema))) ?? [];
+      if (new Set(current.map((o) => o.position)).size !== current.length)
+        throw new AppError("storage.conflict", "已有章纲包含重复章号，请先核对");
+      writes.push(await write("outline.json", mergeChapterOutlines(current, outlines)));
+      promoted.push("outlines");
+    }
     if (card) {
-      extraWrites.push(
-        await makeIntentWrite(
-          path.join(workPath, "plan", "card.json"),
-          JSON.stringify(card, null, 2),
-        ),
-      );
+      writes.push(await write("card.json", { format: FORMAT_VERSION, ...card }));
       promoted.push("card");
     }
     if (foundation) {
-      extraWrites.push(
-        await makeIntentWrite(
-          path.join(workPath, "plan", "foundation.json"),
-          JSON.stringify(foundation, null, 2),
-        ),
-      );
+      writes.push(await write("foundation.json", foundation));
       promoted.push("foundation");
     }
-    if (extraWrites.length > 0) {
-      await commitIntent(
-        path.join(workPath, ".journal"),
-        {
-          format: FORMAT_VERSION,
-          id: `plan-promote-${proposalId}`,
-          writes: extraWrites,
-          meta: { operation: "plan.promote", proposalId },
-        },
-        lock,
-        { kind: "work", path: workPath },
-      );
-    }
+    await assertPlanRevision(workPath, baseRevision);
+    await commitIntent(
+      path.join(workPath, ".journal"),
+      {
+        format: FORMAT_VERSION,
+        id: `plan-promote-${proposalId}-${revision.slice(0, 12)}`,
+        writes,
+        meta: { operation: "plan.promote", proposalId, revision },
+      },
+      lock,
+      { kind: "work", path: workPath },
+    );
     return { proposalId, promoted };
   });
 }

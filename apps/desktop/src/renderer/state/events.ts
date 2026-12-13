@@ -3,7 +3,7 @@ import { DESKTOP_COPY as C, ERROR_COPY } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import type { DesktopEvent, NoticeCode, SessionEvent } from "../../shared/events";
 import { chatStore } from "./chatStore";
-import { loadChat, refreshTargets, select } from "./controller";
+import { loadChat, openCompare, refreshTargets, select } from "./controller";
 import { desktop } from "./desktop";
 import { invalidateResourceCache } from "./resourceCache";
 import { desktopStore, scopeKey } from "./store";
@@ -318,23 +318,16 @@ export function subscribeDesktopEvents(): () => void {
           }
         }
         select(navTarget, event.focus ?? {})
-          .then(() => {
+          .then(async (ok) => {
+            const target = desktopStore.get().selected?.target;
+            if (!ok || !target || scopeKey(navTarget) !== scopeKey(target)) return;
             const openCompareView =
               Boolean(event.focus?.chapter) &&
               (event.focus?.source === "split" ||
                 event.focus?.source === "candidate" ||
                 Boolean(event.focus?.candidate));
             if (openCompareView && event.focus?.chapter) {
-              set({
-                route: {
-                  kind: "compare",
-                  request: {
-                    target: navTarget,
-                    chapter: event.focus.chapter,
-                    ...(event.focus.candidate ? { candidateId: event.focus.candidate } : {}),
-                  },
-                },
-              });
+              await openCompare(event.focus.chapter, event.focus.candidate);
             }
           })
           .catch(notifyError);

@@ -175,8 +175,8 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
               ? C.proposal.dismissed
               : status === "applying"
                 ? busy
-                  ? "执行中"
-                  : "待核对"
+                  ? C.proposal.applying
+                  : C.proposal.verifyPending
                 : C.proposal.badge}
         </span>
       </header>
@@ -244,18 +244,18 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
           </Button>
         ) : status === "applying" && !busy ? (
           <>
-            <span role="status">执行未确认，请先核对作品。若有缺项，请单独补齐。</span>
+            <span role="status">{C.proposal.verifyNotice}</span>
             <Button
               size="xs"
               disabled={readonly}
               onClick={() =>
                 run(async () => {
-                  if (await askConfirm("已核对全部写入结果？此操作只更新记录。"))
+                  if (await askConfirm(C.proposal.verifyConfirm))
                     await recordProposalDecision(proposal.id, "applied", target, conversationId);
                 })
               }
             >
-              仅标记已完成
+              {C.proposal.markApplied}
             </Button>
           </>
         ) : status === "applied" && viewLinkLabel ? (

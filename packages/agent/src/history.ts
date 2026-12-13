@@ -43,11 +43,15 @@ export {
 export interface ConversationStore<TTarget extends ModeTarget = ModeTarget> {
   current(target: TTarget): Promise<ConversationFile>;
   open(target: TTarget, id: string): Promise<ConversationFile>;
-  create(target: TTarget, options?: SessionNewOptions): Promise<ConversationFile>;
+  create(
+    target: TTarget,
+    options?: SessionNewOptions,
+    initialize?: (draft: ConversationFile) => void,
+  ): Promise<ConversationFile>;
   select(target: TTarget, id: string): Promise<ConversationFile>;
   setCurrent(target: TTarget, id: string): Promise<void>;
   remove(target: TTarget, id: string): Promise<string | undefined>;
-  save(conversation: ConversationFile): Promise<void>;
+  save(conversation: ConversationFile, makeCurrent?: boolean): Promise<void>;
   list(target: TTarget): Promise<ConversationItem[]>;
 }
 
@@ -152,9 +156,9 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
     return parseConversation(raw, `${key}/${id}`, opts);
   }
 
-  const save = async (conversation: ConversationFile): Promise<void> => {
+  const save = async (conversation: ConversationFile, makeCurrent = false): Promise<void> => {
     assertId(conversation.id);
-    saveConversationRecord(stateDbPath, toRecord(conversation));
+    saveConversationRecord(stateDbPath, toRecord(conversation), makeCurrent);
     delete conversation.parseWarnings;
   };
 
@@ -195,18 +199,21 @@ export function createConversationStore<TTarget extends ModeTarget = ModeTarget>
       return created;
     },
     open,
-    async create(target, options) {
+    async create(target, options, initialize) {
       const created = fresh(target, options);
-      setCurrentConversationId(stateDbPath, targetKeyOf(target), created.id);
+      initialize?.(created);
       if (
-        options &&
-        (created.title ||
-          created.kind ||
-          created.scopeRef ||
-          created.handoffFrom ||
-          created.cognitivePhase)
+        initialize ||
+        created.title ||
+        created.kind ||
+        created.scopeRef ||
+        created.handoffFrom ||
+        created.cognitivePhase
       ) {
-        await save(created);
+        // 交接胶囊、来源与 current 指针在一个 SQLite 事务内完成，不暴露空壳。
+        await save(created, true);
+      } else {
+        setCurrentConversationId(stateDbPath, targetKeyOf(target), created.id);
       }
       return created;
     },

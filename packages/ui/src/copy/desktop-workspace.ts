@@ -13,6 +13,8 @@ export const DESKTOP_WORKSPACE_COPY = {
     status: "状态",
     loadFailed: "作品读取失败",
     saveBeforeFinalize: "请先保存当前正文再定稿",
+    reopen: "重开为草稿",
+    reopenConfirm: "重开后将保留本次定稿的历史快照，正文不变，修改后需要重新审读。",
     emptyBoard: "还没有章节",
     boardChapters: (n: number) => `${n} 章`,
     navTotal: (chapters: number, words: number) =>
@@ -28,6 +30,10 @@ export const DESKTOP_WORKSPACE_COPY = {
     titleOptionalHint: "可选：先拟一个暂定标题或选题方向",
     draftEmpty: "还没有草稿，可直接写作，或在右侧创作搭档输入 /tt-write 起稿。",
     draftFailed: "草稿读取失败",
+    legacyTitle: "核对当前草稿版本",
+    legacyHint: "选择只登记当前版本，不删其他稿件。待验收、已验收的文章将退回初稿，需重新验收。",
+    legacyChoose: (file: string) => `选用 ${file}`,
+    legacyConfirm: (file: string) => `将 ${file} 登记为当前稿？已有验收将重置，所有历史文件保留。`,
     editDraft: "编辑草稿",
     writeDraft: "写草稿",
     deliveredReadonlyHint: "已交稿文章锁定只读",
@@ -49,6 +55,11 @@ export const DESKTOP_WORKSPACE_COPY = {
     reopen: "恢复待确认",
     applied: "已写入",
     dismissed: "已取消",
+    applying: "执行中",
+    verifyPending: "待核对",
+    verifyNotice: "执行未确认，请先核对作品。若有缺项，请单独补齐。",
+    verifyConfirm: "已核对全部写入结果？此操作只更新记录。",
+    markApplied: "仅标记已完成",
     appliedToast: "已按确认内容写入本地文件",
     appliedPartialConflicts: (applied: number, skipped: number) =>
       applied > 0
@@ -66,6 +77,9 @@ export const DESKTOP_WORKSPACE_COPY = {
     destructiveConfirm: (title: string) =>
       `「${title}」将对正式稿件或目录产生不可逆改动，确定继续写入吗？`,
     missingParam: (detail: string) => `提案内容不完整：${detail}`,
+    outlineMissingVersion: "请重新生成带版本的章纲提案",
+    outlineDuplicatePos: "章纲含重复章号",
+    promoteMissingVersion: "请重新生成带版本的规划提案",
     batchConfirm: (n: number) => `批量确认本轮 ${n} 项非冲突提案`,
     batchDone: (applied: number, skipped: number) =>
       skipped > 0

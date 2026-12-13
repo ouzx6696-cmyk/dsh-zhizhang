@@ -19,6 +19,23 @@ function openTarget(item: TargetItem) {
   });
 }
 
+function WorkStats({ item, separator = false }: { item: TargetItem; separator?: boolean }) {
+  if (
+    item.chapterCount === undefined ||
+    item.finalCount === undefined ||
+    item.wordCount === undefined
+  ) {
+    return <span className="zz-hub-card__alert">{C.hub.statsUnavailable}</span>;
+  }
+  return (
+    <>
+      <span>{C.hub.chaptersCount(item.chapterCount, item.finalCount)}</span>
+      {separator ? <span>·</span> : null}
+      <span>{C.hub.wordsLabel(item.wordCount)}</span>
+    </>
+  );
+}
+
 function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
   const isWork = item.kind === "work";
   return (
@@ -57,8 +74,7 @@ function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
       <div className="zz-hub-card__foot">
         {isWork ? (
           <>
-            <span>{C.hub.chaptersCount(item.chapterCount ?? 0, item.finalCount ?? 0)}</span>
-            <span>{C.hub.wordsLabel(item.wordCount ?? 0)}</span>
+            <WorkStats item={item} />
             {item.pendingBible ? (
               <span className="zz-hub-card__alert">{C.hub.pendingBadge(item.pendingBible)}</span>
             ) : null}
@@ -192,13 +208,7 @@ export function ProjectHub() {
                       ) : null}
                       <span className="zz-hub-resume__meta">
                         {isWork ? (
-                          <>
-                            <span>
-                              {C.hub.chaptersCount(lead.chapterCount ?? 0, lead.finalCount ?? 0)}
-                            </span>
-                            <span>·</span>
-                            <span>{C.hub.wordsLabel(lead.wordCount ?? 0)}</span>
-                          </>
+                          <WorkStats item={lead} separator />
                         ) : lead.updated ? (
                           <span>{lead.updated.slice(0, 10)}</span>
                         ) : null}
@@ -278,12 +288,26 @@ export function ProjectHub() {
             <strong>{articles.length}</strong>
           </div>
           <div className="zz-hub-stat">
-            <span>{C.hub.statWords}</span>
-            <strong>{totalWords.toLocaleString("zh-CN")}</strong>
+            <span>
+              {works.some((w) => w.wordCount === undefined) ? C.hub.partialWords : C.hub.statWords}
+            </span>
+            <strong>
+              {works.length && works.every((w) => w.wordCount === undefined)
+                ? "—"
+                : totalWords.toLocaleString("zh-CN")}
+            </strong>
           </div>
           <div className="zz-hub-stat">
-            <span>{C.hub.statPending}</span>
-            <strong>{totalPending}</strong>
+            <span>
+              {works.some((w) => w.pendingBible === undefined)
+                ? C.hub.partialPending
+                : C.hub.statPending}
+            </span>
+            <strong>
+              {works.length && works.every((w) => w.pendingBible === undefined)
+                ? "—"
+                : totalPending}
+            </strong>
           </div>
         </section>
       </div>

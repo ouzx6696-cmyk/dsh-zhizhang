@@ -2,7 +2,7 @@
 .zz-studio {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) var(--zz-dock-width);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0;
   min-height: 0;
   padding: 0;
@@ -37,6 +37,7 @@
 .zz-studio__dock {
   position: relative;
   display: flex;
+  width: var(--zz-dock-effective, var(--zz-dock-width));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -55,7 +56,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--zz-dock-handle) / -2);
+  left: 0;
   z-index: var(--zz-z-sticky);
   width: var(--zz-dock-handle);
   cursor: col-resize;
@@ -66,7 +67,7 @@
   position: absolute;
   top: var(--zz-space-3);
   bottom: var(--zz-space-3);
-  left: calc(var(--zz-dock-handle) / 2 - 1px);
+  left: 1px;
   width: 2px;
   border-radius: var(--zz-radius-pill);
   background: transparent;
@@ -77,11 +78,16 @@
 .zz-dock-handle:hover::after,
 .zz-dock-handle[data-active="true"]::after,
 .zz-dock-handle:focus-visible::after {
-  background: var(--zz-border-strong);
+  background: var(--zz-focus);
 }
 
 .zz-dock-handle:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+
+.zz-dock-handle:focus-visible::after {
+  width: 4px;
 }
 
 .zz-workspace-fallback,
@@ -295,12 +301,6 @@
 }
 
 /* —— 写作台四档响应式断点（Standard 1200–1439 / Compact 960–1199 / Narrow < 960） —— */
-@media (max-width: 1439px) {
-  .zz-studio[data-dock="open"] {
-    grid-template-columns: minmax(0, 1fr) min(var(--zz-dock-width), 336px);
-  }
-}
-
 @media (max-width: 1199px) {
   .zz-studio[data-dock="open"] {
     grid-template-columns: minmax(0, 1fr);
@@ -338,14 +338,6 @@
 }
 
 @media (max-width: 959px) {
-  .zz-manuscript,
-  .zz-editor-paper-head,
-  .zz-source-text,
-  .zz-source-backdrop {
-    padding-right: var(--zz-space-5);
-    padding-left: var(--zz-space-5);
-  }
-
   .zz-board__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

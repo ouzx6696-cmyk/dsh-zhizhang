@@ -121,8 +121,9 @@
   --zz-bad-soft: color-mix(in srgb, var(--zz-bad) 10%, transparent);
   --zz-accent-soft: color-mix(in srgb, var(--zz-accent) 12%, transparent);
   --zz-selection: var(--zz-selected-bg);
-  --zz-focus-ring:
-    0 0 0 2px var(--zz-paper), 0 0 0 4px color-mix(in srgb, var(--zz-accent) 48%, transparent);
+  /* 装饰墨线保留淡色；输入边界和焦点不再复用低对比分隔线。 */
+  --zz-control-outline: color-mix(in srgb, var(--zz-text-2) 72%, var(--zz-surface));
+  --zz-focus-ring: 0 0 0 2px var(--zz-paper), 0 0 0 4px var(--zz-focus);
   --zz-decide-glow: none;
   --zz-paper-grain: none;
 
@@ -157,7 +158,7 @@
 
   /* 稿纸：17px 衬线、2.0 行高、首行缩进 2em、两端对齐；章题随正文字号联动 */
   --zz-body-size: 17px;
-  --zz-text-paper-title: calc(var(--zz-body-size) * 2);
+  --zz-text-paper-title: clamp(21px, min(1.76 * var(--zz-body-size), 4.25cqi), 32px);
   --zz-paper-measure: 36;
   --zz-paper-leading: 2;
   --zz-paper-track: 0.02em;
@@ -250,6 +251,7 @@
     --zz-ok: CanvasText;
     --zz-warn: CanvasText;
     --zz-bad: CanvasText;
+    --zz-control-outline: ButtonBorder;
     --zz-focus: Highlight;
   }
 }

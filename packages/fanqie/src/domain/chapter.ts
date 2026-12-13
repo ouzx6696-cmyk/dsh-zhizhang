@@ -58,6 +58,8 @@ export const ChapterFrontMatterSchema: Parser<ChapterFrontMatter> = obj(
 );
 
 export interface ChapterDocument {
+  /** 只读派生状态，不写回用户文件。 */
+  approvalChanged?: boolean;
   meta: ChapterFrontMatter;
   body: string;
 }

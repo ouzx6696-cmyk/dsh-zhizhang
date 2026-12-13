@@ -1,3 +1,4 @@
+import { AppError } from "@zhizhang/core/errors";
 import type {
   Bible,
   BibleOp,
@@ -123,6 +124,8 @@ export function foldMergedOutlines(
   lastPos: number,
   mapPos: (pos: number) => number,
 ): ChapterOutlineItem[] {
+  if (new Set(outlines.map((item) => item.position)).size !== outlines.length)
+    throw new AppError("storage.conflict", "章纲包含重复章号，请先核对");
   const mergedGroup = outlines
     .filter((item) => item.position >= firstPos && item.position <= lastPos)
     .sort((a, b) => a.position - b.position);
@@ -138,9 +141,27 @@ export function foldMergedOutlines(
       12,
     );
     const synopses = mergedGroup.map((m) => m.synopsis.trim()).filter(Boolean);
+    const promises = mergedGroup.filter(
+      (row) => row.promiseChoice || row.promiseConsequence || row.deferUntil || row.deferReason,
+    );
+    const promise = promises[0];
+    if (promises.length > 1 || (promise?.deferUntil && mapPos(promise.deferUntil) <= firstPos))
+      throw new AppError(
+        "storage.conflict",
+        "合章会折叠多项承诺或将延期压入本章。请先在章纲合并承诺并明确未来回收章号，再重试。",
+        { positions: promises.map((row) => row.position) },
+      );
     folded.set(firstPos, {
       ...first,
       position: firstPos,
+      ...(promise
+        ? {
+            promiseChoice: promise.promiseChoice,
+            promiseConsequence: promise.promiseConsequence,
+            deferUntil: promise.deferUntil ? mapPos(promise.deferUntil) : undefined,
+            deferReason: promise.deferReason,
+          }
+        : {}),
       synopsis: synopses.join(" / ") || first.synopsis,
       hook: last.hook || first.hook,
       ...(entities.length > 0 ? { involvedEntities: entities } : {}),
@@ -150,7 +171,12 @@ export function foldMergedOutlines(
   for (const item of outlines) {
     if (item.position >= firstPos && item.position <= lastPos) continue;
     const nextPos = mapPos(item.position);
-    if (!folded.has(nextPos)) folded.set(nextPos, { ...item, position: nextPos });
+    if (folded.has(nextPos)) throw new AppError("storage.conflict", "合章后章纲位置冲突，请先核对");
+    folded.set(nextPos, {
+      ...item,
+      position: nextPos,
+      ...(item.deferUntil ? { deferUntil: mapPos(item.deferUntil) } : {}),
+    });
   }
   return [...folded.values()].sort((a, b) => a.position - b.position);
 }

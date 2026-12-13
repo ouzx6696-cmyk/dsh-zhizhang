@@ -4,7 +4,7 @@
  */
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import { isRecord } from "@zhizhang/core/schema";
-import type { SubagentKind } from "@zhizhang/core/tool";
+import { isSubagentKind } from "@zhizhang/core/tool";
 import type {
   ActionProposal,
   ChatMessage,
@@ -21,18 +21,8 @@ import { stripInjectedSkillTags } from "./prompt.js";
 
 const PROPOSAL_KIND_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 
-const SUBAGENT_KIND_SET = new Set<string>([
-  "researcher",
-  "reviewer",
-  "drafter",
-  "extractor",
-  "planner",
-]);
-
 const isProposalKind = (v: unknown, allowedKinds?: ReadonlySet<string>): v is ProposalKind =>
   typeof v === "string" && (allowedKinds ? allowedKinds.has(v) : PROPOSAL_KIND_PATTERN.test(v));
-const isSubagentKind = (v: unknown): v is SubagentKind =>
-  typeof v === "string" && SUBAGENT_KIND_SET.has(v);
 
 function parseRawProposal(raw: unknown, allowedKinds?: ReadonlySet<string>): ActionProposal | null {
   if (!isRecord(raw)) return null;

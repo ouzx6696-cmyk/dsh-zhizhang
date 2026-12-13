@@ -1,10 +1,13 @@
-/*
- * 写作区统一样式（浮岛工坊 5.0）：透出浮岛宣纸面与微光晕，精简顶底条与典雅稿纸排版。
- */
+/* 静墨稿纸：字号、版心、字距和滚动槽在阅读、输入、查找三层共用。 */
 
 /* —— 稿纸容器与顶/底条 —— */
 .zz-reader,
 .zz-editor {
+  container: manuscript / inline-size;
+  --zz-page-gutter: max(
+    var(--zz-space-6),
+    (100% - var(--zz-paper-measure) * var(--zz-body-size) * 1.02) / 2 - 10px
+  );
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -53,6 +56,11 @@
   pointer-events: none;
 }
 
+/* 编辑时章题常驻，滚动正文不再在工具条重复它。 */
+.zz-editor:has(.zz-editor-paper-head) .zz-bar-ordinal + .zz-bar-title {
+  display: none;
+}
+
 .zz-bar-actions {
   display: flex;
   flex: none;
@@ -88,12 +96,33 @@
   border-top: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
   background: transparent;
   color: var(--zz-text-3);
-  font: var(--zz-text-micro) / 1 var(--zz-font-mono);
+  font: var(--zz-text-caption) / var(--zz-leading-caption) var(--zz-font-ui);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .zz-statusbar-spacer {
   flex: 1;
+}
+
+.zz-statusbar-spacer ~ .zz-statusbar-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zz-source-status::before {
+  content: "";
+  width: var(--zz-status-dot);
+  height: var(--zz-status-dot);
+  border: 1px solid currentColor;
+  border-radius: var(--zz-radius-pill);
+  background: currentColor;
+}
+
+.zz-source-status[data-state="stashed"]::before,
+.zz-source-status[data-state="dirty"]::before {
+  background: transparent;
 }
 
 .zz-source-status {
@@ -108,23 +137,42 @@
   color: var(--zz-ok);
 }
 
-.zz-source-status[data-state="dirty"],
-.zz-source-status[data-state="saving"] {
+.zz-source-status[data-state="dirty"] {
   color: var(--zz-warn);
+}
+
+.zz-source-status[data-state="stashed"],
+.zz-source-status[data-state="saving"] {
+  color: var(--zz-run);
+}
+
+.zz-source-status[data-state="stashed"] {
+  padding: 2px var(--zz-space-2);
+  border-radius: var(--zz-radius-xs);
+  background: var(--zz-run-soft);
 }
 
 .zz-source-status[data-state="failed"] {
   color: var(--zz-bad);
 }
 
+/* 双侧等宽的滚动槽让阅读段落、查找镜像与题目共用同一左缘。 */
+.zz-reader-body,
+.zz-editor-paper-head,
+.zz-source-text,
+.zz-source-backdrop {
+  width: 100%;
+  padding-inline: var(--zz-page-gutter);
+  scrollbar-gutter: stable both-edges;
+}
+
 /* —— 阅读稿纸 —— */
 .zz-reader-body {
   flex: 1;
   min-height: 0;
-  padding: var(--zz-space-3) var(--zz-space-6) 24vh;
+  padding-block: var(--zz-space-3) 24vh;
   background: transparent;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   scroll-padding-top: var(--zz-space-5);
 }
 
@@ -145,6 +193,11 @@
   text-align: justify;
   text-justify: inter-character;
   overflow-wrap: anywhere;
+}
+
+.zz-reader-body > .zz-manuscript {
+  max-width: none;
+  padding-inline: 0;
 }
 
 .zz-manuscript p {
@@ -257,9 +310,17 @@
 /* —— 编辑态稿纸 —— */
 .zz-editor-paper-head {
   flex: none;
-  width: min(100%, var(--zz-sheet-width));
-  margin: 0 auto;
-  padding: 44px 32px 18px;
+  padding-block: var(--zz-space-8) var(--zz-space-4);
+  overflow: hidden;
+}
+
+.zz-editor-paper-head::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 1px;
+  margin-top: var(--zz-space-4);
+  background: linear-gradient(to right, var(--zz-border-strong), var(--zz-border), transparent);
 }
 
 .zz-editor-paper-kicker {
@@ -289,26 +350,29 @@
   color: var(--zz-text-3);
 }
 
+.zz-editor-paper-title-input {
+  text-overflow: ellipsis;
+}
+
 .zz-editor-paper-title-input:focus-visible {
-  border-bottom: 1px solid var(--zz-border-strong);
+  text-overflow: clip;
+  box-shadow: 0 2px 0 var(--zz-focus);
 }
 
 .zz-source-field {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: 0 var(--zz-space-6);
   background: transparent;
 }
 
 .zz-source-text,
 .zz-source-backdrop {
   position: absolute;
-  inset: 0 auto 0 50%;
-  width: min(100%, var(--zz-sheet-width));
+  inset: 0;
   height: 100%;
   margin: 0;
-  padding: 20px 32px 32vh;
+  padding-block: var(--zz-space-2) 32vh;
   border: 0;
   border-radius: 0;
   font-family: var(--zz-font-body);
@@ -319,8 +383,7 @@
   text-indent: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  scrollbar-gutter: stable;
-  transform: translateX(-50%);
+  text-justify: inter-character;
 }
 
 .zz-source-text {
@@ -343,7 +406,6 @@
   background: transparent;
   color: transparent;
   pointer-events: none;
-  scrollbar-color: transparent transparent;
 }
 
 .zz-source-backdrop::-webkit-scrollbar {
@@ -409,117 +471,4 @@
 .zz-editor-error {
   background: var(--zz-bad-soft);
   color: var(--zz-bad);
-}
-
-/* —— 查找替换栏 —— */
-.zz-find {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--zz-space-2);
-  padding: var(--zz-space-2) var(--zz-space-5);
-  border-bottom: 1px solid var(--zz-border);
-  background: color-mix(in srgb, var(--zz-surface) 70%, var(--zz-paper));
-}
-
-.zz-find-row {
-  display: flex;
-  align-items: center;
-  gap: var(--zz-space-1);
-}
-
-.zz-find-field {
-  display: flex;
-  flex: 0 1 360px;
-  align-items: center;
-  gap: var(--zz-space-2);
-  min-height: var(--zz-btn-height-sm);
-  padding: 0 var(--zz-space-2);
-  border: 1px solid var(--zz-field-border);
-  border-radius: var(--zz-field-radius);
-  background: var(--zz-field-bg);
-  color: var(--zz-text-3);
-}
-
-.zz-find-field:focus-within {
-  border-color: var(--zz-focus);
-  box-shadow: var(--zz-focus-ring);
-}
-
-.zz-find-input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--zz-text-1);
-  font-size: var(--zz-text-body);
-  outline: none;
-}
-
-.zz-find-count {
-  color: var(--zz-text-3);
-  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.zz-find-case {
-  min-width: var(--zz-btn-height-sm);
-  min-height: var(--zz-btn-height-sm);
-  border: none;
-  border-radius: var(--zz-radius-sm);
-  background: transparent;
-  color: var(--zz-text-2);
-  font: var(--zz-text-mono) / 1 var(--zz-font-mono);
-  cursor: pointer;
-}
-
-.zz-find-case:hover {
-  background: var(--zz-hover);
-}
-
-.zz-find-case-on {
-  background: var(--zz-surface-2);
-  color: var(--zz-text-1);
-}
-
-/* —— 头条进度条 —— */
-.zz-article-progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--zz-space-2) var(--zz-space-4);
-  min-height: 34px;
-  padding: 5px 24px;
-  border-bottom: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
-  background: transparent;
-}
-
-.zz-article-progress .zz-steps {
-  gap: var(--zz-space-1) var(--zz-space-2);
-  font-size: var(--zz-text-caption);
-}
-
-.zz-article-progress .zz-steps li > span {
-  width: 18px;
-  height: 18px;
-}
-
-.zz-article-meta {
-  margin-left: auto;
-  color: var(--zz-text-2);
-  font-size: var(--zz-text-caption);
-  letter-spacing: 0.02em;
-}
-
-.zz-article-progress .zz-notice {
-  flex-basis: 100%;
-}
-
-/* —— 双轨自检点击行号定位微光 —— */
-.zz-manuscript [data-jump-flash="true"] {
-  border-radius: var(--zz-radius-xs);
-  background: var(--zz-warn-soft);
-  transition: background-color var(--zz-dur-3) var(--zz-ease);
 }

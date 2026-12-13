@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { HISTORY_SLOTS, remapHistorySlots } from "./chapter-history.js";
 import { backupDigest } from "./merge-snapshot.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -137,6 +138,8 @@ export async function mergeChapters(
       ? await Promise.all(subRows.map((r) => readChapter(workPath, r.id)))
       : [];
 
+    if ([...mergedDocs, ...subDocs].some((d) => d.approvalChanged))
+      throw new AppError("storage.conflict", "待重排章节存在审定后外部修改，请先逐章复核。");
     await Promise.all(
       toBackup.map(async (row) => {
         const src = await resolveResourcePathAsync(workPath, "chapters", `${row.id}.md`);
@@ -147,7 +150,7 @@ export async function mergeChapters(
     );
 
     const planDir = path.join(workPath, "plan");
-    for (const file of ["structure.json", "outline.json"]) {
+    for (const file of ["structure.json", "outline.json", HISTORY_SLOTS]) {
       const raw = await readTextIfExists(path.join(planDir, file));
       if (raw !== undefined) await atomicWrite(path.join(backupDir, "plan", file), raw);
     }
@@ -236,6 +239,12 @@ export async function mergeChapters(
     }
 
     const removedIds = removedRows.map((r) => r.id);
+    writes.push(
+      await makeIntentWrite(
+        path.join(planDir, HISTORY_SLOTS),
+        await remapHistorySlots(workPath, removedIds, renumbered),
+      ),
+    );
     const obsoleteIds = [...removedIds, ...(renumber ? subRows.map((r) => r.id) : [])].filter(
       (id) => !writtenIds.has(id),
     );

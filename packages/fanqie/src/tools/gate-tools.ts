@@ -17,6 +17,8 @@ import { listChapters, readChapter } from "../commands/chapter.js";
 import { preflightBookExport } from "../commands/export-preflight.js";
 import { changedDuringInspection, inspectWorkCommand } from "../commands/inspect.js";
 import { readWorkPlan } from "../commands/plan.js";
+import { resolveReaderPromise, promiseCheckpoint } from "../context/reader-promise.js";
+import { locatePromiseEvidence, PromiseEvidenceSchema } from "../domain/promise-evidence.js";
 import { resolveWorkPace } from "../context/pace-resolve.js";
 import {
   auditBookRefs,
@@ -65,7 +67,11 @@ const QualityGateArgs = obj({
   finalOnly: desc(opt(bool), "是否仅预检已定稿章节（scope=export，默认 false）"),
   codes: desc(
     opt(arr(str({ min: 1, max: 40 }), { max: 16 })),
-    "可选按诊断码过滤输出（如 first_order_cliche）",
+    "只筛选展示明细，不改变全量机械与卫生结论（如 first_order_cliche）",
+  ),
+  promiseEvidence: desc(
+    opt(PromiseEvidenceSchema),
+    "scope=act：传入当前正文 revision 与发生选择、产生后果的两处有序原句；只定位，不替作者判定题材兑现。",
   ),
   summaryOnly: desc(opt(bool), "是否仅返回汇总统计与诊断码计数（省 token）"),
 });
@@ -167,9 +173,11 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           genre: genre || null,
           targetWords,
           passed: gate.passed && prefixOk,
-          hygienePassed: track1.length === 0,
+          hygienePassed: dual?.hygienePassed ?? true,
+          mechanicalPassed: gate.passed && prefixOk && (dual?.hygienePassed ?? true),
+          hiddenHygieneIssues: (dual?.track1.length ?? 0) - track1.length,
           prefixOk,
-          gate,
+          gate: codeFilter ? { ...gate, track1, track2 } : gate,
           hardIssues: inspected.hardIssues,
           softHints: inspected.softHints,
           track1,
@@ -201,14 +209,17 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         const currPos =
           currRow?.position ??
           (parsedPos ? Number(parsedPos[1]) : (rows.at(-1)?.position ?? 0) + 1);
-        const prev = [...rows]
-          .filter((r) => r.position < currPos)
-          .sort((a, b) => b.position - a.position)[0];
-        if (!prev) {
+        const sources = rows.filter((r) => r.position === currPos - 1);
+        const prev = sources[0];
+        if (!prev || sources.length !== 1) {
+          const first = currPos <= 1 && !sources.length;
           return {
             currChapterId: currChapterId ?? "draft",
             issues: [],
-            note: "当前为首章，无需核查接缝。",
+            complete: first,
+            note: first
+              ? "当前为首章，无需核查接缝。"
+              : "上章缺失或有同号章，不能用更早正文代替，请确认紧邻上章。",
           };
         }
         const [prevDoc, bible] = await Promise.all([
@@ -217,6 +228,13 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
             .read(work)
             .catch(() => undefined),
         ]);
+        if (!prevDoc.body.trim() || !currBody.trim())
+          return {
+            currChapterId: currChapterId ?? "draft",
+            issues: [],
+            complete: false,
+            note: "接缝一端缺少正文。",
+          };
         return inspectSeam({
           prevChapterId: prev.id,
           currChapterId: currChapterId ?? "draft",
@@ -331,7 +349,17 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
             body: doc.body,
           })),
         );
+        const anchor = await resolveReaderPromise(work, plan.card);
         const changed = await changedDuringInspection(work, picked, ctx.signal);
+        const stale = new Set(changed);
+        const checkpoints = docs.map(({ row, doc }) => ({
+          chapterId: row.id,
+          revision: doc.meta.revision,
+          plan: promiseCheckpoint(row.position, plan.outlines),
+          evidence: stale.has(row.id)
+            ? { state: "stale" }
+            : locatePromiseEvidence(row.id, doc.meta.revision, doc.body, args.promiseEvidence),
+        }));
         const checked = coverage(start, end, picked, failed, changed);
         return {
           act: act
@@ -364,6 +392,19 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           track1Summary: radar.track1Summary,
           track2Summary: radar.track2Summary,
           monotonicAlerts: panels.monotonicAlerts,
+          promiseReview: {
+            anchor: anchor ?? null,
+            requiresAuthorReview: true,
+            instruction:
+              "定位仅证明原句存在。请核对读者期待如何改变人物选择、代价或后续行动；若暂缓，核对到期章与理由。缺引文不等于跑题。",
+            checked: checkpoints.length,
+            located: checkpoints.filter((c) => c.evidence.state === "located").length,
+            due: checkpoints.filter((c) => c.plan.due.length).map((c) => c.chapterId),
+            invalidDeferrals: checkpoints
+              .filter((c) => c.plan.invalidDeferral)
+              .map((c) => c.chapterId),
+            ...(args.summaryOnly ? {} : { checkpoints }),
+          },
           acceptanceFourQuestions: [
             "1. 弧线与兑现：本幕期待、阻力与不可逆后果是否闭环，读者还想不想点下一幕？",
             "2. 接缝与起收：去章题直连有无微倒带、连续时间跳转开篇、模板套句结尾或跨多日误用昨天？",
@@ -399,7 +440,6 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           includeSeams: args.scope === "range",
           includeVoiceBaseline: args.scope === "range",
           includeOverdueForeshadowing: args.scope === "range",
-          codes: args.codes,
           readonly: ctx.readonly,
         },
         lock,
@@ -423,8 +463,8 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           rhythm: item.report.rhythm,
           hardIssues: item.report.hardIssues,
           softHints: legacy.softHints,
-          track1: item.report.track1,
-          track2: item.report.track2,
+          track1: item.report.track1.filter((d) => !codeFilter || codeFilter.has(d.code)),
+          track2: item.report.track2.filter((d) => !codeFilter || codeFilter.has(d.code)),
         };
       });
       const start = args.scope === "chapter" ? picked[0].position : (args.startPosition ?? 1);
@@ -450,7 +490,9 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         count,
         coverage: checked,
         complete: checked.complete,
-        mechanicalPassed: checked.complete && chapters.every((c) => c.passed && c.hygienePassed),
+        mechanicalPassed:
+          checked.complete && count > 0 && chapters.every((c) => c.passed && c.hygienePassed),
+        hygienePassed: checked.complete && count > 0 && chapters.every((c) => c.hygienePassed),
         avgHanCount,
         avgDialogueRatio,
         hygieneFlagged: workInspect.hygieneFlagged,

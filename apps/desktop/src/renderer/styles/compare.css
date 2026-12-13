@@ -268,7 +268,14 @@
 }
 
 .zz-hunk-block[data-pick="official"] {
-  opacity: 0.56;
+  /* 已保留的段落仍可改选，不降低按钮或候选正文的前景对比。 */
+  background: var(--zz-surface-1);
+  box-shadow: inset 2px 0 0 var(--zz-control-outline);
+}
+
+.zz-hunk-block[data-active="true"][data-pick="official"] {
+  box-shadow: inset 2px 0 0 var(--zz-focus);
+  background: var(--zz-selected-bg);
 }
 
 .zz-sheet-p {
@@ -314,7 +321,7 @@
   padding: 1px 2px;
   border-radius: var(--zz-radius-2xs);
   background: var(--zz-bad-soft);
-  color: var(--zz-text-3);
+  color: var(--zz-text-1);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--zz-bad) 72%, transparent);
   text-decoration-thickness: 1.5px;
@@ -336,6 +343,7 @@
 /* —— 段落下逐处采纳条：✓ 采纳此处 / 保留原文 —— */
 .zz-hunk-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 6px;
@@ -346,9 +354,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  min-height: var(--zz-btn-height-xs);
   padding: 0 9px;
-  border: 1px solid var(--zz-border);
+  border: 1px solid var(--zz-field-border);
   border-radius: var(--zz-radius-sm);
   background: var(--zz-paper);
   color: var(--zz-text-2);
@@ -366,16 +374,16 @@
 }
 
 .zz-hunk-btn[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--zz-ok) 36%, transparent);
-  background: var(--zz-ok-soft);
+  border-color: var(--zz-ok);
+  background: var(--zz-selected-bg);
   color: var(--zz-ok);
   font-weight: var(--zz-weight-strong);
 }
 
 .zz-hunk-btn + .zz-hunk-btn[aria-pressed="true"] {
-  border-color: var(--zz-border-strong);
-  background: var(--zz-surface-2);
-  color: var(--zz-text-1);
+  border-color: var(--zz-text-1);
+  background: var(--zz-text-1);
+  color: var(--zz-paper);
 }
 
 @media (max-width: 1199px) {

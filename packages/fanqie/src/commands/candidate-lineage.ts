@@ -35,6 +35,8 @@ export async function reconcileDownstreamCandidates(
   acceptedCandidateId: string,
   acceptedStatus: ChapterStatus,
   acceptedBodyHash: string,
+  acceptedCandidateRevision: string,
+  promotedRevision: string,
 ): Promise<StaleDownstreamCandidate[]> {
   const root = path.join(workPath, "candidates");
   let entries: Array<{ name: string; isDirectory(): boolean }>;
@@ -53,9 +55,12 @@ export async function reconcileDownstreamCandidates(
     const cid = entry.name;
     const dir = resolveResourcePath(workPath, "candidates", cid);
     const files = await fs.readdir(dir).catch(() => emptyFiles);
+    const names = new Set(files);
     for (const file of files) {
       if (!file.endsWith(".meta.json")) continue;
       const candidateId = file.slice(0, -".meta.json".length);
+      if (names.has(candidateId + ".accepted.json") || names.has(candidateId + ".rejected.json"))
+        continue;
       const metaPath = resolveResourcePath(workPath, "candidates", cid, file);
       const raw = await readTextIfExists(metaPath);
       if (!raw) continue;
@@ -81,12 +86,17 @@ export async function reconcileDownstreamCandidates(
       const derived = parsedMeta.derivedFrom;
       if (!derived || derived.chapterId !== acceptedChapterId) continue;
       if (derived.kind === "candidate") {
-        if (derived.candidateId === acceptedCandidateId) {
+        if (
+          derived.candidateId === acceptedCandidateId &&
+          derived.sourceHash === acceptedBodyHash &&
+          (!derived.sourceRevision || derived.sourceRevision === acceptedCandidateRevision)
+        ) {
           const nextMeta = Object.assign({}, parsedUnknown, {
             derivedFrom: {
               kind: promotedKind,
               chapterId: acceptedChapterId,
               sourceHash: acceptedBodyHash,
+              sourceRevision: promotedRevision,
             },
           });
           await atomicWrite(metaPath, JSON.stringify(nextMeta, null, 2));
@@ -98,7 +108,10 @@ export async function reconcileDownstreamCandidates(
             derivedFromCandidateId: derived.candidateId,
           });
         }
-      } else if (derived.sourceHash && derived.sourceHash !== acceptedBodyHash) {
+      } else if (
+        (derived.sourceHash && derived.sourceHash !== acceptedBodyHash) ||
+        (derived.sourceRevision && derived.sourceRevision !== promotedRevision)
+      ) {
         stale.push({
           chapterId: cid,
           candidateId,

@@ -29,6 +29,7 @@ import { createRulesBridge } from "../rules/bridge.js";
 import { GENRE_MODE, PASS_SCORE, TITLE_MAX } from "../rules/constants.js";
 import {
   ArticleMetaSchema,
+  commitNewDraft,
   listDraftFiles,
   readLatestDraftFile,
   transitionArticleStatus,
@@ -192,17 +193,13 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
         }
         const existing = await listDraftFiles(articleDir);
         const seq = nextDraftSeq(existing);
-        const fileName = args.alternateLabel
+        let fileName = args.alternateLabel
           ? `draft-${seq}-alt-${crypto.randomBytes(2).toString("hex")}.md`
           : `draft-${seq}.md`;
         const fullText = args.body.trimStart().startsWith("# ")
           ? args.body.trim()
           : `# ${args.title.trim()}\n\n${args.body.trim()}`;
-        await atomicWrite(
-          await resolveResourcePathAsync(articleDir, "drafts", fileName),
-          `${fullText}\n`,
-        );
-
+        if (!meta) throw new AppError("input.not_found", "未找到文章");
         const bridge = createRulesBridge({ lock });
         const cardExists =
           (await readTextIfExists(path.join(articleDir, "card.json"))) !== undefined;
@@ -215,24 +212,21 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
           articleId,
         });
 
-        if (!args.alternateLabel) {
-          await atomicWrite(path.join(articleDir, "qa-report.json"), JSON.stringify(qa, null, 2));
-          if (meta?.status === "已验收") {
-            await transitionArticleStatus(articleDir, "初稿待改", clock.iso(), lock, {
-              acceptedRevision: null,
+        const text = fullText + "\n";
+        if (args.alternateLabel) {
+          await atomicWrite(await resolveResourcePathAsync(articleDir, "drafts", fileName), text);
+        } else {
+          const latest = await readLatestDraftFile(articleDir);
+          if (latest?.text === text) fileName = latest.file;
+          else
+            await commitNewDraft(articleDir, meta, fileName, text, clock.iso(), lock, {
+              report: qa,
+              awaiting:
+                args.setAwaitingAccept !== false &&
+                qa.ok &&
+                qa.passed &&
+                qa.hard_gates.length === 0,
             });
-          } else if (
-            args.setAwaitingAccept !== false &&
-            qa.ok &&
-            qa.passed &&
-            qa.hard_gates.length === 0 &&
-            meta &&
-            (meta.status === "初稿待改" || meta.status === "验收退回")
-          ) {
-            await transitionArticleStatus(articleDir, "待验收", clock.iso(), lock, {
-              acceptedRevision: null,
-            });
-          }
         }
 
         ctx.host?.stageArtifact({

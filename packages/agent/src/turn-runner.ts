@@ -28,6 +28,7 @@ import type {
   TaskState,
   ThinkingLevel,
 } from "./contracts.js";
+import { conversationDraft, runIsolatedAutoCompact } from "./checkpoint.js";
 import type { CompactOptions } from "./compact.js";
 import {
   activeMessages,
@@ -89,8 +90,6 @@ export interface TargetState<TTarget extends ModeTarget = ModeTarget> {
   activeSubagents: Map<string, SubagentTraceView>;
   steeringQueue: string[];
   closing?: boolean;
-  controller?: AbortController;
-  pending?: Promise<void>;
 }
 
 export interface TurnRunnerHost<TTarget extends ModeTarget = ModeTarget> {
@@ -101,8 +100,14 @@ export interface TurnRunnerHost<TTarget extends ModeTarget = ModeTarget> {
   emit(state: TargetState<TTarget>, event: SessionEvent): void;
   setBusy(state: TargetState<TTarget>, busy: boolean): void;
   compactThreshold(window: number): number;
+  saveTurn(
+    state: TargetState<TTarget>,
+    draft: ConversationFile,
+    signal?: AbortSignal,
+  ): Promise<void>;
   runCompact(
     state: TargetState<TTarget>,
+    draft: ConversationFile,
     system: string,
     options?: CompactOptions,
   ): Promise<CompactResult>;
@@ -120,6 +125,7 @@ const toArtifactView = (n: StagedArtifactNotice) => ({
 async function invokeRound<TTarget extends ModeTarget>(
   host: TurnRunnerHost<TTarget>,
   state: TargetState<TTarget>,
+  conv: ConversationFile,
   binding: AgentBinding,
   system: string,
   specs: ReturnType<typeof toolSpecs>,
@@ -139,7 +145,7 @@ async function invokeRound<TTarget extends ModeTarget>(
         connection: binding.connection,
         model: binding.model,
         system,
-        messages: activeMessages(state.conversation),
+        messages: activeMessages(conv),
         tools: specs,
         maxOutput: binding.maxTokens,
         ...(binding.thinking ? { thinking: binding.thinking } : {}),
@@ -172,15 +178,23 @@ async function invokeRound<TTarget extends ModeTarget>(
     if (
       isAppError(err, "model.context_overflow") &&
       deps.context().enabled &&
-      activeMessages(state.conversation).length > 2
+      activeMessages(conv).length > 2
     ) {
-      const res = await host.runCompact(state, system, {
-        signal,
-        force: true,
-        tools: specs,
-        model: binding.model,
-      });
-      if (res.tokensAfter < res.tokensBefore) return await callOnce();
+      const res = await runIsolatedAutoCompact(
+        host.runCompact,
+        state,
+        conv,
+        system,
+        {
+          contextWindow: binding.contextWindow,
+          signal,
+          force: true,
+          tools: specs,
+          model: binding.model,
+        },
+        true,
+      );
+      if (res && res.tokensAfter < res.tokensBefore) return await callOnce();
     }
     throw err;
   }
@@ -193,11 +207,42 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
   system: string,
   signal: AbortSignal,
 ): Promise<void> {
+  try {
+    signal.throwIfAborted();
+    await executeTurn(host, state, send, system, signal);
+  } catch (err) {
+    state.closing = true;
+    if (state.task) state.task.endedAt = host.deps.clock.now();
+    const appErr = classify(err);
+    host.emit(
+      state,
+      signal.aborted || appErr.code === "run.stopped"
+        ? { type: "end", reason: "cancelled" }
+        : { type: "end", reason: "failed", error: { code: appErr.code, message: appErr.message } },
+    );
+  } finally {
+    state.activeSubagents.clear();
+    state.closing = false;
+    state.stream = "";
+    state.thinkingStream = "";
+    state.steeringQueue.length = 0;
+    host.setBusy(state, false);
+  }
+}
+
+async function executeTurn<TTarget extends ModeTarget>(
+  host: TurnRunnerHost<TTarget>,
+  state: TargetState<TTarget>,
+  send: SessionSend,
+  system: string,
+  signal: AbortSignal,
+): Promise<void> {
   const { deps } = host;
-  const conv = state.conversation;
+  const conv = conversationDraft(state.conversation);
   const modeSpec = deps.modeSpec(state.target.mode);
   const stagingTools = new Set(modeSpec.stagingToolNames ?? []);
   const resolvedStylePack = await modeSpec.resolveStylePack?.(state.target).catch(() => undefined);
+  signal.throwIfAborted();
   const initialPhase = resolveBranchCognitivePhase(conv);
   const task: TaskState = {
     id: host.nextId("t"),
@@ -318,237 +363,229 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
     return true;
   };
 
-  try {
-    const binding = deps.bindingForTier("primary", state.target.path);
-    const staticTokens =
-      estimateTokensRaw(system, binding.model) +
-      (specs.length ? estimateTokensRaw(JSON.stringify(specs), binding.model) : 0);
-    const maybeCompact = async () => {
-      if (!deps.context().enabled || compactCooldown) return;
-      const estimated =
-        lastKnownTokens > 0
-          ? lastKnownTokens + deltaTokensSinceReport
-          : staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
-      const threshold = host.compactThreshold(binding.contextWindow);
-      if (estimated > threshold) {
-        await host.runCompact(state, system, { signal, tools: specs, model: binding.model });
-        const afterEstimated =
-          staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
-        lastKnownTokens = 0;
-        deltaTokensSinceReport = 0;
-        if (afterEstimated > threshold) {
-          compactCooldown = true;
-        }
+  const binding = deps.bindingForTier("primary", state.target.path);
+  const staticTokens =
+    estimateTokensRaw(system, binding.model) +
+    (specs.length ? estimateTokensRaw(JSON.stringify(specs), binding.model) : 0);
+  const maybeCompact = async () => {
+    if (!deps.context().enabled || compactCooldown) return;
+    const estimated =
+      lastKnownTokens > 0
+        ? lastKnownTokens + deltaTokensSinceReport
+        : staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
+    const threshold = host.compactThreshold(binding.contextWindow);
+    if (estimated > threshold) {
+      const result = await runIsolatedAutoCompact(
+        host.runCompact,
+        state,
+        conv,
+        system,
+        {
+          contextWindow: binding.contextWindow,
+          signal,
+          tools: specs,
+          model: binding.model,
+        },
+        false,
+      );
+      const afterEstimated =
+        staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
+      lastKnownTokens = 0;
+      deltaTokensSinceReport = 0;
+      if (!result || afterEstimated > threshold) {
+        compactCooldown = true;
       }
-    };
-    await maybeCompact();
+    }
+  };
+  await maybeCompact();
 
-    const stagedThisTurn: string[] = [];
-    const origin = { connection: binding.connection, model: binding.model };
-    await runAgentLoop({
-      maxRounds: MAX_TOOL_ROUNDS,
-      signal,
-      tools,
-      toolCtx: ctx,
-      async beforeRound(round) {
-        if (round > 0) await maybeCompact();
-      },
-      invokeRound: () => invokeRound(host, state, binding, system, specs, signal),
-      onAnswer(answer) {
-        recordAnswerUsage(answer, binding);
-        lastKnownTokens = totalUsageTokens(answer.usage);
-        deltaTokensSinceReport = 0;
-        const finalAnswerRecord =
-          answer.toolCalls.length === 0 && answer.stopReason === "length"
-            ? {
-                ...answer,
-                text: answer.text.trim()
-                  ? `${answer.text}\n\n> 本轮输出已达模型单次回复长度上限，发送「继续」即可顺接后文。`
-                  : "> 本轮输出（含思考过程）已达模型单次回复长度上限，正文未能输出，发送「继续」或调大输出上限后重试。",
-              }
-            : answer;
-        appendMessage(
-          conv,
-          toAssistantRecord(host.nextId("a"), finalAnswerRecord, deps.clock.now(), origin),
-        );
-        state.stream = "";
-        state.thinkingStream = "";
-      },
-      async shouldContinueWithoutTools() {
-        if (!drainSteering(binding.model)) return false;
-        conv.updated = deps.clock.iso();
-        await deps.store.save(conv);
-        return true;
-      },
-      onBatchStart(names) {
-        task.current = names.join(" / ");
-        host.emit(state, { type: "task", task: { ...task } });
-      },
-      onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
-      onToolEnd(call, outcome) {
-        let recordedText = outcome.text;
-        if (!outcome.isError && modeSpec.inspectToolResult) {
-          const activePolicy = findPhasePolicy(modeSpec.phases, resolveBranchCognitivePhase(conv));
-          const maxRounds = activePolicy?.maxRevisionRounds;
-          if (maxRounds !== undefined && maxRounds > 0) {
-            let parsedObj: Record<string, unknown> | undefined;
-            try {
-              const rawParsed: unknown = JSON.parse(outcome.hostText ?? outcome.text);
-              if (isRecord(rawParsed)) parsedObj = rawParsed;
-            } catch {
-              parsedObj = undefined;
+  const stagedThisTurn: string[] = [];
+  const origin = { connection: binding.connection, model: binding.model };
+  await runAgentLoop({
+    maxRounds: MAX_TOOL_ROUNDS,
+    signal,
+    tools,
+    toolCtx: ctx,
+    async beforeRound(round) {
+      if (round > 0) await maybeCompact();
+    },
+    invokeRound: () => invokeRound(host, state, conv, binding, system, specs, signal),
+    onAnswer(answer) {
+      recordAnswerUsage(answer, binding);
+      lastKnownTokens = totalUsageTokens(answer.usage);
+      deltaTokensSinceReport = 0;
+      const finalAnswerRecord =
+        answer.toolCalls.length === 0 && answer.stopReason === "length"
+          ? {
+              ...answer,
+              text: answer.text.trim()
+                ? `${answer.text}\n\n> 本轮输出已达模型单次回复长度上限，发送「继续」即可顺接后文。`
+                : "> 本轮输出（含思考过程）已达模型单次回复长度上限，正文未能输出，发送「继续」或调大输出上限后重试。",
             }
-            const signal = parsedObj ? modeSpec.inspectToolResult(call.name, parsedObj) : undefined;
-            if (signal) {
-              const scope =
-                signal.scope?.trim() ||
-                send.focus?.chapter ||
-                send.focus?.article ||
-                conv.scopeRef?.chapterId ||
-                conv.scopeRef?.articleId ||
-                "current";
-              const currentRounds = resolveBranchRevisionRounds(conv);
-              let effectiveRound = currentRounds?.[scope] ?? 0;
-              if (signal.isRevisionAttempt) {
-                const bumped = bumpRevisionRound(currentRounds, scope);
-                setBranchRevisionRounds(conv, bumped.map);
-                effectiveRound = bumped.round;
-                task.revisionRound = effectiveRound;
-              }
-              const capReached = signal.requiresRevision && effectiveRound >= maxRounds;
-              if (signal.isRevisionAttempt || capReached) {
-                host.emit(state, {
-                  type: "revision_guard",
+          : answer;
+      appendMessage(
+        conv,
+        toAssistantRecord(host.nextId("a"), finalAnswerRecord, deps.clock.now(), origin),
+      );
+      state.stream = "";
+      state.thinkingStream = "";
+    },
+    async shouldContinueWithoutTools() {
+      if (!drainSteering(binding.model)) return false;
+      conv.updated = deps.clock.iso();
+      await host.saveTurn(state, conv, signal);
+      return true;
+    },
+    onBatchStart(names) {
+      task.current = names.join(" / ");
+      host.emit(state, { type: "task", task: { ...task } });
+    },
+    onToolStart: (call) => host.emit(state, { type: "tool", name: call.name, phase: "start" }),
+    onToolEnd(call, outcome) {
+      let recordedText = outcome.text;
+      if (!outcome.isError && modeSpec.inspectToolResult) {
+        const activePolicy = findPhasePolicy(modeSpec.phases, resolveBranchCognitivePhase(conv));
+        const maxRounds = activePolicy?.maxRevisionRounds;
+        if (maxRounds !== undefined && maxRounds > 0) {
+          let parsedObj: Record<string, unknown> | undefined;
+          try {
+            const rawParsed: unknown = JSON.parse(outcome.hostText ?? outcome.text);
+            if (isRecord(rawParsed)) parsedObj = rawParsed;
+          } catch {
+            parsedObj = undefined;
+          }
+          const signal = parsedObj ? modeSpec.inspectToolResult(call.name, parsedObj) : undefined;
+          if (signal) {
+            const scope =
+              signal.scope?.trim() ||
+              send.focus?.chapter ||
+              send.focus?.article ||
+              conv.scopeRef?.chapterId ||
+              conv.scopeRef?.articleId ||
+              "current";
+            const currentRounds = resolveBranchRevisionRounds(conv);
+            let effectiveRound = currentRounds?.[scope] ?? 0;
+            if (signal.isRevisionAttempt) {
+              const bumped = bumpRevisionRound(currentRounds, scope);
+              setBranchRevisionRounds(conv, bumped.map);
+              effectiveRound = bumped.round;
+              task.revisionRound = effectiveRound;
+            }
+            const capReached = signal.requiresRevision && effectiveRound >= maxRounds;
+            if (signal.isRevisionAttempt || capReached) {
+              host.emit(state, {
+                type: "revision_guard",
+                round: effectiveRound,
+                maxRounds,
+                scope,
+                capReached,
+              });
+            }
+            if (capReached && parsedObj) {
+              const hint =
+                signal.capReachedHint ??
+                `对象 ${scope} 已完成 ${effectiveRound}/${maxRounds} 轮定点审改并复检；请勿继续循环追修，若有误报请说明原因，若有残余真病如实向作者交代后收尾。`;
+              recordedText = JSON.stringify({
+                ...parsedObj,
+                _revisionGuard: {
                   round: effectiveRound,
                   maxRounds,
                   scope,
-                  capReached,
-                });
-              }
-              if (capReached && parsedObj) {
-                const hint =
-                  signal.capReachedHint ??
-                  `对象 ${scope} 已完成 ${effectiveRound}/${maxRounds} 轮定点审改并复检；请勿继续循环追修，若有误报请说明原因，若有残余真病如实向作者交代后收尾。`;
-                recordedText = JSON.stringify({
-                  ...parsedObj,
-                  _revisionGuard: {
-                    round: effectiveRound,
-                    maxRounds,
-                    scope,
-                    capReached: true,
-                    hint,
-                  },
-                });
-              }
+                  capReached: true,
+                  hint,
+                },
+              });
             }
           }
         }
-        deltaTokensSinceReport += estimateTokensRaw(recordedText, binding.model);
-        appendMessage(conv, {
-          role: "tool",
-          id: host.nextId("r"),
-          callId: call.id,
-          name: call.name,
-          text: clipToolOutput(recordedText, outcome.budget ?? 24000),
-          ...(outcome.hostText ? { hostText: outcome.hostText } : {}),
-          isError: outcome.isError,
-          at: deps.clock.now(),
-        });
-        if (!outcome.isError) {
-          task.completed.push(call.name);
-          if (stagingTools.has(call.name)) {
-            stagedThisTurn.push(call.name);
-          }
-        }
-        host.emit(state, {
-          type: "tool",
-          name: call.name,
-          phase: "end",
-          isError: outcome.isError,
-        });
-      },
-      async afterToolBatch() {
-        task.current = "";
-        const steered = drainSteering(binding.model);
-        conv.updated = deps.clock.iso();
-        await deps.store.save(conv);
-        return { resetLoopGuard: steered };
-      },
-      appendWrapUpMessage(loopBroken) {
-        appendMessage(conv, {
-          role: "user",
-          id: host.nextId("u"),
-          text: loopBroken
-            ? "检测到连续重复调用同一工具或交替震荡未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
-            : "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
-          at: deps.clock.now(),
-        });
-      },
-      invokeWrapUpRound: () => invokeRound(host, state, binding, system, specs, signal),
-      onWrapUpAnswer(finalAnswer, loopBroken) {
-        recordAnswerUsage(finalAnswer, binding);
-        const safeFinal = finalAnswer.text.trim()
-          ? finalAnswer
-          : {
-              ...finalAnswer,
-              text: [
-                loopBroken
-                  ? "已触发防打转保护并自动停止继续调用工具。"
-                  : "本轮工具调用已达上限，已自动收束。",
-                task.completed.length > 0
-                  ? `本轮已完成工具：${[...new Set(task.completed)].join("、")}。`
-                  : "",
-                stagedThisTurn.length > 0
-                  ? `已产出暂存操作：${stagedThisTurn.join("、")}，请在右侧卡片或对应工作区查看确认。`
-                  : "",
-                "请告诉我希望继续推进的具体方向或补充条件。",
-              ]
-                .filter(Boolean)
-                .join("\n"),
-            };
-        appendMessage(
-          conv,
-          toAssistantRecord(host.nextId("a"), safeFinal, deps.clock.now(), origin, false),
-        );
-      },
-    });
-
-    state.closing = true;
-    drainSteering(binding.model);
-    task.endedAt = deps.clock.now();
-    conv.updated = deps.clock.iso();
-    await deps.store.save(conv);
-    const view = toChatMessages(activeMessages(conv), {
-      proposalKinds: modeSpec.proposalKinds,
-    });
-    const last = view[view.length - 1];
-    if (last && last.role === "assistant") {
-      host.emit(state, {
-        type: "message_end",
-        message: { ...last, cacheTelemetry: computeCacheTelemetry(conv.usage) },
+      }
+      deltaTokensSinceReport += estimateTokensRaw(recordedText, binding.model);
+      appendMessage(conv, {
+        role: "tool",
+        id: host.nextId("r"),
+        callId: call.id,
+        name: call.name,
+        text: clipToolOutput(recordedText, outcome.budget ?? 24000),
+        ...(outcome.hostText ? { hostText: outcome.hostText } : {}),
+        isError: outcome.isError,
+        at: deps.clock.now(),
       });
-    }
-    host.emit(state, { type: "task", task: { ...task } });
-    host.emit(state, { type: "end", reason: "done" });
-  } catch (err) {
-    state.closing = true;
-    drainSteering();
-    task.endedAt = deps.clock.now();
-    conv.updated = deps.clock.iso();
-    await deps.store.save(conv).catch(() => undefined);
-    const appErr = classify(err);
-    host.emit(
-      state,
-      signal.aborted || appErr.code === "run.stopped"
-        ? { type: "end", reason: "cancelled" }
-        : { type: "end", reason: "failed", error: { code: appErr.code, message: appErr.message } },
-    );
-  } finally {
-    state.activeSubagents.clear();
-    state.closing = false;
-    state.stream = "";
-    state.thinkingStream = "";
-    state.controller = undefined;
-    host.setBusy(state, false);
+      if (!outcome.isError) {
+        task.completed.push(call.name);
+        if (stagingTools.has(call.name)) {
+          stagedThisTurn.push(call.name);
+        }
+      }
+      host.emit(state, {
+        type: "tool",
+        name: call.name,
+        phase: "end",
+        isError: outcome.isError,
+      });
+    },
+    async afterToolBatch() {
+      task.current = "";
+      const steered = drainSteering(binding.model);
+      conv.updated = deps.clock.iso();
+      await host.saveTurn(state, conv, signal);
+      return { resetLoopGuard: steered };
+    },
+    appendWrapUpMessage(loopBroken) {
+      appendMessage(conv, {
+        role: "user",
+        id: host.nextId("u"),
+        text: loopBroken
+          ? "检测到连续重复调用同一工具或交替震荡未取得进展，请立即停止调用工具，直接用中文向作者说明当前卡点、已完成部分与需要作者决定的事项。"
+          : "工具调用轮次已达上限，请直接用中文汇总当前完成情况、暂存产物与下一步建议，不要再调用工具。",
+        at: deps.clock.now(),
+      });
+    },
+    invokeWrapUpRound: () => invokeRound(host, state, conv, binding, system, specs, signal),
+    onWrapUpAnswer(finalAnswer, loopBroken) {
+      recordAnswerUsage(finalAnswer, binding);
+      const safeFinal = finalAnswer.text.trim()
+        ? finalAnswer
+        : {
+            ...finalAnswer,
+            text: [
+              loopBroken
+                ? "已触发防打转保护并自动停止继续调用工具。"
+                : "本轮工具调用已达上限，已自动收束。",
+              task.completed.length > 0
+                ? `本轮已完成工具：${[...new Set(task.completed)].join("、")}。`
+                : "",
+              stagedThisTurn.length > 0
+                ? `已产出暂存操作：${stagedThisTurn.join("、")}，请在右侧卡片或对应工作区查看确认。`
+                : "",
+              "请告诉我希望继续推进的具体方向或补充条件。",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          };
+      appendMessage(
+        conv,
+        toAssistantRecord(host.nextId("a"), safeFinal, deps.clock.now(), origin, false),
+      );
+    },
+  });
+
+  signal.throwIfAborted();
+  state.closing = true;
+  drainSteering(binding.model);
+  task.endedAt = deps.clock.now();
+  conv.updated = deps.clock.iso();
+  await host.saveTurn(state, conv, signal);
+  signal.throwIfAborted();
+  const view = toChatMessages(activeMessages(conv), {
+    proposalKinds: modeSpec.proposalKinds,
+  });
+  const last = view[view.length - 1];
+  if (last && last.role === "assistant") {
+    host.emit(state, {
+      type: "message_end",
+      message: { ...last, cacheTelemetry: computeCacheTelemetry(conv.usage) },
+    });
   }
+  host.emit(state, { type: "task", task: { ...task } });
+  host.emit(state, { type: "end", reason: "done" });
 }

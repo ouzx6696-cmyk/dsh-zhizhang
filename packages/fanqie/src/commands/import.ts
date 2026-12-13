@@ -2,8 +2,8 @@ import { chapterRevision } from "./chapter.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { systemClock, type Clock } from "@zhizhang/core/clock";
-import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, resolveInsideAsync } from "@zhizhang/core/fs";
+import { AppError, classify } from "@zhizhang/core/errors";
+import { atomicWrite, createResource, isEnoent, resolveInsideAsync } from "@zhizhang/core/fs";
 import { commitIntent, makeIntentWrite, type IntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
@@ -153,7 +153,8 @@ function assignChapterIds(
 }
 
 async function readBoundedFile(filePath: string): Promise<Uint8Array> {
-  const stat = await fs.stat(filePath).catch(() => {
+  const stat = await fs.stat(filePath).catch((err) => {
+    if (!isEnoent(err)) throw classify(err);
     throw new AppError("input.not_found", `未找到待导入文件：${filePath}`, {
       sourcePath: filePath,
     });
@@ -165,7 +166,9 @@ async function readBoundedFile(filePath: string): Promise<Uint8Array> {
       { sourcePath: filePath },
     );
   }
-  return fs.readFile(filePath);
+  return fs.readFile(filePath).catch((err) => {
+    throw classify(err);
+  });
 }
 
 async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
@@ -227,7 +230,8 @@ async function loadLegacySource(input: PreviewLegacyWorkInput): Promise<{
     volumeResets = report.volumeResets.length;
     garbleCount = report.garbleCount;
   } else {
-    const entries = await fs.readdir(resolvedSource, { withFileTypes: true }).catch(() => {
+    const entries = await fs.readdir(resolvedSource, { withFileTypes: true }).catch((err) => {
+      if (!isEnoent(err)) throw classify(err);
       throw new AppError("input.not_found", `未找到待导入目录：${resolvedSource}`, {
         sourcePath: resolvedSource,
       });
@@ -352,13 +356,6 @@ export async function importLegacyWork(
   }
 
   const workPath = await resolveInsideAsync(input.worksRoot, workId);
-  const exists = await fs.stat(workPath).then(
-    () => true,
-    () => false,
-  );
-  if (exists) {
-    throw new AppError("input.invalid", `作品已存在：${title}`, { field: "workId" });
-  }
 
   const loaded = await loadLegacySource(input);
   if (loaded.chapters.length === 0) {
@@ -427,127 +424,134 @@ export async function importLegacyWork(
     },
   };
 
-  await lock.write({ kind: "work", path: workPath }, async () => {
-    await Promise.all([
-      fs.mkdir(path.join(workPath, "plan"), { recursive: true }),
-      fs.mkdir(path.join(workPath, "chapters"), { recursive: true }),
-      fs.mkdir(path.join(workPath, "candidates"), { recursive: true }),
-      fs.mkdir(path.join(workPath, "history"), { recursive: true }),
-      fs.mkdir(path.join(workPath, "bible"), { recursive: true }),
-      fs.mkdir(path.join(workPath, ".cache"), { recursive: true }),
-      fs.mkdir(backupDir, { recursive: true }),
-      ...(loaded.extras.length > 0
-        ? [fs.mkdir(path.join(workPath, "extras"), { recursive: true })]
-        : []),
-    ]);
+  await createResource(
+    lock,
+    { kind: "work", path: workPath },
+    "work.json",
+    new AppError("input.invalid", `作品已存在：${title}`, { field: "workId" }),
+    async () => {
+      // 无并行悬空写：出错后释放保留目录，不能再有异步 mkdir 重建原路径。
+      for (const item of [
+        "plan",
+        "chapters",
+        "candidates",
+        "history",
+        "bible",
+        ".cache",
+        ...(loaded.extras.length ? ["extras"] : []),
+      ]) {
+        await fs.mkdir(path.join(workPath, item));
+      }
+      await fs.mkdir(backupDir, { recursive: true });
 
-    for (const entry of loaded.rawBackups) {
-      const backupFile = await resolveInsideAsync(backupDir, path.basename(entry.filename));
-      await atomicWrite(backupFile, entry.rawBytes);
-    }
+      for (const entry of loaded.rawBackups) {
+        const backupFile = await resolveInsideAsync(backupDir, path.basename(entry.filename));
+        await atomicWrite(backupFile, entry.rawBytes);
+      }
 
-    const writes: IntentWrite[] = [
-      await makeIntentWrite(path.join(workPath, "work.json"), JSON.stringify(meta, null, 2)),
-      await makeIntentWrite(
-        path.join(workPath, "plan", "structure.json"),
-        JSON.stringify([], null, 2),
-      ),
-      await makeIntentWrite(
-        path.join(workPath, "bible", BIBLE_FILE_NAME),
-        serializeBibleDocument(EMPTY_BIBLE),
-      ),
-    ];
+      const writes: IntentWrite[] = [
+        await makeIntentWrite(
+          path.join(workPath, "plan", "structure.json"),
+          JSON.stringify([], null, 2),
+        ),
+        await makeIntentWrite(
+          path.join(workPath, "bible", BIBLE_FILE_NAME),
+          serializeBibleDocument(EMPTY_BIBLE),
+        ),
+      ];
 
-    const manifestChapters: Array<Record<string, unknown>> = [];
-    for (const { chunk, chapterId } of assigned) {
-      const wordCount = countChineseWords(chunk.body);
-      chapterIds.push(chapterId);
-      totalWords += wordCount;
-      manifestChapters.push({
-        chapterId,
-        originalNumber: chunk.number,
-        ...(chunk.volume ? { volume: chunk.volume } : {}),
-        title: chunk.title,
-        wordCount,
-        kind: chunk.kind ?? "chapter",
-        ...(chunk.sourceFilename ? { sourceFilename: chunk.sourceFilename } : {}),
-      });
-      const doc: ChapterDocument = {
-        meta: {
-          id: chapterId,
+      const manifestChapters: Array<Record<string, unknown>> = [];
+      for (const { chunk, chapterId } of assigned) {
+        const wordCount = countChineseWords(chunk.body);
+        chapterIds.push(chapterId);
+        totalWords += wordCount;
+        manifestChapters.push({
+          chapterId,
+          originalNumber: chunk.number,
+          ...(chunk.volume ? { volume: chunk.volume } : {}),
           title: chunk.title,
-          status: chapterStatus,
-          revision: "",
-          ...(chapterStatus === "final" ? { finalizedAt: nowIso } : {}),
-        },
-        body: chunk.body,
-      };
-      doc.meta.revision = chapterRevision(doc);
-      writes.push(
-        await makeIntentWrite(
-          path.join(workPath, "chapters", `${chapterId}.md`),
-          serializeChapterMarkdown(doc),
-        ),
-      );
-    }
+          wordCount,
+          kind: chunk.kind ?? "chapter",
+          ...(chunk.sourceFilename ? { sourceFilename: chunk.sourceFilename } : {}),
+        });
+        const doc: ChapterDocument = {
+          meta: {
+            id: chapterId,
+            title: chunk.title,
+            status: chapterStatus,
+            revision: "",
+            ...(chapterStatus === "final" ? { finalizedAt: nowIso } : {}),
+          },
+          body: chunk.body,
+        };
+        doc.meta.revision = chapterRevision(doc);
+        writes.push(
+          await makeIntentWrite(
+            path.join(workPath, "chapters", `${chapterId}.md`),
+            serializeChapterMarkdown(doc),
+          ),
+        );
+      }
 
-    const extraFiles: string[] = [];
-    let extraSeq = 0;
-    let appSeq = 0;
-    for (const ex of loaded.extras) {
-      const fname =
-        ex.kind === "extra"
-          ? `番外${String(++extraSeq).padStart(2, "0")}.md`
-          : `附录${String(++appSeq).padStart(2, "0")}.md`;
-      extraFiles.push(fname);
-      writes.push(
-        await makeIntentWrite(
-          path.join(workPath, "extras", fname),
-          `# ${ex.title}\n\n${ex.body}\n`,
-        ),
-      );
-    }
+      const extraFiles: string[] = [];
+      let extraSeq = 0;
+      let appSeq = 0;
+      for (const ex of loaded.extras) {
+        const fname =
+          ex.kind === "extra"
+            ? `番外${String(++extraSeq).padStart(2, "0")}.md`
+            : `附录${String(++appSeq).padStart(2, "0")}.md`;
+        extraFiles.push(fname);
+        writes.push(
+          await makeIntentWrite(
+            path.join(workPath, "extras", fname),
+            `# ${ex.title}\n\n${ex.body}\n`,
+          ),
+        );
+      }
 
-    const manifest = {
-      format: FORMAT_VERSION,
-      importedAt: nowIso,
-      sourceKind: input.sourceKind,
-      encoding: loaded.encoding,
-      onDuplicate: strategy,
-      chapterStatus,
-      hasPrelude: loaded.hasPrelude,
-      preludeChars: loaded.preludeChars,
-      emptyHeadings: loaded.emptyHeadings,
-      duplicates: loaded.duplicates,
-      missing: loaded.missing,
-      volumeResets: loaded.volumeResets,
-      garbleCount: loaded.garbleCount,
-      extraFiles,
-      chapters: manifestChapters,
-    };
-    writes.push(
-      await makeIntentWrite(
-        path.join(backupDir, "import-manifest.json"),
-        JSON.stringify(manifest, null, 2),
-      ),
-    );
-
-    await commitIntent(
-      path.join(workPath, ".journal"),
-      {
+      const manifest = {
         format: FORMAT_VERSION,
-        id: `legacy-import-${clock.now()}`,
-        writes,
-        meta: {
-          operation: "fanqie.work.importLegacy",
-          sourceKind: input.sourceKind,
-          chapterCount: String(loaded.chapters.length),
+        importedAt: nowIso,
+        sourceKind: input.sourceKind,
+        encoding: loaded.encoding,
+        onDuplicate: strategy,
+        chapterStatus,
+        hasPrelude: loaded.hasPrelude,
+        preludeChars: loaded.preludeChars,
+        emptyHeadings: loaded.emptyHeadings,
+        duplicates: loaded.duplicates,
+        missing: loaded.missing,
+        volumeResets: loaded.volumeResets,
+        garbleCount: loaded.garbleCount,
+        extraFiles,
+        chapters: manifestChapters,
+      };
+      writes.push(
+        await makeIntentWrite(
+          path.join(backupDir, "import-manifest.json"),
+          JSON.stringify(manifest, null, 2),
+        ),
+        await makeIntentWrite(path.join(workPath, "work.json"), JSON.stringify(meta, null, 2)),
+      );
+
+      await commitIntent(
+        path.join(workPath, ".journal"),
+        {
+          format: FORMAT_VERSION,
+          id: `legacy-import-${clock.now()}`,
+          writes,
+          meta: {
+            operation: "fanqie.work.importLegacy",
+            sourceKind: input.sourceKind,
+            chapterCount: String(loaded.chapters.length),
+          },
         },
-      },
-      lock,
-      { kind: "work", path: workPath },
-    );
-  });
+        lock,
+        { kind: "work", path: workPath },
+      );
+    },
+  );
 
   return {
     workId,

@@ -1,4 +1,4 @@
-import { systemClock } from "@zhizhang/core/clock";
+import { systemClock, type Clock } from "@zhizhang/core/clock";
 import { AppError } from "@zhizhang/core/errors";
 import {
   assertRevisionMatch,
@@ -41,7 +41,17 @@ export function chapterRevision(doc: ChapterDocument): string {
 
 function parseStoredChapter(raw: string): ChapterDocument {
   const doc = parseChapterMarkdown(raw);
+  const stored = doc.meta.revision;
   doc.meta.revision = chapterRevision(doc);
+  // 已审版必须和当前完整章题、正文及元数据一致。保留 final 的只读锁，不自动重开或改原件。
+  if (
+    (doc.meta.status === "final" || doc.meta.status === "reviewed" || doc.meta.editorPass) &&
+    stored !== doc.meta.revision
+  ) {
+    doc.approvalChanged = true;
+    doc.meta.editorPass = false;
+    doc.meta.review = undefined;
+  }
   return doc;
 }
 
@@ -196,6 +206,7 @@ export async function reopenChapter(
   chapterId: string,
   expectedRevision: string,
   lock: LockService = defaultLockService,
+  clock: Clock = systemClock,
 ) {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const doc = await readChapter(workPath, chapterId);
@@ -204,7 +215,7 @@ export async function reopenChapter(
     });
     if (doc.meta.status !== "final") throw new AppError("gate.denied", "仅已定稿章节可重开");
     const file = await resolveResourcePathAsync(workPath, "chapters", chapterId + ".md");
-    await saveChapterHistorySnapshot(workPath, chapterId, doc, systemClock);
+    await saveChapterHistorySnapshot(workPath, chapterId, doc, clock);
     const next: ChapterDocument = {
       body: doc.body,
       meta: {
@@ -284,6 +295,8 @@ export async function finalizeChapter(
       requireExpected: true,
     });
 
+    if (doc.approvalChanged)
+      throw new AppError("storage.conflict", "审读后正文、标题或元数据已变动，请重新审读");
     assertCanFinalize({
       status: doc.meta.status,
       requireEditorPass: workMeta.settings.requireEditorPass,

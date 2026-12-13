@@ -84,6 +84,7 @@ export const DESKTOP_SHELL_COPY = {
       txtChinese: "导出 TXT（中文卷章号）",
       docxChinese: "导出 Word（中文卷章号）",
       txtPreview: "导出 TXT（含草稿预览）",
+      docxPreview: "导出 Word（含草稿预览）",
       mdDelivery: "导出交稿单 Markdown",
     },
     copied: (chars: number) => `已复制 ${chars} 字`,

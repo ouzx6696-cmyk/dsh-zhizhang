@@ -19,7 +19,7 @@ export interface ChapterReaderProps {
     body: string,
     base: string,
     opts?: { title?: string; stayEditing?: boolean; allowEmpty?: boolean },
-  ) => Promise<void>;
+  ) => Promise<string | undefined>;
   onEditState?: (snapshot: EditorGuardSnapshot | null) => void;
   readonly?: boolean;
   jumpLine?: { line: number; nonce: number } | null;
@@ -84,10 +84,10 @@ export function ChapterReader({
       <Empty title={W.reader.pick} description={W.reader.pickHint} icon={<BookOpen size={18} />} />
     );
   }
-  const ordinal = view.chapters.findIndex((c) => c.id === current.id) + 1;
+  const ordinal = current.position;
   const title = rawTitle;
   const barTitle = current.title ? stripChapterPrefix(current.title) : "";
-  const ordinalText = W.reader.chapterOrdinal(ordinal || 1);
+  const ordinalText = ordinal === 0 ? W.reader.prologue : W.reader.chapterOrdinal(ordinal);
   const showBarTitle = Boolean(barTitle && barTitle !== ordinalText);
   const lead = (
     <>
@@ -120,9 +120,13 @@ export function ChapterReader({
         key={draftKey}
         initial={state.chapter.body}
         autoFocus={explicitEnter}
-        kicker={W.reader.chapterKicker(ordinal || 1)}
+        kicker={ordinal === 0 ? W.reader.prologue : W.reader.chapterKicker(ordinal)}
         title={editTitle || title}
-        draftTitle={{ value: editTitle, saved: savedTitle, restore: setEditTitle }}
+        draftTitle={{
+          value: editTitle,
+          saved: lastSyncedKeyRef.current === state.chapter.key ? savedTitle : rawTitle,
+          restore: setEditTitle,
+        }}
         titleEditable={{
           value: editTitle,
           placeholder: title,
@@ -139,13 +143,15 @@ export function ChapterReader({
         jumpLine={jumpLine}
         onSave={async (body, base, opts) => {
           const nextTitle = editTitle.trim();
-          await onSaveChapter(body, base, {
+          const revision = await onSaveChapter(body, base, {
             stayEditing: opts?.stayEditing,
             ...(opts?.allowEmpty ? { allowEmpty: true } : {}),
             ...(nextTitle && nextTitle !== savedTitle.trim() ? { title: nextTitle } : {}),
           });
+          if (!revision) throw new Error(W.editor.changed);
           if (nextTitle) setSavedTitle(nextTitle);
-          else setEditTitle(savedTitle);
+          if (editTitleRef.current === editTitle) setEditTitle(nextTitle || savedTitle);
+          return revision;
         }}
         onCancel={() => {
           reading.leave();
@@ -187,7 +193,7 @@ export function ChapterReader({
       ready={!isEditing && state.chapter.status === "ready"}
       loading={state.chapter.status === "loading"}
       text={state.chapter.body}
-      kicker={W.reader.chapterKicker(ordinal || 1)}
+      kicker={ordinal === 0 ? W.reader.prologue : W.reader.chapterKicker(ordinal)}
       title={title}
       meta={[statusLabel("fanqie", current.status), W.editor.words(current.wordCount)]}
       emptyText={W.reader.emptyClickHint}

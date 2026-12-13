@@ -6,10 +6,12 @@ import { AppError } from "@zhizhang/core/errors";
 import {
   atomicWrite,
   isEnoent,
+  readJson,
   readTextIfExists,
   resolveInsideAsync,
   resolveResourcePathAsync,
 } from "@zhizhang/core/fs";
+import { record, str } from "@zhizhang/core/schema";
 import { escapeRegExp } from "@zhizhang/core/text";
 import {
   countChineseWords,
@@ -19,6 +21,32 @@ import {
 } from "../domain/chapter.js";
 
 const DEFAULT_MAX_HISTORY_PER_CHAPTER = 20;
+export const HISTORY_SLOTS = "history-slots.json";
+
+// 快照的文件名是不可变的历史归属，不随 ch-004 → ch-003 等位置重排而改名。
+// 为空出的章号分配新槽，避免今后新增同号章节拾到已经移走的旧稿。
+async function historySlots(work: string) {
+  const slots = await readJson(path.join(work, "plan", HISTORY_SLOTS), record(str({ min: 1 })));
+  const pairs = Object.entries(slots ?? {});
+  if (new Set(pairs.map(([, slot]) => slot)).size !== pairs.length)
+    throw new AppError("storage.conflict", "历史归属有冲突，请先核对合章备份");
+  return new Map(pairs);
+}
+async function historySlot(work: string, id: string) {
+  return (await historySlots(work)).get(id) ?? id;
+}
+export async function remapHistorySlots(
+  work: string,
+  removed: string[],
+  moved: ReadonlyArray<{ from: string; to: string }>,
+) {
+  const before = await historySlots(work);
+  const next = new Map(before);
+  for (const id of [...removed, ...moved.map((r) => r.from)])
+    next.set(id, "slot-" + crypto.randomUUID());
+  for (const { from, to } of moved) next.set(to, before.get(from) ?? from);
+  return JSON.stringify(Object.fromEntries(next), null, 2);
+}
 
 export interface ChapterHistorySnapshot {
   fileName: string;
@@ -90,12 +118,13 @@ export async function saveChapterHistorySnapshot(
   prev: ChapterDocument,
   clock: Clock = systemClock,
 ): Promise<string> {
+  const slot = await historySlot(workPath, chapterId);
   const rand = crypto.randomBytes(3).toString("hex");
   const stamp = String(clock.now()).padStart(15, "0");
-  const fileName = `${chapterId}-${stamp}-${prev.meta.revision}-${rand}.md`;
+  const fileName = `${slot}-${stamp}-${prev.meta.revision}-${rand}.md`;
   const historyFile = await resolveResourcePathAsync(workPath, "history", fileName);
   await atomicWrite(historyFile, serializeChapterMarkdown(prev));
-  await pruneChapterHistory(workPath, chapterId);
+  await pruneChapterHistory(workPath, slot);
   return historyFile;
 }
 
@@ -112,9 +141,8 @@ export async function listChapterHistory(
     if (isEnoent(err)) return [];
     throw err;
   }
-  const matcher = new RegExp(
-    `^${escapeRegExp(chapterId)}-(\\d{15})-([A-Za-z0-9_-]+)-([a-f0-9]+)\\.md$`,
-  );
+  const slot = await historySlot(workPath, chapterId);
+  const matcher = new RegExp(`^${escapeRegExp(slot)}-(\\d{15})-([A-Za-z0-9_-]+)-([a-f0-9]+)\\.md$`);
   const matched = entries
     .map((name) => {
       const m = matcher.exec(name);
@@ -150,7 +178,8 @@ export async function readChapterHistorySnapshot(
   fileName: string,
 ): Promise<{ fileName: string; title: string; body: string; revision: string; savedAt: number }> {
   const cleanName = fileName.trim();
-  const matcher = new RegExp(`^${escapeRegExp(chapterId)}-(\\d{15})-[A-Za-z0-9_-]+\\.md$`);
+  const slot = await historySlot(workPath, chapterId);
+  const matcher = new RegExp(`^${escapeRegExp(slot)}-(\\d{15})-[A-Za-z0-9_-]+\\.md$`);
   const match = matcher.exec(cleanName);
   if (!match) {
     throw new AppError("input.invalid", `无效的章节历史快照文件名：${fileName}`, {

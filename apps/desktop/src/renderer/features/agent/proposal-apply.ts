@@ -6,6 +6,7 @@ import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import type { BibleOp, Provenance } from "@zhizhang/fanqie/bible";
 import {
   BIBLE_OP_TYPES,
+  ChapterOutlineInputSchema,
   WritingProfileSchema,
   type WritingProfile,
 } from "@zhizhang/fanqie/schemas";
@@ -128,48 +129,27 @@ export async function applyProposal(
     }
     case "fanqie.outline": {
       const rawList = Array.isArray(payload.outlines)
-        ? payload.outlines.filter(isRecord)
+        ? payload.outlines
         : isRecord(payload.outline)
           ? [payload.outline]
           : [];
-      if (rawList.length === 0) failMissing(proposal.kind, "章纲列表为空");
+      if (!rawList.length) failMissing(proposal.kind, "章纲列表为空");
+      const baseRevision = readString(payload, "baseRevision");
+      if (!baseRevision) failMissing(proposal.kind, C.proposal.outlineMissingVersion);
       const currentPlan = await desktop.workbench("fanqie.plan.get", { work: target.path });
       const map = new Map(currentPlan.outlines.map((o) => [o.position, o]));
-      let added = 0;
+      const seen = new Set<number>();
       for (const raw of rawList) {
-        const position = readNumber(raw, "position");
-        const title = readString(raw, "title");
-        if (!position || !title) continue;
-        added += 1;
-        const rhythmIntent = readString(raw, "rhythmIntent");
-        const involvedEntities = readStrings(raw, "involvedEntities");
-        const payoffThreads = readStrings(raw, "payoffThreads");
-        map.set(position, {
-          position,
-          ...(readNumber(raw, "volume") !== undefined ? { volume: readNumber(raw, "volume") } : {}),
-          ...(readString(raw, "actId") ? { actId: readString(raw, "actId") } : {}),
-          title,
-          synopsis: readString(raw, "synopsis"),
-          conflict: readString(raw, "conflict"),
-          hook: readString(raw, "hook"),
-          ...(readString(raw, "emotionBeat")
-            ? { emotionBeat: readString(raw, "emotionBeat") }
-            : {}),
-          ...(rhythmIntent === "short_cliff" ||
-          rhythmIntent === "steady" ||
-          rhythmIntent === "buildup" ||
-          rhythmIntent === "climax"
-            ? { rhythmIntent }
-            : {}),
-          ...(involvedEntities.length > 0 ? { involvedEntities } : {}),
-          ...(payoffThreads.length > 0 ? { payoffThreads } : {}),
-        });
+        const row = ChapterOutlineInputSchema(raw, "outline");
+        if (seen.has(row.position)) failMissing(proposal.kind, C.proposal.outlineDuplicatePos);
+        seen.add(row.position);
+        map.set(row.position, { ...map.get(row.position), ...row });
       }
-      if (added === 0) failMissing(proposal.kind, "有效章纲条目为空");
       const merged = [...map.values()].sort((a, b) => a.position - b.position);
       await desktop.workbench("fanqie.plan.save", {
         work: target.path,
         outlines: merged,
+        baseRevision,
         baseOutlines: currentPlan.outlines,
       });
       return;
@@ -177,7 +157,15 @@ export async function applyProposal(
     case "fanqie.plan.promote": {
       const proposalId = readString(payload, "proposalId");
       if (!proposalId) failMissing(proposal.kind, "proposalId");
-      await desktop.workbench("fanqie.plan.promote", { work: target.path, proposalId });
+      const revision = readString(payload, "revision");
+      const baseRevision = readString(payload, "baseRevision");
+      if (!revision || !baseRevision) failMissing(proposal.kind, C.proposal.promoteMissingVersion);
+      await desktop.workbench("fanqie.plan.promote", {
+        work: target.path,
+        proposalId,
+        revision,
+        baseRevision,
+      });
       return;
     }
     case "fanqie.chapter": {

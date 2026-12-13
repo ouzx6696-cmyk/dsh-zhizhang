@@ -15,7 +15,7 @@ import {
   resolveSkillSlot,
   type LoadedSkill,
 } from "@zhizhang/core/skills";
-import { defineTool, type SubagentKind, type ToolDefinition } from "@zhizhang/core/tool";
+import { AGENT_ROLES, defineTool, SUBAGENT_KINDS, type ToolDefinition } from "@zhizhang/core/tool";
 import {
   findPhasePolicy,
   isReferenceBlockedInPhase,
@@ -24,14 +24,6 @@ import {
   type PhaseTransitionReason,
 } from "./phase.js";
 import { totalUsageTokens } from "./round.js";
-
-const SUBAGENT_KINDS: readonly [SubagentKind, ...SubagentKind[]] = [
-  "researcher",
-  "reviewer",
-  "drafter",
-  "extractor",
-  "planner",
-];
 
 export interface UniversalToolHooks {
   onSkillLoaded?(skillId: string, title: string): void;
@@ -68,7 +60,7 @@ export function createUniversalTools(
     name: "skill_load",
     description:
       "渐进式加载指定 Skill 的操作手册（Level 2 SKILL.md，可选叠加风格包）或细分参考文档（Level 3 references/*.md）。",
-    roles: ["lead", "researcher", "reviewer", "drafter", "extractor", "planner"],
+    roles: [...AGENT_ROLES],
     readonly: true,
     maxResultChars: 28_000,
     params: obj({

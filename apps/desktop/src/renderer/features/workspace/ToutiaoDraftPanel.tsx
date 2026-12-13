@@ -15,10 +15,12 @@ import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import { ARTICLE_TRANSITIONS, type ArticleStatus } from "@zhizhang/toutiao/status";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 import { articleDraftKey } from "../writing/editor";
+import { askConfirm } from "../../state/confirm";
+import { run } from "../../format";
 import { trackEditor } from "../../state/controller";
 import { desktop } from "../../state/desktop";
 import { useDesktop } from "../../state/store";
-import type { EditorGuardSnapshot } from "../writing/guard";
+import { isEditorPending, type EditorGuardSnapshot } from "../writing/guard";
 import { countNonWhitespaceChars, ManuscriptPane } from "../writing/ManuscriptPane";
 import { useReadingPosition } from "../writing/reading-position";
 import { SourceEditor } from "../writing/SourceEditor";
@@ -37,6 +39,7 @@ interface DraftState {
   revision: string;
   file: string;
   error: string;
+  choices?: Array<{ file: string; digest: string; preview: string }>;
 }
 
 const EMPTY_DRAFT: DraftState = {
@@ -93,7 +96,7 @@ export function ToutiaoDraftPanel({
   const reading = useReadingPosition<HTMLDivElement>(readyText);
 
   const handleEditState = useCallback((snapshot: EditorGuardSnapshot | null) => {
-    const nextDirty = Boolean(snapshot?.dirty);
+    const nextDirty = isEditorPending(snapshot);
     editorDirtyRef.current = nextDirty;
     setEditorDirty(nextDirty);
     trackEditor(snapshot);
@@ -105,10 +108,15 @@ export function ToutiaoDraftPanel({
       const value = await desktop.workbench("toutiao.draft.get", { articleDir });
       if (isCurrent()) setDraft({ status: "ready", error: "", ...value });
     } catch (error) {
+      if (!isCurrent()) return;
+      const choices = await desktop
+        .workbench("toutiao.draft.choices", { articleDir })
+        .catch(() => []);
       if (isCurrent()) {
         setDraft({
           ...EMPTY_DRAFT,
           status: "error",
+          choices,
           error: error instanceof Error ? error.message : String(error),
         });
       }
@@ -171,6 +179,7 @@ export function ToutiaoDraftPanel({
 
     setSavedTitle(nextTitle);
     if (!opts?.stayEditing) setEditing(false);
+    return saved.revision;
   };
 
   const transitions = nextStatuses(status);
@@ -194,7 +203,11 @@ export function ToutiaoDraftPanel({
     !draft.revision ||
     (isEditing && (editorDirty || title.trim() !== savedTitle.trim()));
   const transitionBlocked = (to: ArticleStatus) =>
-    readonly || busy || (ARTICLE_TRANSITIONS[to].includes(TOUTIAO_DELIVERED) && draftBlocked);
+    readonly ||
+    busy ||
+    draft.status !== "ready" ||
+    editorDirty ||
+    (ARTICLE_TRANSITIONS[to].includes(TOUTIAO_DELIVERED) && draftBlocked);
   const moreItems: MenuItem[] = overflowTransitions.map((to) => ({
     id: `to-${to}`,
     label: C.toutiao.moveTo(statusLabel("toutiao", to)),
@@ -271,7 +284,39 @@ export function ToutiaoDraftPanel({
               </div>
             </div>
           ) : draft.status === "error" ? (
-            <Empty title={C.toutiao.draftFailed} description={draft.error} />
+            draft.choices?.length ? (
+              <div className="zz-reader-body" tabIndex={0}>
+                <div className="zz-manuscript">
+                  <h2>{C.toutiao.legacyTitle}</h2>
+                  <p>{draft.error}</p>
+                  <p>{C.toutiao.legacyHint}</p>
+                  {draft.choices.map(({ file, digest, preview }) => (
+                    <section key={file}>
+                      <strong>{file}</strong>
+                      <p>{preview}</p>
+                      <Button
+                        disabled={readonly || busy}
+                        onClick={() =>
+                          run(async () => {
+                            if (!(await askConfirm(C.toutiao.legacyConfirm(file)))) return;
+                            await desktop.workbench("toutiao.draft.select", {
+                              articleDir,
+                              file,
+                              digest,
+                            });
+                            await load();
+                          })
+                        }
+                      >
+                        {C.toutiao.legacyChoose(file)}
+                      </Button>
+                    </section>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <Empty title={C.toutiao.draftFailed} description={draft.error} />
+            )
           ) : isEditing ? (
             <div className="zz-draft__editor zz-sheet--article" data-testid="draft-editor">
               {progress}
@@ -302,9 +347,10 @@ export function ToutiaoDraftPanel({
               <SourceEditor
                 key={articleDraftKey({ root: articleDir, id: row.id })}
                 autoFocus={explicitEnter}
-                extra={
+                extra={(locked) => (
                   <div className="zz-draft__title-field">
                     <TextField
+                      disabled={locked}
                       label={C.toutiao.draftTitle}
                       value={title}
                       onChange={setTitle}
@@ -312,9 +358,14 @@ export function ToutiaoDraftPanel({
                       hint={C.split.titleChars(title.trim().length)}
                     />
                   </div>
-                }
+                )}
                 initial={draft.body}
-                draftTitle={{ value: title, saved: savedTitle, restore: setTitle }}
+                draftTitle={{
+                  value: title,
+                  saved:
+                    lastTitleKeyRef.current === articleDir ? savedTitle : draft.title || row.title,
+                  restore: setTitle,
+                }}
                 extraDirty={title.trim() !== savedTitle.trim()}
                 editActions={actions}
                 title={C.toutiao.draft}

@@ -70,7 +70,7 @@ export function WorkspaceTab() {
           <div key={intent.dir + intent.id} className="zz-row" data-testid="pending-intent">
             <span>
               {intent.conflict
-                ? "已隔离冲突，请对照备份核对 " + intent.dir
+                ? C.workspace.conflictIntent(intent.dir)
                 : C.workspace.pendingIntent(intent.dir)}{" "}
               · {intent.id}
             </span>
@@ -105,7 +105,7 @@ export function WorkspaceTab() {
             </Button>
             {merge.rollback ? (
               <details>
-                <summary>回滚影响 {merge.rollback.files.length} 项</summary>
+                <summary>{C.workspace.rollbackSummary(merge.rollback.files.length)}</summary>
                 {merge.rollback.files.map((file) => (
                   <div key={file}>{file}</div>
                 ))}
@@ -124,11 +124,9 @@ export function WorkspaceTab() {
                     !plan ||
                     !(await askConfirm({
                       danger: true,
-                      title: "从合章备份回滚",
-                      message:
-                        "将先在 history 中保存当前变动，再恢复以下文件或目录：" +
-                        (plan.files.join("、") || "仅清理合章标记"),
-                      confirmLabel: "确认回滚",
+                      title: C.workspace.rollbackTitle,
+                      message: C.workspace.rollbackMessage(plan.files),
+                      confirmLabel: C.workspace.rollbackConfirm,
                     }))
                   )
                     return;
@@ -161,7 +159,7 @@ export function WorkspaceTab() {
               disabled={backingUp}
               onChange={(event) => setIncludeSessions(event.target.checked)}
             />
-            同时备份本机全部会话（可能包含其他工作区的对话）
+            {C.workspace.backupIncludeSessions}
           </label>
         ) : null}
         <div className="zz-row">

@@ -3,9 +3,12 @@
 .zz-agent {
   display: flex;
   flex-direction: column;
-  gap: var(--zz-space-2);
+  gap: var(--zz-space-3);
   height: 100%;
   min-height: 0;
+  min-width: 0;
+  --zz-agent-inset: var(--zz-space-3);
+  padding: var(--zz-space-3) var(--zz-agent-inset);
 }
 
 .zz-agent__head {
@@ -41,7 +44,7 @@
 
 .zz-agent__conversations .zz-select__control {
   min-height: var(--zz-btn-height-xs);
-  border-color: var(--zz-border);
+  border-color: var(--zz-field-border);
   border-radius: var(--zz-radius-sm);
   background: var(--zz-paper);
   color: var(--zz-text-1);
@@ -86,8 +89,8 @@
   flex: 1;
   container: agent-list / size;
   min-height: 100px;
-  margin: 0 -18px;
-  padding: 0 18px;
+  margin-inline: calc(-1 * var(--zz-agent-inset));
+  padding-inline: var(--zz-agent-inset);
   overflow-y: auto;
 }
 

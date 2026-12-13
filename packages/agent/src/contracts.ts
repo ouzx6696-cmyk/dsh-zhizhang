@@ -243,6 +243,9 @@ export interface ContextUsageView {
 }
 
 export interface CompactResult {
+  skipped?: "no_history" | "not_smaller" | "window_too_small";
+  /** 仅计本次压缩模型用量；即使摘要未采用，也保留实际费用记录。 */
+  summaryTokens?: number;
   tokensBefore: number;
   tokensAfter: number;
   summary: string;

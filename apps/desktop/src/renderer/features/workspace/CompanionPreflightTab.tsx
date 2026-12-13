@@ -9,7 +9,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
+import { DESKTOP_COPY as C, WORKBENCH_COPY as W } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button } from "@zhizhang/ui/primitives";
 import {
@@ -19,6 +19,7 @@ import {
   semiClassicalLimit,
 } from "@zhizhang/fanqie/studio";
 import { dispatchSkill, saveSettings, setCognitivePhase } from "../../state/controller";
+import { requireSavedEditor } from "../../state/editor-policy";
 import { useDesktopShallow } from "../../state/store";
 import { notifyError } from "../../format";
 
@@ -37,7 +38,10 @@ export function CompanionPreflightTab({
   readonly?: boolean;
   onJumpLine?: (line: number) => void;
 }) {
-  const { settings } = useDesktopShallow((s) => ({ settings: s.settings }));
+  const { settings, pending } = useDesktopShallow((s) => ({
+    settings: s.settings,
+    pending: s.focus.dirty,
+  }));
   const customWords = useMemo(
     () => settings?.writer?.forbiddenWords ?? [],
     [settings?.writer?.forbiddenWords],
@@ -77,8 +81,12 @@ export function CompanionPreflightTab({
     void updateWords([...customWords, clean]);
   };
 
+  const formatted = useMemo(
+    () => formatForPlatformCopy(body, { indent, stripMarkdown, normalizeQuotes }),
+    [body, indent, stripMarkdown, normalizeQuotes],
+  );
   const copyClean = async () => {
-    const formatted = formatForPlatformCopy(body, { indent, stripMarkdown, normalizeQuotes });
+    if (!requireSavedEditor() || !formatted.trim()) return;
     const full = chapterTitle ? `${chapterTitle}\n\n${formatted}` : formatted;
     if (!navigator.clipboard?.writeText) {
       notify({ tone: "warning", text: C.topbar.copyFailed });
@@ -105,6 +113,12 @@ export function CompanionPreflightTab({
     }).catch(notifyError);
   };
 
+  if (pending)
+    return (
+      <p role="status" className="zz-muted" data-testid="preflight-pending">
+        {W.editor.preflightDirty}
+      </p>
+    );
   const track1Total = report.hardIssues.length + report.track1.length;
 
   return (
@@ -333,7 +347,7 @@ export function CompanionPreflightTab({
           size="sm"
           variant="primary"
           data-testid="companion-copy-clean"
-          disabled={!body.trim()}
+          disabled={!formatted.trim()}
           onClick={() => void copyClean()}
         >
           <ClipboardCopy size={13} aria-hidden="true" />

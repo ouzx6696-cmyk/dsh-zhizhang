@@ -8,9 +8,10 @@ import React, {
   useState,
 } from "react";
 import { Search } from "lucide-react";
-import { WORKBENCH_COPY } from "@zhizhang/ui/copy";
-import { Button } from "@zhizhang/ui/primitives";
+import { COPY, WORKBENCH_COPY } from "@zhizhang/ui/copy";
+import { Button, Dialog } from "@zhizhang/ui/primitives";
 import { TextareaSurface } from "./editor";
+import { errorText } from "../../format";
 import { askConfirm } from "../../state/confirm";
 import { FindBar, isShortcut, typingElsewhere } from "./FindBar";
 import { type EditorGuardSnapshot } from "./guard";
@@ -47,7 +48,7 @@ export interface SourceEditorProps {
   autoFocus?: boolean;
   lead?: React.ReactNode;
   footerRight?: React.ReactNode;
-  extra?: React.ReactNode;
+  extra?: (readOnly: boolean) => React.ReactNode;
   editActions?: React.ReactNode;
   titleEditable?: {
     value: string;
@@ -68,7 +69,7 @@ export interface SourceEditorProps {
     text: string,
     baseRevision: string,
     opts?: { stayEditing?: boolean; allowEmpty?: boolean },
-  ) => Promise<void>;
+  ) => Promise<string>;
   onCancel: () => void;
   onStateChange?: (state: EditorGuardSnapshot | null) => void;
 }
@@ -102,6 +103,7 @@ export function SourceEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
+  const [review, setReview] = useState(false);
   const [scrolledPastHead, setScrolledPastHead] = useState(false);
 
   useEffect(() => {
@@ -112,6 +114,7 @@ export function SourceEditor({
   const field = useRef<HTMLTextAreaElement | null>(null);
   const backdrop = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<TextareaSurface | null>(null);
+  const guardVersionRef = useRef(0);
 
   const deferred = useDeferredValue(text);
   const stash = useDraftStash(
@@ -141,7 +144,7 @@ export function SourceEditor({
     if (latest.current.dirty || latest.current.saving || latest.current.hasOffer) return;
     setText(initial);
     setSavedText(initial);
-    stash.markSaved(initial);
+    stash.markSaved(initial, baseRevision);
   }, [initial, baseRevision, stash]);
 
   const leaveRef = useRef<() => void>(() => {});
@@ -166,11 +169,20 @@ export function SourceEditor({
     surfaceRef.current?.setBackdrop(backdrop.current);
   }, [draftKey]);
 
-  useEffect(() => {
-    onStateChange?.({ dirty, saving, discard: () => leaveRef.current() });
-  }, [dirty, saving, onStateChange]);
+  const draftTitleVal = draftTitle?.value;
+  useLayoutEffect(() => {
+    // 每次正文/标题/版本/暂存态变化都显式推进 version，供 prepareLeave 检测等待期间的新输入。
+    const version = ++guardVersionRef.current;
+    onStateChange?.({
+      dirty,
+      saving,
+      recovering: Boolean(stash.offer),
+      version,
+      discard: () => leaveRef.current(),
+    });
+  }, [dirty, saving, onStateChange, stash.offer, text, draftTitleVal, baseRevision]);
 
-  useEffect(() => () => onStateChange?.(null), [onStateChange]);
+  useLayoutEffect(() => () => onStateChange?.(null), [onStateChange]);
 
   useLayoutEffect(() => {
     if (field.current) {
@@ -196,7 +208,7 @@ export function SourceEditor({
 
   const save = async (opts?: { stayEditing?: boolean }) => {
     const stayEditing = Boolean(opts?.stayEditing);
-    if (saving) return;
+    if (saving || stash.offer) return;
     if (!dirty) {
       if (!stayEditing) leaveRef.current();
       return;
@@ -207,16 +219,16 @@ export function SourceEditor({
     setSaving(true);
     setError("");
     try {
-      await onSave(text, stash.base, {
+      const revision = await onSave(text, stash.base, {
         stayEditing,
         ...(clearingBody ? { allowEmpty: true } : {}),
       });
       setSavedText(text);
       setDiscard(false);
-      if (stayEditing) stash.markSaved(text);
+      if (stayEditing) stash.markSaved(text, revision, { title: draftTitle?.value });
       else stash.settle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
     } finally {
       setSaving(false);
     }
@@ -233,6 +245,7 @@ export function SourceEditor({
         void saveRef.current({ stayEditing: true });
         return;
       }
+      if (latest.current.hasOffer) return;
       const findMode = isShortcut(event, "f") ? "find" : isShortcut(event, "h") ? "replace" : "";
       if (!findMode || typingElsewhere(event, root.current)) return;
       event.preventDefault();
@@ -243,7 +256,7 @@ export function SourceEditor({
   }, [openFind]);
 
   const escape = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || latest.current.hasOffer) return;
     event.preventDefault();
     if (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) return;
     const state = latest.current;
@@ -259,8 +272,23 @@ export function SourceEditor({
   };
 
   const count = useMemo(() => countNonWhitespaceChars(deferred), [deferred]);
-  const status = statusOf({ dirty, saving, stash, text });
   const offer = stash.offer;
+  const status = offer
+    ? { state: "stashed", label: c.draftOffer, title: c.recoveryBlocked }
+    : statusOf({ dirty, saving, stash, text });
+  const changedBase = offer && offer.baseRevision !== baseRevision;
+  const restore = () => {
+    if (!offer) return;
+    if (offer.title !== undefined) draftTitle?.restore(offer.title);
+    setText(stash.restore());
+    const cursor = offer.cursor;
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      if (cursor !== undefined) field.current?.setSelectionRange(cursor, cursor);
+    });
+    setDiscard(false);
+    setReview(false);
+  };
 
   return (
     <div className="zz-editor" data-testid="source-editor" ref={root} onKeyDown={escape}>
@@ -272,6 +300,7 @@ export function SourceEditor({
           <Button
             variant="ghost"
             size="sm"
+            disabled={Boolean(offer)}
             title={c.shortcuts}
             aria-keyshortcuts="Control+F Control+H"
             onClick={() => find.open("replace", selectionSeed(surfaceRef.current))}
@@ -290,7 +319,7 @@ export function SourceEditor({
               }
               leaveRef.current();
             }}
-            disabled={saving}
+            disabled={saving || Boolean(offer)}
           >
             {discard ? c.discard : dirty ? c.cancel : c.readMode}
           </Button>
@@ -299,13 +328,13 @@ export function SourceEditor({
             size="sm"
             data-testid="source-editor-save"
             onClick={() => void save({ stayEditing: true })}
-            disabled={saving}
+            disabled={saving || Boolean(offer)}
           >
             {saving ? c.saving : c.save}
           </Button>
         </div>
       </header>
-      {extra}
+      {extra?.(Boolean(offer))}
       {kicker ? (
         <div className="zz-editor-paper-head">
           <p className="zz-editor-paper-kicker">{kicker}</p>
@@ -316,6 +345,8 @@ export function SourceEditor({
               data-testid="chapter-title-input"
               aria-label={titleEditable.placeholder || title || c.title}
               placeholder={titleEditable.placeholder}
+              title={titleEditable.value || titleEditable.placeholder}
+              readOnly={Boolean(offer)}
               value={titleEditable.value}
               onChange={(event) => titleEditable.onChange(event.target.value)}
             />
@@ -328,6 +359,7 @@ export function SourceEditor({
       {offer ? (
         <div className="zz-editor-offer" role="group" aria-label={c.draftOffer}>
           <span>
+            {!offer.own ? `${c.otherWindowOffer} ` : ""}
             {c.restoreLead(
               new Date(offer.savedAt).toLocaleString(undefined, {
                 month: "numeric",
@@ -341,25 +373,92 @@ export function SourceEditor({
           </span>
           <Button
             size="sm"
-            variant="primary"
-            onClick={() => {
-              if (offer.title !== undefined) draftTitle?.restore(offer.title);
-              setText(stash.restore());
-              const cursor = offer.cursor;
-              if (cursor !== undefined)
-                requestAnimationFrame(() => {
-                  field.current?.focus();
-                  field.current?.setSelectionRange(cursor, cursor);
-                });
-              setDiscard(false);
-            }}
+            variant={changedBase ? "primary" : "ghost"}
+            onClick={() => setReview(true)}
           >
-            {c.restore}
+            {c.reviewDraft}
           </Button>
-          <Button size="sm" variant="ghost" onClick={stash.drop}>
-            {c.discardDraft}
-          </Button>
+          {stash.count > 1 ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setReview(false);
+                stash.rotate();
+              }}
+            >
+              {c.nextOffer(stash.count)}
+            </Button>
+          ) : null}
+          {!changedBase ? (
+            <Button size="sm" variant="primary" onClick={restore}>
+              {c.restore}
+            </Button>
+          ) : null}
+          {offer.own ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                if (await askConfirm({ message: c.dropConfirm, danger: true })) stash.drop(false);
+              }}
+            >
+              {c.discardDraft}
+            </Button>
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => stash.drop(false)}>
+                {c.otherWindowDismiss}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  if (await askConfirm({ message: c.otherWindowDiscardConfirm, danger: true })) {
+                    stash.drop(true);
+                  }
+                }}
+              >
+                {c.otherWindowDiscard}
+              </Button>
+            </>
+          )}
         </div>
+      ) : null}
+      {offer && review ? (
+        <Dialog
+          title={c.reviewDraft}
+          closeLabel={COPY.close}
+          onClose={() => setReview(false)}
+          footer={
+            <>
+              <Button onClick={() => setReview(false)}>{COPY.cancel}</Button>
+              <Button variant="primary" onClick={restore}>
+                {c.restore}
+              </Button>
+            </>
+          }
+        >
+          {changedBase ? <p role="alert">{c.changedBase}</p> : null}
+          <label>
+            {c.officialVersion}
+            <textarea
+              readOnly
+              rows={6}
+              className="zz-input zz-input--area"
+              value={[draftTitle?.saved, initial].join("\n")}
+            />
+          </label>
+          <label>
+            {c.localVersion}
+            <textarea
+              readOnly
+              rows={6}
+              className="zz-input zz-input--area"
+              value={[offer.title ?? draftTitle?.saved, offer.text].join("\n")}
+            />
+          </label>
+        </Dialog>
       ) : null}
       {find.mode ? (
         <FindBar
@@ -391,6 +490,7 @@ export function SourceEditor({
           data-testid="source-editor-input"
           aria-label={title || c.title}
           aria-keyshortcuts="Control+S Control+F Control+H Escape"
+          readOnly={Boolean(offer)}
           value={text}
           spellCheck={false}
           onScroll={(event) => {
@@ -414,6 +514,11 @@ export function SourceEditor({
           role="status"
         >
           {status.label}
+          {stash.diskChanged
+            ? c.diskChangedSuffix
+            : stash.otherStash && !offer
+              ? c.otherStashSuffix
+              : ""}
         </span>
         <span className="zz-statusbar-item">{c.words(count)}</span>
         <span className="zz-statusbar-spacer" />

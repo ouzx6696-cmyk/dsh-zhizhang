@@ -15,8 +15,9 @@ import { upsertChapterIndexEntry } from "@zhizhang/core/index-db";
 import { commitIntent } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
-import { bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { bool, int, lit, obj, opt, str, parseJson } from "@zhizhang/core/schema";
 import {
+  chapterPositionFromId,
   countChineseWords,
   serializeChapterMarkdown,
   type ChapterDocument,
@@ -34,6 +35,8 @@ import {
   type StaleDownstreamCandidate,
 } from "./candidate-lineage.js";
 import { chapterDocToRow, chapterRevision, readChapter } from "./chapter.js";
+import { candidateSnapshot, pendingSnapshot, checkPredecessor } from "./candidate-identity.js";
+import { assertChapterPlanRevision } from "./plan-version.js";
 import { saveChapterHistorySnapshot } from "./chapter-history.js";
 
 export type { StaleDownstreamCandidate };
@@ -60,6 +63,8 @@ export type AcceptCandidateResult = ChapterDocument & {
 const CandidateReview = obj(
   {
     bodyHash: str(),
+    planRevision: opt(str({ min: 64, max: 64 })),
+    title: opt(str()),
     editorPass: bool,
     editorRejections: int({ min: 0 }),
     review: opt(ReviewResultSchema),
@@ -73,6 +78,7 @@ const CandidateReview = obj(
 export async function listCandidates(
   workPath: string,
   chapterId?: string,
+  pendingOnly = false,
 ): Promise<CandidateView[]> {
   const root = path.join(workPath, "candidates");
   const chapterDirs: string[] = [];
@@ -100,9 +106,12 @@ export async function listCandidates(
       if (isEnoent(err)) continue;
       throw new AppError("storage.io", `无法读取章节候选目录：${dir}`, { dir });
     }
+    // 目录快照只用于略过已经处置的条目；待审项仍读原件并复核标记。采纳、拒绝另走锁内版本校验。
+    const names = pendingOnly ? new Set(files) : undefined;
     for (const file of files) {
       if (!file.endsWith(".md")) continue;
       const candId = file.slice(0, -3);
+      if (names?.has(candId + ".accepted.json") || names?.has(candId + ".rejected.json")) continue;
       const raw = await readTextIfExists(
         await resolveResourcePathAsync(workPath, "candidates", cid, file),
       );
@@ -116,6 +125,7 @@ export async function listCandidates(
         (await readTextIfExists(
           await resolveResourcePathAsync(workPath, "candidates", cid, `${candId}.rejected.json`),
         )) !== undefined;
+      if (pendingOnly && (accepted || rejected)) continue;
       const meta = await readJson(
         await resolveResourcePathAsync(workPath, "candidates", cid, `${candId}.meta.json`),
         DerivedFromMetaSchema,
@@ -126,6 +136,9 @@ export async function listCandidates(
             chapterId: meta.derivedFrom.chapterId,
             ...(meta.derivedFrom.candidateId ? { candidateId: meta.derivedFrom.candidateId } : {}),
             ...(meta.derivedFrom.sourceHash ? { sourceHash: meta.derivedFrom.sourceHash } : {}),
+            ...(meta.derivedFrom.sourceRevision
+              ? { sourceRevision: meta.derivedFrom.sourceRevision }
+              : {}),
           }
         : undefined;
       out.push({
@@ -147,32 +160,8 @@ export async function listCandidates(
   return out;
 }
 
-export async function readCandidate(
-  workPath: string,
-  chapterId: string,
-  candidateId: string,
-): Promise<{ id: string; chapterId: string; title: string; body: string; wordCount: number }> {
-  const filePath = await resolveResourcePathAsync(
-    workPath,
-    "candidates",
-    chapterId,
-    `${candidateId}.md`,
-  );
-  const raw = await readTextIfExists(filePath);
-  if (raw === undefined) {
-    throw new AppError("input.not_found", `未找到候选稿：${chapterId}/${candidateId}`, {
-      chapterId,
-      candidateId,
-    });
-  }
-  const parsed = parsePlainDraft(`${raw.trim()}\n<<<END>>>`);
-  return {
-    id: candidateId,
-    chapterId,
-    title: parsed.title,
-    body: parsed.body,
-    wordCount: countChineseWords(parsed.body),
-  };
+export async function readCandidate(workPath: string, chapterId: string, candidateId: string) {
+  return (await candidateSnapshot(workPath, { chapterId, candidateId })).candidate;
 }
 
 export async function acceptCandidate(
@@ -181,12 +170,14 @@ export async function acceptCandidate(
     chapterId: string;
     candidateId: string;
     mode?: "replace" | "append";
-    expectedRevision?: string;
+    expectedRevision: string;
+    expectedCandidateRevision: string;
+    mergedBody?: string;
   },
   lock: LockService = defaultLockService,
 ): Promise<AcceptCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
-    const cand = await readCandidate(workPath, input.chapterId, input.candidateId);
+    const { candidate: cand, meta } = await pendingSnapshot(workPath, input);
     const chapterPath = await resolveResourcePathAsync(
       workPath,
       "chapters",
@@ -205,19 +196,25 @@ export async function acceptCandidate(
     );
     if (prev?.meta.status === "final")
       throw new AppError("gate.denied", "请先重开定稿章节再采纳候选");
-    const reviewed = await readJson(
-      await resolveResourcePathAsync(
-        workPath,
-        "candidates",
-        input.chapterId,
-        `${input.candidateId}.meta.json`,
-      ),
-      CandidateReview,
-    );
-    if (reviewed && reviewed.bodyHash !== sha256(cand.body)) {
+    const reviewed =
+      meta === undefined ? undefined : parseJson(meta, CandidateReview, "candidate.review");
+    if (reviewed?.planRevision) {
+      const chPos = chapterPositionFromId(input.chapterId);
+      await assertChapterPlanRevision(workPath, chPos, reviewed.planRevision);
+    }
+    await checkPredecessor(workPath, input.chapterId, reviewed?.derivedFrom, "adopt");
+    const partial = input.mergedBody !== undefined;
+    if (partial && (input.mode === "append" || !input.mergedBody?.trim()))
+      throw new AppError("input.invalid", "部分采纳需提供非空的合并正文，且不能同时追加。");
+    if (
+      reviewed &&
+      (reviewed.bodyHash !== sha256(cand.body) ||
+        (reviewed.title !== undefined && reviewed.title !== cand.title))
+    ) {
       throw new AppError("storage.conflict", "候选稿已变更，请重新审读");
     }
     const isFormalReview = Boolean(
+      !partial &&
       reviewed &&
       reviewed.review &&
       input.mode !== "append" &&
@@ -227,12 +224,11 @@ export async function acceptCandidate(
     );
     const review = isFormalReview ? reviewed : undefined;
 
-    if (prev && prev.body.trim().length > 0) {
-      await saveChapterHistorySnapshot(workPath, input.chapterId, prev, systemClock);
-    }
-
     const nextBody =
-      input.mode === "append" && prev?.body ? `${prev.body.trimEnd()}\n\n${cand.body}` : cand.body;
+      input.mergedBody ??
+      (input.mode === "append" && prev?.body
+        ? `${prev.body.trimEnd()}\n\n${cand.body}`
+        : cand.body);
     const nextStatus: ChapterStatus = review ? "reviewed" : "drafted";
     const nextBodyHash = sha256(nextBody);
 
@@ -262,6 +258,10 @@ export async function acceptCandidate(
       body: nextBody,
     };
 
+    if (prev && prev.body === doc.body && prev.meta.title === doc.meta.title)
+      throw new AppError("gate.denied", "候选与当前正文及标题相同，无需采纳。");
+    if (prev && prev.body.trim().length > 0)
+      await saveChapterHistorySnapshot(workPath, input.chapterId, prev, systemClock);
     doc.meta.revision = chapterRevision(doc);
     const acceptedPath = await resolveResourcePathAsync(
       workPath,
@@ -269,7 +269,7 @@ export async function acceptCandidate(
       input.chapterId,
       `${input.candidateId}.accepted.json`,
     );
-    const prevAcceptedRaw = await readTextIfExists(acceptedPath);
+
     await commitIntent(
       path.join(workPath, ".journal"),
       {
@@ -283,9 +283,15 @@ export async function acceptCandidate(
           },
           {
             path: acceptedPath,
-            beforeHash: prevAcceptedRaw === undefined ? null : sha256(prevAcceptedRaw),
+            beforeHash: null,
             after: JSON.stringify(
-              { acceptedAt: systemClock.iso(), revision: doc.meta.revision },
+              {
+                acceptedAt: systemClock.iso(),
+                revision: doc.meta.revision,
+                candidateRevision: cand.revision,
+                bodyHash: nextBodyHash,
+                partial,
+              },
               null,
               2,
             ),
@@ -304,19 +310,14 @@ export async function acceptCandidate(
       ...chapterDocToRow(doc, input.chapterId),
       body: doc.body,
     });
-    const rejectedPath = await resolveResourcePathAsync(
-      workPath,
-      "candidates",
-      input.chapterId,
-      `${input.candidateId}.rejected.json`,
-    );
-    await fs.rm(rejectedPath, { force: true });
     const staleDownstreamCandidates = await reconcileDownstreamCandidates(
       workPath,
       input.chapterId,
       input.candidateId,
       nextStatus,
       nextBodyHash,
+      cand.revision,
+      doc.meta.revision,
     );
     return { ...doc, staleDownstreamCandidates };
   });
@@ -324,11 +325,16 @@ export async function acceptCandidate(
 
 export async function rejectCandidate(
   workPath: string,
-  input: { chapterId: string; candidateId: string; reason?: string },
+  input: {
+    chapterId: string;
+    candidateId: string;
+    reason?: string;
+    expectedCandidateRevision: string;
+  },
   lock: LockService = defaultLockService,
 ): Promise<{ candidateId: string; rejectedAt: string }> {
   return lock.write({ kind: "work", path: workPath }, async () => {
-    await readCandidate(workPath, input.chapterId, input.candidateId);
+    await pendingSnapshot(workPath, input);
     const rejectedAt = systemClock.iso();
     await atomicWrite(
       await resolveResourcePathAsync(
@@ -337,16 +343,15 @@ export async function rejectCandidate(
         input.chapterId,
         `${input.candidateId}.rejected.json`,
       ),
-      JSON.stringify({ rejectedAt, reason: input.reason ?? "" }, null, 2),
-    );
-    await fs.rm(
-      await resolveResourcePathAsync(
-        workPath,
-        "candidates",
-        input.chapterId,
-        `${input.candidateId}.accepted.json`,
+      JSON.stringify(
+        {
+          rejectedAt,
+          candidateRevision: input.expectedCandidateRevision,
+          reason: input.reason ?? "",
+        },
+        null,
+        2,
       ),
-      { force: true },
     );
     return { candidateId: input.candidateId, rejectedAt };
   });

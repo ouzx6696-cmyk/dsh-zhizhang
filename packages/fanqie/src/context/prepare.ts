@@ -1,3 +1,5 @@
+import { finalizeContext } from "./finalize.js";
+import { resolveReaderPromise, checkpointPrompt } from "./reader-promise.js";
 import { openingGuide } from "../domain/opening.js";
 import path from "node:path";
 import type { ContextPacket } from "@zhizhang/core/agent";
@@ -13,6 +15,7 @@ import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { estimateTokensRaw } from "@zhizhang/core/model";
 import { createBibleStore } from "../bible/store.js";
 import { listChapters, readChapter } from "../commands/chapter.js";
+import { assertChapterPlanRevision, chapterPlanRevision } from "../commands/plan-version.js";
 import { readWorkPlan } from "../commands/plan.js";
 import { chapterPositionFromId, parseChapterMarkdown } from "../domain/chapter.js";
 import { DEFAULT_TARGET_WORDS, resolvePreviousTextMode } from "../domain/draft-rules.js";
@@ -52,6 +55,13 @@ import { loadChapterReferenceCards } from "./prepare-refs.js";
 const DEFAULT_CONTEXT_TOKENS = 16_000;
 const CONTINUATION_ANCHOR_CHARS = 500;
 
+interface ContextOptions {
+  contextTokens?: number;
+  libraryRoot?: string;
+  lock?: LockService;
+  readonly?: boolean;
+}
+
 export interface ChapterContextRequest {
   chapterId: string;
   position?: number;
@@ -70,6 +80,7 @@ export interface ChapterContextRequest {
 
 export interface PreparedChapter {
   targetHash: string | null;
+  planRevision: string;
   packet: ContextPacket;
   diagnostics: ContextDiagnostics;
   resolvedPlan: ResolvedChapterPlan;
@@ -113,7 +124,6 @@ function buildBookPlanContext(
     title: workTitle ?? plan.card?.title,
     genre: plan.card?.genre,
     pace,
-    readerPromise: plan.card?.readerPromise,
     coreConflict: plan.foundation?.coreConflict,
     currentVolume: vol && {
       volume: vol.volume,
@@ -149,12 +159,7 @@ function buildBookPlanContext(
 export async function assembleChapterContext(
   workPath: string,
   req: ChapterContextRequest,
-  options: {
-    contextTokens?: number;
-    libraryRoot?: string;
-    lock?: LockService;
-    readonly?: boolean;
-  } = {},
+  options: ContextOptions = {},
 ): Promise<PreparedChapter> {
   const bibleStore = createBibleStore(options.lock ?? defaultLockService);
   const chapterFilePath = await resolveResourcePathAsync(
@@ -200,9 +205,10 @@ export async function assembleChapterContext(
     volumes: plan.volumes,
     outlines: plan.outlines,
     chapterOverride: parsedChapter?.meta.outline,
-    fallbackText: req.note ?? `章节 ${req.chapterId}`,
+    fallbackText: `章节 ${req.chapterId}`,
   });
-  const outlineText = resolvedPlan.outlineText || (req.note ?? `章节 ${req.chapterId}`);
+  const outlineText = resolvedPlan.outlineText || `章节 ${req.chapterId}`;
+  const revision = await chapterPlanRevision(workPath, position);
   const pace = selectedPace ?? (await resolveWorkPace(workPath));
 
   const previousRows = chapters.filter((c) => c.position === position - 1);
@@ -249,6 +255,7 @@ export async function assembleChapterContext(
       chapterId: trialPrevious.id,
       candidateId: req.previousCandidateId,
       sourceHash: sha256(previousBody),
+      sourceRevision: trialPrevious.revision,
     };
   } else if (previous) {
     const doc = await readChapter(workPath, previous.id);
@@ -258,6 +265,7 @@ export async function assembleChapterContext(
         doc.meta.status === "final" || doc.meta.status === "reviewed" ? doc.meta.status : "drafted",
       chapterId: previous.id,
       sourceHash: sha256(doc.body),
+      sourceRevision: doc.meta.revision,
     };
   }
 
@@ -307,7 +315,7 @@ export async function assembleChapterContext(
       ].join("\n")
     : undefined;
   const continueTokens = continueText ? estimateTokensRaw(continueText) : 0;
-  const contextBudget = Math.max(800, contextTokens - continueTokens);
+  const contextBudget = Math.max(0, contextTokens - continueTokens);
   let appliedCardIds: string[] = [];
 
   // Load current-act prior chapters (for monotonic L2 progressive degradation) & last-10 voice baseline
@@ -432,7 +440,10 @@ export async function assembleChapterContext(
     ...(options.readonly ? { readonly: true } : {}),
   });
 
+  const promise = await resolveReaderPromise(workPath, plan.card);
   const { packet, diagnostics } = buildChapterContextWithDiagnostics({
+    checkpoint: checkpointPrompt(position, plan.outlines, plan.card),
+    continuation: Boolean(existingPrefix),
     chapterId: req.chapterId,
     position,
     purpose: req.purpose ?? "draft",
@@ -469,6 +480,8 @@ export async function assembleChapterContext(
     compileWarnings,
     bookPlan: {
       ...buildBookPlanContext(workMeta?.title, plan, resolvedPlan, selectedPace),
+      readerPromise: promise ? promise.text + (promise.truncated ? "…（节选）" : "") : undefined,
+      promiseSource: promise?.source,
       writing: workMeta?.writing,
     },
     referenceCards,
@@ -504,12 +517,6 @@ export async function assembleChapterContext(
       source: { kind: "chapter" as const, ref: `${req.chapterId}:tail` },
     };
     packet.suffix.push(continueBlock);
-    packet.estimate += continueTokens;
-    diagnostics.budget = contextTokens;
-    diagnostics.suffixTokens += continueTokens;
-    diagnostics.estimate += continueTokens;
-    diagnostics.utilization =
-      contextTokens > 0 ? Number((diagnostics.estimate / contextTokens).toFixed(3)) : 0;
     diagnostics.layers.push({
       id: continueBlock.id,
       layer: continueBlock.layer,
@@ -521,7 +528,19 @@ export async function assembleChapterContext(
     });
   }
 
+  diagnostics.promiseSource = promise?.source;
+  finalizeContext(
+    packet,
+    diagnostics,
+    contextTokens,
+    position,
+    Boolean(previousBody?.trim()),
+    !trialPrevious && previousRows.length > 1,
+  );
+
+  await assertChapterPlanRevision(workPath, position, revision);
   return {
+    planRevision: revision,
     packet,
     diagnostics,
     resolvedPlan,
@@ -541,12 +560,7 @@ export async function assembleChapterContext(
 export async function previewChapterContext(
   workPath: string,
   req: ChapterContextRequest,
-  options: {
-    contextTokens?: number;
-    libraryRoot?: string;
-    lock?: LockService;
-    readonly?: boolean;
-  } = {},
+  options: ContextOptions = {},
 ): Promise<ContextPreviewResult> {
   const prepared = await assembleChapterContext(workPath, req, options);
   return describePreparedContext(req, prepared);

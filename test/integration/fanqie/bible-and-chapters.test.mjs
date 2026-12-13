@@ -689,7 +689,7 @@ test("stagePlanProposal/promotePlanProposal、候选谱系、定稿/历史/冲�
       JSON.parse(await fs.readFile(path.join(dir, "plan", "card.json"), "utf8")).title,
       "旧书名",
     );
-    await promotePlanProposal(dir, staged.proposalId, lock, clock);
+    await promotePlanProposal(dir, staged.proposalId, lock, clock, staged);
     assert.equal(
       JSON.parse(await fs.readFile(path.join(dir, "plan", "card.json"), "utf8")).title,
       "云海闻铃",
@@ -760,13 +760,27 @@ test("stagePlanProposal/promotePlanProposal、候选谱系、定稿/历史/冲�
 
     const accA = await acceptCandidate(
       workPath,
-      { chapterId: "C001", candidateId: candA.candidateId, expectedRevision: ch1.meta.revision },
+      {
+        chapterId: "C001",
+        candidateId: candA.candidateId,
+        expectedCandidateRevision: (
+          await fanqieCommands.readCandidate(workPath, "C001", candA.candidateId)
+        ).revision,
+        expectedRevision: ch1.meta.revision,
+      },
       lock,
     );
     assert.equal(accA.staleDownstreamCandidates.length, 1);
     const accB = await acceptCandidate(
       workPath,
-      { chapterId: "C001", candidateId: candB.candidateId, expectedRevision: accA.meta.revision },
+      {
+        chapterId: "C001",
+        candidateId: candB.candidateId,
+        expectedCandidateRevision: (
+          await fanqieCommands.readCandidate(workPath, "C001", candB.candidateId)
+        ).revision,
+        expectedRevision: accA.meta.revision,
+      },
       lock,
     );
     assert.equal(accB.staleDownstreamCandidates.length, 0);

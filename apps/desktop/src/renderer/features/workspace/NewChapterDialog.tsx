@@ -3,6 +3,7 @@ import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, Dialog } from "@zhizhang/ui/primitives";
 import type { ChapterRowView } from "@zhizhang/fanqie/view";
 import { notifyError } from "../../format";
+import { prepareLeave } from "../../state/editor-policy";
 import { desktop } from "../../state/desktop";
 import { TextField } from "./TextField";
 
@@ -30,8 +31,11 @@ export function NewChapterDialog({
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
+    if (busy) return;
     setBusy(true);
     try {
+      const commit = await prepareLeave();
+      if (!commit) return;
       await desktop.workbench("fanqie.chapter.save", {
         work,
         chapter: id.trim(),
@@ -40,7 +44,8 @@ export function NewChapterDialog({
         title: title.trim() || undefined,
         createOnly: true,
       });
-      onCreated(id.trim());
+      if (commit()) onCreated(id.trim());
+      else onClose();
     } catch (error) {
       notifyError(error);
     } finally {
@@ -53,10 +58,14 @@ export function NewChapterDialog({
       closeLabel={COPY.close}
       size="sm"
       testId="new-chapter-dialog"
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       footer={
         <>
-          <Button onClick={onClose}>{COPY.cancel}</Button>
+          <Button disabled={busy} onClick={onClose}>
+            {COPY.cancel}
+          </Button>
           <Button
             variant="primary"
             data-testid="new-chapter-submit"
@@ -72,6 +81,7 @@ export function NewChapterDialog({
       <TextField
         label={C.fanqie.chapterId}
         value={id}
+        disabled={busy}
         onChange={setId}
         testId="new-chapter-id"
         hint={C.fanqie.chapterIdHint}
@@ -79,6 +89,7 @@ export function NewChapterDialog({
       <TextField
         label={C.fanqie.chapterTitle}
         value={title}
+        disabled={busy}
         onChange={setTitle}
         testId="new-chapter-title"
         autoFocus

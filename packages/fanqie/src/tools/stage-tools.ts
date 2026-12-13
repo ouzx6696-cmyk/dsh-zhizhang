@@ -71,13 +71,29 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
       assertWorkspaceWritable(ctx.readonly);
       const clock = ctx.clock ?? systemClock;
       const ticket = contextForDraft(ctx, work, args.chapterId, args.contextId);
-      const derivedFrom = args.previousSource ?? ticket?.derivedFrom;
+
+      if (ticket && args.previousSource) {
+        const saved = ticket.derivedFrom;
+        const sent = args.previousSource;
+        if (
+          !saved ||
+          sent.chapterId !== saved.chapterId ||
+          sent.kind !== saved.kind ||
+          sent.candidateId !== saved.candidateId ||
+          sent.sourceHash !== saved.sourceHash ||
+          (sent.sourceRevision && sent.sourceRevision !== saved.sourceRevision)
+        )
+          throw new AppError("storage.conflict", "传入的上章来源与上下文不一致，请重新装包。");
+      }
+      const derivedFrom = ticket ? ticket.derivedFrom : args.previousSource;
       const staged = await stageCandidateDraft(
         work,
         {
           chapterId: args.chapterId,
           ...(derivedFrom ? { derivedFrom } : {}),
-          ...(ticket ? { expectedTargetHash: ticket.targetHash } : {}),
+          ...(ticket
+            ? { expectedTargetHash: ticket.targetHash, expectedPlanRevision: ticket.planRevision }
+            : {}),
           title: args.title,
           body: args.body,
           ...(args.routeGroup ? { routeGroup: args.routeGroup } : {}),
@@ -123,20 +139,30 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
       const proposalId =
         args.proposalId?.trim() ||
         `plan-${clock.now().toString(36)}-${randomBytes(2).toString("hex")}`;
-      const staged = await stagePlanProposal(work, {
-        proposalId,
-        ...(args.card ? { card: args.card } : {}),
-        ...(args.foundation ? { foundation: args.foundation } : {}),
-        ...(args.volumes ? { volumes: args.volumes } : {}),
-        ...(args.outlines ? { outlines: args.outlines } : {}),
-      });
+      const staged = await stagePlanProposal(
+        work,
+        {
+          proposalId,
+          ...(args.card ? { card: args.card } : {}),
+          ...(args.foundation ? { foundation: args.foundation } : {}),
+          ...(args.volumes ? { volumes: args.volumes } : {}),
+          ...(args.outlines ? { outlines: args.outlines } : {}),
+        },
+        ctx.lock,
+      );
       ctx.host?.stageArtifact({
         kind: "plan",
         id: staged.proposalId,
         title: `规划提案：${args.summary.slice(0, 40)}`,
         summary: `已暂存 ${staged.files.join(" / ")}`,
       });
-      return { proposalId: staged.proposalId, files: staged.files, summary: args.summary };
+      return {
+        proposalId: staged.proposalId,
+        files: staged.files,
+        summary: args.summary,
+        revision: staged.revision,
+        baseRevision: staged.baseRevision,
+      };
     },
   });
 

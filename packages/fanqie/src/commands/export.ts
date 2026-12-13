@@ -1,9 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
+import { atomicWrite, isEnoent, readTextIfExists } from "@zhizhang/core/fs";
 import { isRecord } from "@zhizhang/core/schema";
 import { countChineseWords, type ChapterDocument } from "../domain/chapter.js";
+import { stripExportMarkers } from "../domain/export-text.js";
 import type { ChapterStatus } from "../domain/status.js";
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
@@ -15,6 +16,7 @@ import {
 } from "./export-preflight.js";
 
 export * from "./export-preflight.js";
+export { stripExportMarkers };
 
 export interface StructureVolume {
   volume: number;
@@ -25,6 +27,7 @@ export interface StructureVolume {
 }
 
 export interface ExportOptions {
+  visibleChapter?: { id: string; revision: string };
   finalOnly?: boolean;
   onlyFinal?: boolean;
   outPath?: string;
@@ -96,26 +99,6 @@ function isStructureVolume(item: unknown): item is StructureVolume {
   );
 }
 
-export function stripExportMarkers(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^\s*(?:\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^\s*(?:\x60{3,}|~{3,})[^\n]*$/gm, "")
-    .replace(/^\s*(?:\x60{3,}|~{3,})[^\n]*$/gm, "")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/\x60([^\x60\n]+)\x60/g, "$1")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, "$1$2")
-    .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1")
-    .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
-    .replace(/【批注[：:][^】]*】|\[批注[：:][^\]]*\]|（批注[：:][^）]*）|\(批注[：:][^)]*\)/g, "")
-    .replace(/^\s*[（(【[]?(?:配图|配图提示|配图建议|插图建议|图片提示|批注)[：:][^\n]*$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
 async function readStructureVolumes(workPath: string): Promise<StructureVolume[]> {
   const raw = await readTextIfExists(path.join(workPath, "plan", "structure.json"));
   if (!raw) return [];
@@ -137,29 +120,11 @@ function orderChaptersByStructure(
   volumes: StructureVolume[],
 ): Array<{ row: ChapterRowView; volume?: StructureVolume }> {
   const sortedRows = [...rows].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-  if (volumes.length === 0) {
-    return sortedRows.map((row) => ({ row }));
-  }
-
-  const ordered: Array<{ row: ChapterRowView; volume?: StructureVolume }> = [];
-  const used = new Set<string>();
-
-  for (const vol of volumes) {
-    const inVol = sortedRows.filter(
-      (r) => !used.has(r.id) && r.position >= vol.startChapter && r.position <= vol.endChapter,
-    );
-    for (const row of inVol) {
-      used.add(row.id);
-      ordered.push({ row, volume: vol });
-    }
-  }
-
-  for (const row of sortedRows) {
-    if (!used.has(row.id)) {
-      ordered.push({ row });
-    }
-  }
-  return ordered;
+  // A partial volume outline is metadata, not an instruction to move unassigned chapters.
+  return sortedRows.map((row) => ({
+    row,
+    volume: volumes.find((v) => row.position >= v.startChapter && row.position <= v.endChapter),
+  }));
 }
 
 export async function assembleBookExport(
@@ -170,7 +135,8 @@ export async function assembleBookExport(
   let rows: ChapterRowView[];
   let cachedDocs: Map<string, ChapterDocument> | undefined;
 
-  if ((opts.strict || opts.strictHygiene) && !opts.preview) {
+  // 纠偏：preview 预览模式不触发严格阻断门禁；正式非预览导出（finalOnly/strict/strictHygiene）才跑预检阻断。
+  if (!opts.preview && (finalOnly || opts.strict || opts.strictHygiene)) {
     const bundle = await preflightBookExportInternal(workPath, opts);
     if (!bundle.report.ok) {
       const summary = bundle.report.issues
@@ -186,8 +152,15 @@ export async function assembleBookExport(
     rows = await listChapters(workPath);
   }
 
+  const visible = opts.visibleChapter;
+  if (visible && rows.find((row) => row.id === visible.id)?.revision !== visible.revision)
+    throw new AppError(
+      "storage.conflict",
+      "当前章的磁盘版本已变化，未导出。请刷新并核对正文后再试。",
+    );
   const meta = await readWorkMeta(workPath);
   const filtered = finalOnly ? rows.filter((r) => r.status === "final") : rows;
+  if (!filtered.length) throw new AppError("gate.denied", "未找到可导出的章节。");
   const volumesMeta = await readStructureVolumes(workPath);
   const ordered = orderChaptersByStructure(filtered, volumesMeta);
   const docs =
@@ -198,14 +171,25 @@ export async function assembleBookExport(
     ));
 
   const chapters: ExportChapterSection[] = [];
-  const volumeGroups = new Map<string, ExportVolumeSection>();
+  const volumeGroups: ExportVolumeSection[] = [];
   let totalWords = 0;
 
   for (let i = 0; i < ordered.length; i++) {
     const { row, volume } = ordered[i];
     const doc = docs.get(row.id);
-    if (!doc) continue;
+    if (!doc) throw new AppError("storage.conflict", "预检后章节已变化，请刷新。");
     const cleaned = stripExportMarkers(doc.body);
+    if (
+      finalOnly &&
+      !opts.preview &&
+      (cleaned !== doc.body.replace(/\r\n?/g, "\n").trim() ||
+        stripExportMarkers(doc.meta.title) !== doc.meta.title.trim())
+    )
+      throw new AppError(
+        "gate.denied",
+        row.id + " 含会改变正文或标题的施工标记，正式导出前请手动核对。",
+      );
+    if (!cleaned) throw new AppError("gate.denied", row.id + " 清理格式后正文为空，请核对。");
     const rawChapterTitle = stripExportMarkers(doc.meta.title || row.title || row.id);
     let num = 0;
     let heading: string;
@@ -243,12 +227,11 @@ export async function assembleBookExport(
     };
     chapters.push(section);
 
-    const groupKey = volume ? `vol-${volume.volume}` : "unassigned";
-    const existingGroup = volumeGroups.get(groupKey);
-    if (existingGroup) {
+    const existingGroup = volumeGroups.at(-1);
+    if (existingGroup && existingGroup.volume === volume?.volume) {
       existingGroup.chapters.push(section);
     } else {
-      volumeGroups.set(groupKey, {
+      volumeGroups.push({
         volume: volume?.volume,
         title: volume?.title,
         chapters: [section],
@@ -265,10 +248,14 @@ export async function assembleBookExport(
     const extraNames = await fs
       .readdir(extrasDir)
       .then((names) => names.filter((n) => /\.(?:md|txt)$/i.test(n)).sort())
-      .catch((): string[] => []);
+      .catch((err): string[] => {
+        if (isEnoent(err)) return [];
+        throw err;
+      });
     for (const name of extraNames) {
       const rawExtra = await readTextIfExists(path.join(extrasDir, name));
-      if (!rawExtra?.trim()) continue;
+      if (rawExtra === undefined) throw new AppError("storage.conflict", "番外文件已变更：" + name);
+      if (!rawExtra.trim()) continue;
       const cleanedExtra = stripExportMarkers(rawExtra);
       if (cleanedExtra) {
         const stem = name.replace(/\.(?:md|txt)$/i, "");
@@ -283,7 +270,7 @@ export async function assembleBookExport(
     chapterCount: chapters.length,
     totalWords,
     chapters,
-    volumes: [...volumeGroups.values()],
+    volumes: volumeGroups,
     text,
   };
 }

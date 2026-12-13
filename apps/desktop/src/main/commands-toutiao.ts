@@ -42,6 +42,18 @@ export const TOUTIAO_HANDLERS: { [K in CommandGroup<"toutiao">]: CommandHandler<
     );
     return { deliveryPath };
   },
+  async "toutiao.draft.choices"(input, ctx) {
+    return toutiao.legacyChoices(ctx.inside(input.articleDir));
+  },
+  async "toutiao.draft.select"(input, ctx) {
+    return toutiao.chooseLegacyDraft(
+      ctx.inside(input.articleDir),
+      input.file,
+      input.digest,
+      ctx.locks,
+      ctx.clock,
+    );
+  },
   async "toutiao.draft.get"(input, ctx) {
     return toutiao.readDraftCommand(ctx.inside(input.articleDir));
   },

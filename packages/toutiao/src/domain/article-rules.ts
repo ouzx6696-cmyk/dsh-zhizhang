@@ -1,6 +1,6 @@
 import { AppError } from "@zhizhang/core/errors";
 import { countTitleLength } from "../rules/text-length.js";
-import { hasNormalizedQuote, normalizeQuoteWhitespace } from "@zhizhang/core/text";
+import { normalizeQuoteWhitespace } from "@zhizhang/core/text";
 import { HUMAN_MARKERS, PARTICLE_RE } from "../rules/constants.js";
 import { extractClaimCandidates, type ClaimCandidate } from "./claims.js";
 
@@ -101,6 +101,23 @@ export function pickRotatedStyles(
   };
 }
 
+// Numeric fragments inside another number are not locations. A valid location is
+// still not a fact check: the author must compare subject, unit and time.
+function locateEvidence(text: string, anchor: string, kind: ClaimCandidate["kind"]) {
+  if (anchor.length < 2) return;
+  const numeric = kind === "number" || kind === "date";
+  for (let at = text.indexOf(anchor); at >= 0; at = text.indexOf(anchor, at + 1)) {
+    const end = at + anchor.length;
+    if (numeric) {
+      const left = text.slice(Math.max(0, at - 2), at);
+      const right = text.slice(end, end + 2);
+      if (/\d[.,，]?$/.test(left) || (/\d$/.test(anchor) && /^[.,，]?\d/.test(right))) continue;
+    }
+    const start = Math.max(0, at - 90);
+    return text.slice(start, Math.max(start + 300, end));
+  }
+}
+
 /** 零模型成本原文逐字证据初检：对照全部已登记来源核对草稿中的数值/时间/机构/引号声明。 */
 export function verifyClaimsAgainstSources(
   draftText: string,
@@ -111,22 +128,18 @@ export function verifyClaimsAgainstSources(
   let locatedCount = 0;
   let unlocatedCount = 0;
   const claims = candidates.map((cand): ClaimCandidate => {
-    const anchor = cand.text.replace(/[“”"]/g, "").trim();
-    const matched = normSources.find(
-      (s) => anchor.length >= 2 && (s.text.includes(anchor) || hasNormalizedQuote(s.norm, anchor)),
-    );
-    if (matched) {
+    const anchor = normalizeQuoteWhitespace(cand.text.replace(/[“”"]/g, ""));
+    for (const source of normSources) {
+      const evidence = locateEvidence(source.norm, anchor, cand.kind);
+      if (!evidence) continue;
       locatedCount += 1;
       return {
         ...cand,
         status: "located",
         reviewRequired: true,
-        evidence: matched.text
-          .split(/\r?\n/)
-          .find((line) => hasNormalizedQuote(line, anchor))
-          ?.slice(0, 300),
-        sourceId: matched.id,
-        sourceHash: matched.hash,
+        evidence,
+        sourceId: source.id,
+        sourceHash: source.hash,
       };
     }
     unlocatedCount += 1;

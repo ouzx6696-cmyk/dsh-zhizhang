@@ -119,6 +119,62 @@ function storedDraftKeys(): string[] {
   return keys;
 }
 
+/** Each mount gets its own slot. A duplicated browser tab may inherit sessionStorage,
+ * so a session id alone must never be the storage key or an authority to overwrite. */
+export function editorSlot(key: string) {
+  return (
+    key +
+    ":instance:" +
+    Array.from(crypto.getRandomValues(new Uint32Array(4)), (v) =>
+      v.toString(16).padStart(8, "0"),
+    ).join("")
+  );
+}
+export type RecoveryDraft = DraftEntry & { slot: string; own: boolean };
+const previousKey = (key: string) => "zhizhang:previous:" + key;
+export function rememberSlot(key: string, slot: string) {
+  try {
+    window.sessionStorage.setItem(previousKey(key), slot);
+  } catch {
+    /* sessionStorage is optional */
+  }
+}
+export function recoveries(key: string, initial: string, title?: string) {
+  let previous: string | null = null;
+  try {
+    previous = window.sessionStorage.getItem(previousKey(key));
+  } catch {
+    /* available drafts still recoverable */
+  }
+  const drafts: RecoveryDraft[] = [];
+  for (const slot of storedDraftKeys()) {
+    if (slot !== key && !slot.startsWith(key + ":instance:")) continue;
+    const raw = window.localStorage.getItem(slot);
+    const draft = raw === null ? null : parseStored(raw);
+    if (draft && (draft.text !== initial || (draft.title !== undefined && draft.title !== title)))
+      drafts.push({ ...draft, slot, own: slot === previous || slot === key });
+  }
+  return drafts.sort((a, b) => Number(b.own) - Number(a.own) || b.savedAt - a.savedAt);
+}
+
+/**
+ * 清理已恢复或明确丢弃的暂存槽。
+ * 默认仅清理本窗口自有槽（own=true）；若作者明确确认清理其他已关闭/崩溃窗口留下的孤儿槽（force=true），
+ * 仍严格逐字段比对快照字节，避免误删仍在编辑中的活标签新写入。
+ */
+export function releaseRecovered(draft: RecoveryDraft | null, force = false) {
+  if (!draft || (!draft.own && !force)) return;
+  const current = readDraft(draft.slot);
+  if (
+    current &&
+    current.savedAt === draft.savedAt &&
+    current.baseRevision === draft.baseRevision &&
+    current.title === draft.title &&
+    current.text === draft.text
+  )
+    clearDraft(draft.slot);
+}
+
 /** Drafts of every other work, offered for clearing when storage is full. */
 export function otherDraftKeys(key: string): string[] {
   const current = keyParts(key);

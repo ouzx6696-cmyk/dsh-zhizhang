@@ -128,6 +128,7 @@ export const FANQIE_COMMAND_SPECS = {
     input: obj({
       work: pathField,
       volumes: opt(arr(volumeInputField, { max: 50 })),
+      baseRevision: opt(str({ min: 64, max: 64 })),
       baseVolumes: opt(arr(volumeInputField, { max: 50 })),
       outlines: opt(arr(outlineInputField, { max: 2000 })),
       baseOutlines: opt(arr(outlineInputField, { max: 2000 })),
@@ -136,7 +137,12 @@ export const FANQIE_COMMAND_SPECS = {
     refresh: "rows",
   }),
   "fanqie.plan.promote": defineCommand<{ proposalId: string; promoted: string[] }>()({
-    input: obj({ work: pathField, proposalId: idField }),
+    input: obj({
+      work: pathField,
+      proposalId: idField,
+      revision: str({ min: 64, max: 64 }),
+      baseRevision: str({ min: 64, max: 64 }),
+    }),
     access: "write",
     refresh: "rows",
     extraRefresh: ["bible"],
@@ -159,10 +165,11 @@ export const FANQIE_COMMAND_SPECS = {
     access: "read",
   }),
   "fanqie.candidate.list": defineCommand<{ candidates: CandidateView[] }>()({
-    input: obj({ work: pathField, chapter: opt(idField) }),
+    input: obj({ work: pathField, chapter: opt(idField), pendingOnly: opt(bool) }),
     access: "read",
   }),
   "fanqie.candidate.get": defineCommand<{
+    revision: string;
     id: string;
     chapterId: string;
     title: string;
@@ -176,7 +183,14 @@ export const FANQIE_COMMAND_SPECS = {
     revision: string;
     staleDownstreamCandidates?: StaleDownstreamCandidate[];
   }>()({
-    input: obj({ work: pathField, chapter: idField, candidateId: idField, base: str() }),
+    input: obj({
+      work: pathField,
+      chapter: idField,
+      candidateId: idField,
+      base: str(),
+      candidateRevision: str({ min: 1, max: 128 }),
+      mergedBody: opt(str({ min: 1, max: 200000 })),
+    }),
     access: "write",
     refresh: "chapter",
   }),
@@ -185,6 +199,7 @@ export const FANQIE_COMMAND_SPECS = {
       work: pathField,
       chapter: idField,
       candidateId: idField,
+      candidateRevision: str({ min: 1, max: 128 }),
       reason: opt(str({ max: 2000 })),
     }),
     access: "write",

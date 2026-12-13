@@ -1,6 +1,7 @@
 /**
  * 作品级双轨质检、声线基准卡、跨章漂移与逾期伏笔命令（供 fanqie.work.inspect RPC 与 quality_gate 复用）。
  */
+import { isAppError } from "@zhizhang/core/errors";
 import { mapFiles } from "@zhizhang/core/fs";
 import { systemClock } from "@zhizhang/core/clock";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
@@ -54,6 +55,23 @@ export async function changedDuringInspection(
 ) {
   signal?.throwIfAborted();
   if (!rows.length) return [];
+  // 小范围直接核对正文，而不是另起一次全书只读扫描。不能只依赖文件时间戳。
+  if (rows.length <= 32) {
+    const changed = await mapFiles(
+      rows,
+      async (row) => {
+        signal?.throwIfAborted();
+        const doc = await readChapter(work, row.id).catch((error) => {
+          if (isAppError(error, "input.not_found")) return undefined;
+          throw error;
+        });
+        return doc?.meta.id !== row.id || doc.meta.revision !== row.revision;
+      },
+      8,
+    );
+    signal?.throwIfAborted();
+    return rows.filter((_, index) => changed[index]).map((row) => row.id);
+  }
   const latest = await listChapters(work, { readonly: true });
   signal?.throwIfAborted();
   const versions = new Map(latest.map((row) => [row.id, row.revision]));
@@ -125,7 +143,10 @@ export async function inspectWorkCommand(
     async (row) => {
       opts.signal?.throwIfAborted();
       const doc = await readChapter(workPath, row.id).catch(() => undefined);
-      return { row, doc: doc?.meta.revision === row.revision ? doc : undefined };
+      return {
+        row,
+        doc: doc?.meta.id === row.id && doc.meta.revision === row.revision ? doc : undefined,
+      };
     },
     8,
   );
@@ -173,12 +194,12 @@ export async function inspectWorkCommand(
           ...rawReport,
           track1: rawReport.track1.filter((d) => codeFilter.has(d.code)),
           track2: rawReport.track2.filter((d) => codeFilter.has(d.code)),
-          hygienePassed: rawReport.track1.filter((d) => codeFilter.has(d.code)).length === 0,
         }
       : rawReport;
 
-    if (report.track1.length > 0) hygieneFlagged += 1;
-    if (report.track2.length > 0) vitalityFlagged += 1;
+    // codes 仅控制展示，不允许把未通过的稿件筛成通过。
+    if (rawReport.track1.length > 0) hygieneFlagged += 1;
+    if (rawReport.track2.length > 0) vitalityFlagged += 1;
 
     chapters.push({
       chapterId: row.id,
@@ -207,10 +228,9 @@ export async function inspectWorkCommand(
     });
   }
 
-  const crossChapterCliches = detectCrossChapterCliches(clicheRows).filter(
-    (item) => !codeFilter || codeFilter.has(item.code),
-  );
-  for (const item of crossChapterCliches) {
+  const allCliches = detectCrossChapterCliches(clicheRows);
+  const crossChapterCliches = allCliches.filter((item) => !codeFilter || codeFilter.has(item.code));
+  for (const item of allCliches) {
     codeCounts[item.code] = (codeCounts[item.code] ?? 0) + 1;
   }
   const driftTrend = computeDriftTrend(driftRows);

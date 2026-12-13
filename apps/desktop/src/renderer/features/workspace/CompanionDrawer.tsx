@@ -1,3 +1,4 @@
+import { moveTabFocus } from "../../state/tab-navigation";
 import React, { useEffect, useMemo, useState } from "react";
 import { AtSign, BookOpen, Check, Copy, History, Search, ShieldAlert, X } from "lucide-react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
@@ -169,7 +170,12 @@ export function CompanionDrawer({
     >
       {!embedded ? (
         <header className="zz-companion__head">
-          <div className="zz-companion__tabs" role="tablist" aria-label={C.companion.title}>
+          <div
+            className="zz-companion__tabs"
+            role="tablist"
+            onKeyDown={moveTabFocus}
+            aria-label={C.companion.title}
+          >
             {tabs.map((item) => (
               <button
                 key={item.id}
@@ -177,6 +183,8 @@ export function CompanionDrawer({
                 role="tab"
                 data-testid={`companion-tab-${item.id}`}
                 aria-selected={tab === item.id}
+                tabIndex={tab === item.id ? 0 : -1}
+                aria-controls="zz-companion-panel"
                 className="zz-companion__tab"
                 onClick={() => desktopStore.set({ companionTab: item.id })}
               >
@@ -201,7 +209,12 @@ export function CompanionDrawer({
         </header>
       ) : section === "context" ? (
         <div className="zz-companion__subbar">
-          <div className="zz-companion__tabs" role="tablist" aria-label={C.dock.tabContext}>
+          <div
+            className="zz-companion__tabs"
+            role="tablist"
+            onKeyDown={moveTabFocus}
+            aria-label={C.dock.tabContext}
+          >
             {contextSubTabs.map((item) => (
               <button
                 key={item.id}
@@ -209,6 +222,8 @@ export function CompanionDrawer({
                 role="tab"
                 data-testid={`companion-tab-${item.id}`}
                 aria-selected={tab === item.id}
+                tabIndex={tab === item.id ? 0 : -1}
+                aria-controls="zz-companion-panel"
                 className="zz-companion__tab"
                 onClick={() => desktopStore.set({ companionTab: item.id })}
               >
@@ -219,7 +234,14 @@ export function CompanionDrawer({
         </div>
       ) : null}
 
-      <div className="zz-split-ref__body">
+      <div
+        className="zz-split-ref__body"
+        id="zz-companion-panel"
+        role={!embedded || section === "context" ? "tabpanel" : undefined}
+        aria-label={
+          !embedded || section === "context" ? tabs.find((t) => t.id === tab)?.label : undefined
+        }
+      >
         {tab === "chapter" ? (
           <>
             <section className="zz-split-ref__section">
@@ -393,6 +415,7 @@ export function CompanionDrawer({
 
         {tab === "history" ? (
           <CompanionHistoryTab
+            key={JSON.stringify([workPath, chapterId, chapterRevision])}
             workPath={workPath}
             chapterId={chapterId}
             currentBody={chapterBody}

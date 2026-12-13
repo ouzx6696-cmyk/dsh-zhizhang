@@ -118,6 +118,25 @@ export function numCol(row: SqlRow, key: string): number {
   return typeof value === "number" ? value : Number(value ?? 0);
 }
 
+/** Keep file I/O outside this synchronous transaction; never mask the original error on rollback. */
+export function withWriteTransaction(db: DatabaseSync, write: () => void): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    write();
+    db.exec("COMMIT");
+  } catch (error) {
+    // 兼容未暴露 isTransaction 属性的旧版运行时：仅明确为 false 时跳过 ROLLBACK。
+    if (db.isTransaction !== false) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* preserve the original SQLite error */
+      }
+    }
+    throw error;
+  }
+}
+
 function openAndPrepare(
   dbPath: string,
   initSql: string,
@@ -131,8 +150,7 @@ function openAndPrepare(
     db.exec(
       `PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = ${synchronous};`,
     );
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    withWriteTransaction(db, () => {
       db.exec("CREATE TABLE IF NOT EXISTS meta_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
       const row = db.prepare("SELECT value FROM meta_info WHERE key = ?").get("schema_version");
       const existing = row ? optStrCol(row, "value") : undefined;
@@ -143,15 +161,7 @@ function openAndPrepare(
           schemaVersion,
         );
       }
-      db.exec("COMMIT");
-    } catch (txErr) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        // ignore rollback error
-      }
-      throw txErr;
-    }
+    });
     return db;
   } catch (err) {
     try {

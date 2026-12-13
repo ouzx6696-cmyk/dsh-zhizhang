@@ -10,12 +10,7 @@ export const TEST_DIRS = ["test/unit", "test/contract", "test/integration"];
 export const TEST_IMPORT_ARGS = ["--import", "./test/support/register-ts.mjs"];
 
 function walkTestFiles(absDir, rootDir, out) {
-  let entries;
-  try {
-    entries = fs.readdirSync(absDir, { withFileTypes: true });
-  } catch {
-    return;
-  }
+  const entries = fs.readdirSync(absDir, { withFileTypes: true });
   for (const entry of entries) {
     const abs = path.join(absDir, entry.name);
     if (entry.isDirectory()) {
@@ -29,7 +24,9 @@ function walkTestFiles(absDir, rootDir, out) {
 export function discoverTests(rootDir = ROOT, dirs = TEST_DIRS) {
   const found = [];
   for (const dir of dirs) {
+    const previous = found.length;
     walkTestFiles(path.resolve(rootDir, dir), rootDir, found);
+    if (found.length === previous) throw new Error(`测试目录未发现用例文件：${dir}`);
   }
   return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }

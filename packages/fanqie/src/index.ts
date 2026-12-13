@@ -1,3 +1,4 @@
+import { resolveReaderPromise } from "./context/reader-promise.js";
 import { describeWritingProfile } from "./domain/writing-profile.js";
 import { systemClock } from "@zhizhang/core/clock";
 import path from "node:path";
@@ -12,6 +13,7 @@ import { readJson, sha256 } from "@zhizhang/core/fs";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import { createBibleStore } from "./bible/store.js";
+import { planRevision } from "./commands/plan-version.js";
 import { listChapters } from "./commands/chapter.js";
 import { getWork } from "./commands/work.js";
 import { resolveWorkPace } from "./context/pace-resolve.js";
@@ -29,6 +31,7 @@ const FANQIE_SYSTEM_RULES = [
   "按需 skill_load：脑洞、书名简介、正式立项 plan-book，排纲 plan-outline，拆书 dissect，接管 takeover，体检与导出核对 health，定稿结算 ledger。只接管不续写。按本书约定和样段选择类型、口吻、兑现节奏，混合时说明辅选作用。只指定番茄平台不改调性。明确沿用 V5.6 番茄快爽才合用快爽、松弛白话、手机分段与来回交锋。",
   "起笔、第一段、首章与试写加载 write 和 base.md，首章另读 opening.md。贴文续段直接接，轻任务免建档。正式续章现调 context_build，核对前章采用状态，跨幕先结算。只带选定写法、相关事实和当章材料，临时技法用完即撤。黄金三章逐章接采用稿，试读可沿同一临时候选。只在作者授权时分派独立助手。",
   "只问原因、掉追读或诊断用 review，只交引文和判断。润色、去 AI 腔、合章用 revise，首章问题加读 opening.md。授权重写再转 write，重排故事回构盘。机检辅助实读，误报保留，不按统计配额改稿。切态不会清空已读内容。",
+  "context_build 返回 canStage=false 就按 blockers 重新装包，不要绕过。按幕核对读者承诺，用 quality_gate(scope=act) 返回的版本和正文原句提交 promiseEvidence，核对选择与后果。精确定位不代表已兑现，铺垫可标明暂缓缘由和回收章。",
   "正式候选用 draft_stage，规划用 plan_stage，局部用 patch_propose。正式变更通过 propose_mutation 提案由作者确认。只从采用稿记必要变化再续，不给候选记账。到指定范围即停。",
 ] as const;
 
@@ -161,8 +164,13 @@ async function buildFanqieWorkAnchor(target: ModeTarget, lock?: LockService): Pr
     `题材：${card?.genre ?? "长篇网文"}${pace ? `｜节奏：${PACE_LABELS[pace]}` : ""}｜风格包：${meta?.profile ?? "default"}`,
     describeWritingProfile(meta?.writing),
   );
-  const promise = card?.readerPromise?.trim() || card?.hook?.trim();
-  if (promise) lines.push(`核心看点与承诺：${promise.slice(0, 180)}`);
+  const promise = await resolveReaderPromise(target.path, card);
+  if (promise)
+    lines.push(
+      "核心看点与承诺：" +
+        promise.text +
+        (promise.provisional ? "（据" + promise.source + "暂拟，以作者确认为准）" : ""),
+    );
   if (foundation?.coreConflict?.trim()) {
     lines.push(`主线冲突：${foundation.coreConflict.trim().slice(0, 180)}`);
   }
@@ -180,12 +188,14 @@ async function buildFanqieDeltaSnapshot(
   options?: { readonly?: boolean },
 ): Promise<WorkspaceDeltaSnapshot> {
   const effectiveLock = lock ?? defaultLockService;
-  const [meta, bible, chapters] = await Promise.all([
+  const [meta, bible, chapters, anchor, revision] = await Promise.all([
     getWork(target.path).catch(() => undefined),
     createBibleStore(effectiveLock, systemClock)
       .read(target.path)
       .catch(() => undefined),
     listChapters(target.path, options).catch(() => []),
+    buildFanqieWorkAnchor(target, lock),
+    planRevision(target.path),
   ]);
   const rules = (bible?.style.rules ?? []).slice(0, 6).map((r) => `${r.condition}→${r.change}`);
   const hot = bible?.hotState;
@@ -202,6 +212,7 @@ async function buildFanqieDeltaSnapshot(
         .join("｜")
     : "";
   const summary = [
+    `当前作品锚点（替代冻结锚点中的历史书卡与承诺；规划版 ${revision.slice(0, 16)}，若有变化请重新装包；未列出的承诺不可沿用）：\n${anchor}`,
     `当前章节总数：${chapters.length}（已定稿 ${chapters.filter((c) => c.status === "final").length}）`,
     `设定集实体 ${bible?.entities.length ?? 0} 条、伏笔 ${bible?.threads.length ?? 0} 条${overdueCount > 0 ? `（逾期 ${overdueCount} 条）` : ""}、待决 ${bible?.pending.length ?? 0} 条、品味样段 ${bible?.style.voiceSamples.length ?? 0} 段`,
     hotSummary,

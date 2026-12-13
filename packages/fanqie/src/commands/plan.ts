@@ -18,6 +18,7 @@ import {
   type BookVolume,
   type ChapterOutlineItem,
 } from "../domain/plan-schemas.js";
+import { assertPlanRevision } from "./plan-version.js";
 import { saveChapter } from "./chapter.js";
 
 export async function readWorkPlan(workPath: string): Promise<WorkPlanView> {
@@ -93,6 +94,7 @@ export async function saveWorkPlan(
   input: {
     volumes?: BookVolume[];
     outlines?: ChapterOutlineItem[];
+    baseRevision?: string;
     baseVolumes?: BookVolume[];
     baseOutlines?: ChapterOutlineItem[];
   },
@@ -143,6 +145,7 @@ export async function saveWorkPlan(
       );
     }
 
+    if (input.baseRevision) await assertPlanRevision(workPath, input.baseRevision);
     await commitIntent(
       path.join(workPath, ".journal"),
       {

@@ -160,6 +160,7 @@
 
 .zz-centerbar {
   container: centerbar / inline-size;
+  min-width: 0;
   display: flex;
   flex: none;
   align-items: center;
@@ -234,6 +235,10 @@
 .zz-header__brand-menu .zz-menu {
   display: flex;
   min-width: 224px;
+  max-width: calc(100vw - var(--zz-space-8));
+  max-height: calc(100dvh - var(--zz-centerbar-height) - var(--zz-space-4));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .zz-centerbar__vsep {
@@ -309,7 +314,8 @@
 
 .zz-centerbar__seg {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 2px;
   padding: 0;
@@ -420,28 +426,90 @@
   background: var(--zz-ok);
 }
 
-/* —— 顶栏容器查询：按宽度渐进降级，视图切换绝不折行 —— */
-@container centerbar (max-width: 960px) {
-  .zz-centerbar {
-    padding: 0 var(--zz-space-3);
+/* 文字收窄时仍保留可访问名称；绑定外层尺寸，顶栏可改变自己的布局。 */
+@container centerbar (max-width: 1100px) {
+  .zz-model-pill .zz-centerbar__tool-label,
+  .zz-centerbar__undo > span:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
-  .zz-model-pill .zz-centerbar__tool-label {
-    display: none;
-  }
-
-  .zz-model-pill {
-    padding: 0 8px;
+  .zz-centerbar__seg-btn {
+    padding-inline: var(--zz-space-2);
   }
 }
 
-@container centerbar (max-width: 760px) {
+@container centerbar (max-width: 900px) {
   .zz-centerbar__tool-label {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .zz-centerbar__left,
+  .zz-centerbar__tools {
+    gap: var(--zz-space-1);
   }
 
   .zz-header__pill-btn,
   .zz-centerbar__tools .zz-btn {
-    padding: 0 7px;
+    padding-inline: 7px;
+  }
+}
+
+@container shell (max-width: 700px) {
+  .zz-desktop:not([data-zen="on"]) {
+    --zz-centerbar-height: 88px;
+  }
+
+  .zz-centerbar:not([data-zen="on"]) {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 1fr;
+    gap: 0 var(--zz-space-1);
+    padding-inline: var(--zz-space-2);
+  }
+
+  .zz-centerbar:not([data-zen="on"]) .zz-centerbar__left {
+    display: contents;
+  }
+
+  .zz-centerbar__vsep {
+    display: none;
+  }
+
+  .zz-centerbar__tools {
+    grid-area: 1 / 3 / 2 / -1;
+    justify-self: end;
+    gap: var(--zz-space-half);
+  }
+
+  .zz-centerbar__tools .zz-btn,
+  .zz-centerbar__tools .zz-model-pill,
+  .zz-header__pill-btn {
+    padding-inline: 6px;
+  }
+
+  .zz-centerbar__seg {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
+  .zz-centerbar__seg:has(+ .zz-centerbar__undo) {
+    grid-column-end: -2;
+  }
+
+  .zz-centerbar__seg-btn:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .zz-centerbar__undo {
+    grid-area: 2 / 4;
+    margin-left: 0;
+    padding: 0;
   }
 }

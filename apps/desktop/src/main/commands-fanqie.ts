@@ -73,6 +73,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     return fanqie.saveWorkPlan(
       ctx.inside(input.work),
       {
+        baseRevision: input.baseRevision,
         ...(input.volumes ? { volumes: input.volumes, baseVolumes: input.baseVolumes } : {}),
         ...(input.outlines ? { outlines: input.outlines, baseOutlines: input.baseOutlines } : {}),
       },
@@ -86,6 +87,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       safeId(input.proposalId, "proposalId"),
       ctx.locks,
       ctx.clock,
+      { revision: input.revision, baseRevision: input.baseRevision },
     );
   },
   async "fanqie.context.preview"(input, ctx) {
@@ -232,6 +234,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       safeId(input.chapter, "chapter"),
       input.base,
       ctx.locks,
+      ctx.clock,
     );
   },
   async "fanqie.chapter.review"(input, ctx) {
@@ -277,7 +280,13 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     );
   },
   async "fanqie.candidate.list"(input, ctx) {
-    return { candidates: await fanqie.listCandidates(ctx.inside(input.work), input.chapter) };
+    return {
+      candidates: await fanqie.listCandidates(
+        ctx.inside(input.work),
+        input.chapter,
+        input.pendingOnly,
+      ),
+    };
   },
   async "fanqie.candidate.get"(input, ctx) {
     return fanqie.readCandidate(ctx.inside(input.work), input.chapter, input.candidateId);
@@ -286,7 +295,13 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const work = ctx.inside(input.work);
     const doc = await fanqie.acceptCandidate(
       work,
-      { chapterId: input.chapter, candidateId: input.candidateId, expectedRevision: input.base },
+      {
+        chapterId: input.chapter,
+        candidateId: input.candidateId,
+        expectedRevision: input.base,
+        expectedCandidateRevision: input.candidateRevision,
+        ...(input.mergedBody !== undefined ? { mergedBody: input.mergedBody } : {}),
+      },
       ctx.locks,
     );
     return {
@@ -300,6 +315,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       {
         chapterId: input.chapter,
         candidateId: input.candidateId,
+        expectedCandidateRevision: input.candidateRevision,
         ...(input.reason ? { reason: input.reason } : {}),
       },
       ctx.locks,

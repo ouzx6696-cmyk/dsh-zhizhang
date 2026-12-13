@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { atomicWrite } from "../fs/atomic.js";
+import { classify } from "../errors/classify.js";
+import { atomicWrite, retryFsOp } from "../fs/atomic.js";
 import { sha256 } from "../fs/hash.js";
-import { isEnoent } from "../fs/read.js";
+import { isEnoent, readTextIfExists } from "../fs/read.js";
 import { isPathInsideAnyRootAsync } from "../fs/sandbox.js";
 import type { LockService, ResourceKey } from "../lock/index.js";
 import { formatTag } from "../paths.js";
@@ -38,8 +39,12 @@ async function quarantineConflict(
   intentFile: string,
 ): Promise<void> {
   const conflictDir = path.join(journalDir, "conflicts");
-  await fs.mkdir(conflictDir, { recursive: true }).catch(() => undefined);
-  await fs.rename(intentFile, path.join(conflictDir, entryName)).catch(() => undefined);
+  try {
+    await fs.mkdir(conflictDir, { recursive: true });
+    await retryFsOp(() => fs.rename(intentFile, path.join(conflictDir, entryName)));
+  } catch (error) {
+    throw classify(error);
+  }
 }
 
 async function replayIntentsUnlocked(
@@ -49,9 +54,12 @@ async function replayIntentsUnlocked(
 ): Promise<{ resumed: string[]; conflicts: string[] }> {
   const resumed: string[] = [];
   const conflicts: string[] = [];
-  const entries = (await fs.readdir(journalDir, { withFileTypes: true }).catch(() => [])).sort(
-    (a, b) => a.name.localeCompare(b.name),
-  );
+  const entries = (
+    await fs.readdir(journalDir, { withFileTypes: true }).catch((error) => {
+      if (isEnoent(error)) return [];
+      throw classify(error);
+    })
+  ).sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const intentFile = path.join(journalDir, entry.name);
@@ -61,12 +69,9 @@ async function replayIntentsUnlocked(
     }
     if (!entry.name.endsWith(".json")) continue;
 
-    const raw = await fs.readFile(intentFile, "utf8").catch(() => undefined);
-    if (!raw || !raw.trim()) {
-      conflicts.push(entry.name);
-      await quarantineConflict(journalDir, entry.name, intentFile);
-      continue;
-    }
+    // ENOENT 可能来自另一个恢复器；读取故障不能把仍有效的日志移入冲突目录。
+    const raw = await readTextIfExists(intentFile);
+    if (raw === undefined) continue;
     let intent: Intent;
     try {
       intent = IntentSchema(JSON.parse(raw), intentFile);
@@ -88,17 +93,8 @@ async function replayIntentsUnlocked(
         conflict = true;
         break;
       }
-      let cur: string | null;
-      try {
-        cur = await fs.readFile(w.path, "utf8");
-      } catch (err) {
-        if (!isEnoent(err)) {
-          conflict = true;
-          break;
-        }
-        cur = null;
-      }
-      const curHash = cur === null ? null : sha256(cur);
+      const cur = await readTextIfExists(w.path);
+      const curHash = cur === undefined ? null : sha256(cur);
       const afterHash = sha256(w.after);
       if (curHash === afterHash) continue;
       if (curHash !== w.beforeHash) {
@@ -113,15 +109,10 @@ async function replayIntentsUnlocked(
       continue;
     }
 
-    try {
-      for (const w of pendingWrites) {
-        await atomicWrite(w.path, w.after);
-      }
-      await removeIntentWithRetry(intentFile);
-      resumed.push(intent.id);
-    } catch {
-      conflicts.push(intent.id);
-    }
+    // 失败保留原日志。已写入的目标下次由 afterHash 去重，无需覆写。
+    for (const w of pendingWrites) await atomicWrite(w.path, w.after);
+    await removeIntentWithRetry(intentFile);
+    resumed.push(intent.id);
   }
   return { resumed, conflicts };
 }
