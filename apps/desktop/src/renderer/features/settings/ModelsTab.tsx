@@ -142,7 +142,12 @@ export function ModelsTab({ settings }: { settings: PublicSettings }) {
             </li>
           ))}
         </ul>
-        <Button data-testid="model-add-connection" onClick={() => setEditing("")}>
+        {!connections.length ? <p className="zz-muted">{C.models.emptyConnections}</p> : null}
+        <Button
+          variant={!connections.length ? "primary" : undefined}
+          data-testid="model-add-connection"
+          onClick={() => setEditing("")}
+        >
           {C.models.addConnection}
         </Button>
       </Section>

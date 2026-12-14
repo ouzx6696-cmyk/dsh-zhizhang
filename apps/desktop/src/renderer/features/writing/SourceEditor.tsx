@@ -98,6 +98,7 @@ export function SourceEditor({
   onCancel,
   onStateChange,
 }: SourceEditorProps) {
+  const [selectedCount, setSelectedCount] = useState(0);
   const [text, setText] = useState(initial);
   const [savedText, setSavedText] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -339,8 +340,14 @@ export function SourceEditor({
         <div className="zz-editor-paper-head">
           <p className="zz-editor-paper-kicker">{kicker}</p>
           {titleEditable ? (
-            <input
-              type="text"
+            <textarea
+              rows={1}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  field.current?.focus();
+                }
+              }}
               className="zz-editor-paper-title-input"
               data-testid="chapter-title-input"
               aria-label={titleEditable.placeholder || title || c.title}
@@ -348,7 +355,9 @@ export function SourceEditor({
               title={titleEditable.value || titleEditable.placeholder}
               readOnly={Boolean(offer)}
               value={titleEditable.value}
-              onChange={(event) => titleEditable.onChange(event.target.value)}
+              onChange={(event) =>
+                titleEditable.onChange(event.target.value.replace(/[\r\n]+/gu, " "))
+              }
             />
           ) : title ? (
             <h2 className="zz-editor-paper-title">{title}</h2>
@@ -493,6 +502,15 @@ export function SourceEditor({
           readOnly={Boolean(offer)}
           value={text}
           spellCheck={false}
+          onSelect={(event) => {
+            const { selectionStart, selectionEnd, value } = event.currentTarget;
+            setSelectedCount(
+              selectionStart === selectionEnd
+                ? 0
+                : countNonWhitespaceChars(value.slice(selectionStart, selectionEnd)),
+            );
+          }}
+          onBlur={() => setSelectedCount(0)}
           onScroll={(event) => {
             const box = event.currentTarget;
             position.current = readScrollRatio(box);
@@ -501,6 +519,7 @@ export function SourceEditor({
             setScrolledPastHead((prev) => (prev === next ? prev : next));
           }}
           onChange={(event) => {
+            setSelectedCount(0);
             setText(event.target.value);
             setDiscard(false);
           }}
@@ -520,7 +539,9 @@ export function SourceEditor({
               ? c.otherStashSuffix
               : ""}
         </span>
-        <span className="zz-statusbar-item">{c.words(count)}</span>
+        <span className="zz-statusbar-item" data-testid="editor-word-count" title={c.words(count)}>
+          {selectedCount ? c.selection(selectedCount) : c.words(count)}
+        </span>
         <span className="zz-statusbar-spacer" />
         {footerRight ?? <span className="zz-statusbar-item">{hint || c.hint}</span>}
       </footer>

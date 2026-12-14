@@ -3,6 +3,10 @@ import { requireSavedEditor } from "../../state/editor-policy";
 import { undoAdoption } from "../../state/undo-adoption";
 import React, { useMemo, useState } from "react";
 import {
+  BookOpen,
+  FilePenLine,
+  ListTree,
+  NotebookTabs,
   ChevronDown,
   Columns2,
   Download,
@@ -351,6 +355,7 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
               className="zz-centerbar__seg-btn"
               onClick={() => run(() => navigate({ kind: "writing" }))}
             >
+              <FilePenLine className="zz-view-icon" size={15} aria-hidden="true" />
               {C.topbar.viewWriting}
             </button>
             {isFanqie && chapters.length > 0 ? (
@@ -364,6 +369,7 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
                 className="zz-centerbar__seg-btn"
                 onClick={() => run(() => openActReadForPosition(item.target.path, activePos))}
               >
+                <BookOpen className="zz-view-icon" size={15} aria-hidden="true" />
                 {C.topbar.viewActRead}
               </button>
             ) : null}
@@ -377,6 +383,7 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
               className="zz-centerbar__seg-btn"
               onClick={() => run(() => navigate({ kind: "board" }))}
             >
+              <ListTree className="zz-view-icon" size={15} aria-hidden="true" />
               {isFanqie ? C.topbar.viewBoard : C.topbar.viewLedger}
             </button>
             {isFanqie ? (
@@ -390,6 +397,7 @@ export function CenterBar({ item }: { item: TargetItem | null }) {
                 className="zz-centerbar__seg-btn"
                 onClick={() => run(() => navigate({ kind: "bible" }))}
               >
+                <NotebookTabs className="zz-view-icon" size={15} aria-hidden="true" />
                 {C.topbar.viewBible}
                 {pendingBible > 0 ? (
                   <span className="zz-centerbar__badge" data-testid="rail-bible-badge">

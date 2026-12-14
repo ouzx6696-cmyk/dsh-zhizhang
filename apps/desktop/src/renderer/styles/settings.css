@@ -44,7 +44,8 @@
 
 .zz-settings__panel > .zz-stack {
   gap: var(--zz-space-6);
-  max-width: 640px;
+  max-width: 720px;
+  margin-inline: auto;
 }
 
 .zz-settings__section {
@@ -63,6 +64,7 @@
   font-size: var(--zz-text-strong);
   font-weight: var(--zz-weight-strong);
   line-height: var(--zz-leading-strong);
+  letter-spacing: 0.03em;
 }
 
 .zz-settings__section > .zz-btn {
@@ -75,7 +77,7 @@
   border: 1px solid var(--zz-border);
   border-left: 2px solid var(--zz-warn);
   border-radius: var(--zz-radius-sm);
-  background: var(--zz-surface-1);
+  background: var(--zz-warn-soft);
   color: var(--zz-text-2);
   font-size: var(--zz-text-meta);
   line-height: 1.5;
@@ -431,5 +433,27 @@
   .zz-settings__section > .zz-btn {
     max-width: 100%;
     white-space: normal;
+  }
+}
+
+.zz-settings .zz-tabs--vertical .zz-tab > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.zz-settings .zz-tabs--vertical .zz-tab {
+  min-height: 42px;
+  padding-inline: 16px;
+}
+.zz-settings .zz-tabs--vertical .zz-tab[aria-selected="true"] {
+  background: var(--zz-selected-bg);
+  color: var(--zz-accent);
+}
+.zz-settings__panel .zz-list {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 960px) {
+  .zz-role {
+    grid-template-columns: minmax(200px, 1.3fr) repeat(2, minmax(0, 1fr));
   }
 }

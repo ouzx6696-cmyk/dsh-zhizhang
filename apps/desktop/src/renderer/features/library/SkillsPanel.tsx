@@ -163,6 +163,15 @@ export function SkillsPanel() {
 
   const isBuiltin = detail?.skill.source === "builtin";
   const isUserSkill = detail?.skill.source === "user";
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const matching = skills?.filter(
+    (skill) =>
+      !q ||
+      [`/${skill.command}`, skill.name, skill.description].some((value) =>
+        value?.toLowerCase().includes(q),
+      ),
+  );
   const dirty = detail !== null && draft !== splitFrontmatter(detail.content).body;
   const subagentKinds = new Map<string, string>(Object.entries(C.agent.subagentKinds));
 
@@ -179,17 +188,27 @@ export function SkillsPanel() {
             { value: "toutiao", label: C.warehouse.modeToutiao },
           ]}
           onChange={(next) => {
+            setQuery("");
             setMode(next);
             setActiveId("");
           }}
         />
 
         <section className="zz-panel-box">
+          <input
+            type="search"
+            className="zz-input"
+            data-testid="skill-search"
+            aria-label={C.warehouse.searchSkills}
+            placeholder={C.warehouse.searchSkills}
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+          />
           {!skills ? (
             <Skeleton lines={5} />
-          ) : skills.length ? (
+          ) : matching?.length ? (
             <ul className="zz-source-list">
-              {skills.map((skill) => {
+              {matching.map((skill) => {
                 const enabled = skill.enabled !== false;
                 return (
                   <li key={skill.id}>
@@ -197,13 +216,14 @@ export function SkillsPanel() {
                       type="button"
                       className="zz-source-row"
                       data-testid={`skill-row-${skill.id}`}
+                      aria-current={skill.id === activeId ? "true" : undefined}
                       data-active={skill.id === activeId}
                       data-disabled={!enabled ? "true" : undefined}
                       onClick={() => setActiveId(skill.id)}
                     >
                       <span>
                         <strong>/{skill.command}</strong>
-                        <span className="zz-muted"> · {skill.name}</span>
+                        <span className="zz-muted">{skill.name}</span>
                       </span>
                       <span className="zz-row">
                         {!enabled ? (
@@ -217,7 +237,9 @@ export function SkillsPanel() {
               })}
             </ul>
           ) : (
-            <p className="zz-muted">{C.warehouse.emptySkills}</p>
+            <p className="zz-muted">
+              {skills.length ? C.warehouse.noSkillsFound : C.warehouse.emptySkills}
+            </p>
           )}
         </section>
 
@@ -225,6 +247,7 @@ export function SkillsPanel() {
           mode={mode}
           readonly={readonly}
           onImported={async (skillId) => {
+            setQuery("");
             setActiveId(skillId);
             await loadList();
           }}

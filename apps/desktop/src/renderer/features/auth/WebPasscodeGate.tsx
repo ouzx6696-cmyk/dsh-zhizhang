@@ -1,3 +1,4 @@
+import { InkLandscape } from "../shell/InkLandscape";
 import React, { useState } from "react";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Brand, Button } from "@zhizhang/ui/primitives";
@@ -34,6 +35,7 @@ export function WebPasscodeGate({ onUnlocked }: { onUnlocked: () => void }) {
   return (
     <main className="zz-auth-gate" data-testid="web-passcode-gate">
       <section className="zz-auth-card">
+        <InkLandscape />
         <div className="zz-auth-card__head">
           <Brand label={COPY["app.name"]} />
           <h1>{C.auth.title}</h1>
@@ -47,13 +49,23 @@ export function WebPasscodeGate({ onUnlocked }: { onUnlocked: () => void }) {
             autoFocus
             value={passcode}
             placeholder={C.auth.placeholder}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "zz-auth-error" : undefined}
             aria-label={C.auth.title}
             data-testid="web-passcode-input"
             disabled={submitting}
-            onChange={(e) => setPasscode(e.target.value)}
+            onChange={(e) => {
+              setError("");
+              setPasscode(e.target.value);
+            }}
           />
           {error ? (
-            <p className="zz-auth-error" role="alert" data-testid="web-passcode-error">
+            <p
+              id="zz-auth-error"
+              className="zz-auth-error"
+              role="alert"
+              data-testid="web-passcode-error"
+            >
               {error}
             </p>
           ) : null}

@@ -147,9 +147,15 @@ export const DESKTOP_WORKSPACE_COPY = {
     moreActions: "更多对话操作",
     corruptHistoryWarning: (count: number) =>
       `当前对话记录检测到 ${count} 处局部损坏，已安全回退并跳过损坏节点`,
+    starter: {
+      plan: "今天想规划哪段故事？",
+      write: "从这一章的想法开始",
+      edit: "这次想重点看哪一处？",
+    },
+    offlineHint: "可直接在正文区写作。连接主模型后，即可使用下方技能。",
     emptyTitle: "输入想法，或键入 / 唤起专业写作技能",
     suggest: "常用技能快捷入口",
-    emptyHint: "按需调用专业写作技法、分工起草与审读；所有正式正文与设定落盘都经你确认后才会写入。",
+    emptyHint: "选择下方任务，或输入 / 查看技能。正文和设定由你确认后写入。",
     thinking: "创作搭档正在推演…",
     thinkingProcess: "思考过程",
     thinkingLive: "正在推演思路…",

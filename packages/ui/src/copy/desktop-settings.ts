@@ -55,6 +55,7 @@ export const DESKTOP_SETTINGS_COPY = {
     testOk: (model: string, ms: number) => `连接成功：${model}，耗时 ${ms} ms`,
     testCost: "测试会发起一次极短的真实请求，可能产生少量费用。",
     saveConnection: "保存连接",
+    emptyConnections: "先添加连接，再为主模型选择可用的模型名称。轻快模型可以沿用主模型。",
     addConnection: "添加连接",
     editConnection: "编辑连接",
     edit: "编辑",

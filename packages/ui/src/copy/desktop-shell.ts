@@ -41,7 +41,7 @@ export const DESKTOP_SHELL_COPY = {
   },
   auth: {
     title: "输入访问口令",
-    hint: "当前 Web 预览已开启口令保护；验证通过后将保持本机登录状态。",
+    hint: "验证后将在本机保持登录。",
     placeholder: "请输入访问口令",
     submit: "解锁进入",
     invalid: "口令不正确，请重试",

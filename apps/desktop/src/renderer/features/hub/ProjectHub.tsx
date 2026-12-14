@@ -1,3 +1,4 @@
+import { InkLandscape } from "../shell/InkLandscape";
 import { TrialDraft } from "./TrialDraft";
 import React, { useMemo, useState } from "react";
 import { ArrowRight, BookOpen, FileText, Library, Plus, Search, Settings2 } from "lucide-react";
@@ -36,6 +37,19 @@ function WorkStats({ item, separator = false }: { item: TargetItem; separator?: 
   );
 }
 
+function FinalProgress({ item }: { item: TargetItem }) {
+  const { chapterCount, finalCount } = item;
+  if (item.kind !== "work" || !chapterCount || finalCount === undefined) return null;
+  return (
+    <progress
+      className="zz-hub-progress"
+      aria-label={C.hub.progress(finalCount, chapterCount)}
+      max={chapterCount}
+      value={finalCount}
+    />
+  );
+}
+
 function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
   const isWork = item.kind === "work";
   return (
@@ -44,6 +58,7 @@ function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
       className="zz-hub-card"
       data-testid="hub-card"
       data-kind={item.kind}
+      aria-current={active ? "true" : undefined}
       data-active={active}
       onClick={() => openTarget(item)}
     >
@@ -86,6 +101,7 @@ function ProjectCard({ item, active }: { item: TargetItem; active: boolean }) {
           </>
         )}
       </div>
+      <FinalProgress item={item} />
     </button>
   );
 }
@@ -96,6 +112,10 @@ export function ProjectHub() {
   const targets = useDesktop((s) => s.targets);
   const selected = useDesktop((s) => s.selected);
   const recent = useDesktop((s) => s.app?.recent ?? EMPTY_RECENT);
+  const lead =
+    targets.find((t) => sameTarget(t.target, selected?.target)) ??
+    targets.find((t) => sameTarget(t.target, recent[0]?.target)) ??
+    recent[0];
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ModeFilter>("all");
 
@@ -177,52 +197,47 @@ export function ProjectHub() {
           </div>
         </header>
 
-        {recent.length > 0
-          ? (() => {
-              const lead = targets.find((t) => sameTarget(t.target, recent[0].target)) ?? recent[0];
-              const isWork = lead.kind === "work";
-              return (
-                <section className="zz-hub__section">
-                  <h2 className="zz-hub__section-title">{C.hub.recentTitle}</h2>
-                  <button
-                    type="button"
-                    className="zz-hub-resume"
-                    data-testid="hub-resume"
-                    onClick={() => openTarget(lead)}
-                  >
-                    <span className="zz-hub-resume__body">
-                      <span className="zz-hub-resume__eyebrow">
-                        <Badge size="xs" tone="neutral">
-                          {isWork ? C.topbar.works : lead.genre || C.topbar.articles}
-                        </Badge>
-                        {lead.profile ? <span>{C.hub.profileTag(lead.profile)}</span> : null}
-                        {lead.pendingBible ? (
-                          <Badge size="xs" tone="warn">
-                            {C.hub.pendingBadge(lead.pendingBible)}
-                          </Badge>
-                        ) : null}
-                      </span>
-                      <strong className="zz-hub-resume__title">{lead.label}</strong>
-                      {lead.premise ? (
-                        <span className="zz-hub-resume__premise">{lead.premise}</span>
-                      ) : null}
-                      <span className="zz-hub-resume__meta">
-                        {isWork ? (
-                          <WorkStats item={lead} separator />
-                        ) : lead.updated ? (
-                          <span>{lead.updated.slice(0, 10)}</span>
-                        ) : null}
-                      </span>
-                    </span>
-                    <span className="zz-hub-resume__cta">
-                      {C.hub.resumeCta}
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </span>
-                  </button>
-                </section>
-              );
-            })()
-          : null}
+        {lead ? (
+          <section className="zz-hub__section">
+            <h2 className="zz-hub__section-title">{C.hub.recentTitle}</h2>
+            <button
+              type="button"
+              className="zz-hub-resume"
+              data-testid="hub-resume"
+              onClick={() => openTarget(lead)}
+            >
+              <InkLandscape />
+              <span className="zz-hub-resume__body">
+                <span className="zz-hub-resume__eyebrow">
+                  <Badge size="xs" tone="neutral">
+                    {lead.kind === "work" ? C.topbar.works : lead.genre || C.topbar.articles}
+                  </Badge>
+                  {lead.profile ? <span>{C.hub.profileTag(lead.profile)}</span> : null}
+                  {lead.pendingBible ? (
+                    <Badge size="xs" tone="warn">
+                      {C.hub.pendingBadge(lead.pendingBible)}
+                    </Badge>
+                  ) : null}
+                </span>
+                <strong className="zz-hub-resume__title">{lead.label}</strong>
+                {lead.premise ? (
+                  <span className="zz-hub-resume__premise">{lead.premise}</span>
+                ) : null}
+                <span className="zz-hub-resume__meta">
+                  {lead.kind === "work" ? (
+                    <WorkStats item={lead} separator />
+                  ) : lead.updated ? (
+                    <span>{lead.updated.slice(0, 10)}</span>
+                  ) : null}
+                </span>
+              </span>
+              <span className="zz-hub-resume__cta">
+                {C.hub.resumeCta}
+                <ArrowRight size={13} aria-hidden="true" />
+              </span>
+            </button>
+          </section>
+        ) : null}
 
         <section className="zz-hub__section">
           <div className="zz-hub__toolbar">
@@ -263,6 +278,9 @@ export function ProjectHub() {
             </Button>
           </div>
 
+          <span className="zz-hub__results" role="status">
+            {C.hub.count(filtered.length)}
+          </span>
           {filtered.length > 0 ? (
             <div className="zz-hub__grid" data-testid="hub-grid">
               {filtered.map((item) => (
@@ -273,8 +291,20 @@ export function ProjectHub() {
                 />
               ))}
             </div>
+          ) : targets.length ? (
+            <div className="zz-hub__reset">
+              <Empty title={C.hub.emptyTitle} description={C.hub.emptyHint} />
+              <Button
+                onClick={() => {
+                  setFilter("all");
+                  setQuery("");
+                }}
+              >
+                {C.hub.reset}
+              </Button>
+            </div>
           ) : (
-            <Empty title={C.hub.emptyTitle} description={C.hub.emptyHint} />
+            <Empty title={C.hub.firstTitle} description={C.hub.firstHint} />
           )}
         </section>
 

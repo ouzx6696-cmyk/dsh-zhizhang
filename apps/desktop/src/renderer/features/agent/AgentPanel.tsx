@@ -4,6 +4,8 @@ import {
   Cpu,
   MoreHorizontal,
   PenTool,
+  Map as MapIcon,
+  BookCheck,
   Plus,
   RotateCcw,
   Sparkles,
@@ -391,10 +393,16 @@ export function AgentPanel({
         ) : (
           <section className="zz-agent__welcome" data-testid="agent-welcome">
             <span className="zz-agent__welcome-icon" aria-hidden="true">
-              <PenTool size={15} />
+              {isFanqie && activePhase === "plan" ? (
+                <MapIcon size={18} />
+              ) : isFanqie && activePhase === "edit" ? (
+                <BookCheck size={18} />
+              ) : (
+                <PenTool size={18} />
+              )}
             </span>
-            <h3>{C.agent.emptyTitle}</h3>
-            <p>{C.agent.emptyHint}</p>
+            <h3>{isFanqie ? C.agent.starter[activePhase] : C.agent.emptyTitle}</h3>
+            <p>{ready ? C.agent.emptyHint : C.agent.offlineHint}</p>
             <ul className="zz-suggest" aria-label={C.agent.suggest}>
               {quick.map((q) => (
                 <li key={q.id}>

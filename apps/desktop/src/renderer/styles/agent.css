@@ -188,7 +188,9 @@
 
 .zz-suggest__item:disabled {
   cursor: not-allowed;
-  opacity: 0.56;
+  opacity: 1;
+  color: var(--zz-text-3);
+  background: var(--zz-surface-1);
 }
 
 .zz-suggest__lead {
@@ -395,7 +397,7 @@
 
 .zz-composer:focus-within {
   border-color: var(--zz-accent);
-  box-shadow: var(--zz-focus-ring);
+  box-shadow: 0 0 0 3px var(--zz-accent-soft);
 }
 
 .zz-composer__where {
@@ -485,4 +487,28 @@
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+@container agent-list (min-height:341px) {
+  .zz-agent__welcome {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  .zz-agent__welcome h3 {
+    font: var(--zz-weight-strong) var(--zz-text-title)/1.45 var(--zz-font-paper);
+  }
+  .zz-agent__welcome > p,
+  .zz-suggest {
+    grid-column: 1/-1;
+  }
+  .zz-agent__welcome > p {
+    font-size: var(--zz-text-meta);
+    line-height: 1.7;
+  }
+  .zz-suggest__item {
+    min-height: 44px;
+  }
+}
+.zz-suggest__item:focus-visible {
+  outline-offset: -3px;
 }

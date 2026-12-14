@@ -1,3 +1,4 @@
+import { moveTabFocus } from "../../state/tab-navigation";
 import React, { useState } from "react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { LibraryPanel } from "./LibraryPanel";
@@ -34,12 +35,18 @@ export function TechniqueWarehouse() {
         </div>
       </header>
 
-      <nav className="zz-page-tabs" role="tablist">
+      <nav
+        className="zz-page-tabs"
+        role="tablist"
+        aria-label={C.warehouse.title}
+        onKeyDown={moveTabFocus}
+      >
         <button
           type="button"
           role="tab"
           className="zz-page-tab"
           aria-selected={tab === "skills"}
+          tabIndex={tab === "skills" ? 0 : -1}
           data-testid="warehouse-tab-skills"
           onClick={() => setTab("skills")}
         >
@@ -50,6 +57,7 @@ export function TechniqueWarehouse() {
           role="tab"
           className="zz-page-tab"
           aria-selected={tab === "library"}
+          tabIndex={tab === "library" ? 0 : -1}
           data-testid="warehouse-tab-library"
           onClick={() => setTab("library")}
         >
@@ -60,6 +68,7 @@ export function TechniqueWarehouse() {
           role="tab"
           className="zz-page-tab"
           aria-selected={tab === "learning"}
+          tabIndex={tab === "learning" ? 0 : -1}
           data-testid="warehouse-tab-learning"
           onClick={() => setTab("learning")}
         >
@@ -70,6 +79,7 @@ export function TechniqueWarehouse() {
           role="tab"
           className="zz-page-tab"
           aria-selected={tab === "editor"}
+          tabIndex={tab === "editor" ? 0 : -1}
           data-testid="warehouse-tab-editor"
           onClick={() => setTab("editor")}
         >

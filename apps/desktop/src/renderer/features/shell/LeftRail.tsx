@@ -152,6 +152,7 @@ export function LeftRail() {
                   </header>
                   <div className="zz-nav-body">
                     <ChapterList
+                      key={selected?.target.path}
                       chapters={chapters}
                       selectedId={focusChapter}
                       awaitingIds={awaitingIds}

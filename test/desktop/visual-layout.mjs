@@ -352,8 +352,10 @@ async function checkReload() {
   await tid("dock-resize").press("ArrowLeft");
   await dockWidth(372);
   await page.reload();
-  await expect(tid("project-hub").or(tid("workspace"))).toBeVisible();
-  if (await tid("project-hub").isVisible()) await tid("hub-card").first().click();
+  // 刷新时空工作台可能短暂出现，等待编辑区或可操作的目标作品。
+  const card = tid("hub-card").filter({ hasText: "雾港档案" });
+  await expect(card.or(tid("workspace")).first()).toBeVisible();
+  if (await card.isVisible()) await card.click();
   await expect(tid("workspace")).toBeVisible();
   await ensureDockOpen(page, expect);
   await dockWidth(372);

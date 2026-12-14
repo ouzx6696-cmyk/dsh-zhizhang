@@ -2,6 +2,12 @@
 export const WORKBENCH_COPY = {
   list: {
     chapters: "章节列表",
+    searchChapter: "搜索章号、章名或状态",
+    searchArticle: "搜索标题、体裁或状态",
+    results: (n: number) => (n ? `${n} 项` : "无结果"),
+    noResults: "换个关键词，或按 Esc 清空。",
+    pending: "待确认",
+
     empty: "还没有章节",
     emptyHint: "新建一章，或让创作搭档为你规划第一章。",
     words: (n: number) => `${n.toLocaleString("zh-CN")} 字`,
@@ -44,6 +50,7 @@ export const WORKBENCH_COPY = {
     readMode: "只读阅读",
     discard: "再按一次放弃修改",
     hint: "Ctrl+S 原地保存 · Esc 退出",
+    selection: (n: number) => `选中 ${n.toLocaleString("zh-CN")} 字`,
     statusSaved: "已保存",
     statusStashed: "草稿已暂存",
     statusDirty: "有未保存修改",

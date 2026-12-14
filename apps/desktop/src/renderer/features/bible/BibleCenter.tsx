@@ -1,3 +1,4 @@
+import { moveTabFocus } from "../../state/tab-navigation";
 import React, { useMemo } from "react";
 import { DESKTOP_COPY } from "@zhizhang/ui/copy";
 import { Notice, Segmented, Skeleton } from "@zhizhang/ui/primitives";
@@ -137,13 +138,19 @@ export function BibleCenter({ target }: { target: Target }) {
 
       <BibleVoiceCard workPath={target.path} voiceSamples={bible.style.voiceSamples} />
 
-      <nav className="zz-page-tabs" role="tablist">
+      <nav
+        className="zz-page-tabs"
+        role="tablist"
+        aria-label={C.bibleCenter.title}
+        onKeyDown={moveTabFocus}
+      >
         {tabs.map((item) => (
           <button
             key={item.id}
             type="button"
             role="tab"
             aria-selected={tab === item.id}
+            tabIndex={tab === item.id ? 0 : -1}
             data-testid={`bible-tab-${item.id}`}
             className="zz-page-tab"
             onClick={() => setTab(item.id)}

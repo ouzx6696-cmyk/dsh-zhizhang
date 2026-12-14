@@ -470,6 +470,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--zz-space-2);
+  flex-wrap: wrap;
 }
 
 .zz-phase-strip__seg {
@@ -480,10 +481,12 @@
   border: 1px solid var(--zz-border);
   border-radius: var(--zz-btn-radius);
   background: var(--zz-surface-2);
+  flex: 1;
+  min-width: 174px;
 }
 
 .zz-phase-strip__btn {
-  height: 24px;
+  height: 30px;
   padding: 0 10px;
   border: none;
   border-radius: var(--zz-radius-xs);
@@ -495,6 +498,7 @@
   transition:
     background-color var(--zz-dur-1) var(--zz-ease),
     color var(--zz-dur-1) var(--zz-ease);
+  flex: 1;
 }
 
 .zz-phase-strip__btn:hover:not(:disabled) {
@@ -503,7 +507,7 @@
 
 .zz-phase-strip__btn[aria-selected="true"] {
   background: var(--zz-paper);
-  color: var(--zz-text-1);
+  color: var(--zz-accent);
   font-weight: var(--zz-weight-strong);
   box-shadow: var(--zz-shadow-1);
 }

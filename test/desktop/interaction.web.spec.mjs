@@ -53,7 +53,10 @@ test.afterEach(async ({ page }) => {
     if (!page.isClosed()) await assertNoDuplicateTestIds(page);
   } finally {
     await page.close();
-    await server?.close();
+    // 每个用例独占临时服务器。先停止监听，再收掉浏览器重载遗留的 HTTP 连接。
+    const closing = server?.close();
+    server?.server.closeAllConnections();
+    await closing;
     if (root) await rm(root, { recursive: true, force: true });
   }
   expect(errors.splice(0)).toEqual([]);
@@ -382,9 +385,63 @@ test("旧页未编辑也不得下载磁盘上另一版，断号不改变书架�
   await ensureShelfOpen(page, expect);
   const row = page.locator('[data-testid="chapter-item"][data-chapter-id="ch-003"]');
   await expect(row.locator(".zz-nav-index")).toHaveText("03");
+  const search = page.getByTestId("rail-search");
+  await search.fill("03");
+  await expect(page.getByTestId("chapter-item")).toHaveCount(1);
+  await expect(row).toContainText("前缺 1 章");
   await row.click();
   await expect(page.getByTestId("chapter-ordinal")).toHaveText("第 3 章");
   const download = page.waitForEvent("download");
   await preview(page);
   expect(await readFile(await (await download).path(), "utf8")).toContain("最后一页");
+});
+
+test("目录筛选、长章题与选区计数不改写已保存正文", async ({ page }) => {
+  const tid = (id) => page.getByTestId(id);
+  const saved = await disk();
+  const filter = tid("rail-search");
+  await filter.fill("第 01 章");
+  await expect(tid("chapter-item")).toHaveCount(1);
+  await filter.press("ArrowDown");
+  await expect(tid("chapter-item")).toBeFocused();
+  await filter.fill("没有这章");
+  await expect(tid("chapter-item")).toHaveCount(0);
+  await filter.press("Escape");
+  await expect(tid("chapter-item")).toHaveCount(1);
+  const title = tid("chapter-title-input");
+  await title.fill("很长很长的一章\n横跨两行的篇名，应该能看见最后一个字");
+  await expect(title).toHaveValue("很长很长的一章 横跨两行的篇名，应该能看见最后一个字");
+  await title.press("Enter");
+  await expect(tid("source-editor-input")).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await expect(tid("editor-word-count")).toHaveText(
+    "选中 " + original.replace(/\s/g, "").length + " 字",
+  );
+  await page.keyboard.press("ArrowRight");
+  await expect(tid("editor-word-count")).toHaveText(original.replace(/\s/g, "").length + " 字");
+  expect(await disk()).toBe(saved);
+});
+
+test("窄屏工作台继续当前作品，筛选可重置，技能检索和键盘标签可用", async ({ page }) => {
+  const tid = (id) => page.getByTestId(id);
+  await tid("view-hub").click();
+  await expect(tid("hub-resume")).toContainText("雪中邮局");
+  await page.setViewportSize({ width: 360, height: 800 });
+  const fits = () =>
+    expect
+      .poll(() => page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+  await fits();
+  await tid("hub-search").fill("不存在的作品");
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await expect(tid("hub-search")).toHaveValue("");
+  await tid("hub-open-warehouse").click();
+  const tab = tid("warehouse-tab-skills");
+  await tab.focus();
+  await tab.press("ArrowRight");
+  await expect(tid("warehouse-tab-library")).toBeFocused();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await tid("skill-search").fill("/write");
+  await expect(page.locator(".zz-source-row").first()).toContainText("/write");
+  await fits();
 });

@@ -94,7 +94,7 @@
   min-height: 32px;
   padding: 0 24px;
   border-top: 1px solid color-mix(in srgb, var(--zz-border) 55%, transparent);
-  background: transparent;
+  background: color-mix(in srgb, var(--zz-desk) 35%, var(--zz-paper));
   color: var(--zz-text-3);
   font: var(--zz-text-caption) / var(--zz-leading-caption) var(--zz-font-ui);
   white-space: nowrap;
@@ -328,6 +328,9 @@
   color: var(--zz-decide);
   font: var(--zz-weight-strong) var(--zz-text-caption) / 1.4 var(--zz-font-ui);
   letter-spacing: 0.24em;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .zz-editor-paper-title,
@@ -352,6 +355,14 @@
 
 .zz-editor-paper-title-input {
   text-overflow: ellipsis;
+  display: block;
+  field-sizing: content;
+  min-height: 1.3em;
+  max-height: 3.9em;
+  resize: none;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  caret-color: var(--zz-accent);
 }
 
 .zz-editor-paper-title-input:focus-visible {
@@ -471,4 +482,22 @@
 .zz-editor-error {
   background: var(--zz-bad-soft);
   color: var(--zz-bad);
+}
+.zz-editor-paper-kicker::after {
+  content: "";
+  height: 1px;
+  width: 36px;
+  background: currentColor;
+  opacity: 0.5;
+}
+@media (max-height: 600px) {
+  .zz-editor-paper-title-input {
+    max-height: 1.3em;
+  }
+  .zz-editor-paper-head {
+    padding-block: 8px;
+  }
+  .zz-editor-paper-head::after {
+    margin-top: 6px;
+  }
 }

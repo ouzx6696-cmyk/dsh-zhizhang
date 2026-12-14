@@ -1,6 +1,7 @@
-/* 浮岛工坊 5.0 决策卡 + 并排双稿纸逐处差异对照。仅使用 --zz-* 令牌。 */
+/* 静墨书案 决策卡 + 并排双稿纸逐处差异对照。仅使用 --zz-* 令牌。 */
 
 .zz-compare {
+  container: comparison / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -45,7 +46,7 @@
   flex: 1;
   flex-direction: column;
   gap: 5px;
-  min-width: 240px;
+  min-width: min(240px, 100%);
 }
 
 .zz-decision-card__head {
@@ -234,6 +235,7 @@
 }
 
 .zz-compare-sheet__title {
+  overflow-wrap: anywhere;
   margin: 4px 0 10px;
   color: var(--zz-title);
   font: var(--zz-weight-strong) var(--zz-text-title) / 1.35 var(--zz-font-paper);
@@ -396,5 +398,33 @@
   .zz-compare-sheet {
     display: flex;
     flex-direction: column;
+  }
+}
+@container comparison (max-width: 640px) {
+  .zz-decision-card {
+    max-height: 38dvh;
+    overflow-y: auto;
+    padding: 12px 14px;
+  }
+  .zz-compare-sheets {
+    display: flex;
+    flex-direction: column;
+    gap: var(--zz-space-3);
+  }
+  .zz-compare-sheet {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 12px 22px 38px;
+  }
+  .zz-compare-sheet__head {
+    flex-wrap: wrap;
+  }
+  .zz-hunk-badge {
+    left: -30px;
+    width: 24px;
+    height: 24px;
+  }
+  .zz-hunk-btn {
+    min-height: 36px;
   }
 }
