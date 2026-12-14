@@ -113,11 +113,11 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     }
     const chapterChanged = chapterRev !== prevChapterRev.current;
     prevChapterRev.current = chapterRev;
-    if (chapterChanged && !editorDirtyRef.current) {
-      dispatch({ type: "reloadBodies", force: true });
-    }
-    void refresh();
-  }, [rowsRev, chapterRev, refresh, dispatch]);
+    // 同步事件可能晚于本窗口的保存回执。快照返回后再次确认编辑器没有新输入。
+    void refresh(
+      chapterChanged && !editorDirtyRef.current ? () => !editorDirtyRef.current : undefined,
+    );
+  }, [rowsRev, chapterRev, refresh]);
 
   useEffect(() => {
     const id = pendingSelect.current;

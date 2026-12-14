@@ -345,6 +345,18 @@ for (const titleOnly of [false, true]) {
         const b = "乙页另存的新版本。";
         await save(peer, b);
         expect(await disk()).toContain(b);
+        // 模拟保存响应先到、SSE 重同步后到。当前页不得因同版本重读而误领另一页的暂存。
+        const refreshed = peer.waitForResponse((r) => onCommand("fanqie.snapshot")(r.request()));
+        const editor = await input(peer).elementHandle();
+        await peer.evaluate(() => window.dispatchEvent(new CustomEvent("zhizhang:sse-reconnect")));
+        await refreshed;
+        await peer.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        expect(await editor.evaluate((el) => el.isConnected)).toBe(true);
+        await expect(input(peer)).toBeEditable();
+        await expect(input(peer)).toHaveValue(b);
         await author.bringToFront();
         await expect(author.locator(".zz-source-status")).toContainText("其他页已保存");
         author.once("dialog", (d) => d.accept());

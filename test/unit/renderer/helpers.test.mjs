@@ -65,6 +65,18 @@ test("D3 reader state preserves editor across background snapshot updates", () =
 
   state = reducer(state, { type: "edit", value: true });
   const editing = bodyKey(state);
+  const recheck = (revision, recheckKey, startingRevision = "rev-a") =>
+    reducer(state, {
+      type: "snapshot",
+      selection: state.selection,
+      work: state.work,
+      recheck: { key: recheckKey, revision: startingRevision },
+      delta: { revision: "next", full: true, rows: [row(revision)], removedIds: [] },
+    });
+  assert.equal(recheck("rev-a", editing).chapter, state.chapter);
+  assert.equal(recheck("rev-b", "stale").chapter, state.chapter);
+  assert.equal(recheck("rev-b", editing, "stale").chapter, state.chapter);
+  assert.equal(recheck("rev-b", editing).chapter.status, "idle");
   state = snap(state, "s2", "rev-b");
   assert.equal(state.edit, true);
   assert.equal(bodyKey(state), editing);

@@ -8,6 +8,9 @@ export function useFanqie(workPath?: string) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const refreshSeq = useRef(0);
+  const pendingCheck = useRef<{ key: string; revision: string; canReload: () => boolean } | null>(
+    null,
+  );
 
   const activeWork = workPath ?? state.work;
 
@@ -22,29 +25,49 @@ export function useFanqie(workPath?: string) {
     writePref(PREF.chapter, state.chapterId);
   }, [state.work, state.chapterId]);
 
-  const refresh = useCallback(async () => {
-    const current = stateRef.current;
-    const work = workPath ?? current.work;
-    if (!work) return;
-    const selection = current.selection;
-    const seq = ++refreshSeq.current;
-    dispatch({ type: "loading" });
-    try {
-      const delta = await desktop.workbench("fanqie.snapshot", {
-        work,
-        since: current.rowSnapshot.revision || undefined,
-      });
-      if (seq !== refreshSeq.current) return;
-      dispatch({ type: "snapshot", selection, delta, work });
-    } catch (error) {
-      if (seq !== refreshSeq.current) return;
-      dispatch({
-        type: "snapshotError",
-        selection,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }, [workPath]);
+  const refresh = useCallback(
+    async (canReload?: () => boolean) => {
+      const current = stateRef.current;
+      const work = workPath ?? current.work;
+      if (!work) return;
+      const selection = current.selection;
+      // rows 与 chapter 通知可连续到达，让最新一次快照承接尚未完成的版本核对。
+      if (canReload && current.chapter.status === "ready") {
+        pendingCheck.current = {
+          key: current.chapter.key,
+          revision: current.chapter.revision,
+          canReload,
+        };
+      }
+      const seq = ++refreshSeq.current;
+      dispatch({ type: "loading" });
+      try {
+        const delta = await desktop.workbench("fanqie.snapshot", {
+          work,
+          since: current.rowSnapshot.revision || undefined,
+        });
+        if (seq !== refreshSeq.current) return;
+        const check = pendingCheck.current;
+        pendingCheck.current = null;
+        dispatch({
+          type: "snapshot",
+          selection,
+          delta,
+          work,
+          recheck: check?.canReload() ? { key: check.key, revision: check.revision } : undefined,
+        });
+      } catch (error) {
+        if (seq !== refreshSeq.current) return;
+        pendingCheck.current = null;
+        dispatch({
+          type: "snapshotError",
+          selection,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
+    [workPath],
+  );
 
   useEffect(() => {
     if (workPath && workPath !== state.work) return;

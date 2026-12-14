@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前版本 | `6.2.0`（静墨书案界面、目录检索和键盘操作） |
+| 当前版本 | `6.2.1`（静墨书案界面、目录检索和键盘操作） |
 | 基线日期 | 2026-12-14 |
 | 实测环境 | Linux，Node `24.22.3` |
 
@@ -18,7 +18,7 @@
 
 | 标识 | 值 | 含义 |
 | --- | --- | --- |
-| 包版本 | `6.2.0` | 7 份 `package.json`、`package-lock.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致 |
+| 包版本 | `6.2.1` | 7 份 `package.json`、`package-lock.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致 |
 | 界面与工作流 | 静墨书案 / 番茄 V6.0.0 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 9 套 V6 技能（61 份资产） |
 | 磁盘格式 | `zhizhang/5.0` | `packages/core/src/paths.ts`，严格校验 |
 | 会话库 / 章节索引 | Schema v5 / v3 | `state.sqlite` / `index.sqlite` |
@@ -39,9 +39,9 @@
 | `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,091 + 1,828 |
 | `packages/fanqie/src` | 94 TS + 1 JSON（技法库） | 18,787 + 1,325 |
 | `packages/toutiao/src` | 31 TS | 5,212 |
-| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 32,920 + 7,272 |
-| **源码合计** | **412 TS/TSX + 26 CSS** | **71,983 + 9,100** |
-| `test/` | 44 `.mjs` | 17,158 |
+| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 32,960 + 7,272 |
+| **源码合计** | **412 TS/TSX + 26 CSS** | **72,023 + 9,100** |
+| `test/` | 44 `.mjs` | 17,182 |
 | `scripts/` | 22 `.mjs` + `any-baseline.json` | 3,559 + 7 |
 | 内置技能 | 番茄 28 + 头条 33 份 Markdown | 1,497 + 1,431 |
 
@@ -189,12 +189,13 @@ npm run test:e2e:interaction
 npm run test:visual
 ```
 
-## 8. V6.2.0 迭代交付与验收
+## 8. V6.2.1 迭代交付与验收
 
 本次更新集中于桌面端和 Web 共用的渲染层。作品、会话和索引格式沿用 6.1.0。上方 3.1 保留上一版本的 Windows 验证记录。
 
 - 项目工作台优先打开当前作品，定稿进度取自作品统计。关键词筛选无结果时可直接清除条件。
 - 目录按真实章号、章名或状态搜索。筛选不改变原始顺序、缺章判断和计数。头条文章支持按标题、体裁和状态查找。
 - 长章题自动折行，回车转入正文。状态栏按选区显示非空白字数。设置、助手、设定集和技能库同步调整。
+- 6.2.0 标签的双窗口测试暴露同步时序问题。6.2.1 在同步前后校验编辑器状态、章键和版本，保留其他窗口的未保存内容。
 - Linux 本地复验通过 192 项单元与集成测试、7 项 Web 端到端测试、11 项交互测试和双主题视觉脚本。Web 与桌面产物一致性检查均为零错误、零警告。
 - 回归入口为 `npm run check`、`npm test`、`npm run test:e2e:web`、`npm run test:e2e:interaction`、`npm run test:visual`。Windows 桌面回归与签名状态以本次发布工作流为准。

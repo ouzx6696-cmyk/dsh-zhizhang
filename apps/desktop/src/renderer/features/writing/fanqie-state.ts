@@ -45,7 +45,13 @@ export const idleBody: BodySlotState = {
 
 export type FanqieAction =
   | { type: "loading" }
-  | { type: "snapshot"; selection: number; delta: FanqieSnapshotDelta; work: string }
+  | {
+      type: "snapshot";
+      selection: number;
+      delta: FanqieSnapshotDelta;
+      work: string;
+      recheck?: Pick<BodySlotState, "key" | "revision">;
+    }
   | { type: "snapshotError"; selection: number; error: string }
   | { type: "selectWork"; work: string }
   | { type: "selectChapter"; id: string }
@@ -105,6 +111,17 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
         chapterId,
         bodyEpoch: state.chapter.status === "error" ? state.bodyEpoch + 1 : state.bodyEpoch,
       };
+      // 同版本保留编辑器和本窗口暂存槽。真正的外部改稿才触发重读。
+      if (
+        action.recheck?.key === state.chapter.key &&
+        action.recheck.revision === state.chapter.revision &&
+        state.chapter.status === "ready" &&
+        state.chapterId === chapterId &&
+        rowSnapshot.byId[chapterId]?.revision !== state.chapter.revision
+      ) {
+        next.bodyEpoch++;
+        next.chapter = idleBody;
+      }
       if (next.chapter.key !== bodyKey(next)) {
         next.chapter = idleBody;
       }
