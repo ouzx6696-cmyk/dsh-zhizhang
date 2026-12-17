@@ -1,4 +1,21 @@
-import AxeBuilder from "@axe-core/playwright";
+import { createRequire } from "node:module";
+
+function loadAxeBuilder() {
+  for (const base of [
+    new URL("../../apps/desktop/package.json", import.meta.url),
+    import.meta.url,
+  ]) {
+    try {
+      const mod = createRequire(base)("@axe-core/playwright");
+      return mod.default ?? mod.AxeBuilder ?? mod;
+    } catch {
+      // Try next resolution root.
+    }
+  }
+  throw new Error("Unable to resolve @axe-core/playwright from apps/desktop or repository root");
+}
+
+const AxeBuilder = loadAxeBuilder();
 
 export function attachPageErrorGuard(page, pageErrors) {
   page.on("pageerror", (error) => pageErrors.push(error.message));

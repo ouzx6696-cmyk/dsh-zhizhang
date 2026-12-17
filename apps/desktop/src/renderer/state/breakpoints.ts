@@ -23,14 +23,6 @@ export function isCompactViewport(width = viewportWidth()): boolean {
   return width < BREAKPOINTS.standard;
 }
 
-/**
- * 静墨书案 6.0 折叠 56px 图标轨后，Standard 档（1200–1439px）下 232px 目录 + 328px 伴写栏
- * 仍留出 ≥640px（1280px 下 720px）稿纸宽度，默认允许三栏同开；仅 Narrow (<960px) 两侧互斥。
- */
-export function isPanelExclusive(width = viewportWidth()): boolean {
-  return width < BREAKPOINTS.compact;
-}
-
 /** Narrow 档默认收起书架，把宽度留给稿纸。 */
 export function defaultShelfOpen(width = viewportWidth()): boolean {
   return width >= BREAKPOINTS.compact;

@@ -3,18 +3,12 @@
  * 全仓四档断点规范：Wide >= 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（Fluid 大屏 >= 1680）。
  */
 :root {
-  /* 静墨书案 6.0 三区扁平布局尺寸（顶栏统合品牌与全局入口，232px 目录 + 稿纸 + 328px 伴写栏） */
-  --zz-dock-rail-width: 0px;
+  /* 静墨书案三区扁平布局尺寸（顶栏统合品牌与全局入口，232px 目录 + 稿纸 + 328px 伴写栏） */
   --zz-nav-width: 232px;
   --zz-nav-width-compact: 232px;
   --zz-dock-width: 328px;
-  --zz-dock-min: 304px;
-  --zz-dock-max: 560px;
-  --zz-manuscript-min: 632px;
   --zz-dock-handle: 9px;
   --zz-centerbar-height: 48px;
-  --zz-island-radius: 0px;
-  --zz-island-gap: 0px;
   --zz-content-max: 1120px;
 
   /* 按钮：高度 36 / sm 30 / xs 28，圆角统一使用 --zz-radius-sm（8–9px） */

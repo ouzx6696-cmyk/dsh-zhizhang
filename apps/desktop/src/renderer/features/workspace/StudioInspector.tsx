@@ -26,8 +26,8 @@ const INSPECTOR_TABS: readonly { id: InspectorTab; label: string; testId: string
 ];
 
 /**
- * 静墨书案 6.0 统一右侧伴写栏：
- * 将原独立 AI 指挥舱与伴写四合一侧屉合二为一，提供「助手 / 资料 / 出稿 / 版本」四标签切换。
+ * 静墨书案统一右侧伴写栏：
+ * 提供「助手 / 资料 / 出稿 / 版本」四标签切换。
  */
 export function StudioInspector({ item, readonly }: { item: TargetItem; readonly: boolean }) {
   const { inspectorTab, chapterTrack1, activeChapterDoc, articles, focusTitle, focusChapter } =

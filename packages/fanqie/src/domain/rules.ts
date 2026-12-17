@@ -379,7 +379,6 @@ export const DRIFT_MODAL_DELTA = -1.0;
 
 export const L0_SAMPLE_AVG_PARA_MAX = 50.0;
 export const L0_SAMPLE_STRUCT_MIN = 25.0;
-export const CHAPTER_SHORT_HINT_FANQIE = 1000;
 
 export const ARCHAIC_GENRE_HINTS = [
   "修仙",

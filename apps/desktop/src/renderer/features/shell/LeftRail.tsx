@@ -13,8 +13,8 @@ import { QuietFooter, targetMenu } from "./LeftRailParts";
 const set = desktopStore.set;
 
 /**
- * 静墨书案 6.0 外壳导航：
- * 顶行渲染全宽统一顶栏 CenterBar（已折叠原 56px 图标轨）；
+ * 静墨书案外壳导航：
+ * 顶行渲染全宽统一顶栏 CenterBar；
  * 左侧渲染 232px 纯净目录（书名与切换 + 章节/文章列表 + 常驻「本书写法」入口 + 静默保存底栏）。
  */
 export function LeftRail() {

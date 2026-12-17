@@ -82,7 +82,7 @@ async function exportAs(request: ExportRequest) {
 }
 
 /**
- * 静墨书案 6.0 统一顶栏：品牌印章与主菜单（收拢原 56px 图标轨全部全局入口）+ 目录开关 +
+ * 静墨书案统一顶栏：品牌印章与主菜单 + 目录开关 +
  * 作品视图切换（正文 / 连读 / 大纲 / 设定 / 对照）+ 模型状态 / 主题 / 专注 / 伴写栏开关。
  */
 export function CenterBar({ item }: { item: TargetItem | null }) {

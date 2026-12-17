@@ -1,4 +1,4 @@
-/* 静墨书案 6.0 左侧作品目录（232px 纯净目录，56px 图标轨已收拢至顶栏）。只用 --zz-* 令牌。 */
+/* 静墨书案左侧作品目录（232px 纯净目录）。只用 --zz-* 令牌。 */
 
 .zz-rail {
   display: flex;
@@ -264,7 +264,7 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  padding-block: 4px;
+  margin-block: 4px;
   white-space: normal;
   overflow-wrap: anywhere;
 }

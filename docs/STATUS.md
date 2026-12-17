@@ -36,12 +36,12 @@
 | --- | --- | --- |
 | `packages/core/src` | 57 TS | 5,136 |
 | `packages/agent/src` | 26 TS | 6,851 |
-| `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,109 + 1,828 |
-| `packages/fanqie/src` | 95 TS + 1 JSON（技法库） | 18,828 + 1,325 |
+| `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,106 + 1,822 |
+| `packages/fanqie/src` | 95 TS + 1 JSON（技法库） | 18,827 + 1,325 |
 | `packages/toutiao/src` | 30 TS | 5,226 |
-| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 33,257 + 7,272 |
-| **源码合计** | **412 TS/TSX + 26 CSS** | **72,407 + 9,100** |
-| `test/` | 44 `.mjs` | 17,437 |
+| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 33,249 + 7,272 |
+| **源码合计** | **412 TS/TSX + 26 CSS** | **72,395 + 9,094** |
+| `test/` | 44 `.mjs` | 17,454 |
 | `scripts/` | 22 `.mjs` + `any-baseline.json` | 3,591 + 7 |
 | 内置技能 | 番茄 28 + 头条 33 份 Markdown | 1,497 + 1,431 |
 

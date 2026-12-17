@@ -71,7 +71,7 @@ apps/desktop（组合根：Electron、Web、PI、React）
 
 ### 2.3 `@zhizhang/ui`（23 个 TS/TSX + 8 个 CSS）
 
-- 静墨书案令牌三层：`tokens/palette.css`（83 个 `--zz-raw-*`，唯一允许写色值的文件）→ `semantic.css`（198 个）→ `component.css`（40 个）。
+- 静墨书案令牌三层：`tokens/palette.css`（83 个 `--zz-raw-*`，唯一允许写色值的文件）→ `semantic.css`（198 个）→ `component.css`（34 个）。
 - 19 个原语组件，分布在 `primitives/{actions,controls,display,feedback}.tsx`；另有 `Markdown`、`notify`、`useRequestGuard`、`status.ts`。
 - 文案门面 `@zhizhang/ui/copy`：`COMMON_COPY`、`DESKTOP_COPY`（6 个模块展开合并）、`WORKBENCH_COPY`、`ERROR_COPY`（覆盖全部 20 个错误码）等。
 
