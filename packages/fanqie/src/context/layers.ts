@@ -374,7 +374,7 @@ export interface ActProseBuildResult {
 }
 
 /**
- * 构建 L2 本幕连续正文：按 maxActHan 与 token 预算从幕首逐章渐进降级为「正文末段摘录」，
+ * 构建 l1-continuity（层 1）本幕连续正文：按 maxActHan 与 token 预算从幕首逐章渐进降级为「正文末段摘录」，
  * 绝不以旧纲覆盖既成事实，且有正文时至少保留最近 1 章完整或尾段。
  */
 export function buildActProseBlockWithQuota(

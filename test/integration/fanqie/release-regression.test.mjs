@@ -1,4 +1,4 @@
-// V6.1 发布回归：临时作品、正式工作台命令、模拟模型、真实备份与导出。
+// 发布回归：临时作品、正式工作台命令、模拟模型、真实备份与导出。
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";

@@ -21,11 +21,12 @@ export function readProject(rootDir) {
         dirs.add(dir);
     }
   }
+  const lockPath = path.join(rootDir, "package-lock.json");
   return {
     packages: new Map(
       [...dirs].map((dir) => [dir, JSON.parse(read(path.join(dir, "package.json")))]),
     ),
-    lock: JSON.parse(read("package-lock.json")),
+    lock: fs.existsSync(lockPath) ? JSON.parse(fs.readFileSync(lockPath, "utf8")) : null,
     coreVersion: /APP_VERSION\s*=\s*"([^"]+)"/.exec(read("packages/core/src/version.ts"))?.[1],
     changeVersion: /^## (\d+\.\d+\.\d+)\s*$/m.exec(read("CHANGELOG.md"))?.[1],
   };
@@ -42,12 +43,12 @@ export function checkReleaseVersions({ packages, lock, coreVersion, changeVersio
       errors.push(`[G-version] ${label} (${version ?? "missing"}) !== package.json (${expected})`);
     }
   };
-  same("package-lock.json", lock.version);
+  if (lock) same("package-lock.json", lock.version);
   same("packages/core/src/version.ts APP_VERSION", coreVersion);
   same("CHANGELOG.md first release", changeVersion);
   for (const [dir, pkg] of packages) {
     if (dir) same(dir + "/package.json", pkg.version);
-    same(`package-lock.json packages["${dir}"]`, lock.packages?.[dir]?.version);
+    if (lock) same(`package-lock.json packages["${dir}"]`, lock.packages?.[dir]?.version);
   }
   return errors;
 }

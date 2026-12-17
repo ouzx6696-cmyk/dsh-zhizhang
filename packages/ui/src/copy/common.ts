@@ -1,4 +1,4 @@
-/** 全局公共文案、模型接口标签、退出/崩溃提示与费用格式化（单一来源）。 */
+/** 全局公共文案、模型接口标签与退出/崩溃提示（单一来源）。 */
 
 export const COMMON_COPY = {
   "app.name": "织章",
@@ -32,7 +32,3 @@ export const CRASH_COPY = {
   reload: "重新加载窗口",
   rejected: "后台操作失败：",
 } as const;
-
-export function formatCost(cost: number | null | undefined): string {
-  return typeof cost === "number" && Number.isFinite(cost) ? `$${cost.toFixed(4)}` : "费用未知";
-}

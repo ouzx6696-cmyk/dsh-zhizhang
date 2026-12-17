@@ -9,7 +9,7 @@ import { atomicWrite } from "../fs/atomic.js";
 import { readJson } from "../fs/read.js";
 import { FORMAT_VERSION, formatTag, WORKSPACE_META_DIR } from "../paths.js";
 import { int, obj, str } from "../schema/index.js";
-import { isPidAlive, withWriteLock, type ResourceKey } from "./write-lock.js";
+import { isPidAlive, withWriteLock, WORKSPACE_LOCK_KIND, type ResourceKey } from "./write-lock.js";
 
 export interface Lease {
   readonly root: string;
@@ -47,7 +47,7 @@ export async function acquireLease(
   await fs.mkdir(dir, { recursive: true });
   const host = os.hostname();
   const owner = `${host}:${process.pid}:${randomUUID()}`;
-  const resource: ResourceKey = { kind: "work", path: root };
+  const resource: ResourceKey = { kind: WORKSPACE_LOCK_KIND, path: root };
   await withWriteLock(resource, clock, async () => {
     const prev = await readLeaseSafe(file);
     if (expectedOwner !== undefined && prev?.owner !== expectedOwner) {

@@ -18,7 +18,7 @@ import {
   sha256,
 } from "@zhizhang/core/fs";
 import { makeIntentWrite } from "@zhizhang/core/journal";
-import { clearStaleLock, inspectStaleLocks } from "@zhizhang/core/lock";
+import { clearStaleLock, inspectStaleLocks, withWriteLock } from "@zhizhang/core/lock";
 import {
   calculateCost,
   createConcurrencyLimiter,
@@ -498,5 +498,20 @@ test("model concurrency, cost, token estimation, watchdog, retry & orphan lock r
     assert.equal(corrupt.length, 1);
     await clearStaleLock(corrupt[0], { confirmedByAuthor: true }, [dir]);
     assert.equal((await inspectStaleLocks(dir)).length, 0);
+
+    // 通用 ResourceKind 命名空间：支持任意合法小写标识，拒绝非法命名
+    const customTarget = path.join(dir, "custom-item");
+    const customRes = await withWriteLock(
+      { kind: "custom-ns", path: customTarget },
+      clock,
+      async () => "locked-ok",
+    );
+    assert.equal(customRes, "locked-ok");
+    for (const badKind of ["../bad", "UPPER", "1digit", ""]) {
+      await assert.rejects(
+        () => withWriteLock({ kind: badKind, path: customTarget }, clock, async () => "no"),
+        (err) => isAppError(err, "input.invalid"),
+      );
+    }
   });
 });

@@ -6,9 +6,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前版本 | `6.2.1`（静墨书案界面、目录检索和键盘操作） |
-| 基线日期 | 2026-12-14 |
-| 实测环境 | Linux，Node `24.22.3` |
+| 当前版本 | `7.0.0`（架构解耦、双引擎闭环对齐、安全加固与技术债清零） |
+| 基线日期 | 2026-12-17 |
+| 实测环境 | Linux，Node `22.24.0` |
 
 ---
 
@@ -18,54 +18,48 @@
 
 | 标识 | 值 | 含义 |
 | --- | --- | --- |
-| 包版本 | `6.2.1` | 7 份 `package.json`、`package-lock.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致 |
-| 界面与工作流 | 静墨书案 / 番茄 V6.0.0 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 9 套 V6 技能（61 份资产） |
-| 磁盘格式 | `zhizhang/5.0` | `packages/core/src/paths.ts`，严格校验 |
-| 会话库 / 章节索引 | Schema v5 / v3 | `state.sqlite` / `index.sqlite` |
+| 包版本 | `7.0.0` | 7 份 `package.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致（存在 `package-lock.json` 时同步校验） |
+| 界面与工作流 | 静墨书案 / 番茄工作台 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 9 套技能（61 份资产） |
+| 磁盘格式 | `zhizhang/6.0` | `packages/core/src/paths.ts`，严格校验，不兼容更早格式 |
+| 会话库 / 文档索引 | Schema v5 / v4 | `state.sqlite` / `index.sqlite`（`doc_meta` + `docs_fts`） |
 | 技能清单 | `schemaVersion: 4` | `assets/manifest.json`（61 份） |
 | 头条规则 | `RULES_VERSION = "4.0.0"` | `packages/toutiao/src/rules/constants.ts` |
-| 验收快照前缀 | `v6-` | 头条验收与番茄章节版本号（`rev-v6-`） |
+| 验收与版本前缀 | `rev-` / `cand-` / `snap-` | 番茄章节版本（`rev-`）、候选版本（`cand-`）与头条验收快照（`snap-`） |
 
 ---
 
 ## 2. 规模快照
 
-统计方法：`git -c core.quotepath=off ls-files` 列出受版本控制的文件，按 `split("\n")` 计行（含空行与注释）。
+统计方法：扫描源码、测试、脚本与内置技能文件，按 `split("\n")` 计行（含空行与注释）。
 
 | 范围 | 文件 | 行数 |
 | --- | --- | --- |
-| `packages/core/src` | 57 TS | 5,120 |
-| `packages/agent/src` | 26 TS | 6,853 |
-| `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,091 + 1,828 |
-| `packages/fanqie/src` | 94 TS + 1 JSON（技法库） | 18,787 + 1,325 |
-| `packages/toutiao/src` | 31 TS | 5,212 |
-| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 32,960 + 7,272 |
-| **源码合计** | **412 TS/TSX + 26 CSS** | **72,023 + 9,100** |
-| `test/` | 44 `.mjs` | 17,182 |
-| `scripts/` | 22 `.mjs` + `any-baseline.json` | 3,559 + 7 |
+| `packages/core/src` | 57 TS | 5,136 |
+| `packages/agent/src` | 26 TS | 6,851 |
+| `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,109 + 1,828 |
+| `packages/fanqie/src` | 95 TS + 1 JSON（技法库） | 18,828 + 1,325 |
+| `packages/toutiao/src` | 30 TS | 5,226 |
+| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 33,257 + 7,272 |
+| **源码合计** | **412 TS/TSX + 26 CSS** | **72,407 + 9,100** |
+| `test/` | 44 `.mjs` | 17,437 |
+| `scripts/` | 22 `.mjs` + `any-baseline.json` | 3,591 + 7 |
 | 内置技能 | 番茄 28 + 头条 33 份 Markdown | 1,497 + 1,431 |
 
 - 单文件最大：TS 598 行（`packages/fanqie/src/context/prepare.ts`），CSS 584 行（`apps/desktop/src/renderer/styles/agent-cards.css`）。上述源码目录内没有文件超过 600 行。
-- 业务规模：56 条工作台命令（读 23 / 写 33）、38 个 IPC 通道、13 类提案卡；番茄 10 个工具 / 9 套 V6 技能（含 11 份 `_shared/` 与 4 篇黄金样本） / 3 个风格包 / 8 类故事 × 5 种风格 × 4 档节奏 / 70 张技法卡；头条 7 个工具 / 4 套技能；4 个通用 Agent 工具；5 类子代理；20 个错误码。
+- 业务规模：56 条工作台命令（读 23 / 写 33）、38 个 IPC 通道、13 类提案卡；番茄 10 个工具 / 9 套技能（含 11 份 `_shared/` 与 4 篇黄金样本） / 3 个风格包 / 8 类故事 × 5 种风格 × 4 档节奏 / 70 张技法卡；头条 7 个工具 / 4 套技能（确定性三赛道路由 + 6 状态含「已发」闭环）；4 个通用 Agent 工具；5 类子代理；20 个错误码。
 
 ---
 
 ## 3. 验证结果
 
-### 3.1 v6.1.0 合并后实测（2026-12-13，Windows，Node 24.15.0）
+### 3.1 v7.0.0 全量优化实测（2026-12-17，Linux，Node 22.24.0）
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 静态门禁 | `tsc -b` + `eslint` + `prettier` + `node scripts/guard.mjs` | 通过；guard 扫描 410 TS/TSX、26 CSS、6 份文档，`any / ! / !: / doubleCast / as` 全为 0，`[G-version]` 6.1.0 一致 |
-| 技能资产 | `npm run assets -- check` | 通过（61 份：番茄 28 + 头条 33） |
-| 单元 / 契约 / 集成 | `npm test` | **192 / 192 通过**（31 个套件：unit 11 + contract 2 + integration 18） |
+| 静态门禁 | `npm run check`（`tsc -b` + `eslint --max-warnings=0` + `prettier --check` + `guard.mjs`） | 通过；guard 扫描 412 TS/TSX、26 CSS、6 份文档，`any / ! / !: / doubleCast / as / mainRawError` 全为 0，`[G-version]` 7.0.0 一致 |
+| 技能资产与阈值单源 | `node scripts/assets.mjs check` | 通过（61 份：番茄 28 + 头条 33，含 `[G-assets-thresholds]`） |
+| 单元 / 契约 / 集成 | `npm test` | **195 / 195 通过**（31 个套件：unit 11 + contract 2 + integration 18） |
 | Web 与 MCP 构建 | `npm run build` | 通过 |
-| 桌面构建 | `npm run desktop:build` | 通过 |
-| 构建不变量 | `npm run maintain -- invariants` | **0 错误 0 警告**（`web+desktop`） |
-| Web E2E + 无障碍 | `npm run test:e2e:web` | **7 / 7 通过** |
-| 交互与候选身份 E2E | `npm run test:e2e:interaction` | **9 / 9 通过** |
-| 双主题响应式视觉 | `npm run test:visual` | 通过（12 档视口、版心误差 ≤ 1px、日/夜对比度 ≥ 6.23） |
-| Electron E2E + 无障碍 | `npm run test:e2e` | **6 / 6 通过** |
 
 构建时 Vite 对 `lucide-react` 的 `"use client"` 指令给出提示，不影响产物。
 
@@ -80,7 +74,7 @@
 
 ## 4. 工程门禁
 
-### 4.1 守卫（共 25 个）
+### 4.1 守卫（共 26 个）
 
 | 分组 | 守卫 | 来源 |
 | --- | --- | --- |
@@ -88,7 +82,7 @@
 | 类型、异常、常量、体量（4） | `[G-type]` `[G-error]` `[G-copy]` `[G-size]`（仅警告） | `guard.mjs`、`guard-ast.mjs` |
 | 样式与浏览器安全（7） | `[G-css]` `[G-css-type]` `[G-css-radius]` `[G-css-motion]` `[G-css-bp]` `[G-css-layer]` `[G-browser-safe]` | `guard.mjs` |
 | 打包、版本、文档（4） | `[G-pack]` `[G-version]` `[G-docs]` `[G-links]` | `guard.mjs` |
-| 技能资产（3） | `[G-assets-dedupe]` `[G-assets-orphan]` `[G-assets-trigger]` | `assets.mjs` |
+| 技能资产（4） | `[G-assets-dedupe]` `[G-assets-orphan]` `[G-assets-trigger]` `[G-assets-thresholds]` | `assets.mjs` |
 
 类型基线 [any-baseline.json](../scripts/any-baseline.json) 全为 0；`!:` 与 `as unknown as` 硬性归零；`packages/` 内裸 `throw new Error` 直接报错。另有 `maintain invariants` 的 9 个发现码（CSS 层序与构建外置检查）。
 
@@ -106,34 +100,21 @@
 
 ## 5. 技术债与待办
 
-以下条目来自本次对代码的逐区审计，均附代码位置。优先级：**P1** 可能导致数据或行为错误，**P2** 一致性与可维护性，**P3** 工具链与文档卫生。
+以下条目按优先级跟踪：**P1** 可能导致数据或行为错误，**P2** 一致性与可维护性，**P3** 工具链与文档卫生。
 
 ### P1
 
-当前 `v6.0.0` 已清零原 7 项 P1 缺陷（头条 `tt_plan_stage`/`tt_draft_stage` 门禁与写锁、全量台账命令锁统一、`applyProposal` 未知类型显式抛错、Windows 作品模型策略路径归一化、番茄锚点与 `resolveWorkPace` 对齐、`early-retrieval` 兼容旧书导入 `CNNN` 章号）。
+已清零（`v6.0.0` 清零全部 7 项 P1 缺陷，后续无新增）。
 
 ### P2
 
-> `v6.1.0` 已清零原 P2 中的 7 项：子代理角色单源化（`SUBAGENT_KINDS` / `AGENT_ROLES` / `isSubagentKind` 收敛至 `packages/core/src/tool/roles.ts`）、工具码点排序、`buildHandoffSummary` 注释与技能再注入过滤顺序、`ArticleMetaSchema` 单源复用 `ARTICLE_STATUSES`、头条 `draft-state.json` 显式版本身份、`reopenChapter` 时钟注入，以及 `EngineTab` / `TrialDraft` / `WorkspaceTab` / `ProposalCard` / `BibleVoiceCard` 文案全量收口至 `@zhizhang/ui/copy`。
-
-- **上下文层号不一致**：系统提示、drafter 提示、`context_build` 参数描述写「L0–L4」，实际为 11 个块、层号 0–6；`layers.ts` 注释写「L2 本幕正文」，块 id 是 `l1-continuity`。
-- **头条 `SKILL.md` 硬写 34 / 84**，与单源插值的约定不符。
-- **参数校验错误文案残留**：`proposal-apply.ts` 内部参数缺省报错信息仍直接写中文字符串（仅在提案载荷非法时抛出）。
-- **头条状态集合差异**：台账支持「已发」，文章工作流状态与 UI 映射不含「已发」。
-- **疑似死代码**：`resolveDraftTrack`、`parseMotifsFromS3`（仅单测引用）、`FIRST_ORDER_CLICHES`；core/agent 中 `closeIndexDb`、`shortHash`、`previewSystemPrompt` 等导出无外部引用。
-- **遗留命名**：`BibleDataFile` 仍使用拆分前的 9 个文件名作变更标签（`packages/fanqie/src/bible/view.ts`）。
-- **导入快照**只存内存（最多 4 个），文件夹导入不使用快照（`apps/desktop/src/main/services/import-snapshot.ts`、`packages/fanqie/src/commands/import.ts`）。
-- **core 含模式痕迹**：`workspace-index.ts` 写死 `chapters/*.md`，写锁 `kind` 带业务语义。
-- **`modelPolicies` 不清理**：作品移动或删除后旧条目保留，上限 2000。
+已全部清零：`v6.1.0` 清零 7 项，`v7.0.0` 清零剩余全部 9 项（上下文层号 0–6 统一、头条 `SKILL.md` 阈值单源守卫 `[G-assets-thresholds]`、`proposal-apply.ts` 文案收口、头条「已发」状态全链路统一、接入 `resolveDraftTrack` 并清理 `motifs.ts` / `FIRST_ORDER_CLICHES` / `previewSystemPrompt` 死代码、`BibleSection` 语义重命名、本地/上传旧稿导入统一持久化暂存验真、`core` 写锁与通用文档 FTS5 Schema v4 解耦、`ConfigService.pruneModelPolicies()` 自动清理陈旧路径）。
 
 ### P3
 
-> `v6.1.0` 已清零原 P3 中的 2 项：根目录显式声明 `@electron/fuses` 与 `@playwright/test` 并与锁文件对齐；`packages/ui/src/tokens/{tokens.ts,component.css}` 注释已同步。
+> `v7.0.0` 已清零语料计数勘误（`assets/sources.json`）与 Electron Fuses 加固（`enableEmbeddedAsarIntegrityValidation` + `enableCookieEncryption`）。
 
-- `assets/sources.json` 与 `manifest.json` 写「16 垂类语料」，实际 12 份垂类 + 4 份通用/故事。
-- Electron Fuses 可增加 `enableEmbeddedAsarIntegrityValidation` 与 `enableCookieEncryption`。
 - 远端待评估的 Dependabot 依赖更新分支计划在发布后单开 PR 处理。
-- 远端遗留旧分支：`feat/INF-01-quality-gates`、`feat/v1.4-complete`、`fix/M0-1-qa-gate`、`integration/v1.4`。
 - `[G-docs]` 已到 6 份上限，新增说明须并入现有文档。
 
 ---
@@ -165,37 +146,20 @@
 
 ---
 
-## 7. V6.1.0 迭代交付与验收
+## 7. V7.0.0 全量优化交付与验收
 
-`v6.1.0` 基于 `work` 分支 `e0a183f7`（`v6.0.0`），围绕“版本一致性、防丢稿/防误覆盖、静墨书案交互与工程门禁”完成四阶段迭代，并在合并优化方向时落地以下 V6.1 精炼决策：
+`v7.0.0` 在 `v6.2.1` 基线上完成全量架构解耦、双引擎闭环对齐、安全加固与文档同步（磁盘格式升级至 `zhizhang/6.0`，索引升级至 Schema v4）：
 
-1. **读者承诺 4 字段 Opt-in 激活**：`promiseChoice` / `promiseConsequence` / `deferUntil` / `deferReason` 随规划确认卡落盘，但 `checkpointPrompt` 仅在作品显式填写 `card.readerPromise` 或章纲承诺/延期字段时注入，不对普通 `premise.md` 作品强加额外约束。
-2. **番茄导出双轨区分**：正式导出保持 `finalOnly: true, strict: true`（拒绝过期预览与正文未清理批注，保留公式/下划线代号，自动跳过空 `extras/*.md`）；草稿预览支持 TXT 与 Word（`finalOnly: false, strict: false, preview: true`），修复 `finalOnly && preview` 误判。
-3. **按章粒度规划版本（`chapterPlanRevision`）**：`plan.save` / `plan.promote` 仍校验全书 `planRevision`，而单章写前票与候选仅绑定书卡/前提/所属卷幕/当章纲要及落入本位置的延期纲要，调整其他章节纲要不再误杀已写好的当章候选。
-4. **死窗口孤儿暂存清理**：在按窗口实例隔离 `localStorage` 暂存的基础上，为关闭或崩溃窗口遗留的 `own=false` 槽位提供二次确认后的「永久丢弃暂存」操作（强制按快照字节核对，防并发误删），同时保留无损「本次暂不处理」。
-
-完整 Windows（Node `24.15.0`）实测结果见 [第 3.1 节](#31-v610-合并后实测2026-12-13windowsnode-24150)。
+1. **机制层解耦**：`core/lock` 泛化 `ResourceKind`（开放合规小写领域命名空间 + `WORKSPACE_LOCK_KIND`）；`core/index-db` 重构为领域无关的通用文档 FTS5 索引（Schema v4 `doc_meta`/`docs_fts`），由 `packages/fanqie/src/storage/chapter-index.ts` 提供章节适配器。
+2. **双引擎闭环与语义对齐**：番茄统一 0–6（11 块）上下文描述与 `BibleSection` 命名并移除死代码；头条状态机纳入「已发」终态并联动同步 `ledger.csv` 与 UI 锁定确认，`tt_read` 接入 `resolveDraftTrack` 输出确定性赛道，新增 `[G-assets-thresholds]` 守卫约束头条技能阈值单源。
+3. **宿主服务与安全加固**：`import-snapshot.ts` 升级为工作区盘面持久化暂存并覆盖本地 TXT/目录导入；`ConfigService.pruneModelPolicies()` 在打开工作区时自动清理已删除作品路径；`proposal-apply.ts` 全部中文报错收口至 `@zhizhang/ui/copy`；`electron-builder.yml` 补齐 `enableEmbeddedAsarIntegrityValidation` 与 `enableCookieEncryption` Electron Fuses。
+4. **迭代痕迹收口与全仓对齐**：统一无版本号的章节/候选/验收前缀（`rev-`、`cand-`、`snap-`），清理技能标题、系统规则、守卫提示与文档中遗留的历史版本标签并同步 `production.md` 的 0–6 层说明，移除未使用的 `formatCost` 与 `executeToolBatch` 公共再导出，并将 7 个按版本号命名的集成测试重构为领域语义文件名。
 
 ### 复验命令
 
 ```sh
 npm run assets -- check
+npm run check
 npm test
 npm run build
-npm run desktop:build
-npm run maintain -- invariants
-npm run test:e2e:web
-npm run test:e2e:interaction
-npm run test:visual
 ```
-
-## 8. V6.2.1 迭代交付与验收
-
-本次更新集中于桌面端和 Web 共用的渲染层。作品、会话和索引格式沿用 6.1.0。上方 3.1 保留上一版本的 Windows 验证记录。
-
-- 项目工作台优先打开当前作品，定稿进度取自作品统计。关键词筛选无结果时可直接清除条件。
-- 目录按真实章号、章名或状态搜索。筛选不改变原始顺序、缺章判断和计数。头条文章支持按标题、体裁和状态查找。
-- 长章题自动折行，回车转入正文。状态栏按选区显示非空白字数。设置、助手、设定集和技能库同步调整。
-- 6.2.0 标签的双窗口测试暴露同步时序问题。6.2.1 在同步前后校验编辑器状态、章键和版本，保留其他窗口的未保存内容。
-- Linux 本地复验通过 192 项单元与集成测试、7 项 Web 端到端测试、11 项交互测试和双主题视觉脚本。Web 与桌面产物一致性检查均为零错误、零警告。
-- 回归入口为 `npm run check`、`npm test`、`npm run test:e2e:web`、`npm run test:e2e:interaction`、`npm run test:visual`。Windows 桌面回归与签名状态以本次发布工作流为准。

@@ -12,6 +12,6 @@ references:
   - continuity.md
 ---
 
-# 全书体检与连载回看 · V6
+# 全书体检与连载回看
 
 按 production.md 核已发范围与交付要求，查 work_read(scope: "overview")。用 quality_gate 按需核幕内接缝、跨章漂移、悬空引用与导出范围。连续性问题查 continuity.md，给出原文出处和影响。平台申报与推荐规则须核当期官方说明。掉追读转审改态实读。

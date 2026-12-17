@@ -13,6 +13,7 @@ import { ledgerShowCommand } from "../commands/ledger.js";
 import {
   evaluateAntiGaming,
   pickRotatedStyles,
+  resolveDraftTrack,
   verifyClaimsAgainstSources,
 } from "../domain/article-rules.js";
 import { createRulesBridge } from "../rules/bridge.js";
@@ -95,12 +96,33 @@ export function toutiaoReadTools(articleDir: string): ToolDefinition[] {
           listDraftFiles(articleDir),
           readTextIfExists(path.join(articleDir, "交稿单.md")).then((t) => t !== undefined),
         ]);
-        return { ...meta, drafts: drafts.map((d) => d.file), delivered };
+        const recommendedTrack = resolveDraftTrack({
+          genre: meta.genre,
+          driver: meta.driver,
+          line: meta.line,
+        });
+        return { ...meta, recommendedTrack, drafts: drafts.map((d) => d.file), delivered };
       }
       if (args.scope === "card") {
         const raw = await readTextIfExists(path.join(articleDir, "card.json"));
         if (raw === undefined) throw new AppError("input.not_found", "这篇文章还没有立项卡");
-        return { card: clipText(raw, limit).text };
+        let recommendedTrack: ReturnType<typeof resolveDraftTrack> | undefined;
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          if (isRecord(parsed)) {
+            recommendedTrack = resolveDraftTrack({
+              genre: typeof parsed["体裁"] === "string" ? parsed["体裁"] : undefined,
+              driver: typeof parsed["主驱动"] === "string" ? parsed["主驱动"] : undefined,
+              line: typeof parsed["内容线"] === "string" ? parsed["内容线"] : undefined,
+            });
+          }
+        } catch {
+          // 保留原始文本供模型或人工排查损坏 JSON
+        }
+        return {
+          card: clipText(raw, limit).text,
+          ...(recommendedTrack ? { recommendedTrack } : {}),
+        };
       }
       if (args.scope === "feedback") {
         const text = (await readTextIfExists(path.join(toutiaoRoot, "feedback.md"))) ?? "";

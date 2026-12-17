@@ -97,7 +97,7 @@ export async function applyProposal(
   switch (proposal.kind) {
     case "fanqie.bible": {
       const ops: BibleOp[] = Array.isArray(payload.ops) ? payload.ops.filter(isBibleOp) : [];
-      if (ops.length === 0) failMissing(proposal.kind, "设定集条目为空");
+      if (ops.length === 0) failMissing(proposal.kind, C.proposal.emptyBibleOps);
       const from: Provenance = isProvenance(payload.from)
         ? payload.from
         : { source: "ledger", at: new Date().toISOString() };
@@ -133,7 +133,7 @@ export async function applyProposal(
         : isRecord(payload.outline)
           ? [payload.outline]
           : [];
-      if (!rawList.length) failMissing(proposal.kind, "章纲列表为空");
+      if (!rawList.length) failMissing(proposal.kind, C.proposal.emptyOutlines);
       const baseRevision = readString(payload, "baseRevision");
       if (!baseRevision) failMissing(proposal.kind, C.proposal.outlineMissingVersion);
       const currentPlan = await desktop.workbench("fanqie.plan.get", { work: target.path });
@@ -171,7 +171,7 @@ export async function applyProposal(
     case "fanqie.chapter": {
       const chapter = readString(payload, "chapter") || readString(payload, "chapterId");
       const title = readString(payload, "title");
-      if (!chapter) failMissing(proposal.kind, "章节编号");
+      if (!chapter) failMissing(proposal.kind, C.proposal.missingChapterId);
       const hasBody = typeof payload.body === "string" && payload.body.trim().length > 0;
       if (!hasBody) {
         await desktop.workbench("fanqie.chapter.save", {
@@ -186,7 +186,7 @@ export async function applyProposal(
         return;
       }
       const base = readString(payload, "base").trim();
-      if (!base) failMissing(proposal.kind, "章节版本基线 base（请重新生成提案）");
+      if (!base) failMissing(proposal.kind, C.proposal.missingChapterBase);
       const existing = await desktop.workbench("fanqie.chapter.get", {
         work: target.path,
         chapter,
@@ -217,7 +217,7 @@ export async function applyProposal(
           ? verdictRaw
           : "pass";
       if (!chapter) failMissing(proposal.kind, "chapterId");
-      if (!base) failMissing(proposal.kind, "章节版本基线 base（请重新生成审读提案）");
+      if (!base) failMissing(proposal.kind, C.proposal.missingReviewBase);
       await desktop.workbench("fanqie.chapter.review", {
         work: target.path,
         chapter,
@@ -231,7 +231,7 @@ export async function applyProposal(
       const chapter = readString(payload, "chapter") || readString(payload, "chapterId");
       const base = readString(payload, "base").trim();
       if (!chapter) failMissing(proposal.kind, "chapterId");
-      if (!base) failMissing(proposal.kind, "章节版本基线 base（请重新生成定稿提案）");
+      if (!base) failMissing(proposal.kind, C.proposal.missingFinalizeBase);
       await desktop.workbench("fanqie.chapter.finalize", {
         work: target.path,
         chapter,
@@ -243,7 +243,7 @@ export async function applyProposal(
       const directIds = readStrings(payload, "chapterIds");
       const chapterIds =
         directIds.length >= 2 ? directIds : readStrings(payload, "sourceChapterIds");
-      if (chapterIds.length < 2) failMissing(proposal.kind, "至少需要 2 个章节 ID");
+      if (chapterIds.length < 2) failMissing(proposal.kind, C.proposal.missingMergeChapters);
       await desktop.workbench("fanqie.chapter.merge", {
         work: target.path,
         chapterIds,
@@ -258,7 +258,8 @@ export async function applyProposal(
       const sourceId = readString(payload, "sourceId");
       const cardIds = readStrings(payload, "cardIds");
       const scopeRaw = readString(payload, "scope");
-      if (!sourceId || cardIds.length === 0) failMissing(proposal.kind, "sourceId 或 cardIds");
+      if (!sourceId || cardIds.length === 0)
+        failMissing(proposal.kind, C.proposal.missingSourceOrCardIds);
       await desktop.workbench("fanqie.reference.bind", {
         work: target.path,
         sourceId,
@@ -274,8 +275,9 @@ export async function applyProposal(
       const sourceId = readString(payload, "sourceId");
       const rawCards = Array.isArray(payload.cards) ? payload.cards.filter(isRecord) : [];
       const libraryRoot = desktopStore.get().workspace?.roots.library ?? "";
-      if (!libraryRoot) failMissing(proposal.kind, "拆书库目录未配置");
-      if (!sourceId || rawCards.length === 0) failMissing(proposal.kind, "sourceId 或 cards");
+      if (!libraryRoot) failMissing(proposal.kind, C.proposal.missingLibraryRoot);
+      if (!sourceId || rawCards.length === 0)
+        failMissing(proposal.kind, C.proposal.missingSourceOrCards);
       const cards: TechniqueCardView[] = rawCards.map((c) => {
         const layer = asLayer(readString(c, "layer"));
         const dimension = asDimension(readString(c, "dimension"));
@@ -340,7 +342,8 @@ export async function applyProposal(
       if (profile) patch.profile = profile;
       if (typeof payload.synopsis === "string") patch.synopsis = payload.synopsis;
       if (tagsRaw.length) patch.tags = tagsRaw;
-      if (Object.keys(patch).length === 0) failMissing(proposal.kind, "至少需要 1 项待修改设置");
+      if (Object.keys(patch).length === 0)
+        failMissing(proposal.kind, C.proposal.missingSettingsPatch);
       await desktop.workbench("fanqie.work.settings", { work: target.path, ...patch });
       return;
     }
@@ -349,7 +352,7 @@ export async function applyProposal(
       const content = readString(payload, "content");
       const kindRaw = readString(payload, "kind");
       const kind = kindRaw === "file" || kindRaw === "classic" ? kindRaw : "paste";
-      if (!sourceId || !content) failMissing(proposal.kind, "sourceId 或 content");
+      if (!sourceId || !content) failMissing(proposal.kind, C.proposal.missingSourceOrContent);
       await desktop.workbench("toutiao.source.register", {
         articleDir: target.path,
         sourceId,
@@ -360,7 +363,7 @@ export async function applyProposal(
     }
     case "toutiao.transition": {
       const to = readString(payload, "to");
-      if (!to) failMissing(proposal.kind, "目标状态 to");
+      if (!to) failMissing(proposal.kind, C.proposal.missingTargetStatus);
       await desktop.workbench("toutiao.article.transition", {
         articleDir: target.path,
         to,
@@ -372,7 +375,7 @@ export async function applyProposal(
       const title = readString(payload, "title");
       const body = readString(payload, "body");
       const expectedRevision = readString(payload, "expectedRevision");
-      if (!title || !body) failMissing(proposal.kind, "交稿标题或正文为空，请先起草正文");
+      if (!title || !body) failMissing(proposal.kind, C.proposal.missingDeliveryContent);
       await desktop.workbench("toutiao.article.deliver", {
         articleDir: target.path,
         title,
@@ -382,6 +385,6 @@ export async function applyProposal(
       return;
     }
     default:
-      throw new Error(`不支持的提案类型：${proposal.kind}`);
+      throw new Error(C.proposal.unsupportedKind(proposal.kind));
   }
 }

@@ -5,7 +5,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError, classify, isAppError } from "@zhizhang/core/errors";
-import { atomicWrite, readTextIfExists } from "@zhizhang/core/fs";
+import { atomicWrite, isEnoent, readTextIfExists } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import {
@@ -35,6 +35,7 @@ export interface ConfigService {
   savePatch(patch: SettingsPatch): Promise<PublicSettings>;
   saveModels(input: ModelsInput): Promise<PublicSettings>;
   setWorkspaceRoot(root: string): Promise<void>;
+  pruneModelPolicies(): Promise<number>;
   reset(): Promise<PublicSettings>;
   onChange(listener: (settings: AppSettings) => void): () => void;
 }
@@ -256,6 +257,32 @@ export async function createConfigService(opts: {
       await serial("config", async () => {
         assertEditable();
         await persistSettings({ ...current, workspaceRoot: root });
+      });
+    },
+    async pruneModelPolicies() {
+      return serial("config", async () => {
+        if (issue) return 0;
+        const policies = current.engine.modelPolicies;
+        if (!policies?.length) return 0;
+        const kept = [];
+        for (const item of policies) {
+          const keep = await fs.stat(item.path).then(
+            () => true,
+            (err) => !isEnoent(err),
+          );
+          if (keep) kept.push(item);
+        }
+        const removed = policies.length - kept.length;
+        if (removed === 0) return 0;
+        const nextEngine =
+          kept.length > 0
+            ? { ...current.engine, modelPolicies: kept }
+            : (() => {
+                const { modelPolicies: _removed, ...rest } = current.engine;
+                return rest;
+              })();
+        await persistSettings({ ...current, engine: nextEngine });
+        return removed;
       });
     },
     async reset() {

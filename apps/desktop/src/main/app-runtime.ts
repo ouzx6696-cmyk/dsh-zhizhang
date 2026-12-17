@@ -246,6 +246,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
       if (config.issue()?.path !== "$settings" && config.settings().workspaceRoot !== status.root) {
         await config.setWorkspaceRoot(status.root);
       }
+      await config.pruneModelPolicies().catch(() => undefined);
       opts.emit({ kind: "workspace.status", status });
       if (status.readonly) {
         opts.emit({

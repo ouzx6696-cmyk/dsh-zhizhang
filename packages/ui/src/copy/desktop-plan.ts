@@ -44,7 +44,7 @@ export const DESKTOP_PLAN_COPY = {
       hint: "各项可独立选择。留空沿用定稿与原生样段，新书从人物处境起笔。",
       agreement: "作者约定与混合写法（最多 600 字）",
       example: "查案推动情节，民俗决定证人隐瞒什么。只在谈及旧事时放慢。",
-      fast: "套用 V5.6 快爽白话（保留类型）",
+      fast: "套用快爽白话预设（保留类型）",
     },
     publishSettings: "写法与发布",
     publishSettingsTitle: "创作基因与发布设置",

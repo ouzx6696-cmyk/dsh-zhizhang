@@ -37,7 +37,7 @@ import {
 } from "../../../apps/desktop/src/renderer/features/writing/editor/drafts.js";
 import { isEditorPending } from "../../../apps/desktop/src/renderer/features/writing/guard.js";
 
-test("D3 reader state preserves editor across background snapshot updates", () => {
+test("reader state preserves editor across background snapshot updates", () => {
   const row = (revision) => ({
     id: "ch-001",
     title: "雨夜",

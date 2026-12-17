@@ -23,10 +23,11 @@ import {
   assertArticleTransition,
   ARTICLE_STATUSES,
   FIXED_DELIVERY_ENDING,
+  isArticleLockedStatus,
   type ArticleStatus,
 } from "../domain/status.js";
 import { createRulesBridge, type LedgerMutateResult } from "../rules/bridge.js";
-import { runLedgerAdd } from "../rules/ledger-store.js";
+import { runLedgerAdd, runLedgerStatus } from "../rules/ledger-store.js";
 import { GENRE_MODE, RULES_VERSION, localTodayYmd } from "../rules/constants.js";
 import {
   ArticleMetaSchema,
@@ -116,7 +117,7 @@ export async function createArticleCommand(
   return { articleDir, meta };
 }
 
-// 沿用 acceptedRevision 字段。旧验收只记录正文摘要，交稿前需重新验收。
+// 生成绑定元数据、标题、正文、来源、立项卡与质检报告的完整验收快照指纹。
 async function acceptanceSnapshot(
   articleDir: string,
   draft: Awaited<ReturnType<typeof readDraftCommand>>,
@@ -137,7 +138,7 @@ async function acceptanceSnapshot(
     }),
   );
   const revision =
-    "v6-" +
+    "snap-" +
     sha256(
       JSON.stringify([
         meta.id,
@@ -254,6 +255,16 @@ export async function transitionArticleCommand(
       });
       await checkDraft(input.articleDir, draft, lock, true);
       acceptedRevision = (await acceptanceSnapshot(input.articleDir, draft)).revision;
+    } else if (input.to === "已发") {
+      if (input.expectedRevision) {
+        const draft = await readDraftCommand(input.articleDir);
+        assertRevisionMatch(
+          input.expectedRevision,
+          draft.revision,
+          "文章版本已变化，请刷新后再标记已发",
+        );
+      }
+      acceptedRevision = undefined;
     } else {
       acceptedRevision = null;
     }
@@ -264,6 +275,16 @@ export async function transitionArticleCommand(
       lock,
       { acceptedRevision },
     );
+    if (input.to === "已发") {
+      const ledgerPath = path.join(path.dirname(input.articleDir), "ledger.csv");
+      await runLedgerStatus({
+        title: meta.chosenTitle?.trim() || meta.id,
+        to: "已发",
+        ledger: ledgerPath,
+        articleId: meta.id,
+        lock,
+      }).catch(() => undefined);
+    }
     return { status: meta.status, meta };
   });
 }
@@ -272,19 +293,19 @@ export async function transitionArticleCommand(
 export async function readVerifiedDelivery(articleDir: string) {
   await guardDelivery(articleDir);
   const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
-  if (meta?.status !== "已交稿")
+  if (!isArticleLockedStatus(meta?.status))
     throw new AppError("gate.denied", "这篇文章尚未交稿，请先验收并生成交稿单，或改为导出草稿。");
   const deliveryPath = await resolveResourcePathAsync(articleDir, "交稿单.md");
   const [raw, draft] = await Promise.all([
     readTextIfExists(deliveryPath),
     readDraftCommand(articleDir),
   ]);
-  const title = meta.chosenTitle?.trim();
+  const title = meta?.chosenTitle?.trim();
   const body = draft.body.trim();
   if (
     !title ||
     !body ||
-    !meta.deliveredRevision ||
+    !meta?.deliveredRevision ||
     draft.revision !== meta.deliveredRevision ||
     (draft.title && draft.title !== title)
   )
@@ -307,7 +328,7 @@ export async function deliverArticleCommand(
     const nowIso = systemClock.iso();
     const meta = await readJson(path.join(input.articleDir, "meta.json"), ArticleMetaSchema);
     if (!meta) throw new AppError("input.not_found", "未找到文章");
-    if (meta.status === "已交稿") {
+    if (isArticleLockedStatus(meta.status)) {
       const saved = await readVerifiedDelivery(input.articleDir);
       assertRevisionMatch(
         input.expectedRevision,
@@ -504,8 +525,8 @@ export async function saveDraftCommand(
     const metaFile = path.join(input.articleDir, "meta.json");
     const meta = await readJson(metaFile, ArticleMetaSchema);
     if (!meta) throw new AppError("input.not_found", "未找到文章");
-    if (meta?.status === "已交稿") {
-      throw new AppError("gate.denied", "文章已交稿，禁止直接修改交稿前草稿", {
+    if (isArticleLockedStatus(meta.status)) {
+      throw new AppError("gate.denied", "文章已交稿并锁定，禁止直接修改交稿前草稿", {
         status: meta.status,
       });
     }

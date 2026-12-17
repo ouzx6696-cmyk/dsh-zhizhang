@@ -162,7 +162,7 @@ function findAllMatches(re: RegExp, text: string): Array<{ match: string; index:
   return out;
 }
 
-/** 完整 v5.6.0 双轨审计：输出机械硬伤、轨 1 [卫生/...] 8 码、轨 2 [生命力/...] 8 码与 18 项 rhythm 指标。 */
+/** 完整双轨审计：输出机械硬伤、轨 1 [卫生/...] 8 码、轨 2 [生命力/...] 8 码与 18 项 rhythm 指标。 */
 export function inspectChapterDualTrack(
   body: string,
   opts: DualTrackInspectOptions = {},
@@ -517,7 +517,7 @@ export function inspectChapterDualTrack(
   };
 }
 
-/** 纯函数章节正文机械质检（向后兼容入口 + 附带 v5.6.0 双轨诊断报告 `dualTrack`）。 */
+/** 纯函数章节正文机械质检（汇总指标并附带完整双轨诊断报告 `dualTrack`）。 */
 export function inspectChapterText(
   body: string,
   opts: DualTrackInspectOptions = {},

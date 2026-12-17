@@ -3,6 +3,7 @@
  * 对齐 toutiao-viral-writer 4.0.0 规则口径，无需外部 Python 运行时。
  */
 import { SURNAME } from "../domain/claims.js";
+import { ARTICLE_STATUSES } from "../domain/status.js";
 export * from "./lexicon.js";
 
 export function localTodayYmd(): string {
@@ -208,14 +209,7 @@ export const LEDGER_METRIC_FIELDS = [
   "涨粉",
 ] as const;
 export const METRIC_SNAPSHOT_FIELDS = LEDGER_METRIC_FIELDS.slice(2);
-export const LEDGER_STATUSES = [
-  "初稿待改",
-  "待验收",
-  "已验收",
-  "验收退回",
-  "已交稿",
-  "已发",
-] as const;
+export const LEDGER_STATUSES = ARTICLE_STATUSES;
 
 export const HOMOGENEITY_WINDOW = 10;
 export const HOMOGENEITY_MIN_DRAFTS = 3;

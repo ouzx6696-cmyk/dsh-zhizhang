@@ -13,7 +13,7 @@ import {
   readTextIfExists,
   resolveInside,
 } from "@zhizhang/core/fs";
-import type { Lease, LockService } from "@zhizhang/core/lock";
+import { WORKSPACE_LOCK_KIND, type Lease, type LockService } from "@zhizhang/core/lock";
 import { isRecord } from "@zhizhang/core/schema";
 import { FORMAT_VERSION, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
 import type { WorkspaceRoots, WorkspaceStatus } from "../../shared/views.js";
@@ -170,7 +170,7 @@ export function createWorkspaceService(deps: {
         throw new AppError("storage.locked", "写作文件夹已关闭");
       }
       // 与接管共用工作区锁。排队期间即使重新打开同一路径，也必须持有原租约。
-      return deps.locks.write({ kind: "work", path: expected.root }, async () => {
+      return deps.locks.write({ kind: WORKSPACE_LOCK_KIND, path: expected.root }, async () => {
         if (lease !== expected)
           throw new AppError("storage.locked", "工作区已切换，请重新打开稿件");
         this.assertWritable();

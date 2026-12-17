@@ -938,8 +938,8 @@ test("自然呼吸意图门禁、四层信息墙、被动不变量、60 行热�
   assert.ok(serialPulse.reminders.some((r) => r.kind === "milestone_chapters"));
 });
 
-test("v5.6.0 L0-L4 单调装包：L2 幕正文渐进末段降级、noProse、L3 单字防误匹配、L0 旧书豁免与逾期伏笔", () => {
-  // 1. L3 单字实体不触发子串误匹配，仅在独立分隔 token 时命中
+test("0–6 层单调装包：L1 幕正文渐进末段降级、noProse、L2 单字防误匹配、L6 旧书豁免与逾期伏笔", () => {
+  // 1. L2 单字实体不触发子串误匹配，仅在独立分隔 token 时命中
   const prov = { source: "author", at: "2026-12-01T00:00:00Z" };
   const singleCharEnt = {
     id: "e-single",

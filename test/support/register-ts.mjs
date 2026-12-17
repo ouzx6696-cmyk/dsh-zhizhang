@@ -5,6 +5,37 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformSync } from "esbuild";
 
 const TS_EXTS = [".ts", ".tsx", "/index.ts", "/index.tsx", ".js"];
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+function buildWorkspaceMap() {
+  const map = new Map();
+  const packagesDir = path.join(REPO_ROOT, "packages");
+  for (const entry of fs.readdirSync(packagesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgDir = path.join(packagesDir, entry.name);
+    const pkgJsonPath = path.join(pkgDir, "package.json");
+    if (!fs.existsSync(pkgJsonPath)) continue;
+    const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+    if (typeof pkg.name !== "string") continue;
+    map.set(pkg.name, { dir: pkgDir, exports: pkg.exports ?? {} });
+  }
+  return map;
+}
+
+const WORKSPACE_PACKAGES = buildWorkspaceMap();
+
+function resolveWorkspaceSpecifier(specifier) {
+  for (const [name, info] of WORKSPACE_PACKAGES) {
+    if (specifier !== name && !specifier.startsWith(`${name}/`)) continue;
+    const subpath = specifier === name ? "." : `./${specifier.slice(name.length + 1)}`;
+    const target = info.exports[subpath];
+    if (typeof target === "string") {
+      const resolved = path.resolve(info.dir, target);
+      if (fs.existsSync(resolved)) return resolved;
+    }
+  }
+  return undefined;
+}
 
 function tryResolveFile(basePath, exts) {
   for (const ext of exts) {
@@ -16,6 +47,10 @@ function tryResolveFile(basePath, exts) {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("@zhizhang/")) {
+      const resolved = resolveWorkspaceSpecifier(specifier);
+      if (resolved) return { url: pathToFileURL(resolved).href, shortCircuit: true };
+    }
     const parent = context.parentURL;
     if (
       parent?.startsWith("file:") &&

@@ -1,12 +1,14 @@
 export { buildCjkFtsQuery, toCjkSearchText } from "./cjk-fts.js";
 export { closeAllIndexDbs, closeIndexDb } from "./sqlite-helpers.js";
 export {
-  removeChapterIndexEntries,
-  searchChapterIndex,
-  syncChapterIndex,
-  upsertChapterIndexEntry,
-  type ChapterIndexRow,
-  type ParsedChapterIndexInput,
+  removeDocumentIndexEntries,
+  searchDocumentIndex,
+  syncDocumentIndex,
+  upsertDocumentIndexEntry,
+  type DocumentCollectionSpec,
+  type DocumentIndexRow,
+  type IndexAccessOptions,
+  type ParsedDocumentIndexInput,
 } from "./workspace-index.js";
 export {
   deleteConversationRecord,

@@ -11,7 +11,7 @@ import {
   syncChapterIndex,
   upsertChapterIndexEntry,
   type ParsedChapterIndexInput,
-} from "@zhizhang/core/index-db";
+} from "../storage/chapter-index.js";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import {
   chapterPositionFromId,
@@ -36,7 +36,7 @@ import { findExistingChapterId, saveChapterHistorySnapshot } from "./chapter-his
 // 用同一字段顺序计算读写版本，避免对象属性顺序影响校验。
 export function chapterRevision(doc: ChapterDocument): string {
   const meta = ChapterFrontMatterSchema({ ...doc.meta, revision: "" }, "chapter.frontmatter");
-  return contentRevision(JSON.stringify([meta, doc.body]), { prefix: "rev-v6-", length: 24 });
+  return contentRevision(JSON.stringify([meta, doc.body]), { prefix: "rev-", length: 24 });
 }
 
 function parseStoredChapter(raw: string): ChapterDocument {

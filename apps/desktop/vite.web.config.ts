@@ -10,6 +10,7 @@ export default defineConfig({
   plugins: [desktopWoff2Plugin()],
   server: {
     hmr: false,
+    allowedHosts: true,
   },
   build: {
     outDir: path.join(desktopDir, "out", "web"),

@@ -10,7 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import { AppError } from "@zhizhang/core/errors";
 import { resolveInsideAsync } from "@zhizhang/core/fs";
-import { WEB_CONTENT_SECURITY_POLICY } from "../main/csp.js";
+import { CONTENT_SECURITY_POLICY, WEB_CONTENT_SECURITY_POLICY } from "../main/csp.js";
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const COMPRESSIBLE_EXTS = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt", ".md"]);
@@ -22,6 +22,29 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "X-Frame-Options": "DENY",
   "Content-Security-Policy": WEB_CONTENT_SECURITY_POLICY,
 };
+
+function configuredAppHost(): { host: string; hostname: string } | undefined {
+  const raw = process.env.APP_URL?.trim();
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    const host = parsed.host.toLowerCase();
+    const hostname = normalizeHostname(parsed.hostname);
+    return host && hostname ? { host, hostname } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function responseSecurityHeaders(): Record<string, string> {
+  if (!configuredAppHost()) return SECURITY_HEADERS;
+  return {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+  };
+}
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -105,10 +128,13 @@ export function isAllowedHostHeader(req: IncomingMessage, bindHost: string): boo
   if (typeof rawHost !== "string" || !rawHost.trim()) return false;
   const reqHostname = normalizeHostname(rawHost);
   if (!reqHostname) return false;
+  const appHost = configuredAppHost();
+  if (appHost && reqHostname === appHost.hostname) return true;
   if (process.env.ZHIZHANG_TRUST_PROXY === "1") {
     const allowEnv = (process.env.ZHIZHANG_ALLOWED_HOSTS ?? "").trim();
     const forwarded = rightmostProxyHeader(req, "x-forwarded-host");
     const effective = (forwarded ? normalizeHostname(forwarded) : "") || reqHostname;
+    if (appHost && effective === appHost.hostname) return true;
     if (!allowEnv) {
       return isLoopbackHost(bindHost) ? LOOPBACK_HOSTNAMES.has(effective) : true;
     }
@@ -151,7 +177,9 @@ export function isSameOriginRequest(req: IncomingMessage): boolean {
   const proxyForwardedHost = rightmostProxyHeader(req, "x-forwarded-host")?.toLowerCase();
   const rawHost = typeof req.headers.host === "string" ? req.headers.host.trim().toLowerCase() : "";
   const expectedHost = proxyForwardedHost || rawHost;
-  return Boolean(expectedHost && expectedHost === originHost);
+  if (expectedHost && expectedHost === originHost) return true;
+  const appHost = configuredAppHost();
+  return Boolean(appHost && originHost === appHost.host && (!rawHost || isLoopbackHost(rawHost)));
 }
 
 export async function readJsonBody(
@@ -189,7 +217,7 @@ export function sendJson(
 ): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
-    ...SECURITY_HEADERS,
+    ...responseSecurityHeaders(),
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     ...extraHeaders,
@@ -198,7 +226,10 @@ export function sendJson(
 }
 
 function sendText(res: ServerResponse, status: number, text: string): void {
-  res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
+  res.writeHead(status, {
+    ...responseSecurityHeaders(),
+    "Content-Type": "text/plain; charset=utf-8",
+  });
   res.end(text);
 }
 
@@ -262,7 +293,7 @@ export async function serveStatic(
   const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
   if (req.headers["if-none-match"] === etag) {
     res.writeHead(304, {
-      ...SECURITY_HEADERS,
+      ...responseSecurityHeaders(),
       ETag: etag,
       "Cache-Control": cacheControl,
     });
@@ -273,7 +304,7 @@ export async function serveStatic(
   const useGzip =
     stat.size >= MIN_GZIP_BYTES && COMPRESSIBLE_EXTS.has(ext) && acceptEncoding.includes("gzip");
   res.writeHead(200, {
-    ...SECURITY_HEADERS,
+    ...responseSecurityHeaders(),
     "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
     "Cache-Control": cacheControl,
     ETag: etag,
@@ -315,7 +346,7 @@ export async function serveExport(
   const ext = path.extname(target).toLowerCase();
   const safeFile = path.basename(target).replace(/["\r\n]/g, "_");
   res.writeHead(200, {
-    ...SECURITY_HEADERS,
+    ...responseSecurityHeaders(),
     "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
     "Content-Length": String(stat.size),
     "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(safeFile)}`,

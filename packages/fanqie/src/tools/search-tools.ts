@@ -5,7 +5,7 @@ import { recordContext } from "./context-ticket.js";
  */
 import path from "node:path";
 import { renderContextPacket } from "@zhizhang/core/agent";
-import { searchChapterIndex } from "@zhizhang/core/index-db";
+import { searchChapterIndex } from "../storage/chapter-index.js";
 import { bool, desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { clipText } from "@zhizhang/core/text";
 import { defineTool, type Role, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
@@ -43,12 +43,12 @@ const ContextBuildArgs = obj({
   chapterId: desc(str({ min: 1 }), "目标章节 ID，例如 ch-003"),
   purpose: desc(
     opt(lit("draft", "review", "revise", "plan")),
-    "装包意图：draft(默认，单调 L0–L4 写手清场装包)/review/revise/plan",
+    "装包意图：draft(默认，0–6 层 11 块写手清场装包)/review/revise/plan",
   ),
   note: desc(opt(str({ max: 2000 })), "本章限定要求，可附一条场景技法或临时变调，仅本次有效"),
   budgetTokens: desc(
     opt(int({ min: 800, max: 200_000 })),
-    "可选上下文 token 预算（触发 L2 幕首渐进降级）",
+    "可选上下文 token 预算（触发本幕连续正文 l1-continuity 从幕首渐进降级）",
   ),
   maxActHan: desc(opt(int({ min: 500, max: 200_000 })), "可选本幕连续正文最大汉字数上限"),
   noProse: desc(opt(bool), "是否输出纯结构包（不内联正文，改为正文清单）"),

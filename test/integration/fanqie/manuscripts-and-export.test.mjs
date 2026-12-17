@@ -20,7 +20,7 @@ const staged = {
   review: { verdict: "pass", issues: [], summary: "正文已核对。" },
 };
 async function book(run) {
-  await withTempDir("zz-v61-", async (root) => {
+  await withTempDir("zz-manuscript-", async (root) => {
     const work = path.join(root, "book");
     await f.createWork(work, { id: "test", title: "信使", grade: "standard" });
     const get = () => f.readCandidate(work, key.chapterId, key.candidateId);

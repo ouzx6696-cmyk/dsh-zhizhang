@@ -247,7 +247,7 @@ test("1000 章工作区走 SQLite 索引、同字节更新不陈旧、损坏自�
 
     const firstRows = await listChapters(workPath);
     assert.equal(firstRows.length, 1000);
-    assert.match(firstRows[0].revision, /^rev-v6-[0-9a-f]{24}$/);
+    assert.match(firstRows[0].revision, /^rev-[0-9a-f]{24}$/);
     assert.equal(firstRows[0].title, "第1章");
     assert.equal(firstRows[0].status, "drafted");
     assert.equal(firstRows[0].id, "ch-0001");

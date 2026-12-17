@@ -9,7 +9,7 @@ import type { Clock } from "@zhizhang/core/clock";
 import { AppError, classify } from "@zhizhang/core/errors";
 import { isEnoent, isPathInside, mapFiles, normalizePathKey } from "@zhizhang/core/fs";
 import { replayIntents } from "@zhizhang/core/journal";
-import type { LockService } from "@zhizhang/core/lock";
+import { WORKSPACE_LOCK_KIND, type LockService } from "@zhizhang/core/lock";
 import { commands as fanqie } from "@zhizhang/fanqie";
 import type {
   PendingIntentView,
@@ -76,7 +76,7 @@ export function createStorageHealth(deps: {
       if (!status.root) return [];
       const resolvedRoot = path.resolve(status.root);
       const parentDir = path.dirname(resolvedRoot);
-      const leaseLockName = `.zhizhang-lock-work-${path.basename(resolvedRoot)}`;
+      const leaseLockName = `.zhizhang-lock-${WORKSPACE_LOCK_KIND}-${path.basename(resolvedRoot)}`;
       if (!parentDir || parentDir === resolvedRoot) return [];
       const found = await deps.locks.inspectStale(parentDir);
       return found.filter((lock) => path.basename(lock.lockDir) === leaseLockName);

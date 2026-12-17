@@ -20,6 +20,7 @@ import {
   ARTICLE_STATUSES,
   assertArticleTransition,
   FIXED_DELIVERY_ENDING,
+  isArticleLockedStatus,
   type ArticleStatus,
 } from "../domain/status.js";
 
@@ -189,12 +190,11 @@ async function resolveDrafts(articleDir: string) {
   let active: DraftFileEntry | undefined;
   let selected: Awaited<ReturnType<typeof readVersion>> | undefined;
   if (state) {
-    const current =
-      meta?.status === "已交稿"
-        ? state.delivered
-        : meta?.status === "已验收"
-          ? state.accepted
-          : state.active;
+    const current = isArticleLockedStatus(meta?.status)
+      ? state.delivered
+      : meta?.status === "已验收"
+        ? state.accepted
+        : state.active;
     if (!current || current.file !== state.active.file || current.digest !== state.active.digest)
       throw new AppError("storage.conflict", "验收或交稿版本与当前稿不一致，请核对备份");
     active = entries.find((e) => e.file === current.file);
@@ -207,10 +207,10 @@ async function resolveDrafts(articleDir: string) {
   } else if (entries.length > 1 || meta?.deliveredRevision) {
     // 旧版收据与验收质检已有正文版本；按内容精准匹配，不凭文件时间跨序列猜测。
     const receipts: string[] = [];
-    if (meta?.status === "已交稿") {
-      if (meta.deliveredRevision) receipts.push(meta.deliveredRevision);
+    if (isArticleLockedStatus(meta?.status)) {
+      if (meta?.deliveredRevision) receipts.push(meta.deliveredRevision);
     } else if (meta?.status === "已验收") {
-      if (meta.acceptedRevision && !meta.acceptedRevision.startsWith("v6-")) {
+      if (meta.acceptedRevision && !meta.acceptedRevision.startsWith("snap-")) {
         receipts.push(meta.acceptedRevision);
       }
       const qaDraftRev = (
@@ -234,14 +234,14 @@ async function resolveDrafts(articleDir: string) {
           hitVer = version;
         }
       }
-      if (count > 1 && meta?.status !== "已交稿") return { entries, ambiguous: true };
+      if (count > 1 && !isArticleLockedStatus(meta?.status)) return { entries, ambiguous: true };
       if (hit) {
         active = hit;
         selected = hitVer;
         break;
       }
     }
-    if (receipts.length > 0 && !active && meta?.status === "已交稿")
+    if (receipts.length > 0 && !active && isArticleLockedStatus(meta?.status))
       throw new AppError("storage.conflict", "旧库缺少交稿时的草稿，请先恢复原文件");
     const series = new Set(
       entries.map((item) => /^(rev|draft)-\d+\.md$/.exec(item.file)?.[1] ?? "legacy"),
@@ -273,7 +273,7 @@ export async function legacyChoices(articleDir: string) {
     // 非已交稿文章在外部改稿导致 draft-state.json 摘要失配时，开放可选列表供作者显式接纳磁盘版本，避免死锁。
     if (!isAppError(err, "storage.conflict")) throw err;
     const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
-    if (!meta || meta.status === "已交稿") return [];
+    if (!meta || isArticleLockedStatus(meta.status)) return [];
     entries = await inventory(articleDir);
   }
   const choices = [];
@@ -292,7 +292,8 @@ export async function selectLegacyDraft(
   return lock.write({ kind: "article", path: articleDir }, async () => {
     const metaFile = path.join(articleDir, "meta.json");
     const meta = await readJson(metaFile, ArticleMetaSchema);
-    if (!meta || meta.status === "已交稿") throw new AppError("gate.denied", "不可更改交稿版本");
+    if (!meta || isArticleLockedStatus(meta.status))
+      throw new AppError("gate.denied", "不可更改交稿版本");
     const selected = (await legacyChoices(articleDir)).find(
       (c) => c.file === selection.file && c.digest === selection.digest,
     );
@@ -394,7 +395,7 @@ export async function transitionArticleStatus(
         ? undefined
         : options?.acceptedRevision !== undefined
           ? options.acceptedRevision
-          : to === "已验收"
+          : to === "已验收" || to === "已发"
             ? meta.acceptedRevision
             : undefined;
     const next: ArticleMeta = {

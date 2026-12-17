@@ -15,7 +15,7 @@ references:
   - dispatch.md
 ---
 
-# 首章起笔与接续写作 · V6
+# 首章起笔与接续写作
 
 先读 base.md。第一段、开篇描写、第一章另读 opening.md。续段、后续章开头直接接前文。无样段从人物处境自然起笔，按作者指定范围停笔。轻任务只交所需文字，免建档、免暂存。
 正式项目用 context_build(chapterId, purpose: "draft", renderText: true) 现装写前包。核对 warnings.continuity 与上章版本，降级时用 chapter_read 回读关键现场。半章续写用 continueFromExisting 锁住已有前缀。沿用本书写法与定稿声音，跨幕先确认上幕结算。总控在场景卡住时从 scene.md 选一条，写进当章 note，用完即撤。

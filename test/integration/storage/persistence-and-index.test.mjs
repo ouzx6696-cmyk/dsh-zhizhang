@@ -9,8 +9,6 @@ import {
   getCurrentConversationId,
   readConversationPayload,
   saveConversationRecord,
-  removeChapterIndexEntries,
-  searchChapterIndex,
 } from "@zhizhang/core/index-db";
 import { replayIntents } from "@zhizhang/core/journal";
 import { FORMAT_VERSION, WORKSPACE_META_DIR } from "@zhizhang/core/paths";
@@ -19,6 +17,10 @@ import { commands as articles } from "@zhizhang/toutiao";
 import { createStorageHealth } from "../../../apps/desktop/src/main/services/storage-health.ts";
 import { listTargets } from "../../../apps/desktop/src/main/services/targets.ts";
 import { parseChapterForIndex } from "../../../packages/fanqie/src/commands/chapter.ts";
+import {
+  removeChapterIndexEntries,
+  searchChapterIndex,
+} from "../../../packages/fanqie/src/storage/chapter-index.ts";
 import {
   changedDuringInspection,
   inspectWorkCommand,
@@ -66,7 +68,7 @@ async function compete(tasks, expected) {
   return winner;
 }
 
-test("V6.1 并发同路径建书、建文章仅一个成功；拒绝覆盖未发布目录", async () => {
+test("并发同路径建书、建文章仅一个成功；拒绝覆盖未发布目录", async () => {
   await withTempDir("zz-reserve-", async (root) => {
     const titles = ["春潮", "故园"];
     const winner = await compete(
@@ -92,7 +94,7 @@ test("V6.1 并发同路径建书、建文章仅一个成功；拒绝覆盖未发
   });
 });
 
-test("V6.1 两次旧稿接管不混稿，清单与章节先于 work.json 发布", async (t) => {
+test("两次旧稿接管不混稿，清单与章节先于 work.json 发布", async (t) => {
   await withTempDir("zz-import-", async (root) => {
     const titles = ["春潮", "故园"];
     const sources = ["第1章 归来\n甲迎着风。\n第2章 清晨\n甲早起。", "第1章 清晨\n乙落下笔。"];
@@ -135,7 +137,7 @@ test("V6.1 两次旧稿接管不混稿，清单与章节先于 work.json 发布"
   });
 });
 
-test("V6.1 同一作品并发新建与接管要么空白，要么全部导入", async () => {
+test("同一作品并发新建与接管要么空白，要么全部导入", async () => {
   await withTempDir("zz-mixed-", async (root) => {
     const winner = await compete(
       [makeBook(root, "same", "新作"), legacy(root, "旧稿", "第1章 归来\n甲迎着风。")],
@@ -148,7 +150,7 @@ test("V6.1 同一作品并发新建与接管要么空白，要么全部导入", 
 });
 
 for (const kind of ["work", "article", "import"]) {
-  test("V6.1 " + kind + " 初始化失败保留现场，正式目录不留半成品且可重试", async (t) => {
+  test(kind + " 初始化失败保留现场，正式目录不留半成品且可重试", async (t) => {
     await withTempDir("zz-rollback-", async (root) => {
       const create = () =>
         kind === "work"
@@ -181,7 +183,7 @@ for (const kind of ["work", "article", "import"]) {
   });
 }
 
-test("V6.1 可重试日志：目录、意图、目标与写入故障不误隔离，也不重复写入", async (t) => {
+test("可重试日志：目录、意图、目标与写入故障不误隔离，也不重复写入", async (t) => {
   await withTempDir("zz-replay-", async (root) => {
     const journal = path.join(root, ".journal");
     await fs.mkdir(journal);
@@ -225,7 +227,7 @@ test("V6.1 可重试日志：目录、意图、目标与写入故障不误隔离
   });
 });
 
-test("V6.1 暂时无法读取的章节不丢索引；书架区分失败、真空书和其他正常书", async (t) => {
+test("暂时无法读取的章节不丢索引；书架区分失败、真空书和其他正常书", async (t) => {
   await withTempDir("zz-list-", async (root) => {
     const fanqie = path.join(root, "books"),
       toutiao = path.join(root, "articles");
@@ -244,7 +246,7 @@ test("V6.1 暂时无法读取的章节不丢索引；书架区分失败、真空
     }
     const db = new DatabaseSync(indexPath(bad), { readOnly: true });
     try {
-      assert.equal(db.prepare("SELECT count(*) AS n FROM chapter_meta").get().n, 1);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM doc_meta").get().n, 1);
     } finally {
       db.close();
     }
@@ -266,7 +268,7 @@ test("V6.1 暂时无法读取的章节不丢索引；书架区分失败、真空
   });
 });
 
-test("V6.1 草稿目录或最新文件暂时读失败时不得冒充空稿或返回旧稿", async (t) => {
+test("草稿目录或最新文件暂时读失败时不得冒充空稿或返回旧稿", async (t) => {
   await withTempDir("zz-draft-", async (root) => {
     const { articleDir } = await makeArticle(root, "标题");
     const dir = path.join(articleDir, "drafts");
@@ -281,7 +283,7 @@ test("V6.1 草稿目录或最新文件暂时读失败时不得冒充空稿或返
   });
 });
 
-test("V6.1 小范围质检只二次读取选中的章，过滤诊断不改变判定", async (t) => {
+test("小范围质检只二次读取选中的章，过滤诊断不改变判定", async (t) => {
   await withTempDir("zz-inspect-", async (root) => {
     await makeBook(root, "book");
     const work = path.join(root, "book");
@@ -312,7 +314,7 @@ test("V6.1 小范围质检只二次读取选中的章，过滤诊断不改变判
   });
 });
 
-test("V6.1 按原顺序报告等长外改、删除及身份变化；取消或读错误不得放行", async (t) => {
+test("按原顺序报告等长外改、删除及身份变化；取消或读错误不得放行", async (t) => {
   await withTempDir("zz-version-", async (root) => {
     await makeBook(root, "book");
     const work = path.join(root, "book");
@@ -341,7 +343,7 @@ test("V6.1 按原顺序报告等长外改、删除及身份变化；取消或读
   });
 });
 
-test("V6.1 从 v2 重建派生索引，冷建无按 id 删除，热更和移除均保持 FTS 整数键一致", async (t) => {
+test("从旧版重建通用文档派生索引（Schema v4），冷建无按 id 删除，热更和移除均保持 FTS 整数键一致", async (t) => {
   await withTempDir("zz-index-", async (root) => {
     await makeBook(root, "book");
     const work = path.join(root, "book");
@@ -352,7 +354,7 @@ test("V6.1 从 v2 重建派生索引，冷建无按 id 删除，热更和移除�
     const old = new DatabaseSync(dbFile);
     try {
       old.exec(
-        "UPDATE meta_info SET value='2' WHERE key='schema_version'; DROP TABLE chapter_meta; CREATE TABLE chapter_meta (id TEXT PRIMARY KEY);",
+        "UPDATE meta_info SET value='3' WHERE key='schema_version'; DROP TABLE doc_meta; CREATE TABLE chapter_meta (id TEXT PRIMARY KEY);",
       );
     } finally {
       old.close();
@@ -369,18 +371,18 @@ test("V6.1 从 v2 重建派生索引，冷建无按 id 删除，热更和移除�
     const cold = await Promise.all([list(), list()]);
     assert.deepEqual(cold[0], cold[1]);
     assert.equal(cold[0].length, 2);
-    assert.ok(!statements.some((sql) => /DELETE FROM chapters_fts/i.test(sql)));
+    assert.ok(!statements.some((sql) => /DELETE FROM docs_fts/i.test(sql)));
     assert.deepEqual(await match("桐花"), ["C001"]);
     const db = new DatabaseSync(dbFile, { readOnly: true });
     try {
       assert.equal(
         db.prepare("SELECT value FROM meta_info WHERE key='schema_version'").get().value,
-        "3",
+        "4",
       );
       const rows = () =>
         db
           .prepare(
-            "SELECT m.id,m.chapter_key FROM chapter_meta m JOIN chapters_fts f ON m.chapter_key=f.rowid AND m.id=f.id ORDER BY m.id",
+            "SELECT m.id,m.doc_key FROM doc_meta m JOIN docs_fts f ON m.doc_key=f.rowid AND m.id=f.id ORDER BY m.id",
           )
           .all();
       const before = rows();
@@ -404,15 +406,15 @@ test("V6.1 从 v2 重建派生索引，冷建无按 id 删除，热更和移除�
       assert.deepEqual(rows(), before.slice(0, 1));
       await fs.unlink(chapter(work, "C001"));
       assert.deepEqual(await list(), []);
-      assert.equal(db.prepare("SELECT count(*) AS n FROM chapters_fts").get().n, 0);
-      assert.ok(!statements.some((sql) => /DELETE FROM chapters_fts WHERE id\s*=/i.test(sql)));
+      assert.equal(db.prepare("SELECT count(*) AS n FROM docs_fts").get().n, 0);
+      assert.ok(!statements.some((sql) => /DELETE FROM docs_fts WHERE id\s*=/i.test(sql)));
     } finally {
       db.close();
     }
   });
 });
 
-test("V6.1 会话切换和载荷在同一事务提交；写指针失败保留原会话", async () => {
+test("会话切换和载荷在同一事务提交；写指针失败保留原会话", async () => {
   await withTempDir("zz-pointer-", async (root) => {
     const file = path.join(root, "state.sqlite");
     const record = {
@@ -448,7 +450,7 @@ test("V6.1 会话切换和载荷在同一事务提交；写指针失败保留原
   });
 });
 
-test("V6.1 存储巡检：日志目录或合章历史目录暂时不可读不能返回假空", async (t) => {
+test("存储巡检：日志目录或合章历史目录暂时不可读不能返回假空", async (t) => {
   await withTempDir("zz-health-", async (root) => {
     const roots = {
       fanqie: path.join(root, "books"),

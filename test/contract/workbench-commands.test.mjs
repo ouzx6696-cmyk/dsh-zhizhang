@@ -10,8 +10,9 @@ import test from "node:test";
 import { isAppError } from "@zhizhang/core/errors";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { APP_VERSION } from "@zhizhang/core/version";
-import { commands as fanqieCommands } from "@zhizhang/fanqie";
+import { commands as fanqieCommands, fanqieTools } from "@zhizhang/fanqie";
 import { asOfBible } from "@zhizhang/fanqie/view";
+import { DESKTOP_COPY as uiCopy } from "@zhizhang/ui/copy";
 import { COMMAND_POLICY, parseCommandInput } from "../../apps/desktop/src/shared/contract/index.js";
 import {
   dispatchWorkbenchCommand,
@@ -94,7 +95,18 @@ test("workbench/contract COMMAND_POLICY 与 parseCommandInput 保持单源同步
 
 test("工作台版本基线、安全 ID/目录命名与 IPC 边界解析保持一致", () => {
   assert.match(APP_VERSION, /^\d+\.\d+\.\d+/);
-  assert.equal(FORMAT_VERSION, "zhizhang/5.0");
+  assert.equal(FORMAT_VERSION, "zhizhang/6.0");
+
+  // 上下文层命名统一：context_build 工具描述与 UI 文案中不再残留旧的 L0–L4 / L0-L4 措辞
+  const toolsText = JSON.stringify(
+    fanqieTools("lead", { mode: "fanqie", path: "/tmp/book" }).map((t) => ({
+      name: t.name,
+      description: t.description,
+      schema: t.jsonSchema,
+    })),
+  );
+  assert.doesNotMatch(toolsText, /L0[\u2013-]L4/);
+  assert.doesNotMatch(JSON.stringify(uiCopy), /L0[\u2013-]L4/);
 
   assert.equal(safeId("ch-001", "chapterId"), "ch-001");
   assert.throws(

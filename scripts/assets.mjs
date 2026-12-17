@@ -232,6 +232,35 @@ async function check() {
       }
     }
   }
+
+  // [G-assets-thresholds] 校验头条 SKILL.md 关键硬阈值与唯一规则源 constants.ts 一致
+  const ttConstFile = path.join(ROOT, "packages/toutiao/src/rules/constants.ts");
+  if (existsSync(ttConstFile)) {
+    const ttConst = await readFile(ttConstFile, "utf8");
+    const titleMax = /export const TITLE_MAX = (\d+);/.exec(ttConst)?.[1];
+    const passScore = /export const PASS_SCORE = (\d+);/.exec(ttConst)?.[1];
+    const ttSkillsRoot = path.join(ROOT, "packages/toutiao/skills");
+    if (titleMax && passScore && existsSync(ttSkillsRoot)) {
+      for (const rel of await walk(ttSkillsRoot)) {
+        if (!rel.endsWith("/SKILL.md")) continue;
+        const text = await readFile(path.join(ttSkillsRoot, rel), "utf8");
+        for (const m of text.matchAll(/≤\s*(\d+)\s*字/g)) {
+          if (m[1] !== titleMax) {
+            problems.push(
+              `[G-assets-thresholds] packages/toutiao/skills/${rel} 标题上限 ${m[1]} 字与 constants.ts TITLE_MAX=${titleMax} 不一致`,
+            );
+          }
+        }
+        for (const m of text.matchAll(/≥\s*(\d+)\s*分/g)) {
+          if (m[1] !== passScore) {
+            problems.push(
+              `[G-assets-thresholds] packages/toutiao/skills/${rel} 质检及格线 ${m[1]} 分与 constants.ts PASS_SCORE=${passScore} 不一致`,
+            );
+          }
+        }
+      }
+    }
+  }
   return problems;
 }
 

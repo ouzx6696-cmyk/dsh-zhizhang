@@ -99,7 +99,6 @@ export {
 export {
   buildStableSystemPrompt,
   computeWorkspaceDelta,
-  previewSystemPrompt,
   type PrefixEngineDeps,
   type WorkspaceDeltaResult,
 } from "./prefix-engine.js";
@@ -121,7 +120,6 @@ export {
 export {
   advanceLoopGuard,
   createLoopGuardState,
-  executeToolBatch,
   runTool,
   toAssistantRecord,
   toolSpecs,

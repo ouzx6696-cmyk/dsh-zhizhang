@@ -18,15 +18,8 @@ export {
   type HotStateHealth,
 } from "./hot-state.js";
 
-export type BibleDataFile =
-  | "entities.json"
-  | "states.json"
-  | "threads.json"
-  | "knowledge.json"
-  | "chapters.json"
-  | "rollups.json"
-  | "hot-state.json"
-  | "style.json";
+export type BibleSection =
+  "entities" | "states" | "threads" | "knowledge" | "chapters" | "rollups" | "hotState" | "style";
 
 export function mergeUniqueStrings(base: readonly string[], extra: readonly string[]): string[] {
   return [...new Set([...base, ...extra].map((item) => item.trim()).filter(Boolean))];
@@ -249,11 +242,7 @@ function mergeEntitySummary(prevSummary: string, nextSummary: string): string {
   return `${a}；${b}`;
 }
 
-export function applyBibleOp(
-  bible: Bible,
-  op: BibleOp,
-  settlement?: SettlementKind,
-): BibleDataFile {
+export function applyBibleOp(bible: Bible, op: BibleOp, settlement?: SettlementKind): BibleSection {
   if (op.type === "entity.upsert") {
     const idx = bible.entities.findIndex((e) => e.id === op.entity.id);
     if (idx === -1) {
@@ -296,7 +285,7 @@ export function applyBibleOp(
         provenance: keepPrevProvenance ? prev.provenance : op.entity.provenance,
       };
     }
-    return "entities.json";
+    return "entities";
   }
 
   if (op.type === "state.add") {
@@ -321,7 +310,7 @@ export function applyBibleOp(
       }
     }
     bible.states.push(nextEntry);
-    return "states.json";
+    return "states";
   }
 
   if (op.type === "thread.upsert") {
@@ -369,14 +358,14 @@ export function applyBibleOp(
         ...(closedAt !== undefined ? { closedAt } : { closedAt: undefined }),
       };
     }
-    return "threads.json";
+    return "threads";
   }
 
   if (op.type === "knowledge.set") {
     const idx = bible.knowledge.findIndex((k) => k.id === op.row.id);
     if (idx === -1) bible.knowledge.push(op.row);
     else bible.knowledge[idx] = op.row;
-    return "knowledge.json";
+    return "knowledge";
   }
 
   if (op.type === "rollup.upsert") {
@@ -386,12 +375,12 @@ export function applyBibleOp(
     else list[idx] = op.rollup;
     list.sort((a, b) => a.startChapter - b.startChapter || a.endChapter - b.endChapter);
     bible.rollups = list;
-    return "rollups.json";
+    return "rollups";
   }
 
   if (op.type === "hot_state.set") {
     bible.hotState = { ...op.hotState };
-    return "hot-state.json";
+    return "hotState";
   }
 
   if (op.type === "style.voice_sample") {
@@ -400,11 +389,11 @@ export function applyBibleOp(
       const next = [clean, ...(bible.style.voiceSamples ?? []).filter((s) => s.trim() !== clean)];
       bible.style = { ...bible.style, voiceSamples: next.slice(0, 4) };
     }
-    return "style.json";
+    return "style";
   }
 
   const idx = bible.chapters.findIndex((c) => c.chapter === op.record.chapter);
   if (idx === -1) bible.chapters.push(op.record);
   else bible.chapters[idx] = op.record;
-  return "chapters.json";
+  return "chapters";
 }

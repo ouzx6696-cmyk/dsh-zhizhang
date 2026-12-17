@@ -4,7 +4,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { classify } from "../errors/classify.js";
 import { AppError } from "../errors/app-error.js";
 import { isEnoent, readTextIfExists } from "../fs/read.js";
-import { WORKSPACE_META_DIR } from "../paths.js";
 import { buildCjkFtsQuery, toCjkSearchText } from "./cjk-fts.js";
 import {
   numCol,
@@ -14,7 +13,7 @@ import {
   type SqlRow,
 } from "./sqlite-helpers.js";
 
-export interface ChapterIndexRow {
+export interface DocumentIndexRow {
   id: string;
   title: string;
   position: number;
@@ -23,16 +22,24 @@ export interface ChapterIndexRow {
   revision: string;
 }
 
-export interface ParsedChapterIndexInput extends ChapterIndexRow {
+export interface ParsedDocumentIndexInput extends DocumentIndexRow {
   body: string;
 }
 
-const SCHEMA_VERSION = "3";
-const WORKSPACE_INDEX_SQL = `
+export interface DocumentCollectionSpec {
+  dbPath: string;
+  docsDir: string;
+  extension?: string;
+}
+
+const SCHEMA_VERSION = "4";
+const DOCUMENT_INDEX_SQL = `
   DROP TABLE IF EXISTS chapter_meta;
   DROP TABLE IF EXISTS chapters_fts;
-  CREATE TABLE chapter_meta (
-    chapter_key INTEGER PRIMARY KEY,
+  DROP TABLE IF EXISTS doc_meta;
+  DROP TABLE IF EXISTS docs_fts;
+  CREATE TABLE doc_meta (
+    doc_key INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
     file_name TEXT NOT NULL,
     file_stamp TEXT NOT NULL,
@@ -43,8 +50,8 @@ const WORKSPACE_INDEX_SQL = `
     word_count INTEGER NOT NULL,
     revision TEXT NOT NULL
   );
-  CREATE INDEX idx_chapter_pos ON chapter_meta (position, id);
-  CREATE VIRTUAL TABLE chapters_fts USING fts5(
+  CREATE INDEX idx_doc_pos ON doc_meta (position, id);
+  CREATE VIRTUAL TABLE docs_fts USING fts5(
     id UNINDEXED,
     title_grams,
     body_grams,
@@ -55,15 +62,11 @@ const WORKSPACE_INDEX_SQL = `
 const STAT_BATCH = 64;
 const PARSE_BATCH = 32;
 
-function dbPathFor(workPath: string): string {
-  return path.join(workPath, WORKSPACE_META_DIR, "index.sqlite");
-}
-
 // Only derived row metadata is retained. Every call still enumerates and stats the files.
-type ChapterParser = (id: string, raw: string) => ParsedChapterIndexInput;
+type DocumentParser = (id: string, raw: string) => ParsedDocumentIndexInput;
 const readonlyRows = new WeakMap<
-  ChapterParser,
-  Map<string, { stamp: string; row: ChapterIndexRow }>
+  DocumentParser,
+  Map<string, { stamp: string; row: DocumentIndexRow }>
 >();
 const MAX_READONLY_ROWS = 4096;
 
@@ -75,19 +78,20 @@ interface StatEntry {
   size: number;
 }
 
-async function statChapterFiles(workPath: string): Promise<StatEntry[]> {
-  const dir = path.join(workPath, "chapters");
+async function statCollectionFiles(spec: DocumentCollectionSpec): Promise<StatEntry[]> {
+  const dir = spec.docsDir;
+  const ext = spec.extension ?? ".md";
   let files: string[];
   try {
     files = await fs.readdir(dir);
   } catch (err) {
     if (isEnoent(err)) return [];
-    throw new AppError("storage.io", `无法读取章节目录：${dir}`, { dir });
+    throw new AppError("storage.io", `无法读取文档目录：${dir}`, { dir });
   }
-  const mdFiles = files.filter((file) => file.endsWith(".md"));
+  const matched = files.filter((file) => file.endsWith(ext));
   const out: StatEntry[] = [];
-  for (let i = 0; i < mdFiles.length; i += STAT_BATCH) {
-    const batch = mdFiles.slice(i, i + STAT_BATCH);
+  for (let i = 0; i < matched.length; i += STAT_BATCH) {
+    const batch = matched.slice(i, i + STAT_BATCH);
     const stats = await Promise.all(
       batch.map(async (fileName): Promise<StatEntry | undefined> => {
         const filePath = path.join(dir, fileName);
@@ -97,7 +101,7 @@ async function statChapterFiles(workPath: string): Promise<StatEntry[]> {
         });
         if (!st || !st.isFile()) return undefined;
         return {
-          id: fileName.slice(0, -3),
+          id: fileName.slice(0, -ext.length),
           fileName,
           filePath,
           stamp: [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(":"),
@@ -112,7 +116,7 @@ async function statChapterFiles(workPath: string): Promise<StatEntry[]> {
   return out;
 }
 
-function rowToIndexRow(row: SqlRow): ChapterIndexRow {
+function rowToIndexRow(row: SqlRow): DocumentIndexRow {
   return {
     id: strCol(row, "id"),
     title: strCol(row, "title"),
@@ -123,22 +127,22 @@ function rowToIndexRow(row: SqlRow): ChapterIndexRow {
   };
 }
 
-function sortRows(rows: ChapterIndexRow[]): ChapterIndexRow[] {
+function sortRows(rows: DocumentIndexRow[]): DocumentIndexRow[] {
   return rows.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 }
 
 async function readAllFallback(
   entries: readonly StatEntry[],
-  parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
-): Promise<ChapterIndexRow[]> {
-  const rows: ChapterIndexRow[] = [];
+  parseFile: DocumentParser,
+): Promise<DocumentIndexRow[]> {
+  const rows: DocumentIndexRow[] = [];
   let cache = readonlyRows.get(parseFile);
   if (!cache) {
     cache = new Map();
     readonlyRows.set(parseFile, cache);
   }
   const metadata = cache;
-  // 整批命中时无需为每章再构造异步任务。缓存只提供复制后的行视图。
+  // 整批命中时无需为每份文档再构造异步任务。缓存只提供复制后的行视图。
   if (entries.length <= metadata.size) {
     for (const entry of entries) {
       const match = metadata.get(entry.filePath);
@@ -151,7 +155,7 @@ async function readAllFallback(
   for (let i = 0; i < entries.length; i += PARSE_BATCH) {
     const batch = entries.slice(i, i + PARSE_BATCH);
     const parsed = await Promise.all(
-      batch.map(async (entry): Promise<ChapterIndexRow | undefined> => {
+      batch.map(async (entry): Promise<DocumentIndexRow | undefined> => {
         const cached = metadata.get(entry.filePath);
         if (entry.stamp && cached?.stamp === entry.stamp) return { ...cached.row };
         const raw = await readTextIfExists(entry.filePath);
@@ -185,19 +189,19 @@ export interface IndexAccessOptions {
   readonly?: boolean;
 }
 
-interface PreparedChapter {
+interface PreparedDocument {
   fileName: string;
   stamp: string;
   size: number;
-  row: ChapterIndexRow;
+  row: DocumentIndexRow;
   titleGrams: string;
   bodyGrams: string;
 }
 
-function prepareChapter(
+function prepareDocument(
   stat: Pick<StatEntry, "fileName" | "stamp" | "size">,
-  parsed: ParsedChapterIndexInput,
-): PreparedChapter {
+  parsed: ParsedDocumentIndexInput,
+): PreparedDocument {
   const { body, ...row } = parsed;
   return {
     fileName: stat.fileName,
@@ -213,30 +217,30 @@ function prepareChapter(
 function applyChanges(
   db: DatabaseSync,
   removedIds: readonly string[],
-  updates: readonly PreparedChapter[],
+  updates: readonly PreparedDocument[],
 ): void {
   if (!removedIds.length && !updates.length) return;
   withWriteTransaction(db, () => {
     if (removedIds.length) {
-      const delMeta = db.prepare("DELETE FROM chapter_meta WHERE id = ? RETURNING chapter_key");
-      const delFts = db.prepare("DELETE FROM chapters_fts WHERE rowid = ?");
+      const delMeta = db.prepare("DELETE FROM doc_meta WHERE id = ? RETURNING doc_key");
+      const delFts = db.prepare("DELETE FROM docs_fts WHERE rowid = ?");
       for (const id of removedIds) {
         const old = delMeta.get(id);
-        if (old) delFts.run(numCol(old, "chapter_key"));
+        if (old) delFts.run(numCol(old, "doc_key"));
       }
     }
     if (!updates.length) return;
     const upsert = db.prepare(
-      `INSERT INTO chapter_meta (id, file_name, file_stamp, size, title, position, status, word_count, revision)
+      `INSERT INTO doc_meta (id, file_name, file_stamp, size, title, position, status, word_count, revision)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          file_name=excluded.file_name, file_stamp=excluded.file_stamp, size=excluded.size,
          title=excluded.title, position=excluded.position, status=excluded.status,
          word_count=excluded.word_count, revision=excluded.revision
-       RETURNING chapter_key`,
+       RETURNING doc_key`,
     );
     const index = db.prepare(
-      "INSERT OR REPLACE INTO chapters_fts (rowid, id, title_grams, body_grams) VALUES (?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO docs_fts (rowid, id, title_grams, body_grams) VALUES (?, ?, ?, ?)",
     );
     for (const { fileName, stamp, size, row, titleGrams, bodyGrams } of updates) {
       const written = upsert.get(
@@ -250,30 +254,29 @@ function applyChanges(
         row.wordCount,
         row.revision,
       );
-      if (!written) throw new AppError("storage.io", "章节索引写入失败");
-      index.run(numCol(written, "chapter_key"), row.id, titleGrams, bodyGrams);
+      if (!written) throw new AppError("storage.io", "文档索引写入失败");
+      index.run(numCol(written, "doc_key"), row.id, titleGrams, bodyGrams);
     }
   });
 }
 
 const READ_INDEX_SQL =
-  "SELECT id, file_stamp, size, title, position, status, word_count, revision FROM chapter_meta ORDER BY position, id";
+  "SELECT id, file_stamp, size, title, position, status, word_count, revision FROM doc_meta ORDER BY position, id";
 
 /**
- * 增量同步作品章节元数据与 FTS5 索引，返回按 position 升序排列的章节行视图。
- * 磁盘 Markdown 为唯一真源；只读目录或 SQLite 不可用时自动回退直接扫描。
+ * 增量同步通用文档集合元数据与 FTS5 索引，返回按 position 升序排列的行视图。
+ * 磁盘文件为唯一真源；只读目录或 SQLite 不可用时自动回退直接扫描。
  */
-export async function syncChapterIndex(
-  workPath: string,
-  parseFile: ChapterParser,
+export async function syncDocumentIndex(
+  spec: DocumentCollectionSpec,
+  parseFile: DocumentParser,
   options?: IndexAccessOptions,
-): Promise<ChapterIndexRow[]> {
-  const entries = await statChapterFiles(workPath);
+): Promise<DocumentIndexRow[]> {
+  const entries = await statCollectionFiles(spec);
   if (options?.readonly) return readAllFallback(entries, parseFile);
-  const dbPath = dbPathFor(workPath);
   let current: SqlRow[];
   try {
-    current = withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) =>
+    current = withIndexDb(spec.dbPath, DOCUMENT_INDEX_SQL, SCHEMA_VERSION, (db) =>
       db.prepare(READ_INDEX_SQL).all(),
     );
   } catch {
@@ -290,26 +293,25 @@ export async function syncChapterIndex(
       pending.delete(id);
   }
   if (!pending.size && !removedIds.length) return current.map(rowToIndexRow);
-  // Canonical read failures are not SQLite failures. Never drop or silently substitute affected rows.
   const dirty = [...pending.values()];
-  const updates: PreparedChapter[] = [];
+  const updates: PreparedDocument[] = [];
   for (let i = 0; i < dirty.length; i += PARSE_BATCH) {
     const batch = dirty.slice(i, i + PARSE_BATCH);
     const readBatch = await Promise.all(
       batch.map(async (entry) => {
         const raw = await readTextIfExists(entry.filePath);
         if (raw === undefined)
-          throw new AppError("storage.conflict", "章节在读取期间已移走，请刷新重试", {
+          throw new AppError("storage.conflict", "文档在读取期间已移走，请刷新重试", {
             id: entry.id,
           });
-        return prepareChapter(entry, parseFile(entry.id, raw));
+        return prepareDocument(entry, parseFile(entry.id, raw));
       }),
     );
     updates.push(...readBatch);
   }
 
   try {
-    return withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    return withIndexDb(spec.dbPath, DOCUMENT_INDEX_SQL, SCHEMA_VERSION, (db) => {
       applyChanges(db, removedIds, updates);
       return db.prepare(READ_INDEX_SQL).all().map(rowToIndexRow);
     });
@@ -318,17 +320,17 @@ export async function syncChapterIndex(
   }
 }
 
-/** 写入或更新单个章节的索引记录，避免同毫秒同字节修改时命中陈旧缓存。 */
-export async function upsertChapterIndexEntry(
-  workPath: string,
+/** 写入或更新单个文档的索引记录，避免同毫秒同字节修改时命中陈旧缓存。 */
+export async function upsertDocumentIndexEntry(
+  spec: DocumentCollectionSpec,
   filePath: string,
-  entry: ParsedChapterIndexInput,
+  entry: ParsedDocumentIndexInput,
   options?: IndexAccessOptions,
 ): Promise<void> {
   if (options?.readonly) return;
   try {
     const st = await fs.stat(filePath);
-    const update = prepareChapter(
+    const update = prepareDocument(
       {
         fileName: path.basename(filePath),
         stamp: [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(":"),
@@ -336,7 +338,7 @@ export async function upsertChapterIndexEntry(
       },
       entry,
     );
-    withIndexDb(dbPathFor(workPath), WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) =>
+    withIndexDb(spec.dbPath, DOCUMENT_INDEX_SQL, SCHEMA_VERSION, (db) =>
       applyChanges(db, [], [update]),
     );
   } catch {
@@ -344,61 +346,58 @@ export async function upsertChapterIndexEntry(
   }
 }
 
-/** 从章节索引中移除已删除或重命名的章节。 */
-export async function removeChapterIndexEntries(
-  workPath: string,
+/** 从文档索引中移除已删除或重命名的条目。 */
+export async function removeDocumentIndexEntries(
+  spec: DocumentCollectionSpec,
   ids: readonly string[],
   options?: IndexAccessOptions,
 ): Promise<void> {
   if (options?.readonly || ids.length === 0) return;
   try {
-    withIndexDb(dbPathFor(workPath), WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) =>
-      applyChanges(db, ids, []),
-    );
+    withIndexDb(spec.dbPath, DOCUMENT_INDEX_SQL, SCHEMA_VERSION, (db) => applyChanges(db, ids, []));
   } catch {
     // best-effort index cleanup
   }
 }
 
 /**
- * 利用 FTS5 检索可能包含任意查询词的章节 id（按 BM25 相关性排序，可选限制 position < beforePosition）；
+ * 利用 FTS5 检索可能包含任意查询词的文档 id（按 BM25 相关性排序，可选限制 position < beforePosition）；
  * 若查询含单字或索引不可用则返回 null 以便回退全量扫描。
  */
-export async function searchChapterIndex(
-  workPath: string,
+export async function searchDocumentIndex(
+  spec: DocumentCollectionSpec,
   terms: readonly string[],
   limit: number,
-  parseFile: (id: string, raw: string) => ParsedChapterIndexInput,
+  parseFile: DocumentParser,
   options?: IndexAccessOptions & { beforePosition?: number; indexAlreadySynced?: boolean },
 ): Promise<string[] | null> {
   if (options?.readonly) return null;
   const ftsQuery = buildCjkFtsQuery(terms);
   if (!ftsQuery) return null;
-  if (!options?.indexAlreadySynced) await syncChapterIndex(workPath, parseFile);
+  if (!options?.indexAlreadySynced) await syncDocumentIndex(spec, parseFile);
   try {
-    const dbPath = dbPathFor(workPath);
     const beforePosition = options?.beforePosition;
     const capped = Math.max(1, Math.floor(limit));
-    return withIndexDb(dbPath, WORKSPACE_INDEX_SQL, SCHEMA_VERSION, (db) => {
+    return withIndexDb(spec.dbPath, DOCUMENT_INDEX_SQL, SCHEMA_VERSION, (db) => {
       const rows =
         typeof beforePosition === "number" && Number.isFinite(beforePosition)
           ? db
               .prepare(
                 `SELECT m.id AS id
-                 FROM chapters_fts f
-                 JOIN chapter_meta m ON m.chapter_key = f.rowid
-                 WHERE chapters_fts MATCH ? AND m.position < ?
-                 ORDER BY bm25(chapters_fts) ASC, m.position ASC, m.id ASC
+                 FROM docs_fts f
+                 JOIN doc_meta m ON m.doc_key = f.rowid
+                 WHERE docs_fts MATCH ? AND m.position < ?
+                 ORDER BY bm25(docs_fts) ASC, m.position ASC, m.id ASC
                  LIMIT ?`,
               )
               .all(ftsQuery, beforePosition, capped)
           : db
               .prepare(
                 `SELECT m.id AS id
-                 FROM chapters_fts f
-                 JOIN chapter_meta m ON m.chapter_key = f.rowid
-                 WHERE chapters_fts MATCH ?
-                 ORDER BY bm25(chapters_fts) ASC, m.position ASC, m.id ASC
+                 FROM docs_fts f
+                 JOIN doc_meta m ON m.doc_key = f.rowid
+                 WHERE docs_fts MATCH ?
+                 ORDER BY bm25(docs_fts) ASC, m.position ASC, m.id ASC
                  LIMIT ?`,
               )
               .all(ftsQuery, capped);

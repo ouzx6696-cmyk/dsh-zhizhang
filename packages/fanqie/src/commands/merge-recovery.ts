@@ -10,7 +10,7 @@ import {
   resolveResourcePathAsync,
   sha256,
 } from "@zhizhang/core/fs";
-import { removeChapterIndexEntries } from "@zhizhang/core/index-db";
+import { removeChapterIndexEntries } from "../storage/chapter-index.js";
 import { replayIntents } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { arr, bool, obj, opt, str } from "@zhizhang/core/schema";

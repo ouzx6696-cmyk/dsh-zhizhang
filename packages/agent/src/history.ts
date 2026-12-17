@@ -1,5 +1,5 @@
 /**
- * PI Tree Session 持久化（zhizhang/5.0 SQLite-first）：
+ * PI Tree Session 持久化（zhizhang/6.0 SQLite-first）：
  * 直接读写 <状态目录>/state.sqlite 的 conversations / conversation_pointers 表。
  */
 import { randomBytes } from "node:crypto";

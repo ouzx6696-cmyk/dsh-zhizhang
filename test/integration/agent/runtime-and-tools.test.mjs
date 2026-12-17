@@ -421,3 +421,86 @@ test("试写保存后继承慢燃节奏，确定作品卡后采用新节奏", as
     await fs.writeFile(path.join(workPath, "plan", "card.json"), JSON.stringify({ pace: "fast" }));
     assert.equal(await resolveWorkPace(workPath), "fast");
   }));
+
+test("本地文件夹旧稿导入经过持久化暂存校验，预览后盘面变更将被 storage.conflict 拦截", async () => {
+  await withTempDir("zz-folder-snap-", async (root) => {
+    const ctx = createTestCommandContext(root);
+    const run = (command, input) =>
+      dispatchWorkbenchCommand({ command: "fanqie.work." + command, input }, ctx);
+    const folder = path.join(root, "legacy-src");
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, "01-开局.txt"), "林默推开门。", "utf8");
+    await fs.writeFile(path.join(folder, "02-入夜.txt"), "窗外起风。", "utf8");
+
+    const preview1 = await run("previewLegacy", {
+      root,
+      sourceKind: "folder",
+      sourcePath: folder,
+    });
+    assert.ok(preview1.snapshotId);
+    assert.equal(preview1.chapterCount, 2);
+
+    // 预览后修改目录中某个文件，使用旧 snapshotId 导入必须被拦截
+    await fs.writeFile(path.join(folder, "02-入夜.txt"), "盘面已被外部改写。", "utf8");
+    await assert.rejects(
+      run("importLegacy", {
+        root,
+        sourceKind: "folder",
+        sourcePath: folder,
+        snapshotId: preview1.snapshotId,
+        title: "变更拦截书",
+      }),
+      { code: "storage.conflict" },
+    );
+
+    // 重新预览后可顺利导入
+    const preview2 = await run("previewLegacy", {
+      root,
+      sourceKind: "folder",
+      sourcePath: folder,
+    });
+    const imported = await run("importLegacy", {
+      root,
+      sourceKind: "folder",
+      sourcePath: folder,
+      snapshotId: preview2.snapshotId,
+      title: "本地目录书",
+    });
+    assert.equal(imported.chapterCount, 2);
+  });
+});
+
+test("ConfigService.pruneModelPolicies 自动清理已删除目标并保留有效目录", async () => {
+  const { createConfigService } = await import("../../../apps/desktop/src/main/services/config.js");
+  await withTempDir("zz-prune-policy-", async (root) => {
+    const existingBook = path.join(root, "existing-book");
+    const missingBook = path.join(root, "deleted-book");
+    await fs.mkdir(existingBook, { recursive: true });
+    const cfg = await createConfigService({
+      stateRoot: path.join(root, "user-data"),
+      cipher: {
+        available: () => true,
+        encrypt: (s) => s,
+        decrypt: (s) => s,
+      },
+    });
+    await cfg.savePatch({
+      engine: {
+        ...cfg.settings().engine,
+        modelPolicies: [
+          { path: existingBook, policy: "local" },
+          { path: missingBook, policy: "primary" },
+        ],
+      },
+    });
+    assert.equal(cfg.settings().engine.modelPolicies.length, 2);
+    const removed = await cfg.pruneModelPolicies();
+    assert.equal(removed, 1);
+    assert.deepEqual(
+      cfg.settings().engine.modelPolicies.map((p) => p.path),
+      [existingBook],
+    );
+    // 再次执行幂等返回 0
+    assert.equal(await cfg.pruneModelPolicies(), 0);
+  });
+});

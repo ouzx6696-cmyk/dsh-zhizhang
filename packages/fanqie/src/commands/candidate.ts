@@ -11,7 +11,7 @@ import {
   readTextIfExists,
   sha256,
 } from "@zhizhang/core/fs";
-import { upsertChapterIndexEntry } from "@zhizhang/core/index-db";
+import { upsertChapterIndexEntry } from "../storage/chapter-index.js";
 import { commitIntent } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";

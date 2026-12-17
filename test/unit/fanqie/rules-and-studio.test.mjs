@@ -344,7 +344,7 @@ test("中文数字章号、四档节奏识别与内置 9 类技法库防污染/�
   assert.ok(searchBuiltinTechniques("主角一直赢没有波折").cards.length >= 1);
 });
 
-test("v5.6.0 双轨 16 码全覆盖、豁免、UI交互模式、半文言3档、18项节律指标与跨章雷达", () => {
+test("双轨 16 码全覆盖、豁免、UI交互模式、半文言3档、18项节律指标与跨章雷达", () => {
   assert.equal(HYGIENE_CODES.length, 8);
   assert.equal(VITALITY_CODES.length, 8);
   assert.equal(ALL_DIAGNOSTIC_CODES.length, 16);
@@ -569,7 +569,7 @@ test("v5.6.0 双轨 16 码全覆盖、豁免、UI交互模式、半文言3档、
   assert.ok(actRadar.homogeneityAlerts.some((h) => h.kind === "consecutive_time_jump"));
 });
 
-test("v5.6.0 两遍扫描 TXT 分章器：onDuplicate、卷重编号、番外、作者话剥离与序言策略", async () => {
+test("两遍扫描 TXT 分章器：onDuplicate、卷重编号、番外、作者话剥离与序言策略", async () => {
   const txt = [
     "这是一段卷前引子，交代三百年前旧案。",
     "",

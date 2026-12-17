@@ -25,7 +25,7 @@ import { ArticleMetaSchema } from "../../../packages/toutiao/src/storage/article
 import { createFakeClock } from "../../support/clock.mjs";
 import { withTempDir } from "../../support/fixtures.mjs";
 
-test("V6 写法逐维生效，首章免前文，临时技法不过章，缺章与候选风险可见", async () => {
+test("写法逐维生效，首章免前文，临时技法不过章，缺章与候选风险可见", async () => {
   await withTempDir("zz-writing-", async (root) => {
     const work = path.join(root, "novel");
     await createWork(work, { id: "novel", title: "门外" });
@@ -67,7 +67,7 @@ test("V6 写法逐维生效，首章免前文，临时技法不过章，缺章�
   });
 });
 
-test("V6 已发旧书拒绝顺序改号，默认保留重号与原件", async () => {
+test("已发旧书拒绝顺序改号，默认保留重号与原件", async () => {
   await withTempDir("zz-number-", async (root) => {
     const sourcePath = path.join(root, "old.txt");
     const original =
@@ -127,9 +127,13 @@ function makeLongBody(seed, repeat = 60) {
   ).join("\n\n");
 }
 
-test("formatTag 与 bible.json 严格执行 zhizhang/5.0，拒绝旧版格式且空目录零落盘", async () => {
-  assert.equal(FORMAT_VERSION, "zhizhang/5.0");
-  assert.equal(formatTag("zhizhang/5.0"), "zhizhang/5.0");
+test("formatTag 与 bible.json 严格执行 zhizhang/6.0，拒绝旧版格式且空目录零落盘", async () => {
+  assert.equal(FORMAT_VERSION, "zhizhang/6.0");
+  assert.equal(formatTag("zhizhang/6.0"), "zhizhang/6.0");
+  assert.throws(
+    () => formatTag("zhizhang/5.0"),
+    (err) => isAppError(err, "input.invalid"),
+  );
   assert.throws(
     () => formatTag("zhizhang/4.0"),
     (err) => isAppError(err, "input.invalid"),
@@ -143,12 +147,12 @@ test("formatTag 与 bible.json 严格执行 zhizhang/5.0，拒绝旧版格式且
     (err) => isAppError(err, "input.invalid"),
   );
 
-  await withTempDir("zz-v5-format-", async (dir) => {
+  await withTempDir("zz-v6-format-", async (dir) => {
     const metaFile = path.join(dir, "meta.json");
     await fs.writeFile(
       metaFile,
       JSON.stringify({
-        format: "zhizhang/4.0",
+        format: "zhizhang/5.0",
         id: "a1",
         genre: "短图文",
         driver: "资讯型",

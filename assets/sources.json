@@ -1,10 +1,10 @@
 {
   "schemaVersion": 4,
-  "note": "织章 V4.0 内置写作技能包来源登记（标准 SKILL.md 单一真源）。修改后请运行 npm run assets -- manifest，并用 npm run assets -- check 校验。",
+  "note": "织章 V7.0 内置写作技能包来源登记（标准 SKILL.md 单一真源）。修改后请运行 npm run assets -- manifest，并用 npm run assets -- check 校验。",
   "sources": [
     {
       "id": "fanqie-skills",
-      "title": "番茄长篇标准技能包（9 项三态隔离 SKILL.md + V6.0.0 构盘、首章起笔、续写与审改手册 + 4 篇黄金样本 + 3 套风格包）",
+      "title": "番茄长篇标准技能包（9 项三态隔离 SKILL.md + V7.0.0 构盘、首章起笔、续写与审改手册 + 4 篇黄金样本 + 3 套风格包）",
       "mode": "fanqie",
       "kind": "skills",
       "dest": "packages/fanqie/skills",
@@ -12,7 +12,7 @@
     },
     {
       "id": "toutiao-skills",
-      "title": "今日头条图文标准技能包（4 项核心 SKILL.md + 赛道参考与 16 垂类语料）",
+      "title": "今日头条图文标准技能包（4 项核心 SKILL.md + 赛道参考与 12 份垂类及 4 份通用/故事语料）",
       "mode": "toutiao",
       "kind": "skills",
       "dest": "packages/toutiao/skills",

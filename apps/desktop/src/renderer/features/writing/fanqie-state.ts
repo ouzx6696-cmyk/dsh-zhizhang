@@ -193,7 +193,7 @@ export function reducer(state: FanqieState, action: FanqieAction): FanqieState {
       };
     }
     case "reloadBodies":
-      // 编辑中默认不重读（D3），除非外部更新强制刷新干净态正文。
+      // 编辑中默认不重读，除非外部更新强制刷新干净态正文。
       if (!action.force && state.edit && state.chapter.status === "ready") return state;
       return { ...state, bodyEpoch: state.bodyEpoch + 1, chapter: idleBody };
     case "busy":
@@ -211,7 +211,7 @@ export interface FanqieDerived {
 
 export function bodyKey(state: FanqieState): string {
   if (!state.work || !state.chapterId) return "";
-  // 编辑中正文键冻结：后台刷新带来的当前章 revision 变化不重读正文、不把作者踢出编辑器（D3）。
+  // 编辑中正文键冻结：后台刷新带来的当前章 revision 变化不重读正文、不把作者踢出编辑器。
   if (state.edit && state.chapter.status === "ready" && state.chapter.key) return state.chapter.key;
   const current = state.rowSnapshot.byId[state.chapterId];
   return JSON.stringify([state.work, state.chapterId, current?.revision ?? "", state.bodyEpoch]);

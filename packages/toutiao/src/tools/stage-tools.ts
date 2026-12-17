@@ -24,7 +24,7 @@ import {
 } from "@zhizhang/core/tool";
 import { guardDelivery } from "../commands/article.js";
 import { validateTitleMatrix } from "../domain/article-rules.js";
-import { ARTICLE_STATUSES } from "../domain/status.js";
+import { ARTICLE_STATUSES, isArticleLockedStatus } from "../domain/status.js";
 import { createRulesBridge } from "../rules/bridge.js";
 import { GENRE_MODE, PASS_SCORE, TITLE_MAX } from "../rules/constants.js";
 import {
@@ -135,7 +135,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
         await guardDelivery(articleDir);
         const metaPath = path.join(articleDir, "meta.json");
         const meta = await readJson(metaPath, ArticleMetaSchema);
-        if (meta?.status === "已交稿") {
+        if (isArticleLockedStatus(meta?.status)) {
           throw new AppError("gate.denied", "文章已交稿并锁定，不可再修改立项卡或标题矩阵");
         }
         if (titleMatrixCheck?.ok === false) {
@@ -188,7 +188,7 @@ export function toutiaoStageTools(articleDir: string): ToolDefinition[] {
       return lock.write({ kind: "article", path: articleDir }, async () => {
         await guardDelivery(articleDir);
         const meta = await readJson(path.join(articleDir, "meta.json"), ArticleMetaSchema);
-        if (meta?.status === "已交稿") {
+        if (isArticleLockedStatus(meta?.status)) {
           throw new AppError("gate.denied", "文章已交稿并锁定，不可再写入新草稿");
         }
         const existing = await listDraftFiles(articleDir);

@@ -24,7 +24,9 @@ const { startWebPreviewServer } = await import(pathToFileURL(serverBundle).href)
 const preview = await startWebPreviewServer({
   repoRoot,
   host: process.env.ZHIZHANG_WEB_HOST ?? process.env.HOST ?? "127.0.0.1",
-  port: Number(process.env.PORT ?? 3000),
+  port: Number(
+    process.env.ZHIZHANG_WEB_PORT ?? (process.env.APP_URL ? 3000 : (process.env.PORT ?? 3000)),
+  ),
   middleware: (req, res, next) => vite.middlewares(req, res, next),
 });
 

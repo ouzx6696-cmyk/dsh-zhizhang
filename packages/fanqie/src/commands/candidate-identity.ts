@@ -28,7 +28,7 @@ export async function candidateSnapshot(work: string, { chapterId, candidateId }
       candidateId,
     });
   const parsed = parsePlainDraft(raw.trim() + "\n<<<END>>>");
-  const revision = "cand-v6-" + sha256(JSON.stringify([chapterId, candidateId, raw, meta ?? null]));
+  const revision = "cand-" + sha256(JSON.stringify([chapterId, candidateId, raw, meta ?? null]));
   return {
     meta,
     candidate: {

@@ -164,6 +164,15 @@ test("工作区依赖：宿主组合、模式与 Agent 并列；未声明、跨�
 test("发行版本：根、工作区、锁文件、运行时和更新日志须同版，磁盘和技能版本独立", () => {
   const project = readProject(REPO_ROOT);
   assert.deepEqual(checkReleaseVersions(project), []);
+  const expected = project.packages.get("").version;
+  const lock = project.lock ?? {
+    version: expected,
+    packages: Object.fromEntries(
+      [...project.packages.keys()].map((dir) => [dir, { version: expected }]),
+    ),
+  };
+  project.lock = lock;
+  assert.deepEqual(checkReleaseVersions(project), []);
   project.lock.packages["packages/ui"].version = "0.0.1";
   project.lock.version = "0.0.2";
   project.coreVersion = undefined;

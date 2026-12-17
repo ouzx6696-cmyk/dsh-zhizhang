@@ -499,7 +499,7 @@ test("tt_plan_stage 与 tt_draft_stage 交稿锁/交稿态/标题矩阵校验及
     // 3. 已验收文章经 tt_plan_stage 改动立项卡后自动退回初稿待改并清空 acceptedRevision
     await transitionArticleStatus(articleDir, "待验收", clock.iso(), cmdCtx.locks);
     await transitionArticleStatus(articleDir, "已验收", clock.iso(), cmdCtx.locks, {
-      acceptedRevision: "v6-accepted-snap",
+      acceptedRevision: "snap-accepted-1",
     });
     const okPlan = await executeTool(planTool, { card: validCard, titles: validTitles }, toolCtx);
     assert.equal(okPlan.ok, true);
@@ -512,7 +512,7 @@ test("tt_plan_stage 与 tt_draft_stage 交稿锁/交稿态/标题矩阵校验及
     // 4. tt_draft_stage 写新稿后若原为已验收则退回初稿待改并清空 acceptedRevision
     await transitionArticleStatus(articleDir, "待验收", clock.iso(), cmdCtx.locks);
     await transitionArticleStatus(articleDir, "已验收", clock.iso(), cmdCtx.locks, {
-      acceptedRevision: "v6-accepted-snap-2",
+      acceptedRevision: "snap-accepted-2",
     });
     const draftAfterAccept = await executeTool(
       draftTool,
@@ -597,5 +597,95 @@ test("tt_plan_stage 与 tt_draft_stage 交稿锁/交稿态/标题矩阵校验及
       (r) => r.kind === "ledger" && path.resolve(r.path) === path.resolve(ledgerPath),
     );
     assert.equal(ledgerLockCalls.length, 3);
+  });
+});
+
+test("头条已交稿→已发联动同步台账且保持锁定，tt_read 输出 deterministic recommendedTrack", async () => {
+  await withTempDir("zz-tt-publish-", async (root) => {
+    const cmdCtx = createTestCommandContext(root);
+    const toutiaoRoot = cmdCtx.roots().toutiao;
+    await fs.mkdir(toutiaoRoot, { recursive: true });
+    const created = await dispatchWorkbenchCommand(
+      {
+        command: "toutiao.article.create",
+        input: {
+          root: toutiaoRoot,
+          genre: "长图文",
+          driver: "故事型",
+          title: "社区菜场老张的早市三十年账本",
+        },
+      },
+      cmdCtx,
+    );
+    const articleDir = created.articleDir;
+    const articleId = path.basename(articleDir);
+    const cardPath = path.join(articleDir, "card.json");
+    await fs.writeFile(
+      cardPath,
+      JSON.stringify({
+        体裁: "长图文",
+        内容线: "故事线",
+        主驱动: "故事型",
+        主标题: "社区菜场老张的早市三十年账本",
+      }),
+      "utf8",
+    );
+
+    // tt_read status & card 均返回 deterministic recommendedTrack === "story"
+    const toolCtx = createTestToolContext(root, {
+      role: "lead",
+      target: { mode: "toutiao", path: articleDir },
+      locks: cmdCtx.locks,
+    });
+    const tools = toutiaoModule.tools("lead", toolCtx.target);
+    const readTool = tools.find((t) => t.name === "tt_read");
+    const statusView = await executeTool(readTool, { scope: "status" }, toolCtx);
+    assert.equal(statusView.recommendedTrack, "story");
+    const cardView = await executeTool(readTool, { scope: "card" }, toolCtx);
+    assert.equal(cardView.recommendedTrack, "story");
+
+    // 流转至已交稿并登记台账，再经工作台命令执行 已交稿 → 已发
+    await transitionArticleStatus(articleDir, "待验收", cmdCtx.clock.iso(), cmdCtx.locks);
+    await transitionArticleStatus(articleDir, "已验收", cmdCtx.clock.iso(), cmdCtx.locks);
+    const ledgerPath = path.join(toutiaoRoot, "ledger.csv");
+    await dispatchWorkbenchCommand(
+      {
+        command: "toutiao.ledger.add",
+        input: {
+          cardPath,
+          ledgerPath,
+          articleId,
+          status: "已交稿",
+          date: "2026-04-01",
+        },
+      },
+      cmdCtx,
+    );
+    await writeDeliverySheet(
+      articleDir,
+      "社区菜场老张的早市三十年账本",
+      `清晨六点半老张拉开卷帘门。\n\n${FIXED_DELIVERY_ENDING}`,
+      cmdCtx.clock.iso(),
+      cmdCtx.locks,
+    );
+    const pub = await dispatchWorkbenchCommand(
+      { command: "toutiao.article.transition", input: { articleDir, to: "已发" } },
+      cmdCtx,
+    );
+    assert.equal(pub.status, "已发");
+
+    // 台账状态应已联动更新为 已发
+    const rows = await readLedgerFile(ledgerPath);
+    assert.equal(rows[0]["状态"], "已发");
+
+    // 已发文章继续保存草稿必须被 gate.denied 拦截
+    await assert.rejects(
+      () =>
+        dispatchWorkbenchCommand(
+          { command: "toutiao.draft.save", input: { articleDir, body: "已发后尝试改稿" } },
+          cmdCtx,
+        ),
+      { code: "gate.denied" },
+    );
   });
 });

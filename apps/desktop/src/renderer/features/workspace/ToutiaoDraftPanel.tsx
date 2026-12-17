@@ -10,7 +10,13 @@ import {
   StatusChip,
   type MenuItem,
 } from "@zhizhang/ui/primitives";
-import { TOUTIAO_DELIVERED, statusChipTone, statusLabel } from "@zhizhang/ui/status";
+import {
+  TOUTIAO_DELIVERED,
+  TOUTIAO_PUBLISHED,
+  isToutiaoLocked,
+  statusChipTone,
+  statusLabel,
+} from "@zhizhang/ui/status";
 import { useRequestGuard } from "@zhizhang/ui/use-request-guard";
 import { ARTICLE_TRANSITIONS, type ArticleStatus } from "@zhizhang/toutiao/status";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
@@ -90,8 +96,8 @@ export function ToutiaoDraftPanel({
   const guard = useRequestGuard(articleDir);
   const draftWrapRef = useRef<HTMLDivElement | null>(null);
   const status = row.status;
-  const isEditing =
-    editing && !readonly && status !== TOUTIAO_DELIVERED && draft.status === "ready";
+  const locked = isToutiaoLocked(status);
+  const isEditing = editing && !readonly && !locked && draft.status === "ready";
   const readyText = draft.status === "ready" && !isEditing ? draft.body : null;
   const reading = useReadingPosition<HTMLDivElement>(readyText);
 
@@ -189,7 +195,7 @@ export function ToutiaoDraftPanel({
   const shownTitle = draft.title || row.title || row.id;
   const words = countNonWhitespaceChars(draft.body);
   const enterEdit = () => {
-    if (readonly || status === TOUTIAO_DELIVERED) return;
+    if (readonly || locked) return;
     reading.enter();
     const initialTitle = draft.title || row.title;
     setTitle(initialTitle);
@@ -208,11 +214,21 @@ export function ToutiaoDraftPanel({
     draft.status !== "ready" ||
     editorDirty ||
     (ARTICLE_TRANSITIONS[to].includes(TOUTIAO_DELIVERED) && draftBlocked);
+  const triggerTransition = (to: ArticleStatus) => {
+    if (to === TOUTIAO_PUBLISHED) {
+      void run(async () => {
+        if (!(await askConfirm(C.toutiao.publishConfirm))) return;
+        onTransition(to, draft.revision);
+      });
+      return;
+    }
+    onTransition(to, draft.revision);
+  };
   const moreItems: MenuItem[] = overflowTransitions.map((to) => ({
     id: `to-${to}`,
     label: C.toutiao.moveTo(statusLabel("toutiao", to)),
     disabled: transitionBlocked(to),
-    onSelect: () => onTransition(to, draft.revision),
+    onSelect: () => triggerTransition(to),
   }));
   const hasActions = moreItems.length > 0 || Boolean(primaryTransition) || canDeliver;
   const actions = hasActions ? (
@@ -245,7 +261,7 @@ export function ToutiaoDraftPanel({
           data-testid="article-transition"
           data-to={primaryTransition}
           disabled={transitionBlocked(primaryTransition)}
-          onClick={() => onTransition(primaryTransition, draft.revision)}
+          onClick={() => triggerTransition(primaryTransition)}
         >
           {C.toutiao.moveTo(statusLabel("toutiao", primaryTransition))}
         </Button>
@@ -393,8 +409,14 @@ export function ToutiaoDraftPanel({
                   size="xs"
                   variant="ghost"
                   data-testid="draft-edit"
-                  disabled={readonly || status === TOUTIAO_DELIVERED}
-                  title={status === TOUTIAO_DELIVERED ? C.toutiao.deliveredReadonlyHint : undefined}
+                  disabled={readonly || locked}
+                  title={
+                    status === TOUTIAO_PUBLISHED
+                      ? C.toutiao.publishedReadonlyHint
+                      : status === TOUTIAO_DELIVERED
+                        ? C.toutiao.deliveredReadonlyHint
+                        : undefined
+                  }
                   onClick={enterEdit}
                 >
                   <Pen size={13} aria-hidden="true" />
@@ -413,7 +435,7 @@ export function ToutiaoDraftPanel({
                     docRevision={draft.revision}
                     docReady={draft.status === "ready"}
                     dirty={editorDirty}
-                    readonly={readonly || status === TOUTIAO_DELIVERED}
+                    readonly={readonly || locked}
                     onSaveDoc={async (nextBody, base) => {
                       const saved = await desktop.workbench("toutiao.draft.save", {
                         articleDir,

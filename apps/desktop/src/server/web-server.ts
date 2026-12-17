@@ -68,9 +68,11 @@ export async function startWebPreviewServer(opts: WebPreviewOptions = {}) {
     "127.0.0.1"
   ).trim();
   const auth = createWebAuth(opts.passcode);
+  const hostedPreview = Boolean(process.env.APP_URL?.trim());
   if (
     !isLoopbackHost(host) &&
     !auth.required &&
+    !hostedPreview &&
     process.env.ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN !== "1"
   ) {
     throw new AppError(

@@ -11,9 +11,21 @@ import { isPathInsideAnyRootAsync, normalizePathKey } from "../fs/sandbox.js";
 import { int, obj, opt, str } from "../schema/parse.js";
 import { createSerialRunner } from "./serial.js";
 
+export type ResourceKind = string;
+
+export const WORKSPACE_LOCK_KIND = "workspace" as const;
+
+const RESOURCE_KIND_RE = /^[a-z][a-z0-9-]{0,31}$/;
+
 export interface ResourceKey {
-  kind: "work" | "article" | "library" | "ledger";
+  kind: ResourceKind;
   path: string;
+}
+
+function assertValidResourceKind(kind: string): void {
+  if (!RESOURCE_KIND_RE.test(kind)) {
+    throw new AppError("input.invalid", `非法的写锁资源类别：${kind}`, { kind });
+  }
 }
 
 export interface StaleLock {
@@ -86,6 +98,7 @@ export async function withWriteLock<T>(
   fn: () => Promise<T>,
   waitMs = 10_000,
 ): Promise<T> {
+  assertValidResourceKind(resource.kind);
   const resolved = await canonicalPath(resource.path);
   const held = activeLocks.getStore() ?? new Map<string, HeldLockToken>();
   const key = normalizeLockKey(resource.kind, resolved);

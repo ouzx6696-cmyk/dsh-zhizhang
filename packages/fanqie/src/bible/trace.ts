@@ -1,5 +1,5 @@
 import { AppError } from "@zhizhang/core/errors";
-import { searchChapterIndex } from "@zhizhang/core/index-db";
+import { searchChapterIndex } from "../storage/chapter-index.js";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
 import { createBibleStore } from "./store.js";

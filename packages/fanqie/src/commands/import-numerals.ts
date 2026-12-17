@@ -1,5 +1,5 @@
 /**
- * 生肉 TXT 导入数字解析、编码清理、标题校验与作者话剥离原语（对齐 fanqie-workbench v5.6.0 common.py）。
+ * 生肉 TXT 导入数字解析、编码清理、标题校验与作者话剥离原语。
  */
 import { decodeTextBytes, type TextEncoding } from "@zhizhang/core/text";
 import { SEPARATOR_LINE_RE } from "../domain/rules.js";

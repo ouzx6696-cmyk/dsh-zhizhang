@@ -11,7 +11,7 @@ import type { ConversationBranchItem } from "./contracts.js";
 import type { StructuredCompactionState } from "./compaction-state.js";
 import type { AgentMessage, ConversationBranchMeta, ConversationFile } from "./types.js";
 
-/** 解析当前活跃分支对象（优先按 activeBranchId 匹配，兼容旧文件按 activeLeafId 回退）。 */
+/** 解析当前活跃分支对象（优先按 activeBranchId 匹配，未指定时按 activeLeafId 或首分支回落）。 */
 export function resolveActiveBranch(conv: ConversationFile): ConversationBranchMeta | undefined {
   if (conv.activeBranchId) {
     const byId = conv.branches.find((b) => b.id === conv.activeBranchId);
@@ -48,7 +48,7 @@ function cloneCompactionState(
   };
 }
 
-/** 读取当前活跃分支的压缩账单（兼容旧版无分支级状态时回落 conv.compactionState）。 */
+/** 读取当前活跃分支的压缩账单（单分支/未建分支会话回落顶层镜像）。 */
 export function resolveBranchCompactionState(
   conv: ConversationFile,
 ): StructuredCompactionState | undefined {
@@ -66,7 +66,7 @@ export function setBranchCompactionState(
   conv.compactionState = conv.branches.length <= 1 ? state : undefined;
 }
 
-/** 读取当前活跃分支的认知阶段（兼容单分支/未建分支会话回落顶层镜像）。 */
+/** 读取当前活跃分支的认知阶段（单分支/未建分支会话回落顶层镜像）。 */
 export function resolveBranchCognitivePhase(conv: ConversationFile): CognitivePhaseId | undefined {
   const active = resolveActiveBranch(conv);
   return active?.cognitivePhase ?? (conv.branches.length <= 1 ? conv.cognitivePhase : undefined);

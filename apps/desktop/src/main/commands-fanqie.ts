@@ -1,4 +1,4 @@
-import { legacySnapshot, previewUpload } from "./services/import-snapshot.js";
+import { legacySnapshot, previewLocalSource, previewUpload } from "./services/import-snapshot.js";
 import { AppError } from "@zhizhang/core/errors";
 import { runAssistantRound } from "@zhizhang/agent";
 import { openingGuide } from "@zhizhang/fanqie/studio";
@@ -412,19 +412,24 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const root = ctx.inside(input.root);
     if (input.upload) return previewUpload(root, input);
     const sourcePath = ctx.inside(input.sourcePath);
-    return fanqie.previewLegacyWork({
-      sourcePath,
-      sourceKind: input.sourceKind,
-      ...(input.onDuplicate ? { onDuplicate: input.onDuplicate } : {}),
-      ...(input.prefaceMode ? { prefaceMode: input.prefaceMode } : {}),
-      ...(input.stripNotes !== undefined ? { stripNotes: input.stripNotes } : {}),
-      ...(input.allowEmpty !== undefined ? { allowEmpty: input.allowEmpty } : {}),
-    });
+    return previewLocalSource(root, sourcePath, input);
   },
   async "fanqie.work.importLegacy"(input, ctx) {
     const worksRoot = ctx.inside(input.root);
+    const resolvedLocal =
+      input.snapshotId && !path.isAbsolute(input.sourcePath)
+        ? undefined
+        : input.sourcePath
+          ? (() => {
+              try {
+                return ctx.inside(input.sourcePath);
+              } catch {
+                return undefined;
+              }
+            })()
+          : undefined;
     const snapshot = input.snapshotId
-      ? legacySnapshot(worksRoot, input.snapshotId, input)
+      ? await legacySnapshot(worksRoot, input.snapshotId, input, resolvedLocal)
       : undefined;
     const sourcePath = snapshot?.path ?? ctx.inside(input.sourcePath);
     const result = await fanqie.importLegacyWork(

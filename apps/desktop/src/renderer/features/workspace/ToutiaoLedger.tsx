@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button, Empty, StatusChip } from "@zhizhang/ui/primitives";
-import { TOUTIAO_DELIVERED, statusChipTone, statusLabel } from "@zhizhang/ui/status";
+import { isToutiaoLocked, statusChipTone, statusLabel } from "@zhizhang/ui/status";
 import type { ArticleRowView } from "@zhizhang/toutiao/view";
 
 export function ToutiaoLedger({
@@ -18,10 +18,7 @@ export function ToutiaoLedger({
 }) {
   const [query, setQuery] = useState("");
 
-  const delivered = useMemo(
-    () => rows.filter((r) => r.status === TOUTIAO_DELIVERED).length,
-    [rows],
-  );
+  const delivered = useMemo(() => rows.filter((r) => isToutiaoLocked(r.status)).length, [rows]);
   const avgQa = useMemo(() => {
     const scored = rows.filter((r) => typeof r.qaScore === "number");
     if (!scored.length) return "—";

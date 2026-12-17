@@ -11,11 +11,11 @@ import {
   verifyClaimsAgainstSources,
 } from "../../../packages/toutiao/src/domain/article-rules.js";
 import { extractClaimCandidates } from "../../../packages/toutiao/src/domain/claims.js";
-import { parseMotifsFromS3 } from "../../../packages/toutiao/src/domain/motifs.js";
 import {
   ARTICLE_STATUSES,
   assertArticleTransition,
   FIXED_DELIVERY_ENDING,
+  isArticleLockedStatus,
 } from "../../../packages/toutiao/src/domain/status.js";
 import { createRulesBridge } from "../../../packages/toutiao/src/rules/index.js";
 import {
@@ -31,15 +31,21 @@ import {
   readLatestDraftFile,
 } from "../../../packages/toutiao/src/storage/articles.js";
 import { withTempDir } from "../../support/fixtures.mjs";
-import { REPO_ROOT } from "../../support/harness.mjs";
 
 test("toutiao fixed ending sentence and status state machine enforce transitions", () => {
   assert.equal(FIXED_DELIVERY_ENDING, "——AI 到此止步。是否采用、何时发布由你决定。");
-  assert.deepEqual([...ARTICLE_STATUSES], ["初稿待改", "待验收", "已验收", "验收退回", "已交稿"]);
+  assert.deepEqual(
+    [...ARTICLE_STATUSES],
+    ["初稿待改", "待验收", "已验收", "验收退回", "已交稿", "已发"],
+  );
+  assert.equal(isArticleLockedStatus("已交稿"), true);
+  assert.equal(isArticleLockedStatus("已发"), true);
+  assert.equal(isArticleLockedStatus("已验收"), false);
 
   assert.doesNotThrow(() => assertArticleTransition("初稿待改", "待验收"));
   assert.doesNotThrow(() => assertArticleTransition("待验收", "已验收"));
   assert.doesNotThrow(() => assertArticleTransition("已验收", "已交稿"));
+  assert.doesNotThrow(() => assertArticleTransition("已交稿", "已发"));
 
   assert.throws(
     () => assertArticleTransition("初稿待改", "已交稿"),
@@ -49,9 +55,17 @@ test("toutiao fixed ending sentence and status state machine enforce transitions
     () => assertArticleTransition("已交稿", "初稿待改"),
     (err) => isAppError(err, "gate.denied"),
   );
+  assert.throws(
+    () => assertArticleTransition("已发", "已交稿"),
+    (err) => isAppError(err, "gate.denied"),
+  );
+  assert.throws(
+    () => assertArticleTransition("已发", "初稿待改"),
+    (err) => isAppError(err, "gate.denied"),
+  );
 });
 
-test("toutiao pure-TS limits、styles、checkCard 与 S3 母体表解析正确", async () => {
+test("toutiao pure-TS limits、styles 与 checkCard 校验正确", async () => {
   const bridge = createRulesBridge();
   const limits = await bridge.limits();
   assert.equal(limits.ok, true);
@@ -63,15 +77,6 @@ test("toutiao pure-TS limits、styles、checkCard 与 S3 母体表解析正确",
   const styles = await bridge.styles();
   assert.ok(styles.allOpenings.length >= 6);
   assert.ok(styles.allEndings.length >= 5);
-
-  const md = await fs.readFile(
-    path.join(REPO_ROOT, "packages/toutiao/skills/tt-plan/references/s3-headline.md"),
-    "utf8",
-  );
-  assert.deepEqual(
-    parseMotifsFromS3(md).map((m) => m.name),
-    ["数字反差", "身份点名", "悬念缺口", "原话现场", "时间坐标"],
-  );
 
   await withTempDir("zz-tt-card-", async (dir) => {
     const good = path.join(dir, "good.json");

@@ -1,4 +1,4 @@
-import { searchChapterIndex } from "@zhizhang/core/index-db";
+import { searchChapterIndex } from "../storage/chapter-index.js";
 import type { Bible, BibleView, EntityHit } from "../bible/types.js";
 import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
 import { chapterPositionFromId } from "../domain/chapter.js";

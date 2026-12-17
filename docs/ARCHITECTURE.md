@@ -2,7 +2,7 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论](WRITING.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文描述 `v6.2.1` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。规模数字为 `v6.0.0` 基线参考值，当前值以实际源码与守卫输出为准。
+本文描述 `v7.0.0` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。规模数字与 `v7.0.0` 当前源码一致，详细快照见 [项目状态](STATUS.md)。
 
 ---
 
@@ -36,26 +36,26 @@ apps/desktop（组合根：Electron、Web、PI、React）
 
 ## 2. 源码地图
 
-### 2.1 `@zhizhang/core`（56 个 TS 文件）
+### 2.1 `@zhizhang/core`（57 个 TS 文件）
 
 `exports` 共 15 个子路径。根入口 **不导出** `index-db`，SQLite 能力需从 `@zhizhang/core/index-db` 引入。
 
 | 目录 / 文件 | 职责 |
 | --- | --- |
-| `paths.ts` `version.ts` `clock.ts` | `FORMAT_VERSION="zhizhang/5.0"`、`WORKSPACE_META_DIR=".zhizhang"`、状态根解析；`APP_VERSION`；可注入时钟 |
+| `paths.ts` `version.ts` `clock.ts` | `FORMAT_VERSION="zhizhang/6.0"`、`WORKSPACE_META_DIR=".zhizhang"`、状态根解析；`APP_VERSION`；可注入时钟 |
 | `errors/` | 20 个错误码（`codes.ts`）、`AppError`、errno/HTTP 状态分类 |
 | `schema/` | 零依赖解析器（`obj/str/int/arr/lit/opt`…）与 JSON Schema 输出 |
 | `fs/` | 原子写（`.<base>.<pid>.<uuid>.tmp` + rename）、哈希、路径沙箱 `isPathInside`/`resolveInside*`、内容版本号、`mapFiles` 限并发 |
 | `text/` | `decodeTextBytes`（UTF-16 BOM / UTF-8 / UTF-8 稀疏恢复 / GB18030，Big5 默认拒绝）、不可见字符清理、逐字引文定位 |
-| `lock/` | 工作区租约、资源写锁、串行执行器、遗留锁检查 |
+| `lock/` | 工作区租约（`WORKSPACE_LOCK_KIND = "workspace"`）、模式无关通用资源写锁（校验 `ResourceKind` 格式）、串行执行器、遗留锁检查 |
 | `journal/` | 意图日志写入、提交、回放（冲突文件隔离到 `conflicts/`） |
 | `tool/` | `defineTool`/`executeTool`、写入前租约检查；`roles.ts` 定义 `ModelTier` 与 5 种 `SubagentKind` |
 | `agent/` | `ModeAgentSpec`、`CognitivePhasePolicy`、`SubagentRoleConfig`、缓存遥测、共享前缀构建 |
 | `model/` | 并发限流、CJK 加权 token 估算、费用计算、重试（2/6/15 s）、看门狗（首事件 6 min / 空闲 150 s） |
 | `skills/` | 多根技能发现、能力槽解析、渐进披露、外部技能兼容层、风格包、用户技能增删与派生 |
-| `index-db/` | `node:sqlite` 连接池、CJK 2-gram FTS5、章节索引 `index.sqlite`、会话库 `state.sqlite` |
+| `index-db/` | `node:sqlite` 连接池、CJK 2-gram FTS5、领域无关通用文档索引（Schema v4，`doc_meta` / `docs_fts` 与 `DocumentCollectionSpec`）、会话库 `state.sqlite` |
 
-### 2.2 `@zhizhang/agent`（23 个 TS 文件，仅导出 `.`）
+### 2.2 `@zhizhang/agent`（26 个 TS 文件，仅导出 `.`）
 
 | 文件 | 职责 |
 | --- | --- |
@@ -75,49 +75,49 @@ apps/desktop（组合根：Electron、Web、PI、React）
 - 19 个原语组件，分布在 `primitives/{actions,controls,display,feedback}.tsx`；另有 `Markdown`、`notify`、`useRequestGuard`、`status.ts`。
 - 文案门面 `@zhizhang/ui/copy`：`COMMON_COPY`、`DESKTOP_COPY`（6 个模块展开合并）、`WORKBENCH_COPY`、`ERROR_COPY`（覆盖全部 20 个错误码）等。
 
-### 2.4 `@zhizhang/fanqie`（88 个 TS 文件 + `skills/` 28 份 Markdown）
+### 2.4 `@zhizhang/fanqie`（95 个 TS 文件 + `skills/` 28 份 Markdown）
 
 | 目录 | 职责 |
 | --- | --- |
-| `index.ts` | `fanqieModule`：V6 系统规则、三态策略、修稿信号判定、对齐 `resolveWorkPace` 与 `writingProfile` 的工作锚点、增量快照、风格包解析 |
-| `bible/` | 单文件设定集 `bible/bible.json`，8 种 BibleOp，审计、追溯、`as_of` 视图、热态账 |
+| `index.ts` | `fanqieModule`：番茄系统规则、三态策略、修稿信号判定、对齐 `resolveWorkPace` 与 `writingProfile` 的工作锚点、增量快照、风格包解析 |
+| `bible/` | 单文件设定集 `bible/bible.json`，8 种 BibleOp（变更区段使用语义化的 `BibleSection`），审计、追溯、`as_of` 视图、热态账 |
 | `commands/` | 落盘命令：作品、章节（保存/重开/审读/定稿）、候选稿、历史、规划与提案、导入、导出、检查、拆书库、合章及恢复 |
-| `context/` | 章节上下文装配（11 个块，含 `trial.ts` 多章试读谱系回溯、`pace-resolve.ts`、`early-retrieval.ts`，见 [写作方法论](WRITING.md#32-上下文装配)） |
+| `context/` | 章节上下文装配（11 个块、层号 0–6，含 `trial.ts` 多章试读谱系回溯、`pace-resolve.ts`、`early-retrieval.ts`，见 [写作方法论](WRITING.md#32-上下文装配)） |
 | `domain/` | 纯规则（零 `node:*`）：`writing-profile.ts` 独立创作基因、16 码诊断、节奏指标、声线基准卡、章节状态、试写开局 `opening.ts`、技法库 |
 | `learning/` | 编辑 diff 分类与个人风格学习 |
 | `tools/` | 10 个 Agent 工具与上下文票据 `context-ticket.ts` |
 | `mcp/server.ts` | 零依赖 stdio JSON-RPC 只读 MCP |
-| `storage/` `view/` | 作品元数据与布局（含可选 `writing`）、存稿续航计算 |
+| `storage/` `view/` | 作品元数据与布局（含可选 `writing`）、`chapter-index.ts`（对接 `@zhizhang/core/index-db` 通用文档索引）、存稿续航计算 |
 | `studio.ts` `schemas.ts` | 浏览器安全出口 |
 
-### 2.5 `@zhizhang/toutiao`（31 个 TS 文件 + `skills/` 33 份 Markdown）
+### 2.5 `@zhizhang/toutiao`（30 个 TS 文件 + `skills/` 33 份 Markdown）
 
 | 目录 | 职责 |
 | --- | --- |
 | `index.ts` | `toutiaoModule`（工作区目录名 `头条`） |
-| `tools/` | 7 个 Agent 工具（`tt_plan_stage` / `tt_draft_stage` 接入 `guardDelivery` 与写锁） |
-| `domain/` | 状态机与固定末句、标题矩阵、反刷分、来源核验 |
-| `rules/` | 纯 TS 规则引擎；`constants.ts` 是单一规则源（`RULES_VERSION="4.0.0"`）；根导出只暴露 `createRulesBridge` |
+| `tools/` | 7 个 Agent 工具（`tt_read` 接入 `resolveDraftTrack` 输出 `recommendedTrack`；`tt_plan_stage` / `tt_draft_stage` 接入 `guardDelivery` 与写锁） |
+| `domain/` | 统一状态机（含「已发」终态、`isArticleLockedStatus`）与固定末句、标题矩阵、反刷分、来源核验 |
+| `rules/` | 纯 TS 规则引擎；`constants.ts` 是单一规则源（`RULES_VERSION="4.0.0"`，`LEDGER_STATUSES` 直接派生自 `ARTICLE_STATUSES`）；根导出只暴露 `createRulesBridge` |
 | `storage/articles.ts` | 文章读写、来源登记、草稿列表、交稿单（经日志提交） |
-| `commands/` | 文章与台账命令（全部台账命令支持注入宿主 `LockService`） |
+| `commands/` | 文章与台账命令（`已交稿 → 已发` 联动同步 `ledger.csv`；全部台账命令支持注入宿主 `LockService`） |
 
-### 2.6 `@zhizhang/desktop`（175 个 TS/TSX + 17 个 CSS）
+### 2.6 `@zhizhang/desktop`（181 个 TS/TSX + 18 个 CSS）
 
 | 目录 | 职责 |
 | --- | --- |
-| `src/main/` | 宿主无关组合根 `app-runtime.ts`、`ModeRegistry`、命令实现 `commands-{fanqie,toutiao,skills,shared}.ts`、IPC、服务（备份、配置、诊断、导出、导入快照、存储健康、作品列表、工作区）、窗口与 CSP、自动更新 |
+| `src/main/` | 宿主无关组合根 `app-runtime.ts`、`ModeRegistry`、命令实现 `commands-{fanqie,toutiao,skills,shared}.ts`、IPC、服务（备份、配置含 `pruneModelPolicies`、诊断、导出、持久化导入暂存 `import-snapshot.ts`、存储健康、作品列表、工作区）、窗口与 CSP、自动更新 |
 | `src/server/` | Web 预览宿主：`web-server.ts`、`auth.ts`、`http-io.ts`、`sse.ts`、`seed.ts`（首启写入示例数据） |
 | `src/session/` | PI 模型适配，仅 3 个文件：`pi-adapter.ts`、`pi-messages.ts`、`pi-helpers.ts`（含上下文溢出判定与系统代理） |
 | `src/shared/` | 命令契约 `contract/`（单一真源）、IPC 类型、事件、设置 Schema、视图与角色（含浏览器安全 `normalizePathCompareKey`） |
 | `src/renderer/` | 静墨书案 React 渲染层：`app/`、`features/`（含 `StudioInspector`、`WritingProfileDialog`、`WritingProfileFields`）、`state/`、`styles/` |
 | 根文件 | `preload.ts`、`network.ts`（SSRF 防护）、`exports.ts` + `docx-worker.ts`（`.docx` 导出线程） |
 
-**命令契约**：`COMMAND_SPECS` 共 **54 条**（读 22 / 写 32），定义在 `src/shared/contract/`：
+**命令契约**：`COMMAND_SPECS` 共 **56 条**（读 23 / 写 33），定义在 `src/shared/contract/`：
 
 | 命名空间 | 条数 | 命令 |
 | --- | --- | --- |
 | `fanqie.*` | 34 | snapshot；chapter.{get,history,save,reopen,review,finalize,createFromOutline,merge}；plan.{get,save,promote}；context.preview；candidate.{list,get,accept,reject}；trial；work.{create,inspect,previewLegacy,importLegacy,settings}；bible.{get,view,propose,decide,decideMany,audit,trace,updateEntityLocks,upsertRollup}；reference.{bind,list} |
-| `toutiao.*` | 11 | articles；article.{create,transition,deliver}；draft.{get,save}；source.register；ledger.{show,add,status}；metrics.import |
+| `toutiao.*` | 13 | articles；article.{create,transition,deliver}；draft.{get,save,choices,select}；source.register；ledger.{show,add,status}；metrics.import |
 | `skills.*` | 5 | list、get、save、fork、delete |
 | `library.*` | 4 | import、list、cards、cards.save |
 
@@ -190,14 +190,15 @@ apps/desktop（组合根：Electron、Web、PI、React）
 
 内容：`settings.json`（POSIX `0600`）、`secrets.bin`（系统密钥库加密，POSIX `0600`；Web 预览不落盘，密钥只在内存）、`state.sqlite`（会话库，Schema v5，`synchronous=FULL`，损坏时隔离为 `.corrupt.<stamp>`）、`skills/`（用户技能）、`logs/`（去敏诊断日志）、`recent.json`。
 
-### 4.2 写作文件夹（`zhizhang/5.0`）
+### 4.2 写作文件夹（`zhizhang/6.0`）
 
 ```text
 <写作文件夹>/
 ├── .zhizhang/
 │   ├── root.json          工作区标识
 │   ├── lease.json         跨进程租约 {format, owner, pid, host, acquiredAt}
-│   ├── index.sqlite       章节索引侧车（Schema v3，可重建，损坏时直接重建）
+│   ├── index.sqlite       通用文档索引侧车（Schema v4，doc_meta / docs_fts，可重建）
+│   ├── import-staging/    旧稿导入预览持久化暂存（SHA-256 验真、15 分钟过期、上限 8 份）
 │   ├── skills/            随书技能
 │   └── trash/             回收站
 ├── 长篇/<作品>/
@@ -211,7 +212,7 @@ apps/desktop（组合根：Electron、Web、PI、React）
 └── 拆书库/                用户拆书来源与技法卡（内置 70 张随引擎只读提供）
 ```
 
-- 写锁目录建在被锁资源的同级：`.zhizhang-lock-<kind>-<basename>/owner.json`，`kind ∈ {work, article, library, ledger}`。
+- 写锁目录建在被锁资源的同级：`.zhizhang-lock-<kind>-<basename>/owner.json`。`core/lock` 接受任意符合 `/^[a-z][a-z0-9-]{0,31}$/` 的领域命名空间（工作区租约使用 `WORKSPACE_LOCK_KIND = "workspace"`，各引擎按需使用 `work`、`article`、`library`、`ledger` 等）。
 - 所有正式写入走原子写；跨文件写入（合章、交稿、设定提交）走 `.journal/` 意图日志，可回放。
 - 章节 ID 有两种规范：原生建章为 `ch-NNN`，旧书导入为 `CNNN`（序言 `C000`）。
 - `plan/proposals/<id>/active.json` 引用按内容摘要命名的暂存版本。确认时在作品锁内同时校验暂存版本与正式规划（含 `premise.md`）；写前票与候选绑定按章粒度规划版本（`chapterPlanRevision`），修改无关后续章节纲要不误杀当章候选。`history-slots.json` 使历史归属独立于合章重排后的章号。
@@ -239,8 +240,8 @@ apps/desktop（组合根：Electron、Web、PI、React）
 | Web 监听与鉴权 | `apps/desktop/src/server/` | 默认 `127.0.0.1:3000`；非回环监听时必须设口令（或显式 `ZHIZHANG_ALLOW_UNAUTHENTICATED_LAN=1`）；口令 SHA-256 + 定时比较；Cookie `zhizhang_session`（`HttpOnly; SameSite=Strict`，HTTPS 下加 `Secure`），TTL 24 h，最多 64 个会话，兼容 Bearer；登录失败 15 分钟 10 次限流 |
 | Web 请求 | `http-io.ts`、`sse.ts` | `/api/*` 校验 Host（回环绑定只认 127.0.0.1 / localhost / ::1；`ZHIZHANG_ALLOWED_HOSTS` 仅在 `ZHIZHANG_TRUST_PROXY=1` 时生效）与同源；请求体 ≤ 25 MB；SSE ≤ 32 连接、单连接积压 > 256,000 字节即断开、128 条重放环、缺口或重启时发 `resync` |
 | SSRF 与路径 | `apps/desktop/src/network.ts`、`core/src/fs/sandbox.ts`、`core/src/text/safety.ts` | 拦截内网、回环、IPv4 映射 IPv6、Teredo 等地址并固定解析 IP；路径沙箱防符号链接与穿越；拦截 Windows 保留设备名；`openExternal` 只放行 http(s) |
-| 模型去向 | `apps/desktop/src/main/models.ts`、`apps/desktop/src/shared/roles.ts` | 按作品路径的 `modelPolicies`（`local` / `primary` / `allowed`，主进程与渲染层统一使用 `normalizePathCompareKey` 归一化 Windows 盘符与斜杠）；未配置时，主模型在本机则快模型不会落到远端 |
-| Electron | `main/window.ts`、`electron-builder.yml` | `contextIsolation`、`sandbox` 开启，禁止新窗口与跨源导航；Fuses：禁用 `RunAsNode`、`NODE_OPTIONS`、CLI inspect，启用 `OnlyLoadAppFromAsar`；`[G-pack]` 禁止把 `out/web`、`out/server` 打进安装包 |
+| 模型去向 | `apps/desktop/src/main/models.ts`、`apps/desktop/src/shared/roles.ts`、`main/services/config.ts` | 按作品路径的 `modelPolicies`（`local` / `primary` / `allowed`，主进程与渲染层统一使用 `normalizePathCompareKey` 归一化 Windows 盘符与斜杠）；打开工作区时自动执行 `pruneModelPolicies()` 清理已删除路径（仅对 `ENOENT` 保守清理）；未配置时，主模型在本机则快模型不会落到远端 |
+| Electron | `main/window.ts`、`electron-builder.yml` | `contextIsolation`、`sandbox` 开启，禁止新窗口与跨源导航；Fuses：禁用 `RunAsNode`、`NODE_OPTIONS`、CLI inspect，启用 `OnlyLoadAppFromAsar`、`enableEmbeddedAsarIntegrityValidation` 与 `enableCookieEncryption`；`[G-pack]` 禁止把 `out/web`、`out/server` 打进安装包 |
 | 浏览器安全入口 | `[G-browser-safe]` | `fanqie/src/schemas.ts`、`fanqie/src/studio.ts`、`core/src/text/index.ts`、`desktop/src/shared/contract/index.ts`、`desktop/src/shared/events.ts`、`desktop/src/renderer/features/writing/editor/index.ts` 的传递依赖禁止 `node:*` |
 
 ---
@@ -252,7 +253,7 @@ apps/desktop（组合根：Electron、Web、PI、React）
 - **断点**：Fluid ≥ 1680 / Wide ≥ 1440 / Standard 1200–1439 / Compact 960–1199 / Narrow < 960（`renderer/state/breakpoints.ts`）；媒体查询只允许 `959/960/1199/1200/1439/1440/1680`（`[G-css-bp]`）。
 - **对比度**：[tokens-and-contrast.test.mjs](../test/unit/ui/tokens-and-contrast.test.mjs) 要求日/夜主题 7 种表面上的 3 级文字与 5 种语义色对比度 ≥ 4.5（且 `text2`/`text3` 层次比 ≥ 1.45），夜间主题块排在日间之后。
 - **状态订阅**：`desktopStore` / `chatStore` 使用 `useDesktopShallow` / `useChatShallow`；流式输出 55 ms 节流（`STREAM_FLUSH_MS`）后再 rAF 刷新；只读查询经 `resourceCache`，按 `workspace.changed` 失效。
-- **文案**：核心界面文案统一收敛至 `packages/ui/src/copy/`（仅部分底层参数校验报错仍位于逻辑层）。
+- **文案**：全部界面与提案校验文案统一收敛至 `packages/ui/src/copy/`（含 `proposal-apply.ts`）。
 - **测试标识**：交互元素提供唯一 `data-testid`，E2E 用 `assertNoDuplicateTestIds` 检查。
 
 ---
@@ -292,4 +293,4 @@ apps/desktop（组合根：Electron、Web、PI、React）
 - `core` / `agent` 不得出现模式词或跨层导入；浏览器安全入口不得引入 `node:*`。
 - 任何工具不得绕过提案卡直接改写正式作品文件。
 - 根目录与 `docs/` 的 Markdown 总数不得超过 6 份（`[G-docs]`）。新增说明请并入现有文档。
-- 单文件超过 600 行时 `[G-size]` 只给警告，不阻断；当前最大 TS 593 行、CSS 580 行，新增代码应拆分而不是逼近上限。
+- 单文件超过 600 行时 `[G-size]` 只给警告，不阻断；当前最大 TS 598 行、CSS 584 行，新增代码应拆分而不是逼近上限。

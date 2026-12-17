@@ -1,5 +1,35 @@
 # 更新日志
 
+## 7.0.0
+
+### 架构解耦、双引擎闭环对齐、存储安全加固与技术债清零
+
+> 破坏性升级：磁盘格式升级至 `zhizhang/6.0`（严格校验，拒绝更早格式），通用文档 FTS5 索引升级至 Schema v4（打开作品时自动重建）。升级前请备份现有作品目录与会话库。
+
+- **机制层彻底模式无关与格式升级**（`packages/core/`、`packages/agent/`）：
+  - 磁盘格式升级至 `zhizhang/6.0`，全仓 7 份 `package.json` 与 `APP_VERSION` 统一升至 `7.0.0`；
+  - 泛化写锁命名空间 `ResourceKind`（开放任意合规小写领域标识，导出 `WORKSPACE_LOCK_KIND = "workspace"`，拒绝非法路径字符）；
+  - 重构 `packages/core/src/index-db/workspace-index.ts` 为领域无关的通用文档 FTS5 索引（Schema v4，`doc_meta` / `docs_fts` 与 `DocumentCollectionSpec`），移除 `core` 中 `chapters/*.md` 硬编码；
+  - 移除 `packages/agent` 未被引用的外部导出 `previewSystemPrompt`。
+- **番茄长篇引擎对齐与语义清理**（`packages/fanqie/`、`packages/ui/`）：
+  - 新增 `packages/fanqie/src/storage/chapter-index.ts` 章节索引适配器，接管 `chapters/*.md` 的路径、过滤与索引同步；
+  - 设定集变更区段类型由遗留的 `BibleDataFile` 重命名为语义化的 `BibleSection`；
+  - 统一上下文层描述（0–6 层 / 11 块），清理系统规则、`context_build` 工具描述、`layers.ts` 注释与 UI 文案中残留的 `L0–L4` / `L2` 措辞，并移除未使用的 `FIRST_ORDER_CLICHES`。
+- **今日头条状态机统一、赛道路由接入与资产守卫**（`packages/toutiao/`、`packages/ui/`、`assets/`、`scripts/`）：
+  - 文章状态机 `ARTICLE_STATUSES` 新增终态「已发」（`已交稿 → 已发`），`LEDGER_STATUSES` 直接派生自 `ARTICLE_STATUSES`；流转至「已发」时保留验收快照、联动同步 `ledger.csv` 并维持只读锁定，UI 层接入 `TOUTIAO_PUBLISHED` / `isToutiaoLocked` 与发布二次确认弹窗；
+  - `tt_read`（`status` / `card` 范围）接入 `resolveDraftTrack`，向模型输出确定性 `recommendedTrack`（`news` / `story` / `micro`）；移除死代码 `packages/toutiao/src/domain/motifs.ts`；
+  - 修正 `assets/sources.json` 语料计数说明（12 份垂类 + 4 份通用/故事语料），在 `scripts/assets.mjs` 新增 `[G-assets-thresholds]` 单源守卫，校验头条 `SKILL.md` 中的标题字数与验收分阈值与 `constants.ts` 保持一致。
+- **宿主服务、文案收口与打包安全加固**（`apps/desktop/`、`packages/ui/`）：
+  - `import-snapshot.ts` 升级为工作区盘面持久化暂存（`<worksRoot>/.zhizhang/import-staging/`，SHA-256 校验、15 分钟过期、上限 8 份与孤儿清理），同时覆盖浏览器上传与本地 TXT/目录旧稿导入，拦截预览后盘面改动；
+  - `ConfigService` 新增 `pruneModelPolicies()` 并在打开工作区时自动清理已删除作品路径的陈旧策略；
+  - 收口 `proposal-apply.ts` 全部剩余硬编码中文报错至 `@zhizhang/ui/copy`；
+  - `electron-builder.yml` 补齐 `enableEmbeddedAsarIntegrityValidation` 与 `enableCookieEncryption` Electron Fuses；
+  - 更新 `scripts/guard-project.mjs` 兼容无 `package-lock.json` 工作流，同步全部 6 份核心文档；
+- **全仓迭代痕迹清理与命名对齐**（`packages/`、`apps/`、`scripts/`、`test/`、`docs/`）：
+  - 统一无版本号的章节、候选与头条验收快照前缀（`rev-`、`cand-`、`snap-`）；
+  - 清理内置技能标题与参考中的历史版本后缀（`· V6` / `V5.6`），将 `production.md` 的上下文说明同步对齐至 0–6 层，并刷新 `assets/manifest.json`；
+  - 移除未使用的 `formatCost` 与 `executeToolBatch` 公共再导出，清理守卫文案与代码注释中的历史版本标记，并将 7 个按版本号命名的集成测试重命名为领域语义文件名。
+
 ## 6.2.1
 
 ### 静墨书案 · 工作台与写作体验更新

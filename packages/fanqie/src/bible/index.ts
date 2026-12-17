@@ -6,6 +6,7 @@ export {
   expandRelatedHits,
   hotStateAsOf,
   seamTimeJumpWarning,
+  type BibleSection,
   type HotStateHealth,
 } from "./view.js";
 export * from "./trace.js";
