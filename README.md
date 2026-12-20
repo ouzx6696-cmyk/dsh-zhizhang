@@ -1,5 +1,7 @@
 # 织章（Zhizhang）
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 > 本地优先的中文写作工作室：番茄长篇小说 + 今日头条图文，Electron 桌面端与 Web 本地预览共用同一后端。
 
 | 项 | 当前值 |
@@ -77,3 +79,7 @@ Windows PowerShell 如果禁止运行 `npm.ps1`，请改用 `npm.cmd`，例如 `
 | 开发者 | [系统架构](docs/ARCHITECTURE.md) | 分层与源码地图、核心契约、运行时不变量、存储与安全、开发流程与扩展清单 |
 | 维护者 | [项目状态](docs/STATUS.md) | 当前真实基线：版本标识、规模、验证结果、已知缺口与待办 |
 | 所有人 | [更新日志](CHANGELOG.md) | 按版本记录的变更历史，也是 GitHub Release 说明的来源 |
+
+## 许可证
+
+本项目自 2026-12-20 起按 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE) 提供。该许可证属于 **source-available（源代码可用）** 许可证，而非 OSI 认可的开源许可证。此前已发布的版本仍按其发布时随附的许可证提供；第三方组件继续适用各自的许可证。
