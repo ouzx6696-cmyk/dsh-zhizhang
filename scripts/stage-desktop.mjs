@@ -23,10 +23,7 @@ for (const name of ["manifest.json", "sources.json"]) {
 await mkdir(path.join(out, "scripts"), { recursive: true });
 await cp(path.join(root, "scripts/backup.mjs"), path.join(out, "scripts/zhizhang-backup.mjs"));
 await mkdir(path.join(out, "licenses"), { recursive: true });
-await cp(
-  path.join(root, "LICENSE"),
-  path.join(out, "licenses", "MITNC-1.0-LICENSE"),
-);
+await cp(path.join(root, "LICENSE"), path.join(out, "licenses", "MITNC-1.0-LICENSE"));
 
 function resolveFontLicense(family) {
   const candidates = [
