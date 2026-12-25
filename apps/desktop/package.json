@@ -2,6 +2,7 @@
   "name": "@zhizhang/desktop",
   "version": "7.0.0",
   "private": true,
+  "license": "SEE LICENSE IN ../../LICENSE",
   "type": "module",
   "main": "out/main/main.js",
   "scripts": {
@@ -35,6 +36,5 @@
     "vite": "^8.3.8"
   },
   "description": "织章：独立写作客户端（今日头条与番茄长篇）",
-  "author": "zhizhang contributors",
-  "license": "UNLICENSED"
+  "author": "zhizhang contributors"
 }
