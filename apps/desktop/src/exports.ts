@@ -44,7 +44,8 @@ function packInWorker(workerPath: string, title: string, text: string): Promise<
       }
     });
     worker.once("error", (err) => {
-      finish(() => reject(new AppError("storage.io", err.message)));
+      const message = err instanceof Error ? err.message : "DOCX 打包工作线程异常";
+      finish(() => reject(new AppError("storage.io", message)));
     });
     worker.once("exit", (code) => {
       finish(() =>

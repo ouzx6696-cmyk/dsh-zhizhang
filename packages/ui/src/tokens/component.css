@@ -7,6 +7,10 @@
   --zz-nav-width: 232px;
   --zz-nav-width-compact: 232px;
   --zz-dock-width: 328px;
+  /* DockHandle 读取：拖拽下限/上限与稿纸最小宽度（缺失会导致伴写栏拖拽手柄不渲染） */
+  --zz-dock-min: 304px;
+  --zz-dock-max: 560px;
+  --zz-manuscript-min: 632px;
   --zz-dock-handle: 9px;
   --zz-centerbar-height: 48px;
   --zz-content-max: 1120px;

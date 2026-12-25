@@ -200,6 +200,7 @@ export function checkBuiltArtifacts(rootDir, targets = ["web", "desktop"]) {
     need(OUT + "/main/main.js");
     need(OUT + "/preload/preload.cjs");
     need(STAGE + "/licenses/noto-serif-sc-LICENSE");
+    need(STAGE + "/licenses/MITNC-1.0-LICENSE");
     for (const [source, staged] of [
       ["scripts/backup.mjs", "scripts/zhizhang-backup.mjs"],
       ["assets/manifest.json", "assets/manifest.json"],
