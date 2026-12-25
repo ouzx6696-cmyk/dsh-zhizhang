@@ -6,9 +6,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前版本 | `7.0.0`（架构解耦、双引擎闭环对齐、安全加固与技术债清零） |
-| 基线日期 | 2026-12-17 |
-| 实测环境 | Linux，Node `22.24.0` |
+| 当前版本 | `7.0.1`（DOCX 导出异常处理与依赖更新） |
+| 基线日期 | 2026-12-25 |
+| 实测环境 | Linux，Node `24.24.0` |
 
 ---
 
@@ -18,7 +18,7 @@
 
 | 标识 | 值 | 含义 |
 | --- | --- | --- |
-| 包版本 | `7.0.0` | 7 份 `package.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致（存在 `package-lock.json` 时同步校验） |
+| 包版本 | `7.0.1` | 7 份 `package.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致（存在 `package-lock.json` 时同步校验） |
 | 界面与工作流 | 静墨书案 / 番茄工作台 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 9 套技能（61 份资产） |
 | 磁盘格式 | `zhizhang/6.0` | `packages/core/src/paths.ts`，严格校验，不兼容更早格式 |
 | 会话库 / 文档索引 | Schema v5 / v4 | `state.sqlite` / `index.sqlite`（`doc_meta` + `docs_fts`） |
