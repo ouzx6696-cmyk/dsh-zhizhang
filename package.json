@@ -37,7 +37,7 @@
     "desktop:portable": "npm run desktop:build && npm run pack:portable -w @zhizhang/desktop"
   },
   "devDependencies": {
-    "@electron/fuses": "1.8.0",
+    "@electron/fuses": "2.1.3",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.65.1",
     "@types/node": "^26.6.12",
