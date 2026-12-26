@@ -92,7 +92,13 @@ export function fanqieStageTools(work: string): ToolDefinition[] {
           chapterId: args.chapterId,
           ...(derivedFrom ? { derivedFrom } : {}),
           ...(ticket
-            ? { expectedTargetHash: ticket.targetHash, expectedPlanRevision: ticket.planRevision }
+            ? {
+                expectedTargetHash: ticket.targetHash,
+                expectedPlanRevision: ticket.planRevision,
+                // The proof is kept server-side and bound to the verified ticket;
+                // the model never supplies or sees these hashes.
+                ...(ticket.contextProof ? { contextProof: ticket.contextProof } : {}),
+              }
             : {}),
           title: args.title,
           body: args.body,

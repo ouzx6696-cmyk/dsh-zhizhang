@@ -23,14 +23,23 @@ import { findOverdueForeshadowing } from "./domain/voice-baseline.js";
 import { fanqieSubagentConfigs } from "./subagents.js";
 import { fanqieTools } from "./tools/index.js";
 
-export type FanqiePhase = "plan" | "write" | "edit";
+import { EXAMPLE_GENRES, FANQIE_TASKS, resolveFanqieTask, type FanqiePhase } from "./routes.js";
+export {
+  FANQIE_TASKS,
+  resolveFanqieTask,
+  type FanqieTaskId,
+  type FanqieTask,
+  type FanqiePhase,
+} from "./routes.js";
 export type CognitivePhase = FanqiePhase;
 
 const FANQIE_SYSTEM_RULES = [
   "番茄工作台。总控按动词和范围交付，省去派工和检查过程。作者最新决定管后续，过去事实以采用正文为准，卡账按出处和生效章校正，未落稿计划排最后。原件只读、锁稿段不动、已发章不合拆改号，整章重写或超过三成先留版。",
-  "按需 skill_load：脑洞、书名简介、正式立项 plan-book，排纲 plan-outline，拆书 dissect，接管 takeover，体检与导出核对 health，定稿结算 ledger。只接管不续写。按本书约定和样段选择类型、口吻、兑现节奏，混合时说明辅选作用。只指定番茄平台不改调性。明确选用快爽白话预设才合用快爽、松弛白话、手机分段与来回交锋。",
-  "起笔、第一段、首章与试写加载 write 和 base.md，首章另读 opening.md。贴文续段直接接，轻任务免建档。正式续章现调 context_build，核对前章采用状态，跨幕先结算。只带选定写法、相关事实和当章材料，临时技法用完即撤。黄金三章逐章接采用稿，试读可沿同一临时候选。只在作者授权时分派独立助手。",
-  "只问原因、掉追读或诊断用 review，只交引文和判断。润色、去 AI 腔、合章用 revise，首章问题加读 opening.md。授权重写再转 write，重排故事回构盘。机检辅助实读，误报保留，不按统计配额改稿。切态不会清空已读内容。",
+  "按任务调用 skill_load，跨态须显式 switchPhase。以下为任务命令及截止范围。",
+  ...Object.values(FANQIE_TASKS).map(
+    (task) => `${task.id}（${task.phase}）${task.request}。${task.stop}`,
+  ),
+  "拆书用 dissect，接管用 takeover，体检用 health，定稿结算用 ledger。按本书约定和样段选写法，平台不决定调性。只在作者授权时分派独立助手。",
   "context_build 返回 canStage=false 就按 blockers 重新装包，不要绕过。按幕核对读者承诺，用 quality_gate(scope=act) 返回的版本和正文原句提交 promiseEvidence，核对选择与后果。精确定位不代表已兑现，铺垫可标明暂缓缘由和回收章。",
   "正式候选用 draft_stage，规划用 plan_stage，局部用 patch_propose。正式变更通过 propose_mutation 提案由作者确认。只从采用稿记必要变化再续，不给候选记账。到指定范围即停。",
 ] as const;
@@ -54,13 +63,25 @@ const FANQIE_PHASE_MAP = new Map<string, FanqiePhase>([
   ["dissect", "plan"],
 ]);
 
+const privateSkills = ["review-chapter", "review", "revise-chapter", "revise", "revision"];
+const privateReferences = [
+  "editing-clinic.md",
+  "edit.md",
+  "revise.md",
+  "revision.md",
+  "surgery.md",
+  "examples-",
+  "examples/",
+];
 const FANQIE_PHASES: CognitivePhaseSpec = {
   defaultPhase: "plan",
-  resolvePhaseForSkill: (cmd: string) => FANQIE_PHASE_MAP.get(cmd),
+  resolvePhaseForSkill: (cmd: string) => resolveFanqieTask(cmd)?.phase ?? FANQIE_PHASE_MAP.get(cmd),
   phases: [
     {
       id: "plan",
       label: "构盘态",
+      blockedSkillIds: privateSkills,
+      blockedReferences: privateReferences,
       directive:
         "构盘态按要求只交指定层级。新书按需选择故事类型、口吻和节奏。旧书从定稿反推，只重选变化维度。区分读者期待、人物动机、揭示上限与实际已发生事实。",
       skillIds: [
@@ -78,24 +99,29 @@ const FANQIE_PHASES: CognitivePhaseSpec = {
       id: "write",
       label: "写手态",
       directive:
-        "写手态只读基座、本书写法、必要事实和当章材料。第一段与第一章加读 opening.md，后续章开头从前文接。没有样段也可起笔。写完回读主戏、动机与下一章可承接的变化。",
+        "写手态只读正文写法、本书写法、必要事实和当章材料。前三章或累计不足两万汉字加读 opening.md。没有样段也可起笔。写完回读主戏、动机与下一章可承接的变化。",
       skillIds: ["write-chapter"],
-      blockedSkillIds: ["review-chapter", "revise-chapter"],
-      blockedReferences: [
-        "editing-clinic.md",
-        "edit.md",
-        "revise.md",
-        "examples-suspense-game.md",
-        "examples-wild-comedy.md",
-        "examples-epic-spark.md",
-        "examples-history-intrigue.md",
-      ],
+      blockedSkillIds: privateSkills,
+      blockedReferences: privateReferences,
       subagentKinds: ["drafter"],
       bounceBackHint: "只有影响因果或既成事实的缺口才回构盘补该项。有具体疑点再交审改。",
     },
     {
       id: "edit",
       label: "审改态",
+      privateHistory: true,
+      exclusiveReferences: [...EXAMPLE_GENRES.keys()],
+      async allowReference(reference, target, genre) {
+        const same = EXAMPLE_GENRES.get(reference);
+        if (!same) return true;
+        const card =
+          target &&
+          (await readJson(path.join(target.path, "plan", "card.json"), BookCardFileSchema).catch(
+            () => undefined,
+          ));
+        const actual = card?.genre?.trim() || genre?.trim();
+        return Boolean(actual && !same.test(actual));
+      },
       directive:
         "审改先认授权范围，实读原稿与接缝。只问原因时只交判断、逐字依据与影响。授权精修集中处理最影响阅读的一两项，轨一核语境，轨二看趋势，误报保留。",
       skillIds: ["review-chapter", "revise-chapter"],
@@ -315,8 +341,12 @@ export const fanqieModule: ModeAgentSpec<"fanqie"> = {
   proposalKinds: FANQIE_PROPOSAL_KINDS,
   canvasFocusParams: FANQIE_CANVAS_FOCUS_PARAMS,
   phases: FANQIE_PHASES,
+  resolveTask: resolveFanqieTask,
   inspectToolResult: inspectFanqieToolResult,
-  inferConversationKind: (cmd) => FANQIE_SKILL_KIND_MAP.get(cmd),
+  inferConversationKind: (cmd) =>
+    FANQIE_SKILL_KIND_MAP.get(
+      resolveFanqieTask(cmd)?.skillId ?? cmd.trim().replace(/^\/+/, "").toLowerCase(),
+    ),
   tools: (role, target) => fanqieTools(role, target),
   subagents: () => fanqieSubagentConfigs(),
   systemRules: FANQIE_SYSTEM_RULES,
@@ -327,3 +357,6 @@ export const fanqieModule: ModeAgentSpec<"fanqie"> = {
     return meta?.profile;
   },
 };
+
+export * as exchange from "./exchange/index.js";
+export * as serial from "./serial/index.js";

@@ -3,6 +3,7 @@ import { ArrowUp, AtSign, CornerDownRight, Slash, Square } from "lucide-react";
 import { DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { Button } from "@zhizhang/ui/primitives";
 import type { SkillSummaryView } from "../../../shared/contract/index.js";
+import { FANQIE_TASKS } from "@zhizhang/fanqie/schemas";
 import type { ContextMention } from "../../../shared/views";
 import { addFocusMention, steerAssistant, stopAssistant } from "../../state/controller";
 import { getCachedBible, getCachedSkills } from "../../state/resourceCache";
@@ -43,6 +44,39 @@ export function AgentComposer({
   const [draft, setDraft] = useComposerDraft(targetScope);
   const [popover, setPopover] = useState<PopoverState>(POPOVER_IDLE);
   const [skills, setSkills] = useState<SkillSummaryView[]>([]);
+  const taskSkills = useMemo<SkillSummaryView[]>(() => {
+    if (target.mode !== "fanqie") return [];
+    const available = new Set(
+      skills.filter((skill) => skill.enabled !== false).map((skill) => skill.id),
+    );
+    return Object.values(FANQIE_TASKS)
+      .filter((task) => available.has(task.skillId))
+      .map((task) => ({
+        id: task.id,
+        name: task.request,
+        command: task.id,
+        description: task.deliverable,
+        mode: "fanqie",
+        phase: task.phase,
+        styleOverlay: false,
+        references: [...task.requiredDocs],
+        source: "builtin",
+        enabled: true,
+      }));
+  }, [target.mode, skills]);
+  const visibleSkills = useMemo(() => {
+    if (target.mode !== "fanqie") return skills;
+    const taskIds = new Set<string>(Object.values(FANQIE_TASKS).map((task) => task.id));
+    const taskSkillIds = new Set<string>(Object.values(FANQIE_TASKS).map((task) => task.skillId));
+    return skills.filter(
+      (skill) =>
+        !(
+          skill.source === "builtin" &&
+          (taskIds.has(skill.command.toLowerCase()) || taskSkillIds.has(skill.id))
+        ),
+    );
+  }, [target.mode, skills]);
+  const allSkills = useMemo(() => [...taskSkills, ...visibleSkills], [taskSkills, visibleSkills]);
   const [entities, setEntities] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedSkill, setSelectedSkill] = useState<string>("");
 
@@ -115,15 +149,15 @@ export function AgentComposer({
   }, [slashOpen, mentionOpen]);
 
   const filteredSkills = useMemo(() => {
-    if (!slashQuery) return skills;
-    return skills.filter(
+    if (!slashQuery) return allSkills;
+    return allSkills.filter(
       (s) =>
         s.id.toLowerCase().includes(slashQuery) ||
         s.command.toLowerCase().includes(slashQuery) ||
         s.name.toLowerCase().includes(slashQuery) ||
         s.description.toLowerCase().includes(slashQuery),
     );
-  }, [skills, slashQuery]);
+  }, [allSkills, slashQuery]);
 
   const mentionCandidates = useMemo(() => {
     const all: ContextMention[] = [
@@ -147,7 +181,7 @@ export function AgentComposer({
   const safeSlashIdx = Math.min(popover.idx, Math.max(0, filteredSkills.length - 1));
   const safeMentionIdx = Math.min(popover.idx, Math.max(0, mentionCandidates.length - 1));
   const selectedSkillLabel =
-    skills.find((s) => s.id === selectedSkill || s.command === selectedSkill)?.name ??
+    allSkills.find((s) => s.id === selectedSkill || s.command === selectedSkill)?.name ??
     selectedSkill;
 
   const pickSkill = (skill: SkillSummaryView) => {
@@ -192,13 +226,15 @@ export function AgentComposer({
     const inlineSlash = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(trimmed);
     const skillCmd = selectedSkill || inlineSlash?.[1] || undefined;
     const skillObj = skillCmd
-      ? skills.find((s) => s.id === skillCmd || s.command === skillCmd)
+      ? allSkills.find((s) => s.id === skillCmd || s.command === skillCmd)
       : undefined;
     const promptText = trimmed || (skillObj ? C.agent.defaultSkillPrompt(skillObj.command) : "");
     if (!promptText) return;
     setSelectedSkill("");
     setPopover(POPOVER_IDLE);
-    const ok = await onSend(promptText, skillObj?.id ?? skillCmd);
+    // 发送 command 而不是内部 id：兼容用户从旧技能条目进入 /review、/write 时
+    // 仍命中任务路由与其必读资料。后端会优先使用同命令的用户技能。
+    const ok = await onSend(promptText, skillObj?.command || skillObj?.id || skillCmd);
     if (ok && trimmed) setDraft("");
   };
 

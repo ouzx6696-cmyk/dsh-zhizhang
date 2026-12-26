@@ -3,7 +3,7 @@
  * 供 packages/fanqie/src/domain/plan-schemas.ts 与 apps/desktop/src/shared/contract 共同复用，
  * 彻底消除“领域新增字段、契约白名单静默剥离”的双写漂移。
  */
-import { arr, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { arr, bool, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 
 /** 章纲自然戏剧呼吸意图：取代全书单一字数盒，允许短切悬停与重场爆发自然伸缩。 */
 export const RHYTHM_INTENTS = ["short_cliff", "steady", "buildup", "climax"] as const;
@@ -18,6 +18,21 @@ export const RHYTHM_INTENT_LABELS: Record<ChapterRhythmIntent, string> = {
 
 const actStatusField = opt(lit("planned", "writing", "completed"));
 const rhythmIntentField = opt(lit(...RHYTHM_INTENTS));
+
+const namedTargets = opt(arr(str({ trim: true, min: 1, max: 120 }), { max: 30 }));
+const direction = opt(str({ max: 1000 }));
+const planDirections = {
+  continuity: direction,
+  pov: direction,
+  revealLimit: direction,
+  prerequisites: opt(arr(str({ trim: true, min: 1, max: 500 }), { max: 20 })),
+  characters: namedTargets,
+  rules: namedTargets,
+  closing: direction,
+  volumeEnd: opt(bool),
+};
+export const PlanDirectionsSchema = obj(planDirections, { strict: false });
+export type PlanDirections = Infer<typeof PlanDirectionsSchema>;
 
 function createActSchema(bounded: boolean) {
   const s = (max: number) => (bounded ? str({ min: 1, max }) : str({ min: 1 }));
@@ -38,6 +53,7 @@ function createActSchema(bounded: boolean) {
       stateLockOut: o(2000),
       acceptedAt: o(120),
       status: actStatusField,
+      ...planDirections,
     },
     { strict: bounded },
   );
@@ -55,6 +71,7 @@ function createVolumeSchema(bounded: boolean, actSchema: ReturnType<typeof creat
       endChapter: int({ min: 1 }),
       entryCondition: o(1000),
       exitGoal: o(1000),
+      ...planDirections,
       acts: opt(arr(actSchema, { max: 20 })),
     },
     { strict: bounded },
@@ -78,6 +95,7 @@ function createOutlineSchema(bounded: boolean) {
       deferUntil: opt(int({ min: 1 })),
       deferReason: opt(str({ max: 300 })),
       emotionBeat: opt(str({ max: 120 })),
+      ...planDirections,
       involvedEntities: opt(arr(str({ min: 1, max: 60 }), { max: 20 })),
       payoffThreads: opt(arr(str({ min: 1, max: 120 }), { max: 12 })),
     },

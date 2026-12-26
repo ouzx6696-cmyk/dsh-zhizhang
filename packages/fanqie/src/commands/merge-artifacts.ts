@@ -45,6 +45,35 @@ export async function backupMergeExtras(
   }
 }
 
+// 保留原始凭证和来源哈希，不能把旧的审读结果自动背书给新正文。
+export async function prepareCandidateRemap(
+  backupDir: string,
+  renumbered: ReadonlyArray<{ from: string; to: string }>,
+  idMap: ReadonlyMap<string, string>,
+) {
+  const root = path.join(backupDir, "next-candidates");
+  await fs.mkdir(root);
+  for (const { from, to } of renumbered) {
+    const dst = await resolveResourcePathAsync(root, to);
+    await copyDirIfExists(await resolveResourcePathAsync(backupDir, "candidates", from), dst);
+    const entries = await fs.readdir(dst).catch((err) => {
+      if (isEnoent(err)) return [];
+      throw err;
+    });
+    for (const file of entries) {
+      if (!file.endsWith(".meta.json")) continue;
+      const target = await resolveResourcePathAsync(dst, file);
+      const meta = JSON.parse(await fs.readFile(target, "utf8"));
+      if (meta.chapterId !== undefined && meta.chapterId !== from)
+        throw new AppError("storage.conflict", "候选章号与目录不一致");
+      meta.chapterId = to;
+      if (meta.derivedFrom && idMap.has(meta.derivedFrom.chapterId))
+        meta.derivedFrom.chapterId = idMap.get(meta.derivedFrom.chapterId);
+      await atomicWrite(target, JSON.stringify(meta, null, 2));
+    }
+  }
+}
+
 /**
  * 幂等重建合章后的候选稿目录：
  * 以不可变备份快照 backupDir/candidates 为单一来源，先清空全部受影响章节（含重叠重排目标），
@@ -55,6 +84,7 @@ export async function remapCandidateDirs(
   backupDir: string,
   removedIds: readonly string[],
   renumbered: ReadonlyArray<{ from: string; to: string }>,
+  prepared = false,
 ): Promise<void> {
   const affected = new Set<string>(removedIds);
   for (const item of renumbered) {
@@ -66,8 +96,14 @@ export async function remapCandidateDirs(
     await fs.rm(dir, { recursive: true, force: true });
   }
   for (const item of renumbered) {
-    const src = path.join(backupDir, "candidates", item.from);
+    const src = prepared
+      ? path.join(backupDir, "next-candidates", item.to)
+      : path.join(backupDir, "candidates", item.from);
     const dst = await resolveResourcePathAsync(workPath, "candidates", item.to);
-    await copyDirIfExists(src, dst);
+    const stage = await fs.mkdtemp(path.join(backupDir, "move-"));
+    const tmp = path.join(stage, "candidate");
+    await copyDirIfExists(src, tmp);
+    if ((await fs.readdir(stage)).length) await fs.rename(tmp, dst);
+    await fs.rmdir(stage);
   }
 }

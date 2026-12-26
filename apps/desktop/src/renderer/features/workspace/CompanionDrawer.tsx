@@ -28,6 +28,7 @@ export function CompanionDrawer({
   embedded = false,
   section,
   pace,
+  writing,
   workPath,
   chapterId,
   chapterPosition,
@@ -40,6 +41,7 @@ export function CompanionDrawer({
   embedded?: boolean;
   section?: "context" | "preflight" | "history";
   pace?: import("@zhizhang/fanqie/studio").BookPace;
+  writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
   workPath: string;
   chapterId: string;
   chapterPosition: number;
@@ -431,6 +433,7 @@ export function CompanionDrawer({
             body={chapterBody}
             genre={genre}
             pace={pace}
+            writing={writing}
             readonly={readonly}
             onJumpLine={(line) => desktopStore.set({ jumpLine: { line, nonce: Date.now() } })}
           />

@@ -9,6 +9,7 @@ export {
   computeCacheTelemetry,
   emptyAgentUsage,
   type AgentUsage,
+  type AgentTaskRoute,
   type CacheTelemetry,
   type CanvasFocusField,
   type CognitivePhaseId,

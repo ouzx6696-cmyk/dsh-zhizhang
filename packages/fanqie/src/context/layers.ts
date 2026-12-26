@@ -37,6 +37,14 @@ export interface ActProseChapter {
 }
 
 export interface ChapterContextInput {
+  /** 已确认的幕/卷结算摘要（序列快照），仅纳入本章之前的记录。 */
+  archives?: Array<{
+    scope: "act" | "volume";
+    startChapter: number;
+    endChapter: number;
+    summary: string;
+    revision: string;
+  }>;
   chapterId: string;
   position: number;
   purpose?: ContextPurpose;
@@ -207,7 +215,7 @@ export function buildPlanArcBlock(
   let rollupCount = 0;
   let droppedRollups = 0;
   if (rollups.length > 0) {
-    const used = parts.length > 0 ? estimateTokensRaw(parts[0]) + 4 : 0;
+    const used = parts.length > 0 ? estimateTokensRaw(parts.join("\n\n")) + 4 : 0;
     const header = "【已完成阶段记忆摘要】";
     const newestFirst = [...rollups].sort(
       (a, b) => b.endChapter - a.endChapter || b.startChapter - a.startChapter,
@@ -226,6 +234,41 @@ export function buildPlanArcBlock(
       rollupCount = fitted.kept.length;
     }
     droppedRollups = fitted.dropped;
+  }
+
+  const priorArchives = (input.archives ?? []).filter(
+    (archive) => archive.endChapter < input.position,
+  );
+  if (priorArchives.length > 0) {
+    const used = parts.length > 0 ? estimateTokensRaw(parts.join("\n\n")) + 4 : 0;
+    const header = "【已结算幕/卷交接】";
+    const newestFirst = [...priorArchives].sort(
+      (a, b) => b.endChapter - a.endChapter || b.startChapter - a.startChapter,
+    );
+    const fitted = fitItemsByBudget(
+      header,
+      newestFirst,
+      (archive) => {
+        const label = archive.scope === "act" ? "幕结算" : "卷结算";
+        const summary = archive.summary.replace(/\s+/g, " ").trim();
+        return `- [${label}] 第${archive.startChapter}-${archive.endChapter}章：${
+          summary.length > 260 ? `${summary.slice(0, 260)}…` : summary
+        }`;
+      },
+      Math.max(0, budget - used),
+    );
+    if (fitted.kept.length > 0) {
+      const chronological = [...fitted.kept]
+        .sort((a, b) => a.startChapter - b.startChapter || a.endChapter - b.endChapter)
+        .map((archive) => {
+          const label = archive.scope === "act" ? "幕结算" : "卷结算";
+          const summary = archive.summary.replace(/\s+/g, " ").trim();
+          return `- [${label}] 第${archive.startChapter}-${archive.endChapter}章：${
+            summary.length > 260 ? `${summary.slice(0, 260)}…` : summary
+          }`;
+        });
+      parts.push(`${header}\n${chronological.join("\n")}`);
+    }
   }
 
   if (parts.length === 0) return { rollupCount: 0, droppedRollups };

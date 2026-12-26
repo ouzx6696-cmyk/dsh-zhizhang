@@ -17,6 +17,8 @@ import type { ActReadRequest } from "./ActContinuousReader";
 import { BoardChapterTable, BoardPulseBar } from "./BoardPulseBar";
 import { OutlineEditDialog, type OutlineEditTarget } from "./OutlineEditDialog";
 import { OutlineTreeView, outlinesForAct } from "./OutlineTreeView";
+import { SerialDialog } from "./SerialDialog";
+import { SettlementDialog } from "./SettlementDialog";
 
 const C = DESKTOP_COPY;
 type BoardMode = "tree" | "table";
@@ -26,6 +28,7 @@ export function OutlineBoard({
   chapters,
   writing,
   buffer,
+  scheduledLocks,
   readonly,
   onOpen,
   onReadAct,
@@ -35,6 +38,7 @@ export function OutlineBoard({
   chapters: readonly ChapterRowView[];
   writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
   buffer?: SerialBufferMetrics;
+  scheduledLocks?: string[];
   readonly: boolean;
   onOpen: (id: string) => void;
   onReadAct?: (req: ActReadRequest) => void;
@@ -54,6 +58,8 @@ export function OutlineBoard({
   const setEditing = (entry: OutlineEditTarget | null) =>
     setEdit(entry ? { target: entry, plan, work: target.path } : null);
   const [busy, setBusy] = useState("");
+  const [serialOpen, setSerialOpen] = useState(false);
+  const [settlementOpen, setSettlementOpen] = useState(false);
   const planGuard = useRequestGuard(target.path);
 
   const loadPlan = useCallback(async () => {
@@ -222,6 +228,7 @@ export function OutlineBoard({
         chapters={chapters}
         writing={writing}
         buffer={buffer}
+        scheduledLocks={scheduledLocks}
         volumesCount={plan.volumes.length}
         readonly={readonly}
         onTriggerSkill={(skill, prompt) =>
@@ -243,6 +250,22 @@ export function OutlineBoard({
         />
         {mode === "tree" ? (
           <div className="zz-row">
+            <Button
+              size="sm"
+              disabled={readonly}
+              data-testid="open-serial-dialog"
+              onClick={() => setSerialOpen(true)}
+            >
+              多版连写
+            </Button>
+            <Button
+              size="sm"
+              disabled={readonly}
+              data-testid="open-settlement-dialog"
+              onClick={() => setSettlementOpen(true)}
+            >
+              幕/卷结算
+            </Button>
             <Button
               size="sm"
               disabled={readonly}
@@ -381,6 +404,30 @@ export function OutlineBoard({
                       ),
               });
             });
+          }}
+        />
+      ) : null}
+      {serialOpen ? (
+        <SerialDialog
+          workPath={target.path}
+          readonly={readonly}
+          onClose={() => setSerialOpen(false)}
+          onDone={() => {
+            void onRefreshChapters();
+            void loadPlan();
+          }}
+        />
+      ) : null}
+      {settlementOpen ? (
+        <SettlementDialog
+          workPath={target.path}
+          plan={plan}
+          chapters={chapters}
+          readonly={readonly}
+          onClose={() => setSettlementOpen(false)}
+          onDone={() => {
+            void onRefreshChapters();
+            void loadPlan();
           }}
         />
       ) : null}

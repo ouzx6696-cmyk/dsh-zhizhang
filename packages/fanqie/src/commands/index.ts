@@ -2,6 +2,7 @@ export * from "./bible.js";
 export * from "./candidate.js";
 export * from "./candidate-stage.js";
 export * from "./chapter.js";
+export { assertChapterWritable, replayProtectedWorkIntents } from "./chapter-protection.js";
 export {
   listChapterHistory,
   readChapterHistorySnapshot,

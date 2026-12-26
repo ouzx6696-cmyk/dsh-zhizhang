@@ -14,6 +14,7 @@ import { desktop } from "../../state/desktop";
 import { desktopStore, useDesktop, type CreateKind } from "../../state/store";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
+import { writingProfileValidationErrors } from "../workspace/writing-profile-validation";
 
 type Grade = EngineSettings["grade"];
 type WorkScale = "short" | "medium" | "long";
@@ -57,6 +58,8 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
   const [busy, setBusy] = useState(false);
   const close = () => desktopStore.set({ creating: null });
   const fanqie = kind === "fanqie";
+  const profileInvalid =
+    fanqie && mode === "new" && writingProfileValidationErrors(writing).length > 0;
   const valid = fanqie
     ? mode === "import"
       ? title.trim() !== "" &&
@@ -64,7 +67,7 @@ export function NewTargetDialog({ kind }: { kind: CreateKind }) {
         (!webFile || Boolean(preview?.snapshotId)) &&
         !preview?.blockingReasons?.length &&
         !(publishedThrough.trim() && onDuplicate === "sequential")
-      : title.trim() !== ""
+      : title.trim() !== "" && !profileInvalid
     : genre.trim() !== "" && driver.trim() !== "";
   const runPreview = async () => {
     const trimmed = sourcePath.trim();

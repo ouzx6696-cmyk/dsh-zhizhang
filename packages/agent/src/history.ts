@@ -38,6 +38,8 @@ export {
   setBranchCognitivePhase,
   setBranchCompactionState,
   setBranchRevisionRounds,
+  handoffVisibleMessages,
+  visibleMessages,
 } from "./tree.js";
 
 export interface ConversationStore<TTarget extends ModeTarget = ModeTarget> {

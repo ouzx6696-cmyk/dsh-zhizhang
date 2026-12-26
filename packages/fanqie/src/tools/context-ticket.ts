@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { AppError } from "@zhizhang/core/errors";
 import type { ToolCtx } from "@zhizhang/core/tool";
-import type { PreparedChapter } from "../context/prepare.js";
+import type { PreparedChapter } from "../context/prepare-types.js";
 
-interface Ticket extends Pick<PreparedChapter, "derivedFrom" | "targetHash" | "planRevision"> {
+interface Ticket extends Pick<
+  PreparedChapter,
+  "derivedFrom" | "targetHash" | "planRevision" | "contextProof"
+> {
   work: string;
   chapterId: string;
   sessionId?: string;
   blocked?: string;
 }
 // 每轮及每条子分支有独立 ToolCtx。令牌随上下文释放，模型不能自行填写来源哈希。
+// 跨分支复制 ToolCtx 也不得复用另一分支的上下文票据。
 const registry = new WeakMap<ToolCtx, Map<string, Ticket>>();
 export function recordContext(
   ctx: ToolCtx,
@@ -39,6 +43,7 @@ export function recordContext(
     derivedFrom: prepared.derivedFrom,
     targetHash: prepared.targetHash,
     planRevision: prepared.planRevision,
+    contextProof: prepared.contextProof,
     blocked,
   });
   return blocked ? undefined : id;

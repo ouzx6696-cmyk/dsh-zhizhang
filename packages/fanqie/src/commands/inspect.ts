@@ -8,7 +8,13 @@ import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { createBibleStore } from "../bible/store.js";
 import { seamTimeJumpWarning } from "../bible/view.js";
 import { resolveWorkPace } from "../context/pace-resolve.js";
-import { inspectRangeSeams, type SeamDiagnostic } from "../domain/diagnostics.js";
+import {
+  inspectDuplicateTitles,
+  inspectRangeSeams,
+  type SeamDiagnostic,
+} from "../domain/diagnostics.js";
+import { readWorkMeta } from "../storage/work.js";
+import { computeSerialBuffer, type SerialBufferMetrics } from "../view/snapshot.js";
 import { inspectChapterDualTrack, type DualTrackInspectReport } from "../domain/inspect.js";
 import { VOICE_BASELINE_MIN_CHAPTERS, VOICE_BASELINE_WINDOW } from "../domain/rules.js";
 import {
@@ -44,6 +50,7 @@ export interface ChapterWorkInspectItem {
   position: number;
   title: string;
   status: string;
+  revision: string;
   report: DualTrackInspectReport;
 }
 
@@ -78,6 +85,8 @@ export async function changedDuringInspection(
   return rows.filter((row) => versions.get(row.id) !== row.revision).map((row) => row.id);
 }
 export interface WorkInspectResult {
+  buffer: SerialBufferMetrics;
+  duplicateTitles: ReturnType<typeof inspectDuplicateTitles>;
   changedIds: string[];
   failedIds: string[];
   chapterCount: number;
@@ -101,7 +110,7 @@ export async function inspectWorkCommand(
   lock: LockService = defaultLockService,
 ): Promise<WorkInspectResult> {
   const readonlyOpts = opts.readonly ? { readonly: true } : undefined;
-  const [rows, pace, plan, bible] = await Promise.all([
+  const [rows, pace, plan, bible, meta] = await Promise.all([
     opts.rows ?? listChapters(workPath, readonlyOpts),
     resolveWorkPace(workPath).catch(() => "fast" as const),
     readWorkPlan(workPath).catch(() => ({
@@ -113,6 +122,7 @@ export async function inspectWorkCommand(
     createBibleStore(lock, systemClock)
       .read(workPath)
       .catch(() => undefined),
+    readWorkMeta(workPath),
   ]);
 
   const genre = plan.card?.genre ?? "";
@@ -175,6 +185,7 @@ export async function inspectWorkCommand(
     opts.onBody?.(row.id, doc.body);
     const rawReport = inspectChapterDualTrack(doc.body, {
       title: doc.meta.title || row.title,
+      writing: meta.writing,
       pace,
       genre,
       expectedPosition: row.position,
@@ -194,6 +205,7 @@ export async function inspectWorkCommand(
           ...rawReport,
           track1: rawReport.track1.filter((d) => codeFilter.has(d.code)),
           track2: rawReport.track2.filter((d) => codeFilter.has(d.code)),
+          exemptions: rawReport.exemptions.filter((d) => codeFilter.has(d.code)),
         }
       : rawReport;
 
@@ -206,6 +218,7 @@ export async function inspectWorkCommand(
       position: row.position,
       title: doc.meta.title || row.title,
       status: row.status,
+      revision: row.revision,
       report,
     });
     seamInput.push({
@@ -276,6 +289,8 @@ export async function inspectWorkCommand(
 
   const changedIds = await changedDuringInspection(workPath, targetRows, opts.signal);
   return {
+    buffer: computeSerialBuffer(sortedRows, meta),
+    duplicateTitles: inspectDuplicateTitles(sortedRows, plan.volumes, present),
     changedIds,
     failedIds,
     chapterCount: chapters.length,

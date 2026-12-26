@@ -2,7 +2,7 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [写作方法论](WRITING.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文描述 `v7.0.1` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。规模数字与 `v7.0.0` 当前源码一致，详细快照见 [项目状态](STATUS.md)。
+本文描述 `v7.1.0` 代码的真实结构：分层边界、源码地图、核心契约、运行时不变量、存储布局、安全边界、静墨书案前端规范，以及日常开发与扩展方法。规模数字对应当前 `7.1.0` 源码，详细快照见 [项目状态](STATUS.md)。
 
 ---
 
@@ -55,14 +55,14 @@ apps/desktop（组合根：Electron、Web、PI、React）
 | `skills/` | 多根技能发现、能力槽解析、渐进披露、外部技能兼容层、风格包、用户技能增删与派生 |
 | `index-db/` | `node:sqlite` 连接池、CJK 2-gram FTS5、领域无关通用文档索引（Schema v4，`doc_meta` / `docs_fts` 与 `DocumentCollectionSpec`）、会话库 `state.sqlite` |
 
-### 2.2 `@zhizhang/agent`（26 个 TS 文件，仅导出 `.`）
+### 2.2 `@zhizhang/agent`（27 个 TS 文件，仅导出 `.`）
 
 | 文件 | 职责 |
 | --- | --- |
 | `manager.ts` `manager-slots.ts` `manager-ops.ts` | `createSessionManager`：14 个方法（view/send/steer/fork/stop/list/newConversation/manage/handoff/usage/compact/running/idle/dispose），按 `(target, conversationId)` 隔离运行槽 |
 | `turn-runner.ts` `loop.ts` `round.ts` | 主对话一轮的执行；主对话与子代理共用 `runAgentLoop` |
 | `prefix-engine.ts` `prompt.ts` | 4 层前缀构建、每轮用户消息拼装 |
-| `phase.ts` | 认知阶段解析与修稿止损 |
+| `phase.ts` `task-skill.ts` | 认知阶段解析、任务路由技能与资料白名单、修稿止损 |
 | `compact.ts` `compaction-state.ts` | 结构化压缩、技能再注入、交接胶囊 |
 | `history.ts` `history-parse.ts` `tree.ts` `projection.ts` `transcript.ts` | 会话持久化、PI 树分支、UI 投影、转录修复 |
 | `subagent-runner.ts` `subagent-branch.ts` | 子代理执行与共享前缀扇出 |
@@ -71,19 +71,22 @@ apps/desktop（组合根：Electron、Web、PI、React）
 
 ### 2.3 `@zhizhang/ui`（23 个 TS/TSX + 8 个 CSS）
 
-- 静墨书案令牌三层：`tokens/palette.css`（83 个 `--zz-raw-*`，唯一允许写色值的文件）→ `semantic.css`（198 个）→ `component.css`（34 个）。
+- 静墨书案令牌三层：`tokens/palette.css`（83 个 `--zz-raw-*`，唯一允许写色值的文件）→ `semantic.css`（201 处 `--zz-*` 声明，119 个独立变量）→ `component.css`（40 处声明，35 个独立变量）。
 - 19 个原语组件，分布在 `primitives/{actions,controls,display,feedback}.tsx`；另有 `Markdown`、`notify`、`useRequestGuard`、`status.ts`。
 - 文案门面 `@zhizhang/ui/copy`：`COMMON_COPY`、`DESKTOP_COPY`（6 个模块展开合并）、`WORKBENCH_COPY`、`ERROR_COPY`（覆盖全部 20 个错误码）等。
 
-### 2.4 `@zhizhang/fanqie`（95 个 TS 文件 + `skills/` 28 份 Markdown）
+### 2.4 `@zhizhang/fanqie`（118 个 TS 文件 + `skills/` 30 份 Markdown）
 
 | 目录 | 职责 |
 | --- | --- |
 | `index.ts` | `fanqieModule`：番茄系统规则、三态策略、修稿信号判定、对齐 `resolveWorkPace` 与 `writingProfile` 的工作锚点、增量快照、风格包解析 |
+| `routes.ts` | 10 项任务路由（立意、单书风味、结构、场景、开篇、续写、连载、诊断、修订、作品管理）：角色、阶段、必读/选读、工具、交付与停止条件 |
 | `bible/` | 单文件设定集 `bible/bible.json`，8 种 BibleOp（变更区段使用语义化的 `BibleSection`），审计、追溯、`as_of` 视图、热态账 |
 | `commands/` | 落盘命令：作品、章节（保存/重开/审读/定稿）、候选稿、历史、规划与提案、导入、导出、检查、拆书库、合章及恢复 |
-| `context/` | 章节上下文装配（11 个块、层号 0–6，含 `trial.ts` 多章试读谱系回溯、`pace-resolve.ts`、`early-retrieval.ts`，见 [写作方法论](WRITING.md#32-上下文装配)） |
-| `domain/` | 纯规则（零 `node:*`）：`writing-profile.ts` 独立创作基因、16 码诊断、节奏指标、声线基准卡、章节状态、试写开局 `opening.ts`、技法库 |
+| `context/` | 章节上下文装配（11 个块、层号 0–6）：`snapshot.ts` 边界快照、`boundary.ts` 事实筛选、`sources.ts` 来源说明、`proof.ts` 版本凭证、`trial.ts` 多章试读谱系、`pace-resolve.ts`、`early-retrieval.ts` |
+| `domain/` | 纯规则（零 `node:*`）：`writing-profile.ts` 独立创作基因与六维风味、20 码双轨诊断、节奏指标、声线基准卡、章节状态、试写开局 `opening.ts`、技法库 |
+| `serial/` | 分支连写状态、候选断点恢复、幕/卷结算与卷末历史快照；只生成试读候选，不自动定稿 |
+| `exchange/` | 番茄工作台技能书库的双向快照、Markdown/YAML 映射、补充包、损失报告与读回校验 |
 | `learning/` | 编辑 diff 分类与个人风格学习 |
 | `tools/` | 10 个 Agent 工具与上下文票据 `context-ticket.ts` |
 | `mcp/server.ts` | 零依赖 stdio JSON-RPC 只读 MCP |
@@ -101,22 +104,22 @@ apps/desktop（组合根：Electron、Web、PI、React）
 | `storage/articles.ts` | 文章读写、来源登记、草稿列表、交稿单（经日志提交） |
 | `commands/` | 文章与台账命令（`已交稿 → 已发` 联动同步 `ledger.csv`；全部台账命令支持注入宿主 `LockService`） |
 
-### 2.6 `@zhizhang/desktop`（181 个 TS/TSX + 18 个 CSS）
+### 2.6 `@zhizhang/desktop`（189 个 TS/TSX + 18 个 CSS）
 
 | 目录 | 职责 |
 | --- | --- |
-| `src/main/` | 宿主无关组合根 `app-runtime.ts`、`ModeRegistry`、命令实现 `commands-{fanqie,toutiao,skills,shared}.ts`、IPC、服务（备份、配置含 `pruneModelPolicies`、诊断、导出、持久化导入暂存 `import-snapshot.ts`、存储健康、作品列表、工作区）、窗口与 CSP、自动更新 |
+| `src/main/` | 宿主无关组合根 `app-runtime.ts`、`ModeRegistry`、命令实现 `commands-{fanqie,serial,exchange,toutiao,skills,library}.ts`（共享类型与工具在 `commands-shared.ts`）、IPC、服务（备份、配置含 `pruneModelPolicies`、诊断、导出、持久化导入暂存 `import-snapshot.ts`、存储健康、作品列表、工作区）、窗口与 CSP、自动更新 |
 | `src/server/` | Web 预览宿主：`web-server.ts`、`auth.ts`、`http-io.ts`、`sse.ts`、`seed.ts`（首启写入示例数据） |
 | `src/session/` | PI 模型适配，仅 3 个文件：`pi-adapter.ts`、`pi-messages.ts`、`pi-helpers.ts`（含上下文溢出判定与系统代理） |
 | `src/shared/` | 命令契约 `contract/`（单一真源）、IPC 类型、事件、设置 Schema、视图与角色（含浏览器安全 `normalizePathCompareKey`） |
 | `src/renderer/` | 静墨书案 React 渲染层：`app/`、`features/`（含 `StudioInspector`、`WritingProfileDialog`、`WritingProfileFields`）、`state/`、`styles/` |
 | 根文件 | `preload.ts`、`network.ts`（SSRF 防护）、`exports.ts` + `docx-worker.ts`（`.docx` 导出线程） |
 
-**命令契约**：`COMMAND_SPECS` 共 **56 条**（读 23 / 写 33），定义在 `src/shared/contract/`：
+**命令契约**：`COMMAND_SPECS` 共 **73 条**（读 35 / 写 38），定义在 `src/shared/contract/`：
 
 | 命名空间 | 条数 | 命令 |
 | --- | --- | --- |
-| `fanqie.*` | 34 | snapshot；chapter.{get,history,save,reopen,review,finalize,createFromOutline,merge}；plan.{get,save,promote}；context.preview；candidate.{list,get,accept,reject}；trial；work.{create,inspect,previewLegacy,importLegacy,settings}；bible.{get,view,propose,decide,decideMany,audit,trace,updateEntityLocks,upsertRollup}；reference.{bind,list} |
+| `fanqie.*` | 51 | 既有快照、章节、规划、候选、设定与引用命令；新增 chapter.previewMerge、work.protection、work.metadata、serial.{list,preview,run,cancel,impact,settlementPreview,settlementConfirm,archives,history,archivePreview}、exchange.{previewImport,import,previewExport,export} |
 | `toutiao.*` | 13 | articles；article.{create,transition,deliver}；draft.{get,save,choices,select}；source.register；ledger.{show,add,status}；metrics.import |
 | `skills.*` | 5 | list、get、save、fork、delete |
 | `library.*` | 4 | import、list、cards、cards.save |
@@ -129,10 +132,10 @@ apps/desktop（组合根：Electron、Web、PI、React）
 
 ### 3.1 `ModeAgentSpec`（`packages/core/src/agent/types.ts`）
 
-模式插件契约共 16 个成员。
+模式插件契约共 17 个成员。
 
 - **必填 5 个**：`mode`、`tools(role, target)`、`subagents(target)`、`systemRules`、`buildWorkAnchor(target, lock?)`。
-- **可选 11 个**：`label`、`workspaceDirName`、`compatToolMap`、`stagingToolNames`、`proposalKinds`、`canvasFocusParams`、`phases`、`inspectToolResult`、`inferConversationKind`、`buildDeltaSnapshot`、`resolveStylePack`。
+- **可选 12 个**：`label`、`workspaceDirName`、`compatToolMap`、`stagingToolNames`、`proposalKinds`、`canvasFocusParams`、`phases`、`inspectToolResult`、`inferConversationKind`、`buildDeltaSnapshot`、`resolveStylePack`、`resolveTask`。
 
 子代理角色固定 5 种：`researcher`、`reviewer`、`drafter`、`extractor`、`planner`（`core/src/tool/roles.ts`）。
 
@@ -159,7 +162,7 @@ apps/desktop（组合根：Electron、Web、PI、React）
 | 工具输出上限 | 默认 24,000 字符；`skill_load` 28,000；`subagent_run` 16,000 | `tools.ts` |
 | 输出截断 | 普通 `stopReason="length"` 保留正文并追加续写提示；显式上下文溢出由 `apps/desktop/src/session/pi-helpers.ts` 的 `isLengthContextOverflow` 判定 | — |
 
-通用工具 4 个（`universal-tools.ts`）：`skill_load`（全部角色、只读）、`subagent_run`（仅 lead、hostOnly，1–16 轮）、`canvas_focus`（仅 lead、hostOnly）、`session_checkpoint`（仅 lead、只读）。
+通用工具 4 个（`universal-tools.ts`）：`skill_load`（全部角色、只读，按任务路由限制必读/选读资料与跨阶段切换）、`subagent_run`（仅 lead、hostOnly，1–16 轮）、`canvas_focus`（仅 lead、hostOnly）、`session_checkpoint`（仅 lead、只读）。
 
 ### 3.4 认知阶段与修稿止损（`phase.ts`）
 
@@ -203,7 +206,8 @@ apps/desktop（组合根：Electron、Web、PI、React）
 │   └── trash/             回收站
 ├── 长篇/<作品>/
 │   ├── work.json  plan/（premise.md、opening.json、history-slots.json、proposals/）  bible/bible.json
-│   ├── chapters/*.md  candidates/<chapterId>/  history/  extras/  sources/legacy-import/
+│   ├── chapters/*.md  candidates/<chapterId>/  history/  extras/  drafts/  serial/{runs,archives,history}/  .cache/
+│   ├── sources/legacy-import/  sources/skill-library/  plan/skill-mapping.json
 │   └── .journal/          意图日志
 ├── 头条/
 │   ├── <文章>/ meta.json  card.json  titles.json  sources/  drafts/  draft-state.json  qa-report.json  交稿单.md  .journal/
@@ -213,6 +217,7 @@ apps/desktop（组合根：Electron、Web、PI、React）
 ```
 
 - 写锁目录建在被锁资源的同级：`.zhizhang-lock-<kind>-<basename>/owner.json`。`core/lock` 接受任意符合 `/^[a-z][a-z0-9-]{0,31}$/` 的领域命名空间（工作区租约使用 `WORKSPACE_LOCK_KIND = "workspace"`，各引擎按需使用 `work`、`article`、`library`、`ledger` 等）。
+- 作品 `work.json` 的 `publishedThrough` 与 `scheduledLocks` 分别记录已发边界与定时锁章（章节 ID）；`fanqie.work.protection` 要求显式确认并按 `expectedProtection` 乐观核对后写入，保存、重开、采用、合章与恢复回放统一经 `commands/chapter-protection.ts` 拦截。作品内 `.cache/` 为可重建缓存。
 - 所有正式写入走原子写；跨文件写入（合章、交稿、设定提交）走 `.journal/` 意图日志，可回放。
 - 章节 ID 有两种规范：原生建章为 `ch-NNN`，旧书导入为 `CNNN`（序言 `C000`）。
 - `plan/proposals/<id>/active.json` 引用按内容摘要命名的暂存版本。确认时在作品锁内同时校验暂存版本与正式规划（含 `premise.md`）；写前票与候选绑定按章粒度规划版本（`chapterPlanRevision`），修改无关后续章节纲要不误杀当章候选。`history-slots.json` 使历史归属独立于合章重排后的章号。
@@ -262,10 +267,11 @@ apps/desktop（组合根：Electron、Web、PI、React）
 
 ### 7.1 日常闭环
 
-1. 改代码时运行 `npm run maintain:changed`（或常驻 `maintain:watch`）。它按 [scope.mjs](../scripts/maintain/scope.mjs) 的 18 条规则把改动映射到 lint、prettier、guard 和相关测试。
+1. 改代码时运行 `npm run maintain:changed`（或常驻 `maintain:watch`）。它按 [scope.mjs](../scripts/maintain/scope.mjs) 的 21 条规则把改动映射到 lint、prettier、guard 和相关测试。
 2. 提交前运行 `npm run check`、`npm run assets -- check`、`npm test`。
 3. 改动界面或打包时，再运行 `npm run build` / `npm run desktop:build`、`npm run maintain -- invariants`、`npm run test:e2e:web` / `npm run test:e2e`。也可以直接运行 `npm run verify` 一次跑完（不含 Electron E2E）。
 4. Windows 发行前运行 `npm run release:verify`：完整体检、NSIS/ZIP 打包，并用 [check-desktop-package.mjs](../scripts/check-desktop-package.mjs) 冒烟。
+5. 发布：创建并推送 `v<版本>` 标签，或手动触发 [release.yml](../.github/workflows/release.yml)。CI 会重新执行完整体检与打包，校验标签与根 `package.json` 版本一致、发布资产校验和，并按 `CHANGELOG.md` 的 `## <版本>` 段生成 Release 说明。发布资产包含 NSIS 安装包、免安装 ZIP、`zhizhang-<版本>-src.zip`、`latest.yml`、`.blockmap`、`RELEASE-CONDITIONS.json`、`SHA256SUMS` 与文档副本；版本号带 `-` 时按预发行发布且不占 latest。
 
 `maintain doctor` 的阶段依次为：tsc → eslint / prettier / guard / assets（并行）→ test →（可选）build-web、build-desktop → invariants →（可选）e2e-web、e2e-desktop，报告写入 `.cache/maintain/report.json`。
 
@@ -284,7 +290,7 @@ apps/desktop（组合根：Electron、Web、PI、React）
 | 新增创作模式 | 新建 `packages/<mode>/` 导出完整 `ModeAgentSpec` → 在 `apps/desktop/src/main/modes.ts` 注册；不得修改 `core` / `agent` / `ui` 的模式无关性 | `[G-core]` `[G-agent]` `[G-layer]` |
 | 新增子代理角色 | 修改单源常量 `SUBAGENT_KINDS`（`packages/core/src/tool/roles.ts`，`frontmatter.ts` / `universal-tools.ts` / `projection.ts` 均从其派生）并在模式 `subagents` 中配置白名单 | `npm test` |
 | 新增视图 / 组件 / 样式 | 文案入 `ui/copy`；样式只用 `--zz-*` 令牌并归入 `@layer`；订阅用 `use*Shallow` | `npm run check`、`maintain invariants`、对比度测试、E2E |
-| 升级版本号 | 根 `package.json` + 6 个工作区 `package.json` + `packages/core/src/version.ts` + `CHANGELOG.md` 的 `## x.y.z` 段 | `[G-version]`；发布由 [release.yml](../.github/workflows/release.yml) 校验 tag 与版本一致 |
+| 升级版本号 | 根 `package.json` + 6 个工作区 `package.json` + `package-lock.json` + `packages/core/src/version.ts` + `CHANGELOG.md` 的 `## x.y.z` 段（GitHub Release 说明来源） | `[G-version]`；发布由 [release.yml](../.github/workflows/release.yml) 校验 `vx.y.z` 标签与版本一致并发布 |
 | 升级磁盘格式 | `packages/core/src/paths.ts` 与各存储层；必须先设计迁移与兼容策略 | 全量测试 + 备份恢复演练 |
 
 ### 7.3 红线
@@ -293,4 +299,22 @@ apps/desktop（组合根：Electron、Web、PI、React）
 - `core` / `agent` 不得出现模式词或跨层导入；浏览器安全入口不得引入 `node:*`。
 - 任何工具不得绕过提案卡直接改写正式作品文件。
 - 根目录与 `docs/` 的 Markdown 总数不得超过 6 份（`[G-docs]`）。新增说明请并入现有文档。
-- 单文件超过 600 行时 `[G-size]` 只给警告，不阻断；当前最大 TS 598 行、CSS 584 行，新增代码应拆分而不是逼近上限。
+- 单文件超过 600 行时 `[G-size]` 只给警告，不阻断；当前最大 TS 600 行（`context/layers.ts`）、CSS 584 行，新增代码应拆分而不是继续逼近上限。
+
+---
+
+## 8. 番茄工作台技能书库交换
+
+织章保持 `zhizhang/6.0` 为日常主格式，`packages/fanqie/src/exchange/` 提供与 `fanqie-workbench` 目录的副本式双向交换，不把外部目录作为日常读写位置，也不做后台同步。
+
+| 技能书库位置 | 织章映射 |
+| --- | --- |
+| `book.yaml` | 标题、题材、载体、语域、节奏、章长、日更、已发章号与豁免人名 |
+| `设定/风味契约.md`、`设定/人物.md`、`设定/作品设定.md` | 六维风味、破味词、人物角色与隐藏底牌、规则势力和原生样段 |
+| `大纲/全书规划.md` 与分卷规划、`大纲/幕次总结.md` | 卷/幕/章纲、状态合同、未结伏笔与各幕总结 |
+| `正文/`、`草稿/` | 规范章号的正文与独立草稿副本；草稿不伪造候选谱系 |
+
+- 导入先预演文件、章号、编码、已发范围、字段映射与损失项。已发章强制接管为定稿，其余默认草稿；缺少正文凭证的设定、伏笔、样段与摘要进入待核对状态。目标必须是不存在的新作品目录，源目录只读。
+- 导出先写临时目录并读回核对章序、章题、正文与配置，再发布目标目录；默认只输出定稿，可选草稿。候选分支、历史版本与映射元数据可放入独立的 `<目标目录>.zhizhang/` 补充包，由 `manifest.json` 绑定标准书库摘要。会话、密钥、索引与 `serial/runs/` 连写断点不进入交换目录。
+- 重号、缺章、空章、楔子/番外、非法路径、符号链接、大小写冲突与损坏编码在预演阶段列出；无法无损映射时停止，不静默重排已发章节。预演指纹在确认时复核，源文件或选项变化会要求重新预演。
+- 领域接口为 `previewSkillLibrary`、`importSkillLibrary`、`previewSkillExport`、`exportSkillLibrary`；宿主通过 `fanqie.exchange.*` 命令提供桌面目录选择与 Web 上传/下载。测试见 [skill-exchange.test.mjs](../test/integration/fanqie/skill-exchange.test.mjs)。

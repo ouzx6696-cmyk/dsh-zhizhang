@@ -32,6 +32,7 @@ import { alignTwoLevel, classifyHunks, createLearningStore } from "../learning/i
 import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { findExistingChapterId, saveChapterHistorySnapshot } from "./chapter-history.js";
+import { assertChapterWritable } from "./chapter-protection.js";
 
 // 用同一字段顺序计算读写版本，避免对象属性顺序影响校验。
 export function chapterRevision(doc: ChapterDocument): string {
@@ -124,6 +125,7 @@ export async function saveChapter(
   lock: LockService = defaultLockService,
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
+    assertChapterWritable(await readWorkMeta(workPath), input.chapterId);
     const collision = await findExistingChapterId(workPath, input.chapterId);
     if (collision && !collision.exact) {
       throw new AppError(
@@ -136,6 +138,8 @@ export async function saveChapter(
     const filePath = await resolveResourcePathAsync(workPath, "chapters", `${input.chapterId}.md`);
     const existingRaw = await readTextIfExists(filePath);
     const prev = existingRaw !== undefined ? parseStoredChapter(existingRaw) : undefined;
+    if (prev?.meta.id && prev.meta.id !== input.chapterId)
+      throw new AppError("storage.conflict", "章号与文件名不一致，请核对原稿");
 
     if ((prev || collision) && input.createOnly) {
       throw new AppError("storage.conflict", "章节已存在，不能按新建写入", {
@@ -192,6 +196,8 @@ export async function saveChapter(
 
     const doc: ChapterDocument = { meta, body: input.body };
     doc.meta.revision = chapterRevision(doc);
+    if ((await readTextIfExists(filePath)) !== existingRaw)
+      throw new AppError("storage.conflict", "保存历史期间稿件发生变化");
     await atomicWrite(filePath, serializeChapterMarkdown(doc));
     await upsertChapterIndexEntry(workPath, filePath, {
       ...chapterDocToRow(doc, input.chapterId),
@@ -209,6 +215,7 @@ export async function reopenChapter(
   clock: Clock = systemClock,
 ) {
   return lock.write({ kind: "work", path: workPath }, async () => {
+    assertChapterWritable(await readWorkMeta(workPath), chapterId);
     const doc = await readChapter(workPath, chapterId);
     assertRevisionMatch(expectedRevision, doc.meta.revision, "稿件已更新，请刷新后重新确认", {
       requireExpected: true,
@@ -250,6 +257,7 @@ export async function reviewChapter(
   lock: LockService = defaultLockService,
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
+    assertChapterWritable(await readWorkMeta(workPath), input.chapterId);
     const doc = await readChapter(workPath, input.chapterId);
     assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法标记审读", {
       requireExpected: true,
@@ -290,6 +298,7 @@ export async function finalizeChapter(
 ): Promise<ChapterDocument> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const workMeta = await readWorkMeta(workPath);
+    assertChapterWritable(workMeta, input.chapterId);
     const doc = await readChapter(workPath, input.chapterId);
     assertRevisionMatch(input.expectedRevision, doc.meta.revision, "章节版本已变更，无法定稿", {
       requireExpected: true,

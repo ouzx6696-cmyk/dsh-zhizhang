@@ -6,6 +6,7 @@
 import {
   addAgentUsage,
   computeCacheTelemetry,
+  type AgentTaskRoute,
   type AgentUsage,
   type ModeAgentSpec,
   type ModeTarget,
@@ -37,6 +38,7 @@ import {
   resolveBranchRevisionRounds,
   setBranchCognitivePhase,
   setBranchRevisionRounds,
+  visibleMessages,
   type ConversationStore,
 } from "./history.js";
 import { runAgentLoop } from "./loop.js";
@@ -145,7 +147,7 @@ async function invokeRound<TTarget extends ModeTarget>(
         connection: binding.connection,
         model: binding.model,
         system,
-        messages: activeMessages(conv),
+        messages: visibleMessages(conv),
         tools: specs,
         maxOutput: binding.maxTokens,
         ...(binding.thinking ? { thinking: binding.thinking } : {}),
@@ -178,7 +180,7 @@ async function invokeRound<TTarget extends ModeTarget>(
     if (
       isAppError(err, "model.context_overflow") &&
       deps.context().enabled &&
-      activeMessages(conv).length > 2
+      visibleMessages(conv).length > 2
     ) {
       const res = await runIsolatedAutoCompact(
         host.runCompact,
@@ -206,10 +208,11 @@ export async function runSessionTurn<TTarget extends ModeTarget>(
   send: SessionSend,
   system: string,
   signal: AbortSignal,
+  route?: AgentTaskRoute,
 ): Promise<void> {
   try {
     signal.throwIfAborted();
-    await executeTurn(host, state, send, system, signal);
+    await executeTurn(host, state, send, system, signal, route);
   } catch (err) {
     state.closing = true;
     if (state.task) state.task.endedAt = host.deps.clock.now();
@@ -236,6 +239,7 @@ async function executeTurn<TTarget extends ModeTarget>(
   send: SessionSend,
   system: string,
   signal: AbortSignal,
+  route?: AgentTaskRoute,
 ): Promise<void> {
   const { deps } = host;
   const conv = conversationDraft(state.conversation);
@@ -262,6 +266,8 @@ async function executeTurn<TTarget extends ModeTarget>(
   const tools: ToolDefinition[] = [
     ...modeSpec.tools("lead", state.target),
     ...createUniversalTools(modeSpec, {
+      target: state.target,
+      ...(route ? { route } : {}),
       onSkillLoaded(skillId, title) {
         const list = conv.loadedSkills ?? [];
         conv.loadedSkills = [...list.filter((id) => id !== skillId), skillId];
@@ -272,6 +278,7 @@ async function executeTurn<TTarget extends ModeTarget>(
         const nextPolicy = findPhasePolicy(modeSpec.phases, next.phase);
         conv.loadedSkills = [];
         setBranchCognitivePhase(conv, next.phase);
+        conv.privateHistoryPhase = nextPolicy?.privateHistory ? next.phase : undefined;
         if (!nextPolicy?.maxRevisionRounds) {
           setBranchRevisionRounds(conv, undefined);
           delete task.revisionRound;
@@ -287,7 +294,10 @@ async function executeTurn<TTarget extends ModeTarget>(
       },
     }),
   ];
-  const specs = toolSpecs(tools);
+  const routedTools = route
+    ? tools.filter((tool) => route.allowedTools.includes(tool.name))
+    : tools;
+  const specs = toolSpecs(routedTools);
   const baseCtx = deps.toolCtx(state.target);
   const baseHost = baseCtx.host;
   const emitArtifact = (artifact: StagedArtifactNotice) =>
@@ -369,10 +379,11 @@ async function executeTurn<TTarget extends ModeTarget>(
     (specs.length ? estimateTokensRaw(JSON.stringify(specs), binding.model) : 0);
   const maybeCompact = async () => {
     if (!deps.context().enabled || compactCooldown) return;
+    if (findPhasePolicy(modeSpec.phases, resolveBranchCognitivePhase(conv))?.privateHistory) return;
     const estimated =
       lastKnownTokens > 0
         ? lastKnownTokens + deltaTokensSinceReport
-        : staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
+        : staticTokens + contextTokens("", visibleMessages(conv), undefined, binding.model);
     const threshold = host.compactThreshold(binding.contextWindow);
     if (estimated > threshold) {
       const result = await runIsolatedAutoCompact(
@@ -389,7 +400,7 @@ async function executeTurn<TTarget extends ModeTarget>(
         false,
       );
       const afterEstimated =
-        staticTokens + contextTokens("", activeMessages(conv), undefined, binding.model);
+        staticTokens + contextTokens("", visibleMessages(conv), undefined, binding.model);
       lastKnownTokens = 0;
       deltaTokensSinceReport = 0;
       if (!result || afterEstimated > threshold) {
@@ -404,7 +415,7 @@ async function executeTurn<TTarget extends ModeTarget>(
   await runAgentLoop({
     maxRounds: MAX_TOOL_ROUNDS,
     signal,
-    tools,
+    tools: routedTools,
     toolCtx: ctx,
     async beforeRound(round) {
       if (round > 0) await maybeCompact();

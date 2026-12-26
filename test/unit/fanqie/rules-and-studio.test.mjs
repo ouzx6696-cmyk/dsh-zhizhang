@@ -344,10 +344,10 @@ test("中文数字章号、四档节奏识别与内置 9 类技法库防污染/�
   assert.ok(searchBuiltinTechniques("主角一直赢没有波折").cards.length >= 1);
 });
 
-test("双轨 16 码全覆盖、豁免、UI交互模式、半文言3档、18项节律指标与跨章雷达", () => {
+test("双轨 20 码、豁免、UI交互模式、半文言3档、18项节律指标与跨章雷达", () => {
   assert.equal(HYGIENE_CODES.length, 8);
-  assert.equal(VITALITY_CODES.length, 8);
-  assert.equal(ALL_DIAGNOSTIC_CODES.length, 16);
+  assert.equal(VITALITY_CODES.length, 12);
+  assert.equal(ALL_DIAGNOSTIC_CODES.length, 20);
 
   // 1. 轨 1 八项 [卫生/...] 阻断码 + 行号定位
   const track1Body = [

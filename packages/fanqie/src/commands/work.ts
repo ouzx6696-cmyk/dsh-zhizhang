@@ -5,6 +5,9 @@ import { AppError } from "@zhizhang/core/errors";
 import { atomicWrite, isEnoent, readJson } from "@zhizhang/core/fs";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { createWorkLayout, readWorkMeta, WorkMetaSchema, type WorkMeta } from "../storage/work.js";
+import { mergeWritingProfile } from "../domain/writing-profile.js";
+import { publicationPosition, type Protection } from "./chapter-protection.js";
+import { listChapters } from "./chapter.js";
 
 export interface WorkSummary {
   id: string;
@@ -38,7 +41,7 @@ export async function createWork(
     {
       id: input.id,
       title: input.title,
-      writing: input.writing,
+      writing: mergeWritingProfile(undefined, input.writing),
       profile: input.profile,
       grade: input.grade,
       ...(input.scale ? { scale: input.scale } : {}),
@@ -87,6 +90,61 @@ export async function listWorks(worksRoot: string): Promise<WorkSummary[]> {
   return works.sort((a, b) => a.created.localeCompare(b.created));
 }
 
+export async function updatePublicationProtection(
+  workPath: string,
+  patch: Protection & {
+    confirmed: boolean;
+    expectedProtection?: { publishedThrough: string; scheduledLocks: string[] };
+  },
+  lock: LockService = defaultLockService,
+): Promise<WorkMeta> {
+  return lock.write({ kind: "work", path: workPath }, async () => {
+    if (patch.confirmed !== true) throw new AppError("gate.denied", "请单独确认发布保护范围变更");
+    const meta = await readWorkMeta(workPath);
+    const expected = patch.expectedProtection;
+    if (
+      expected &&
+      (expected.publishedThrough !== (meta.publishedThrough ?? "") ||
+        JSON.stringify(expected.scheduledLocks) !== JSON.stringify(meta.scheduledLocks ?? []))
+    )
+      throw new AppError("storage.conflict", "发布保护已变化，请刷新后重新确认");
+    if (patch.publishedThrough !== undefined) {
+      const id = patch.publishedThrough.trim();
+      if (id) publicationPosition(id);
+      meta.publishedThrough = id || undefined;
+    }
+    if (patch.scheduledLocks !== undefined) {
+      if (
+        !Array.isArray(patch.scheduledLocks) ||
+        patch.scheduledLocks.some(
+          (id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id),
+        )
+      )
+        throw new AppError("input.invalid", "定时锁章编号无效");
+      const chapterIds = new Map(
+        (await listChapters(workPath)).map((row) => [row.id.toLowerCase(), row.id]),
+      );
+      const missing = patch.scheduledLocks.find((id) => !chapterIds.has(id.toLowerCase()));
+      if (missing)
+        throw new AppError("input.invalid", `定时锁章不是当前章节 ID：${missing}`, {
+          field: "scheduledLocks",
+          chapterId: missing,
+        });
+      meta.scheduledLocks = [
+        ...new Map(
+          patch.scheduledLocks.map((id) => {
+            const canonical = chapterIds.get(id.toLowerCase()) ?? id;
+            return [canonical.toLowerCase(), canonical];
+          }),
+        ).values(),
+      ];
+    }
+    const validated = WorkMetaSchema({ ...meta, updatedAt: systemClock.iso() }, "work.json");
+    await atomicWrite(path.join(workPath, "work.json"), JSON.stringify(validated, null, 2));
+    return validated;
+  });
+}
+
 export async function updateWorkSettings(
   workPath: string,
   patch: Partial<WorkMeta["settings"]> & {
@@ -110,12 +168,10 @@ export async function updateWorkSettings(
       patch.publishedThrough === undefined
         ? meta.publishedThrough
         : patch.publishedThrough.trim() || undefined;
-    if (nextPublishedThrough !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(nextPublishedThrough)) {
-      throw new AppError(
-        "input.invalid",
-        `已发布章号格式无效：${nextPublishedThrough}（需为字母、数字、下划线或连字符，如 ch-030）`,
-        { field: "publishedThrough", value: nextPublishedThrough },
-      );
+    if (patch.publishedThrough !== undefined) {
+      const next = nextPublishedThrough ? publicationPosition(nextPublishedThrough) : 0;
+      if (meta.publishedThrough && next < publicationPosition(meta.publishedThrough))
+        throw new AppError("gate.denied", "缩小已发布范围需要单独确认");
     }
     const baseMeta = { ...meta };
     delete baseMeta.publishedThrough;
@@ -123,7 +179,7 @@ export async function updateWorkSettings(
       ...baseMeta,
       grade: patch.grade ?? meta.grade,
       ...(patch.scale !== undefined ? { scale: patch.scale } : {}),
-      ...(patch.writing ? { writing: { ...meta.writing, ...patch.writing } } : {}),
+      ...(patch.writing ? { writing: mergeWritingProfile(meta.writing, patch.writing) } : {}),
       profile: patch.profile ?? meta.profile,
       ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
       ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),

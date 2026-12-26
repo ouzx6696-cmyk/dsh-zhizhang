@@ -9,7 +9,7 @@ import type { ModeTarget } from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { normalizePathKey } from "@zhizhang/core/fs";
 import { createSerialRunner } from "@zhizhang/core/lock";
-import { loadSkill } from "@zhizhang/core/skills";
+import { loadTaskSkill, resolveTaskSlot } from "./task-skill.js";
 import type {
   CompactResult,
   ContextUsageView,
@@ -331,38 +331,41 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
           let injectedSkill:
             | { id: string; command: string; name: string; content: string; phase?: string }
             | undefined;
-          if (send.skillCommand?.trim()) {
-            const stylePack = await modeSpec.resolveStylePack?.(conv.target).catch(() => undefined);
-            const loaded = await loadSkill(
-              conv.target.mode,
-              send.skillCommand,
-              deps.skillRoots(conv.target.mode),
-              { ...(stylePack ? { stylePack } : {}) },
-            ).catch(() => undefined);
-            if (loaded) {
-              injectedSkill = {
-                id: loaded.id,
-                command: loaded.command,
-                name: loaded.name,
-                content: renderAdaptedSkillBody(modeSpec.compatToolMap, loaded),
-                ...(loaded.phase ? { phase: loaded.phase } : {}),
-              };
-            }
-          }
+          const roots = deps.skillRoots(conv.target.mode);
+          const resolved = send.skillCommand?.trim()
+            ? await resolveTaskSlot(modeSpec, send.skillCommand, roots)
+            : undefined;
           const prevPhase = resolveBranchCognitivePhase(conv);
           const phaseResolution = resolveTurnPhase({
             spec: modeSpec.phases,
             requestedPhase: send.cognitivePhase,
             skillCommand: send.skillCommand,
-            skillDeclaredPhase: injectedSkill?.phase,
+            skillDeclaredPhase: resolved?.slot?.phase,
             currentPhase: prevPhase,
           });
+          const slot = resolved?.slot;
           if (
-            injectedSkill &&
-            send.cognitivePhase &&
-            isSkillBlockedInPhase(phaseResolution.policy, injectedSkill.id, injectedSkill.command)
+            slot &&
+            resolved &&
+            !isSkillBlockedInPhase(
+              phaseResolution.policy,
+              slot.id,
+              slot.command,
+              slot.phase,
+              modeSpec.phases,
+            )
           ) {
-            injectedSkill = undefined;
+            const stylePack = await modeSpec.resolveStylePack?.(conv.target).catch(() => undefined);
+            const loaded = await loadTaskSkill(modeSpec, resolved, roots, phaseResolution.policy, {
+              stylePack,
+            }).catch(() => undefined);
+            if (loaded)
+              injectedSkill = {
+                id: loaded.id,
+                command: loaded.command,
+                name: loaded.name,
+                content: renderAdaptedSkillBody(modeSpec.compatToolMap, loaded),
+              };
           }
           const activeList = activeMessages(conv);
           const needsFullPhaseBlock =
@@ -383,6 +386,9 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
             phaseResolution.changed && !phaseResolution.policy?.maxRevisionRounds,
           );
           if (phaseResolution.changed) conv.loadedSkills = [];
+          conv.privateHistoryPhase = phaseResolution.policy?.privateHistory
+            ? phaseResolution.policy.id
+            : undefined;
           stampConversationTurnMeta(
             conv,
             send,
@@ -425,11 +431,17 @@ export function createSessionManager<TTarget extends ModeTarget = ModeTarget>(
           }
           state.task = undefined;
           setBusy(state, true);
-          return { conversationId: conv.id, system };
+          return {
+            conversationId: conv.id,
+            system,
+            route: injectedSkill ? resolved?.task : undefined,
+          };
         });
         // 退出 setup 的 AsyncLocalStorage 锁上下文后再启动后台轮次，避免保存时重入。
         if ("system" in result && typeof result.system === "string") {
-          op.follow(runSessionTurn(runnerHost, state, send, result.system, op.signal));
+          op.follow(
+            runSessionTurn(runnerHost, state, send, result.system, op.signal, result.route),
+          );
         }
         return { conversationId: result.conversationId };
       });

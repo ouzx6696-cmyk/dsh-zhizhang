@@ -38,6 +38,9 @@ import { chapterDocToRow, chapterRevision, readChapter } from "./chapter.js";
 import { candidateSnapshot, pendingSnapshot, checkPredecessor } from "./candidate-identity.js";
 import { assertChapterPlanRevision } from "./plan-version.js";
 import { saveChapterHistorySnapshot } from "./chapter-history.js";
+import { assertChapterWritable } from "./chapter-protection.js";
+import { readWorkMeta } from "../storage/work.js";
+import { assertContextProof, ContextProofSchema } from "../context/proof.js";
 
 export type { StaleDownstreamCandidate };
 
@@ -63,6 +66,8 @@ export type AcceptCandidateResult = ChapterDocument & {
 const CandidateReview = obj(
   {
     bodyHash: str(),
+    contextProof: opt(ContextProofSchema),
+    sourceConversationId: opt(str()),
     planRevision: opt(str({ min: 64, max: 64 })),
     title: opt(str()),
     editorPass: bool,
@@ -178,6 +183,7 @@ export async function acceptCandidate(
 ): Promise<AcceptCandidateResult> {
   return lock.write({ kind: "work", path: workPath }, async () => {
     const { candidate: cand, meta } = await pendingSnapshot(workPath, input);
+    assertChapterWritable(await readWorkMeta(workPath), input.chapterId);
     const chapterPath = await resolveResourcePathAsync(
       workPath,
       "chapters",
@@ -196,6 +202,8 @@ export async function acceptCandidate(
     );
     if (prev?.meta.status === "final")
       throw new AppError("gate.denied", "请先重开定稿章节再采纳候选");
+    if (prev && prev.meta.id !== input.chapterId)
+      throw new AppError("storage.conflict", "章号与文件名不一致，请核对原稿");
     const reviewed =
       meta === undefined ? undefined : parseJson(meta, CandidateReview, "candidate.review");
     if (reviewed?.planRevision) {
@@ -230,6 +238,19 @@ export async function acceptCandidate(
         ? `${prev.body.trimEnd()}\n\n${cand.body}`
         : cand.body);
     const nextStatus: ChapterStatus = review ? "reviewed" : "drafted";
+    if (reviewed?.contextProof) {
+      if (reviewed.contextProof.requestId && reviewed.contextProof.requestId !== input.candidateId)
+        throw new AppError("storage.conflict", "候选标识与连写凭证不一致");
+      if (reviewed.sourceConversationId !== reviewed.contextProof.sessionId)
+        throw new AppError("storage.conflict", "候选与上下文会话不一致，请重新装包");
+      await assertContextProof(
+        workPath,
+        input.chapterId,
+        reviewed.contextProof,
+        "accept",
+        nextBody,
+      );
+    }
     const nextBodyHash = sha256(nextBody);
 
     const doc: ChapterDocument = {
@@ -270,6 +291,7 @@ export async function acceptCandidate(
       `${input.candidateId}.accepted.json`,
     );
 
+    await pendingSnapshot(workPath, input);
     await commitIntent(
       path.join(workPath, ".journal"),
       {

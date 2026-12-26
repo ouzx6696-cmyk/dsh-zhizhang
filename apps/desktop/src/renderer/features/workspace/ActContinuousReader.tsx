@@ -33,6 +33,7 @@ export function ActContinuousReader({
   workPath,
   chapters,
   request,
+  writing,
   readonly,
   onClose,
   onOpenChapter,
@@ -40,6 +41,7 @@ export function ActContinuousReader({
   workPath: string;
   chapters: readonly ChapterRowView[];
   request: ActReadRequest;
+  writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
   readonly: boolean;
   onClose: () => void;
   onOpenChapter: (id: string) => void;
@@ -146,9 +148,9 @@ export function ActContinuousReader({
         body: item.body,
         timeJumpWarning: seamTimeJumpWarning(bible, item.row.position),
       })),
-      { genre: workGenre },
+      { genre: workGenre, writing },
     );
-  }, [docs, bible, workGenre]);
+  }, [docs, bible, workGenre, writing]);
 
   const totalWords = docs.reduce((sum, d) => sum + d.row.wordCount, 0);
   const totalIssues =

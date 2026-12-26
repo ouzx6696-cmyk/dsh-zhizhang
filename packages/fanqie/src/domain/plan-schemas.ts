@@ -2,6 +2,7 @@ import { formatTag } from "@zhizhang/core/paths";
 import { arr, lit, obj, opt, str } from "@zhizhang/core/schema";
 import { BOOK_PACES, type BookPace } from "./pace.js";
 import type { WorkScale } from "../storage/work.js";
+import type { PlanDirections } from "./plan-fields.js";
 
 export {
   BookActSchema,
@@ -40,7 +41,7 @@ export interface BookFoundationOutput {
 
 export type ActStatus = "planned" | "writing" | "completed";
 
-export interface BookAct {
+export interface BookAct extends PlanDirections {
   id?: string;
   title: string;
   startChapter?: number;
@@ -58,7 +59,7 @@ export interface BookAct {
   status?: ActStatus;
 }
 
-export interface BookVolume {
+export interface BookVolume extends PlanDirections {
   volume: number;
   title: string;
   summary: string;
@@ -73,7 +74,7 @@ export interface BookStructureOutput {
   volumes: BookVolume[];
 }
 
-export interface ChapterOutlineItem {
+export interface ChapterOutlineItem extends PlanDirections {
   position: number;
   title: string;
   synopsis: string;

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已创建的发行草稿标签，例如 v5.1.0
+        description: 发行标签，例如 v7.1.0；不存在时会在校验通过后创建
         required: true
         type: string
 # No workflow-level grant: verify runs npm install scripts and must never hold a write token.
@@ -36,6 +36,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version="${TAG#v}"
+          test "$TAG" = "v$version"
           prerelease=false
           if [[ "$version" == *-* ]]; then prerelease=true; fi
           test "$(node -p 'require("./package.json").version')" = "$version"

@@ -3,6 +3,7 @@
  * 1. 自动为缺省起止章号或 id 的幕推导稳定区间与唯一标识；
  * 2. 以“单章覆盖 > 全局 plan/outline.json > 无”的单一真源规则定位任意章节的卷、幕、章纲与下章预告。
  */
+import { PlanDirectionsSchema, type PlanDirections } from "./plan-fields.js";
 import {
   RHYTHM_INTENT_LABELS,
   type ActStatus,
@@ -16,7 +17,7 @@ import {
 
 export type { ActStatus, BookAct, BookVolume, ChapterOutlineItem, ChapterRhythmIntent };
 
-export interface NormalizedAct {
+export interface NormalizedAct extends PlanDirections {
   id: string;
   volume: number;
   index: number;
@@ -35,7 +36,7 @@ export interface NormalizedAct {
   status: ActStatus;
 }
 
-export interface NormalizedVolume {
+export interface NormalizedVolume extends PlanDirections {
   volume: number;
   title: string;
   summary: string;
@@ -104,6 +105,7 @@ function normalizeActsForVolume(volume: BookVolume): NormalizedAct[] {
       usedIds.add(actId);
     }
     return {
+      ...PlanDirectionsSchema(act),
       id: actId,
       volume: volume.volume,
       index: idx + 1,
@@ -128,6 +130,7 @@ export function normalizeVolumes(volumes: readonly BookVolume[]): NormalizedVolu
   return [...volumes]
     .sort((a, b) => a.volume - b.volume || a.startChapter - b.startChapter)
     .map((vol) => ({
+      ...PlanDirectionsSchema(vol),
       volume: vol.volume,
       title: vol.title,
       summary: vol.summary,
@@ -146,8 +149,22 @@ export function formatOutlineRecord(outline: Record<string, string>): string {
     .join("\n");
 }
 
+export function directionFields(item: PlanDirections) {
+  return {
+    ...(item.continuity ? { 接续: item.continuity } : {}),
+    ...(item.pov ? { 视角: item.pov } : {}),
+    ...(item.revealLimit ? { 揭示上限: item.revealLimit } : {}),
+    ...(item.prerequisites?.length ? { 前置证据: item.prerequisites.join("；") } : {}),
+    ...(item.characters?.length ? { 点名人物: item.characters.join("、") } : {}),
+    ...(item.rules?.length ? { 点名规则: item.rules.join("、") } : {}),
+    ...(item.closing ? { 收笔位置: item.closing } : {}),
+    ...(item.volumeEnd ? { 卷末: "是" } : {}),
+  };
+}
+
 function promiseFields(item: ChapterOutlineItem) {
   return {
+    ...directionFields(item),
     ...(item.promiseChoice?.trim() ? { 承诺相关选择: item.promiseChoice } : {}),
     ...(item.promiseConsequence?.trim() ? { 选择造成的后果: item.promiseConsequence } : {}),
     ...(item.deferUntil ? { 延至: "第" + item.deferUntil + "章" } : {}),

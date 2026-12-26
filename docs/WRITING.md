@@ -2,7 +2,7 @@
 
 > 导航：[项目总览](../README.md) ｜ [使用指南](USER-GUIDE.md) ｜ [系统架构](ARCHITECTURE.md) ｜ [项目状态](STATUS.md) ｜ [更新日志](../CHANGELOG.md)
 
-本文说明织章的创作原则、技能体系、番茄与头条两个引擎的工具和规则，以及内置技能的维护方法。内置技能数量沿用 61 份基线；应用源码版本 `7.0.1` 与技能版本各自独立。
+本文说明织章的创作原则、技能体系、番茄与头条两个引擎的工具和规则，以及内置技能的维护方法。内置技能数量沿用 63 份基线；应用源码版本 `7.1.0` 与技能版本各自独立。
 
 修改书卡题材承诺（`readerPromise`）、作品前提、所属卷/幕或当章纲要后，请重新执行 `context_build` 并对照最新承诺审读（读者承诺检查点采用 Opt-in 激活，仅在显式配置承诺或延期字段时注入；调整无关后续章纲不会使当前章写前票失效）。合章时若两章各有承诺或延期目标消失，请先整理章纲再合并。
 
@@ -47,15 +47,17 @@
 | `/health` | book-health | plan | researcher | 跨章质检、接缝同质、声线漂移、面板单调性 |
 | `/dissect` | dissect-source | plan | researcher | 拆书：分层抽样、机制拆解、逐字核验、沉淀技法卡 |
 | `/write` | write-chapter | write | drafter | 单轨起稿、半章续写、黄金三章扇出、风格包叠加 |
-| `/review` | review-chapter | edit | reviewer | 双轨 16 码红笔审读 |
-| `/revise` | revise-chapter | edit | 无 | 按 16 码手术表做一轮微创修稿 |
+| `/review` | review-chapter | edit | reviewer | 双轨 20 码红笔审读 |
+| `/revise` | revise-chapter | edit | 无 | 按 20 码手术表做一轮微创修稿 |
 
 - 阶段分布：plan 6、write 1、edit 2。写手态禁用 `review-chapter`、`revise-chapter` 及审改参考与黄金样本；审改态 `maxRevisionRounds = 1`。
-- 独立创作基因（`domain/writing-profile.ts`）：8 种故事类型（成长经营 / 规则博弈 / 悬疑揭秘 / 权谋群像 / 情感世情 / 民俗怪谈 / 长生慢成长 / 荒诞错位）、5 种叙述风格（松弛白话 / 冷峻克制 / 荒诞轻喜 / 烟火世情 / 古意白描）、4 档兑现节奏（fast / steady / slow / layered）与作者约定（`agreement`）。
+- 输入区斜杠面板按十项任务展示入口；`/plan-book`、`/plan-outline`、`/write`、`/review`、`/revise`、`/health` 等与任务共用底层技能的内置入口不再重复列出，避免绕过任务的必读/选读资料边界。上表保留底层技能资产映射，供直接调试与用户技能覆盖时对照。
+- 独立创作基因（`domain/writing-profile.ts`）：8 种故事类型（成长经营 / 规则博弈 / 悬疑揭秘 / 权谋群像 / 情感世情 / 民俗怪谈 / 长生慢成长 / 荒诞错位）、5 种叙述风格（松弛白话 / 冷峻克制 / 荒诞轻喜 / 烟火世情 / 古意白描）、4 档兑现节奏（fast / steady / slow / layered）与作者约定（`agreement`），另可选载体（`carrier`）、语域（`register`）、目标章长区间（`chapterLength`）、人名豁免（`nameExemptions`）与六维风味契约（`flavor`：叙述目光 / 人物温度 / 视角切镜 / 对白礼仪 / 破味及例外 / 冷启动锚点，附硬穿帮、待复核、豁免词与严格检查）。局部更新时风味按维度深合并，`chapterLength: null` 可清除目标章长区间。
 - 风格包 3 套（`skills/styles/`）：`urban-fast`（都市快爽）、`mystery-noir`（悬疑诡秘）、`ancient-female`（古言大女主）。
-- 共享参考 11 份（`skills/_shared/`）：`base.md`、`continuity.md`、`dispatch.md`、`edit.md`、`opening.md`、`pace.md`、`plan.md`、`production.md`、`scene.md`、`types.md`、`voice.md`。
-- 跨题材黄金样本 4 篇（`revise-chapter/references/examples-*.md`），仅审改态按需抽读；另含 `extract-ledger/references/ledger.md`。
-- 内置技法库：9 类 70 张卡，定义在 `src/domain/builtin-techniques.json`，另有 15 条症状索引；检索使用二字切片 + 同义扩展 + 症状加权。
+- 共享参考位于 `skills/_shared/`（共 12 份）：10 项任务方法/流程参考（`premise.md`、`flavor.md`、`structure.md`、`scene.md`、`prose.md`、`opening.md`、`surgery.md`、`serial.md`、`revision.md`、`library.md`），以及跨任务共享手册 `continuity.md`、`dispatch.md`，均按需加载。
+- 十项任务路由定义在 `packages/fanqie/src/routes.ts`，可通过 `/idea`、`/flavor`、`/plan`、`/scene`、`/opening`、`/write`、`/serial`、`/review`、`/revision`、`/library` 直接触发；每项任务只加载其声明的必读/选读资料，构盘与写手态不接触审改反例与黄金样本。
+- 跨题材黄金样本 5 篇（`revise-chapter/references/examples-*.md`），仅审改态按需抽读；记账与跨幕交接参考 `_shared/serial.md`、`continuity.md`、`dispatch.md`（由 `extract-ledger` 直接引用）。
+- 内置技法库：9 类 70 张卡，定义在 `src/domain/builtin-techniques.json`，另有 14 条症状索引；检索使用二字切片 + 同义扩展 + 症状加权。
 
 ### 3.2 上下文装配
 
@@ -86,7 +88,7 @@
 | | `bible_query` | scope：as_of / audit / pending / trace |
 | | `work_search` | scope：chapters（FTS5）/ techniques（技法库） |
 | | `context_build` | purpose：draft / review / revise / plan |
-| | `quality_gate` | scope：text / chapter / range / export / seam / panels / profile_compare / audit_refs / act；返回 `coverage` 与 `complete` |
+| | `quality_gate` | scope：text / candidate / chapter / range / export / seam / panels / profile_compare / audit_refs / act（共 10 种）；返回 `coverage` 与 `complete` |
 | 暂存（2，写沙箱） | `draft_stage` | 写 `candidates/<chapterId>/`，附来源会话、呼吸窗口门禁与上下文票据校验 |
 | | `plan_stage` | 写 `plan/proposals/` |
 | 提案（2，只读 + hostOnly） | `patch_propose` | 推送逐字锚定的行内补丁，界面显示红删绿增 |
@@ -94,11 +96,11 @@
 
 角色可用范围：只读工具全部角色可用；`draft_stage` 给 lead 与 drafter，`plan_stage` 给 lead 与 planner，`patch_propose` 仅 lead，`propose_mutation` 给 lead 与 extractor。
 
-### 3.4 双轨 16 码诊断（`src/domain/rules.ts`、`inspect.ts`）
+### 3.4 双轨 20 码诊断（`src/domain/rules.ts`、`inspect.ts`）
 
 - **轨 1 卫生红线（8 码，带行号，命中才触发一轮微创）**：`first_order_cliche`、`ai_tone_density`（20 条 AI 腔句式）、`second_order_density`（23 项加权二阶套话）、`symmetric_cliche`、`dash_dense`、`para_brick_wall`、`ai_collapsed_name`（18 组塌缩名 + 8 条典故豁免）、`fourth_wall`。
-- **轨 2 生命力雷达（8 码，不阻断，只进幕末复盘）**：`para_thick`、`colloq_dehydration`、`modal_flat`、`semi_classical_hardening`（现代 15 / 混合 40 / 古风 80）、`low_dialogue_share`、`dash_overuse`、`cliche_cross_repeat`（10 章窗口）、`excl_overuse`。
-- **节奏指标 18 项**（`RhythmMetrics`）；另有不计入 16 码的机械硬伤检查（残留标记、Markdown、标点等）。
+- **轨 2 生命力雷达（12 码，不阻断，只进幕末复盘）**：`para_thick`、`colloq_dehydration`、`semi_classical_hardening`（现代 15 / 混合 40 / 古风 80）、`low_dialogue_share`、`dash_overuse`、`cliche_cross_repeat`（10 章窗口）、`excl_overuse`、`flavor_clash`、`telegraph_staccato`、`report_list_style`、`mech_swap_repeat`、`ledger_in_prose`。历史码 `modal_flat` 的标签与元数据保留用于历史诊断兼容，当前阈值不产生新命中。严格风味模式另把硬穿帮列入 `hardIssues`。
+- **节奏指标 18 项**（`RhythmMetrics`）；另有不计入 20 码的机械硬伤检查（残留标记、Markdown、标点等）。
 - **声线基准卡**：取最近 10 章，有效章数 ≥ 10 且汉字 ≥ 3,000 时生成，只作漂移对照，不凌驾 L0 基因。
 - **接缝雷达**：`inspectRangeSeams` 监测连续 3 章时间跳转开篇与章尾模板套句。
 - **热态账**：上限 60 行，≥ 52 行提示接近上限，落后正文 ≥ 3 章提示滞后。
@@ -157,12 +159,12 @@
 
 | 规则 | 位置 |
 | --- | --- |
-| 番茄 16 码、阈值与词表 | [rules.ts](../packages/fanqie/src/domain/rules.ts) |
+| 番茄 20 码、阈值与词表 | [rules.ts](../packages/fanqie/src/domain/rules.ts) |
 | 番茄章节状态 | [status.ts](../packages/fanqie/src/domain/status.ts) |
 | 番茄默认章长 `DEFAULT_TARGET_WORDS = 3000` | [draft-rules.ts](../packages/fanqie/src/domain/draft-rules.ts) |
 | 头条常量 | [constants.ts](../packages/toutiao/src/rules/constants.ts) |
 | 头条状态机与固定末句 | [status.ts](../packages/toutiao/src/domain/status.ts) |
-| 番茄作品管理与交付 | [production.md](../packages/fanqie/skills/_shared/production.md) |
+| 番茄作品管理与交付 | [library.md](../packages/fanqie/skills/_shared/library.md) |
 
 `[G-copy]` 守卫禁止在 `constants.ts` / `status.ts` 之外以字面量重新定义 `TITLE_MAX`、`PASS_SCORE`、文章状态和固定末句。系统规则、子代理提示与工具描述均从单源插值；头条 `SKILL.md` 中的字数与验收分数值由 `scripts/assets.mjs` 的 `[G-assets-thresholds]` 守卫机械比对 `constants.ts`，防止漂移。
 
@@ -170,7 +172,7 @@
 
 ## 6. 内置技能维护
 
-- **真源目录**：`packages/fanqie/skills/`（28 份）与 `packages/toutiao/skills/`（33 份），登记在 [sources.json](../assets/sources.json)，清单 [manifest.json](../assets/manifest.json)（`schemaVersion: 4`，共 61 份）。
+- **真源目录**：`packages/fanqie/skills/`（30 份）与 `packages/toutiao/skills/`（33 份），登记在 [sources.json](../assets/sources.json)，清单 [manifest.json](../assets/manifest.json)（`schemaVersion: 4`，共 63 份）。
 - **修改流程**：
   1. 保证 `SKILL.md` frontmatter 完整；每份 `references/*.md` 都要被 `SKILL.md` 引用，并写明加载时机。
   2. 运行 `npm run assets -- manifest` 刷新哈希。

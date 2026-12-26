@@ -1,6 +1,6 @@
 /**
  * 番茄长篇确定性本地质检门禁与双轨诊断工具（零模型成本，readonly: true，MCP 可用）：
- * quality_gate — 机械质检 + 双轨 16 诊断码（轨 1 [卫生/...] 阻断 + 轨 2 [生命力/...] 复盘）、
+ * quality_gate — 机械质检 + 双轨 20 诊断码（卫生复核与生命力提示）、
  * 18 项节奏指标、近 10 章声线基准卡、跨章漂移趋势、接缝直连与起收同质(seam)、
  * 面板数值单调性追踪(panels)、文风 X 光片(profile_compare)、溢出与悬空引用审计(audit_refs)与按幕验收(act)。
  */
@@ -24,12 +24,15 @@ import {
   auditBookRefs,
   compareStyleProfile,
   inspectActRadar,
+  inspectDuplicateTitles,
   inspectSeam,
   tracePanels,
 } from "../domain/diagnostics.js";
 import { DEFAULT_TARGET_WORDS, gateDraft, verifyLockedPrefix } from "../domain/draft-rules.js";
 import { formatInspectHintsForReview, inspectChapterText } from "../domain/inspect.js";
 import { readWorkMeta } from "../storage/work.js";
+import { computeSerialBuffer } from "../view/snapshot.js";
+import { chapterPositionFromId } from "../domain/chapter.js";
 
 const ALL_ROLES: readonly Role[] = [
   "lead",
@@ -44,6 +47,7 @@ const QualityGateArgs = obj({
   scope: desc(
     lit(
       "text",
+      "candidate",
       "chapter",
       "range",
       "export",
@@ -53,10 +57,13 @@ const QualityGateArgs = obj({
       "audit_refs",
       "act",
     ),
-    "质检范围：text/chapter/range/export/seam(去章题直连接缝)/panels(面板单调追踪)/profile_compare(文风X光片)/audit_refs(溢出与悬空引用审计)/act(按幕整体验收+漂移雷达)",
+    "质检范围：text/candidate/chapter/range/export/seam(去章题直连接缝)/panels(面板单调追踪)/profile_compare(文风X光片)/audit_refs(溢出与悬空引用审计)/act(按幕整体验收+漂移雷达)",
   ),
   chapterId: desc(opt(str({ min: 1 })), "目标章节 ID（chapter/seam，或校验半章前缀）"),
-  candidateId: desc(opt(str({ min: 1 })), "沙箱候选稿 ID（scope=seam 可选，用于核查刚暂存草稿）"),
+  candidateId: desc(
+    opt(str({ min: 1 })),
+    "候选稿 ID（candidate 必填，chapter/seam 可选，须同时提供 chapterId）",
+  ),
   actId: desc(opt(str({ min: 1, max: 60 })), "幕 ID（scope=act 可选）"),
   title: desc(opt(str({ max: 200 })), "待检标题（scope=text 可选）"),
   text: desc(opt(str({ max: 80_000 })), "待检正文文本（scope=text 必填；scope=seam 可选）"),
@@ -66,7 +73,7 @@ const QualityGateArgs = obj({
   baselineEnd: desc(opt(int({ min: 1 })), "基准终止章号（scope=profile_compare，默认 20）"),
   finalOnly: desc(opt(bool), "是否仅预检已定稿章节（scope=export，默认 false）"),
   codes: desc(
-    opt(arr(str({ min: 1, max: 40 }), { max: 16 })),
+    opt(arr(str({ min: 1, max: 40 }), { max: 21 })),
     "只筛选展示明细，不改变全量机械与卫生结论（如 first_order_cliche）",
   ),
   promiseEvidence: desc(
@@ -109,13 +116,13 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
   const qualityGateTool = defineTool({
     name: "quality_gate",
     description:
-      "零模型成本运行番茄双轨 16 码确定性规则质检与诊断：机械硬伤、轨 1 [卫生/...] 与轨 2 [生命力/...]、18 项节奏指标、接缝直连与起收同质(seam)、面板单调性(panels)、文风对比(profile_compare)、溢出引用审计(audit_refs)与按幕验收(act)。",
+      "番茄双轨 20 码确定性质检。支持候选稿、正文、章区、整幕，附接缝、重题、声线漂移、存稿续航。轨二仅供实读复核，严格风味契约的硬穿帮另列硬伤。",
     params: QualityGateArgs,
     roles: ALL_ROLES,
     readonly: true,
     async run(args: Infer<typeof QualityGateArgs>, ctx: ToolCtx) {
       const [meta, pace, plan] = await Promise.all([
-        readWorkMeta(work).catch(() => undefined),
+        readWorkMeta(work),
         resolveWorkPace(work),
         readWorkPlan(work).catch(() => ({
           volumes: [],
@@ -125,7 +132,8 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         })),
       ]);
       const genre = plan.card?.genre ?? "";
-      const targetWords = meta?.settings.targetWords ?? DEFAULT_TARGET_WORDS;
+      const targetWords = meta.settings.targetWords ?? DEFAULT_TARGET_WORDS;
+      const writing = meta.writing;
       const lock = ctx.lock ?? createLockService(ctx.clock ?? systemClock);
       const readonlyOpts = ctx.readonly ? { readonly: true } : undefined;
       const codeFilter = args.codes?.length ? new Set(args.codes) : null;
@@ -148,17 +156,35 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         });
       }
 
-      if (args.scope === "text") {
-        const body = args.text?.trim() ?? "";
-        if (!body)
+      const candidateScope =
+        args.scope === "candidate" || (args.scope === "chapter" && args.candidateId);
+      if (args.scope === "text" || candidateScope) {
+        if (candidateScope && (!args.chapterId || !args.candidateId || args.text !== undefined))
+          throw new AppError(
+            "input.invalid",
+            "检查候选请仅指定 chapterId 与 candidateId，不可混入 text",
+          );
+        const candidate =
+          candidateScope && args.chapterId && args.candidateId
+            ? await readCandidate(work, args.chapterId, args.candidateId)
+            : undefined;
+        const body = candidate?.body ?? args.text ?? "";
+        if (!body.trim())
           throw new AppError("input.invalid", "scope=text 需要提供 text", { field: "text" });
-        const posMatch = args.chapterId ? /(\d+)$/.exec(args.chapterId) : null;
-        const rhythmIntent = posMatch
-          ? plan.outlines.find((o) => o.position === Number(posMatch[1]))?.rhythmIntent
-          : undefined;
-        const title = args.title?.trim() || "未命名";
-        const gate = gateDraft({ title, body }, { targetWords, pace, genre, rhythmIntent });
-        const inspected = inspectChapterText(body, { title, pace, genre });
+        const position = args.chapterId ? chapterPositionFromId(args.chapterId) : undefined;
+        const rhythmIntent = plan.outlines.find((o) => o.position === position)?.rhythmIntent;
+        const title = candidate?.title ?? (args.title?.trim() || "未命名");
+        const gate = gateDraft(
+          { title, body },
+          { targetWords, pace, genre, rhythmIntent, writing },
+        );
+        const inspected = inspectChapterText(body, {
+          title,
+          pace,
+          genre,
+          writing,
+          expectedPosition: position,
+        });
         const dual = inspected.dualTrack;
         const track1 = (dual?.track1 ?? []).filter((d) => !codeFilter || codeFilter.has(d.code));
         const track2 = (dual?.track2 ?? []).filter((d) => !codeFilter || codeFilter.has(d.code));
@@ -169,6 +195,9 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         }
         return {
           ...(args.chapterId ? { chapterId: args.chapterId } : {}),
+          ...(candidate ? { candidateId: args.candidateId, revision: candidate.revision } : {}),
+          exemptions: dual?.exemptions.filter((d) => !codeFilter || codeFilter.has(d.code)),
+          hanCount: dual?.hanCount,
           pace,
           genre: genre || null,
           targetWords,
@@ -177,13 +206,16 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           mechanicalPassed: gate.passed && prefixOk && (dual?.hygienePassed ?? true),
           hiddenHygieneIssues: (dual?.track1.length ?? 0) - track1.length,
           prefixOk,
-          gate: codeFilter ? { ...gate, track1, track2 } : gate,
+          gate: { ...gate, track1, track2 },
           hardIssues: inspected.hardIssues,
           softHints: inspected.softHints,
           track1,
           track2,
           ...(dual ? { rhythm: dual.rhythm, fanqieCount: dual.fanqieCount } : {}),
-          reviewHints: formatInspectHintsForReview(inspected),
+          reviewHints: formatInspectHintsForReview({
+            ...inspected,
+            dualTrack: dual && { ...dual, track1, track2 },
+          }),
         };
       }
 
@@ -306,10 +338,12 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         );
         ctx.signal?.throwIfAborted();
         const docs = loaded.flatMap(({ row, doc }) =>
-          doc && doc.meta.revision === row.revision ? [{ row, doc }] : [],
+          doc && doc.meta.id === row.id && doc.meta.revision === row.revision ? [{ row, doc }] : [],
         );
         const failed = loaded
-          .filter(({ row, doc }) => !doc || doc.meta.revision !== row.revision)
+          .filter(
+            ({ row, doc }) => !doc || doc.meta.id !== row.id || doc.meta.revision !== row.revision,
+          )
           .map(({ row }) => row.id);
 
         const bible = await createBibleStore(lock, ctx.clock ?? systemClock)
@@ -318,6 +352,7 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         const qaChapters = docs.map(({ row, doc }) => {
           const report = inspectChapterText(doc.body, {
             title: doc.meta.title || row.title,
+            writing,
             pace,
             genre,
             expectedPosition: row.position,
@@ -326,10 +361,19 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
             chapterId: row.id,
             position: row.position,
             title: row.title,
+            revision: row.revision,
+            hanCount: report.metrics.hanCount,
+            fanqieCount: report.dualTrack?.fanqieCount ?? 0,
             passed: report.passed,
             hygienePassed: report.dualTrack?.hygienePassed ?? true,
             hardIssues: report.hardIssues,
-            track1: report.dualTrack?.track1 ?? [],
+            track1:
+              report.dualTrack?.track1.filter((d) => !codeFilter || codeFilter.has(d.code)) ?? [],
+            track2:
+              report.dualTrack?.track2.filter((d) => !codeFilter || codeFilter.has(d.code)) ?? [],
+            exemptions:
+              report.dualTrack?.exemptions.filter((d) => !codeFilter || codeFilter.has(d.code)) ??
+              [],
           };
         });
         const radar = inspectActRadar(
@@ -340,7 +384,7 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
             body: doc.body,
             timeJumpWarning: seamTimeJumpWarning(bible, row.position),
           })),
-          { pace, genre },
+          { pace, genre, writing },
         );
         const panels = tracePanels(
           docs.map(({ row, doc }) => ({
@@ -376,6 +420,15 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           coverage: checked,
           complete: checked.complete,
           range: { start, end, chapterCount: docs.length },
+          buffer: computeSerialBuffer(rows, meta),
+          duplicateTitles: inspectDuplicateTitles(
+            rows,
+            plan.volumes,
+            new Set(picked.map((r) => r.id)),
+          ),
+          totalHan: qaChapters.reduce((sum, c) => sum + c.hanCount, 0),
+          totalFanqie: qaChapters.reduce((sum, c) => sum + c.fanqieCount, 0),
+          ...(args.summaryOnly ? {} : { chapters: qaChapters }),
           mechanicalPassed:
             checked.complete &&
             docs.length > 0 &&
@@ -437,6 +490,7 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           signal: ctx.signal,
           onBody: (id, body) => bodies.set(id, body),
           chapterIds: picked.map((r) => r.id),
+          codes: args.codes,
           includeSeams: args.scope === "range",
           includeVoiceBaseline: args.scope === "range",
           includeOverdueForeshadowing: args.scope === "range",
@@ -448,6 +502,7 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
       const chapters = workInspect.chapters.map((item) => {
         const legacy = inspectChapterText(bodies.get(item.chapterId) ?? "", {
           title: item.title,
+          writing,
           pace,
           genre,
           expectedPosition: item.position,
@@ -457,14 +512,18 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
           position: item.position,
           title: item.title,
           status: item.status,
+          revision: item.revision,
+          hanCount: item.report.hanCount,
+          fanqieCount: item.report.fanqieCount,
+          exemptions: item.report.exemptions,
           passed: item.report.passed,
           hygienePassed: item.report.hygienePassed,
           metrics: legacy.metrics,
           rhythm: item.report.rhythm,
           hardIssues: item.report.hardIssues,
           softHints: legacy.softHints,
-          track1: item.report.track1.filter((d) => !codeFilter || codeFilter.has(d.code)),
-          track2: item.report.track2.filter((d) => !codeFilter || codeFilter.has(d.code)),
+          track1: item.report.track1,
+          track2: item.report.track2,
         };
       });
       const start = args.scope === "chapter" ? picked[0].position : (args.startPosition ?? 1);
@@ -498,6 +557,11 @@ export function fanqieGateTools(work: string): ToolDefinition[] {
         hygieneFlagged: workInspect.hygieneFlagged,
         vitalityFlagged: workInspect.vitalityFlagged,
         codeCounts: workInspect.codeCounts,
+        buffer: workInspect.buffer,
+        duplicateTitles: workInspect.duplicateTitles,
+        totalHan: workInspect.totalHan,
+        totalFanqie: workInspect.totalFanqie,
+        ...(workInspect.seams && !args.summaryOnly ? { seams: workInspect.seams } : {}),
         ...(workInspect.driftTrend !== undefined ? { driftTrend: workInspect.driftTrend } : {}),
         ...(workInspect.crossChapterCliches
           ? { crossChapterCliches: workInspect.crossChapterCliches }

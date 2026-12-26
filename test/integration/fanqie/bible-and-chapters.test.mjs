@@ -64,6 +64,23 @@ test("写法逐维生效，首章免前文，临时技法不过章，缺章与�
     assert.match((await build("C003")).diagnostics.warnings.continuity.join(""), /缺第 2 章/);
     await updateWorkSettings(work, { writing: { voice: "" } });
     assert.doesNotMatch(text(await build("C002")), /古意白描/);
+
+    await updateWorkSettings(work, {
+      writing: {
+        chapterLength: { min: 2000, max: 2600 },
+        flavor: { gaze: "贴着卖伞人", warmth: "克制", hardBans: ["扫码"] },
+      },
+    });
+    await updateWorkSettings(work, {
+      writing: { flavor: { gaze: "改跟债主" }, chapterLength: null },
+    });
+    const persisted = JSON.parse(await fs.readFile(path.join(work, "work.json"), "utf8"));
+    assert.ok(!("chapterLength" in persisted.writing));
+    assert.deepEqual(persisted.writing.flavor, {
+      gaze: "改跟债主",
+      warmth: "克制",
+      hardBans: ["扫码"],
+    });
   });
 });
 
@@ -983,7 +1000,14 @@ test("stagePlanProposal/promotePlanProposal、候选谱系、定稿/历史/冲�
 
     await updateWorkSettings(workPath, { publishedThrough: "ch-010" }, lock);
     assert.equal((await getWork(workPath)).publishedThrough, "ch-010");
-    await updateWorkSettings(workPath, { publishedThrough: "" }, lock);
+    await assert.rejects(updateWorkSettings(workPath, { publishedThrough: "" }, lock), (err) =>
+      isAppError(err, "gate.denied"),
+    );
+    await fanqieCommands.updatePublicationProtection(
+      workPath,
+      { publishedThrough: "", confirmed: true },
+      lock,
+    );
     assert.equal((await getWork(workPath)).publishedThrough, undefined);
 
     // 导出楔子保留、围栏剔除、中文题号与 docx 保留文件名校验

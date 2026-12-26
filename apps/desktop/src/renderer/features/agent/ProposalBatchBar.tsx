@@ -41,6 +41,11 @@ export function ProposalBatchBar({
         try {
           await recordProposalDecision(item.id, "applying", target, conversationId);
           const outcome = await applyProposal(target, item);
+          if (outcome?.cancelled) {
+            await recordProposalDecision(item.id, "pending", target, conversationId);
+            skipped += 1;
+            continue;
+          }
           await recordProposalDecision(item.id, "applied", target, conversationId);
           applied += 1;
           if (outcome?.toastTone === "warning" || outcome?.jumpBiblePending) {

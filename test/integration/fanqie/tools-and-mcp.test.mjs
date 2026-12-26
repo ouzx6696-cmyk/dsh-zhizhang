@@ -43,7 +43,12 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
     await dispatchWorkbenchCommand(
       {
         command: "fanqie.chapter.save",
-        input: { work: workPath, chapter: "ch-001", base: "", body: "林川推开门。" },
+        input: {
+          work: workPath,
+          chapter: "ch-001",
+          base: "",
+          body: "林川推开门。雨气扑面而来，铁门在他身后合拢。",
+        },
       },
       cmdCtx,
     );
@@ -94,7 +99,7 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
     assert.equal(
       (await executeTool(byName("chapter_read"), { scope: "chapter", chapterId: "ch-001" }, ctx))
         .body,
-      "林川推开门。",
+      "林川推开门。雨气扑面而来，铁门在他身后合拢。",
     );
     assert.equal(
       (
@@ -182,7 +187,11 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
             freezeFrame: "铁门刚被推开",
             presentCast: ["林川"],
           },
-          { entryType: "voice_sample", sample: "林川推开门，雨气扑面而来。" },
+          {
+            entryType: "voice_sample",
+            chapterId: "ch-001",
+            sample: "雨气扑面而来，铁门在他身后合拢。",
+          },
           {
             entryType: "knowledge",
             fact: "铁门刷过蓝漆",
@@ -201,6 +210,19 @@ test("番茄 10 个正交原子工具：只读零改动、沙箱暂存不碰正�
       voicePropRes.proposal.payload.ops.find((o) => o.type === "knowledge.set")?.row?.readerSeen,
       true,
     );
+    const voiceOp = voicePropRes.proposal.payload.ops.find((o) => o.type === "style.voice_sample");
+    assert.equal(voiceOp.source.chapter, 1);
+    assert.ok(voiceOp.source.revision);
+    assert.ok(voiceOp.source.context);
+    const noVoiceSource = await executeTool(
+      mutTool,
+      {
+        kind: "bible.upsert",
+        bibleEntries: [{ entryType: "voice_sample", sample: "雨气扑面而来，铁门在他身后合拢。" }],
+      },
+      ctx,
+    );
+    assert.equal(noVoiceSource.code, "input.invalid");
 
     const settingsPropRes = await executeTool(
       mutTool,

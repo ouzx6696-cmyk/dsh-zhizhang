@@ -5,18 +5,18 @@
  *  3. canvas_focus       — 引导界面画布跳转（hostOnly，MCP 自动过滤）
  *  4. session_checkpoint — Manus 复述检查点（长任务中刷新目标与进度，防止目标漂移）
  */
-import type { CognitivePhaseId, ModeAgentSpec } from "@zhizhang/core/agent";
+import type {
+  AgentTaskRoute,
+  CognitivePhaseId,
+  ModeAgentSpec,
+  ModeTarget,
+} from "@zhizhang/core/agent";
 import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, desc, int, lit, obj, opt, str, type Parser } from "@zhizhang/core/schema";
-import {
-  loadSkill,
-  readSkillReference,
-  renderCompatBridge,
-  resolveSkillSlot,
-  type LoadedSkill,
-} from "@zhizhang/core/skills";
+import { readSkillReference, renderCompatBridge, type LoadedSkill } from "@zhizhang/core/skills";
 import { AGENT_ROLES, defineTool, SUBAGENT_KINDS, type ToolDefinition } from "@zhizhang/core/tool";
 import {
+  canonicalReference,
   findPhasePolicy,
   isReferenceBlockedInPhase,
   isSkillBlockedInPhase,
@@ -24,8 +24,12 @@ import {
   type PhaseTransitionReason,
 } from "./phase.js";
 import { totalUsageTokens } from "./round.js";
+import { loadTaskSkill, resolveTaskSlot, taskAllowsReference } from "./task-skill.js";
 
 export interface UniversalToolHooks {
+  target?: ModeTarget;
+  route?: AgentTaskRoute;
+  referenceSelection?: { selected?: string };
   onSkillLoaded?(skillId: string, title: string): void;
   getActivePhase?(): CognitivePhaseId | undefined;
   onPhaseChanged?(next: {
@@ -49,13 +53,15 @@ export function renderAdaptedSkillBody(
 
 export type UniversalToolModeSpec = Pick<
   ModeAgentSpec,
-  "mode" | "compatToolMap" | "canvasFocusParams" | "phases"
+  "mode" | "compatToolMap" | "canvasFocusParams" | "phases" | "resolveTask"
 >;
 
 export function createUniversalTools(
   spec: UniversalToolModeSpec,
   hooks?: UniversalToolHooks,
 ): ToolDefinition[] {
+  const selection = hooks?.referenceSelection ?? {};
+  let currentTask = hooks?.route;
   const skillLoadTool = defineTool({
     name: "skill_load",
     description:
@@ -65,6 +71,9 @@ export function createUniversalTools(
     maxResultChars: 28_000,
     params: obj({
       skillId: desc(str({ min: 1, max: 80 }), "Skill id 或能力槽位命令名"),
+      genre: opt(
+        desc(str({ min: 1, max: 100 }), "仅在没有作品题材记录且需要对照材料时提供作者指定的题材"),
+      ),
       reference: opt(
         desc(
           str({ min: 1, max: 120 }),
@@ -93,24 +102,45 @@ export function createUniversalTools(
       }
       let commitSwitch: (() => void) | undefined;
       let switchedToPhase: CognitivePhaseId | undefined;
-      const activePolicy = findPhasePolicy(spec.phases, hooks?.getActivePhase?.());
+      const activePolicy = findPhasePolicy(
+        spec.phases,
+        hooks?.getActivePhase?.() ?? spec.phases?.defaultPhase,
+      );
+      const resolved = await resolveTaskSlot(spec, input.skillId, ctx.skillRoots);
+      const { slot, command, task } = resolved;
+      let effective = activePolicy;
       if (activePolicy) {
-        const slot = await resolveSkillSlot(spec.mode, input.skillId, ctx.skillRoots).catch(
-          () => undefined,
-        );
         const resolvedId = slot?.id ?? input.skillId;
         const resolvedCmd = slot?.command ?? input.skillId;
-        const skillBlocked = isSkillBlockedInPhase(activePolicy, resolvedId, resolvedCmd);
+        const skillBlocked = isSkillBlockedInPhase(
+          activePolicy,
+          resolvedId,
+          resolvedCmd,
+          slot?.phase,
+          spec.phases,
+        );
         const refBlocked = isReferenceBlockedInPhase(activePolicy, input.reference);
-        if (skillBlocked || refBlocked) {
-          const targetPolicy = resolvePhaseForSkill(spec.phases, resolvedId, slot?.phase);
+        const targetPolicy = resolvePhaseForSkill(spec.phases, resolvedId, slot?.phase);
+        if (
+          skillBlocked ||
+          refBlocked ||
+          (input.switchPhase && targetPolicy && targetPolicy.id !== activePolicy.id)
+        ) {
           const canSwitch =
             input.switchPhase === true &&
             !hooks?.lockPhase &&
             Boolean(targetPolicy) &&
             targetPolicy?.id !== activePolicy.id &&
+            !isSkillBlockedInPhase(
+              targetPolicy,
+              resolvedId,
+              resolvedCmd,
+              slot?.phase,
+              spec.phases,
+            ) &&
             !isReferenceBlockedInPhase(targetPolicy, input.reference);
           if (canSwitch && targetPolicy) {
+            effective = targetPolicy;
             switchedToPhase = targetPolicy.id;
             commitSwitch = () =>
               hooks?.onPhaseChanged?.({
@@ -136,17 +166,43 @@ export function createUniversalTools(
           }
         }
       }
+      const restriction = switchedToPhase ? task : (currentTask ?? task);
+      const blocked = (suggestion: string) => ({
+        blockedByPhase: true,
+        activePhase: effective?.id,
+        requestedSkillId: input.skillId,
+        requestedReference: input.reference,
+        suggestion,
+      });
+      if (restriction && task && task.id !== restriction.id && !input.reference)
+        return blocked("请按本轮任务的交付范围完成当前步骤。");
       if (input.reference) {
-        const ref = await readSkillReference(
-          spec.mode,
-          input.skillId,
-          input.reference,
-          ctx.skillRoots,
-          {
-            ...(input.sections ? { sections: input.sections } : {}),
-          },
-        );
+        const key = canonicalReference(input.reference);
+        const exclusive = effective?.exclusiveReferences?.includes(key);
+        if (
+          !taskAllowsReference(restriction, key, effective) ||
+          (spec.resolveTask &&
+            slot?.source === "builtin" &&
+            !slot.references.some((ref) => canonicalReference(ref) === key))
+        )
+          return blocked("当前任务未声明此参考资料。");
+        if (
+          exclusive &&
+          ((selection.selected && selection.selected !== key) ||
+            (effective?.allowReference &&
+              !(await effective.allowReference(key, hooks?.target, input.genre))))
+        )
+          return blocked("仅允许一篇异题材对照。请核实本书题材，未知时不取样章。");
+        const ref = await readSkillReference(spec.mode, command, input.reference, ctx.skillRoots, {
+          ...(input.sections ? { sections: input.sections } : {}),
+        });
         ctx.signal?.throwIfAborted();
+        if (exclusive) {
+          if (selection.selected && selection.selected !== key)
+            return blocked("本次审读已选定对照材料。");
+          selection.selected = key;
+        }
+        currentTask = restriction;
         commitSwitch?.();
         return {
           skillId: ref.skillId,
@@ -157,11 +213,12 @@ export function createUniversalTools(
         };
       }
       const stylePack = input.includeStylePack === false ? undefined : ctx.stylePack;
-      const loaded = await loadSkill(spec.mode, input.skillId, ctx.skillRoots, {
+      const loaded = await loadTaskSkill(spec, resolved, ctx.skillRoots, effective, {
         ...(stylePack ? { stylePack } : {}),
         ...(input.sections ? { sections: input.sections } : {}),
       });
       ctx.signal?.throwIfAborted();
+      currentTask = restriction;
       commitSwitch?.();
       hooks?.onSkillLoaded?.(loaded.id, loaded.name);
       return {
@@ -169,7 +226,9 @@ export function createUniversalTools(
         name: loaded.name,
         source: loaded.source,
         compat: loaded.compat,
-        references: loaded.references,
+        references: loaded.references.filter((ref) =>
+          taskAllowsReference(restriction, ref, effective),
+        ),
         ...(switchedToPhase ? { switchedToPhase } : {}),
         ...(loaded.appliedStyle ? { appliedStyle: loaded.appliedStyle } : {}),
         ...(loaded.omitted.length ? { omitted: loaded.omitted } : {}),

@@ -1,4 +1,5 @@
 import type { Bible, BibleHotState } from "./types.js";
+import { appliesAt } from "./scope.js";
 
 /** 单一时间片热态读取：仅返回截至目标章（asOfChapter <= position）有效的动态热态账，杜绝未来信息泄露。 */
 export function hotStateAsOf(
@@ -6,7 +7,7 @@ export function hotStateAsOf(
   position: number,
 ): BibleHotState | undefined {
   const hot = bible?.hotState;
-  return hot && hot.asOfChapter <= position ? hot : undefined;
+  return hot && hot.asOfChapter <= position && appliesAt(hot, position) ? hot : undefined;
 }
 
 /** 精确接缝跨多日跳跃警示：仅当热态账恰好记录在上一章（asOfChapter === prevPosition）时生效，避免整幕误污染。 */
@@ -14,8 +15,8 @@ export function seamTimeJumpWarning(
   bible: Pick<Bible, "hotState"> | undefined,
   prevPosition: number,
 ): string | undefined {
-  const hot = bible?.hotState;
-  return hot && hot.asOfChapter === prevPosition ? hot.timeJumpWarning : undefined;
+  const hot = hotStateAsOf(bible, prevPosition);
+  return hot?.asOfChapter === prevPosition ? hot.timeJumpWarning : undefined;
 }
 
 export interface HotStateHealth {

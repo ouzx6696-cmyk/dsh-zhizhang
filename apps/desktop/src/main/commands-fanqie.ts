@@ -1,11 +1,13 @@
 import { legacySnapshot, previewLocalSource, previewUpload } from "./services/import-snapshot.js";
+import { SERIAL_HANDLERS } from "./commands-serial.js";
+import { EXCHANGE_HANDLERS } from "./commands-exchange.js";
 import { AppError } from "@zhizhang/core/errors";
 import { runAssistantRound } from "@zhizhang/agent";
 import { openingGuide } from "@zhizhang/fanqie/studio";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite, normalizePathKey, readTextIfExists, sha256 } from "@zhizhang/core/fs";
-import { commands as fanqie, previewChapterContext } from "@zhizhang/fanqie";
+import { commands as fanqie, previewChapterContext, FANQIE_TASKS } from "@zhizhang/fanqie";
 import { computeSerialBuffer } from "@zhizhang/fanqie/view";
 import { safeId, workDirName, type CommandGroup, type CommandHandler } from "./commands-shared.js";
 
@@ -48,6 +50,22 @@ async function snapshotRevision(
 }
 
 export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K> } = {
+  ...SERIAL_HANDLERS,
+  ...EXCHANGE_HANDLERS,
+  async "fanqie.work.metadata"(input, ctx) {
+    return fanqie.getWork(ctx.inside(input.work));
+  },
+  async "fanqie.work.protection"({ work, confirmed, ...patch }, ctx) {
+    if (!confirmed) throw new AppError("gate.denied", "请单独确认已发和定时保护范围");
+    return fanqie.updatePublicationProtection(
+      ctx.inside(work),
+      { ...patch, confirmed: true },
+      ctx.locks,
+    );
+  },
+  async "fanqie.chapter.previewMerge"({ work, ...input }, ctx) {
+    return fanqie.previewMergeChapters(ctx.inside(work), input, ctx.locks);
+  },
   async "fanqie.chapter.createFromOutline"(input, ctx) {
     const work = ctx.inside(input.work);
     const doc = await fanqie.createChapterFromOutline(
@@ -145,13 +163,22 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const rows = await fanqie.listChapters(work, ctx.readonly?.() ? { readonly: true } : undefined);
     const bufferConfig = {
       writing: meta.writing,
+      scheduledLocks: meta.scheduledLocks,
       publishedThrough: meta.publishedThrough,
       dailyTargetChars: meta.dailyTargetChars,
     };
     const revision = await snapshotRevision(work, rows, bufferConfig);
     if (input.since === revision) return { revision, full: false, rows: [], removedIds: [] };
     const buffer = computeSerialBuffer(rows, bufferConfig);
-    return { revision, full: true, rows, removedIds: [], buffer, writing: meta.writing };
+    return {
+      revision,
+      full: true,
+      rows,
+      removedIds: [],
+      buffer,
+      writing: meta.writing,
+      scheduledLocks: meta.scheduledLocks,
+    };
   },
   async "fanqie.chapter.get"(input, ctx) {
     const doc = await fanqie.readChapter(ctx.inside(input.work), input.chapter);
@@ -270,6 +297,7 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       ctx.inside(input.work),
       {
         chapterIds: input.chapterIds.map((id) => safeId(id, "chapterIds")),
+        expectedRevisions: input.expectedRevisions,
         ...(input.title ? { title: input.title } : {}),
         ...(input.renumberSubsequent !== undefined
           ? { renumberSubsequent: input.renumberSubsequent }
@@ -330,6 +358,17 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       genre: input.pace === "steady" ? "现实" : "",
       trial: true,
     });
+    const route = FANQIE_TASKS[input.task ?? "opening"];
+    const instruction =
+      input.task === "write"
+        ? "贴紧来稿视角、未完动作和说话距离，接写后续。只给新正文，不重述来稿。"
+        : input.task === "review"
+          ? "只诊断最影响追读的一处问题，逐字引用原句、说明影响，再指出必须保留的好戏。"
+          : input.task === "scene"
+            ? "找出人物真正的阻力与选择，给一个转折动作和收笔位置。"
+            : input.task === "idea"
+              ? "根据作者指定范围给出读者期待、对手动机、选择与可见结果，或书名简介。"
+              : guide;
     const answer = await runAssistantRound({
       port: ctx.models.port(),
       limiter: ctx.models.limiter(),
@@ -340,18 +379,20 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
       request: {
         connection: binding.connection,
         model: binding.model,
-        system: guide,
+        system: [route.deliverable, instruction, route.stop].join("\n"),
         messages: [{ role: "user", id: "idea", at: ctx.clock.now(), text: input.idea }],
         tools: [],
-        maxOutput: Math.min(700, binding.maxTokens),
+        maxOutput: Math.min(input.task ? 4096 : 700, binding.maxTokens),
         cacheRetention: "none",
       },
     });
-    const body = answer.text
-      .trim()
-      .split(/\r?\n/)
-      .find((line) => line.trim() && !line.startsWith("#"))
-      ?.trim();
+    const body = input.task
+      ? answer.text.trim()
+      : answer.text
+          .trim()
+          .split(/\r?\n/)
+          .find((line) => line.trim() && !line.startsWith("#"))
+          ?.trim();
     if (!body) throw new AppError("model.output_invalid", "模型未返回试写正文");
     return { body };
   },
@@ -463,6 +504,8 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
   },
   async "fanqie.work.settings"(input, ctx) {
     const { work, ...patch } = input;
+    if (patch.publishedThrough !== undefined)
+      throw new AppError("gate.denied", "请在连载管理中单独确认已发边界");
     return fanqie.updateWorkSettings(ctx.inside(work), patch, ctx.locks);
   },
   async "fanqie.bible.get"(input, ctx) {
@@ -532,37 +575,5 @@ export const FANQIE_HANDLERS: { [K in CommandGroup<"fanqie">]: CommandHandler<K>
     const work = ctx.inside(input.work);
     await fanqie.getWork(work);
     return { bindings: await fanqie.readWorkReferenceBindings(work) };
-  },
-};
-
-export const LIBRARY_HANDLERS: { [K in CommandGroup<"library">]: CommandHandler<K> } = {
-  async "library.import"(input, ctx) {
-    return fanqie.importLibrarySource(
-      ctx.inside(input.libraryRoot),
-      { id: safeId(input.id, "id"), title: input.title, content: input.content },
-      ctx.locks,
-    );
-  },
-  async "library.list"(input, ctx) {
-    return { sources: await fanqie.listLibrarySources(ctx.inside(input.libraryRoot)) };
-  },
-  async "library.cards"(input, ctx) {
-    const { cards, report, symptomIndex } = await fanqie.readLibraryCards(
-      ctx.inside(input.libraryRoot),
-      input.sourceId,
-    );
-    return {
-      cards,
-      ...(report !== undefined ? { report } : {}),
-      ...(symptomIndex !== undefined ? { symptomIndex } : {}),
-    };
-  },
-  async "library.cards.save"(input, ctx) {
-    return fanqie.saveLibraryCards(
-      ctx.inside(input.libraryRoot),
-      safeId(input.sourceId, "sourceId"),
-      input.cards,
-      ctx.locks,
-    );
   },
 };

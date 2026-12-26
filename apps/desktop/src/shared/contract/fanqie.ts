@@ -1,4 +1,6 @@
-import { arr, bool, int, lit, obj, opt, str } from "@zhizhang/core/schema";
+import { arr, bool, int, lit, obj, opt, str, record } from "@zhizhang/core/schema";
+import { SERIAL_SPECS } from "./serial.js";
+import { EXCHANGE_SPECS } from "./exchange.js";
 import type {
   AuditFinding,
   Bible,
@@ -36,6 +38,38 @@ import { defineCommand, idField, pathField } from "./spec.js";
 import type { ReferenceBindingView } from "./views.js";
 
 export const FANQIE_COMMAND_SPECS = {
+  ...SERIAL_SPECS,
+  ...EXCHANGE_SPECS,
+  "fanqie.work.protection": defineCommand<WorkMeta>()({
+    input: obj({
+      work: pathField,
+      publishedThrough: str({ max: 60 }),
+      scheduledLocks: arr(idField, { max: 10000 }),
+      confirmed: bool,
+      expectedProtection: obj({
+        publishedThrough: str({ max: 60 }),
+        scheduledLocks: arr(idField, { max: 10000 }),
+      }),
+    }),
+    access: "write",
+    refresh: "rows",
+    extraRefresh: ["chapter"],
+  }),
+  "fanqie.work.metadata": defineCommand<WorkMeta>()({
+    input: obj({ work: pathField }),
+    access: "read",
+  }),
+  "fanqie.chapter.previewMerge": defineCommand<
+    Awaited<ReturnType<typeof import("@zhizhang/fanqie").commands.previewMergeChapters>>
+  >()({
+    input: obj({
+      work: pathField,
+      chapterIds: arr(idField, { max: 20 }),
+      title: opt(str({ max: 100, trim: true })),
+      renumberSubsequent: opt(bool),
+    }),
+    access: "read",
+  }),
   "fanqie.snapshot": defineCommand<FanqieSnapshotDelta>()({
     input: obj({ work: pathField, since: opt(str()) }),
     access: "read",
@@ -111,6 +145,7 @@ export const FANQIE_COMMAND_SPECS = {
   }),
   "fanqie.chapter.merge": defineCommand<MergeChaptersResult>()({
     input: obj({
+      expectedRevisions: opt(record(str({ min: 1, max: 128 }))),
       work: pathField,
       chapterIds: arr(idField, { max: 20 }),
       title: opt(str({ max: 100, trim: true })),
@@ -207,8 +242,9 @@ export const FANQIE_COMMAND_SPECS = {
   }),
   "fanqie.trial": defineCommand<{ body: string }>()({
     input: obj({
-      idea: str({ min: 1, max: 2000, trim: true }),
-      pace: lit("fast", "slow", "steady"),
+      idea: str({ min: 1, max: 20000, trim: true }),
+      task: opt(lit("idea", "scene", "opening", "write", "review")),
+      pace: lit("fast", "slow", "steady", "layered"),
     }),
     access: "read",
   }),
@@ -218,7 +254,7 @@ export const FANQIE_COMMAND_SPECS = {
       title: str({ min: 1, max: 100, trim: true }),
       writing: opt(WritingProfileSchema),
       premise: str({ max: 20000 }),
-      openingPace: opt(lit("slow", "fast", "steady")),
+      openingPace: opt(lit("slow", "fast", "steady", "layered")),
       opening: opt(str({ min: 1, max: 20000 })),
       grade: workGradeField,
       scale: opt(workScaleField),

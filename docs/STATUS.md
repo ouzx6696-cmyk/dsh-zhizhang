@@ -6,9 +6,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前版本 | `7.0.1`（DOCX 导出异常处理与依赖更新） |
-| 基线日期 | 2026-12-25 |
-| 实测环境 | Linux，Node `24.24.0` |
+| 当前版本 | `7.1.0`（番茄全链路重构与共享底座） |
+| 基线日期 | 2026-12-26 |
+| 实测环境 | Windows，Node `24.15.0` |
 
 ---
 
@@ -18,11 +18,11 @@
 
 | 标识 | 值 | 含义 |
 | --- | --- | --- |
-| 包版本 | `7.0.1` | 7 份 `package.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致（存在 `package-lock.json` 时同步校验） |
-| 界面与工作流 | 静墨书案 / 番茄工作台 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 9 套技能（61 份资产） |
+| 包版本 | `7.1.0` | 7 份 `package.json` 与 `APP_VERSION`，由 `[G-version]` 保持一致（存在 `package-lock.json` 时同步校验） |
+| 界面与工作流 | 静墨书案 / 番茄工作台 | 平铺三区 1280px 工作台 + 独立 `writingProfile` + 10 项任务路由 + 9 套技能（63 份资产） |
 | 磁盘格式 | `zhizhang/6.0` | `packages/core/src/paths.ts`，严格校验，不兼容更早格式 |
 | 会话库 / 文档索引 | Schema v5 / v4 | `state.sqlite` / `index.sqlite`（`doc_meta` + `docs_fts`） |
-| 技能清单 | `schemaVersion: 4` | `assets/manifest.json`（61 份） |
+| 技能清单 | `schemaVersion: 4` | `assets/manifest.json`（63 份） |
 | 头条规则 | `RULES_VERSION = "4.0.0"` | `packages/toutiao/src/rules/constants.ts` |
 | 验收与版本前缀 | `rev-` / `cand-` / `snap-` | 番茄章节版本（`rev-`）、候选版本（`cand-`）与头条验收快照（`snap-`） |
 
@@ -34,41 +34,49 @@
 
 | 范围 | 文件 | 行数 |
 | --- | --- | --- |
-| `packages/core/src` | 57 TS | 5,136 |
-| `packages/agent/src` | 26 TS | 6,851 |
-| `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,106 + 1,822 |
-| `packages/fanqie/src` | 95 TS + 1 JSON（技法库） | 18,827 + 1,325 |
+| `packages/core/src` | 57 TS | 5,158 |
+| `packages/agent/src` | 27 TS | 7,111 |
+| `packages/ui/src` | 23 TS/TSX + 8 CSS | 3,106 + 1,826 |
+| `packages/fanqie/src` | 119 TS + 1 JSON（技法库） | 23,256 + 1,325 |
 | `packages/toutiao/src` | 30 TS | 5,226 |
-| `apps/desktop/src` | 181 TS/TSX + 18 CSS | 33,249 + 7,272 |
-| **源码合计** | **412 TS/TSX + 26 CSS** | **72,395 + 9,094** |
-| `test/` | 44 `.mjs` | 17,454 |
-| `scripts/` | 22 `.mjs` + `any-baseline.json` | 3,591 + 7 |
-| 内置技能 | 番茄 28 + 头条 33 份 Markdown | 1,497 + 1,431 |
+| `apps/desktop/src` | 191 TS/TSX + 18 CSS | 35,612 + 7,272 |
+| **源码合计** | **447 TS/TSX + 26 CSS** | **79,469 + 9,098** |
+| `test/` | 51 `.mjs` | 19,275 |
+| `scripts/` | 22 `.mjs` + `any-baseline.json` | 3,593 + 7 |
+| 内置技能 | 番茄 30 + 头条 33 份 Markdown | 1,737 + 1,431 |
 
-- 单文件最大：TS 598 行（`packages/fanqie/src/context/prepare.ts`），CSS 584 行（`apps/desktop/src/renderer/styles/agent-cards.css`）。上述源码目录内没有文件超过 600 行。
-- 业务规模：56 条工作台命令（读 23 / 写 33）、38 个 IPC 通道、13 类提案卡；番茄 10 个工具 / 9 套技能（含 11 份 `_shared/` 与 4 篇黄金样本） / 3 个风格包 / 8 类故事 × 5 种风格 × 4 档节奏 / 70 张技法卡；头条 7 个工具 / 4 套技能（确定性三赛道路由 + 6 状态含「已发」闭环）；4 个通用 Agent 工具；5 类子代理；20 个错误码。
+- 单文件最大：TS 635 行（`packages/fanqie/src/context/layers.ts`）与 603 行（`packages/agent/src/turn-runner.ts`），CSS 584 行（`apps/desktop/src/renderer/styles/agent-cards.css`）。`guard` 通过，现有 2 项体量提示；`context/prepare.ts`、`domain/inspect.ts`、`main/commands-fanqie.ts` 已分别拆出 `prepare-types.ts`/`preview.ts`、`inspect-summary.ts`、`commands-library.ts`。
+- 业务规模：73 条工作台命令（读 35 / 写 38）、38 个 IPC 通道、13 类提案卡；番茄 10 个工具 / 9 套技能（含 10 份任务方法参考与 5 篇黄金样本） / 3 个风格包 / 8 类故事 × 5 种风格 × 4 档节奏 / 70 张技法卡；头条 7 个工具 / 4 套技能（确定性三赛道路由 + 6 状态含「已发」闭环）；4 个通用 Agent 工具；5 类子代理；20 个错误码。
 
 ---
 
 ## 3. 验证结果
 
-### 3.1 v7.0.0 全量优化实测（2026-12-17，Linux，Node 22.24.0）
+### 3.1 工作树全量重构实测（2026-12-26，Windows，Node 24.15.0）
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 静态门禁 | `npm run check`（`tsc -b` + `eslint --max-warnings=0` + `prettier --check` + `guard.mjs`） | 通过；guard 扫描 412 TS/TSX、26 CSS、6 份文档，`any / ! / !: / doubleCast / as / mainRawError` 全为 0，`[G-version]` 7.0.0 一致 |
-| 技能资产与阈值单源 | `node scripts/assets.mjs check` | 通过（61 份：番茄 28 + 头条 33，含 `[G-assets-thresholds]`） |
-| 单元 / 契约 / 集成 | `npm test` | **195 / 195 通过**（31 个套件：unit 11 + contract 2 + integration 18） |
+| 静态门禁 | `npm run check`（`tsc -b` + `eslint --max-warnings=0` + `prettier --check` + `guard.mjs`） | 通过；guard 扫描 447 TS/TSX、26 CSS、6 份文档，`any / ! / !: / doubleCast / as / mainRawError` 全为 0，体量警告 2 项（`turn-runner.ts`、`context/layers.ts`） |
+| 技能资产与阈值单源 | `node scripts/assets.mjs check` | 通过（63 份：番茄 30 + 头条 33） |
+| 单元 / 契约 / 集成 | `npm test` | **223 / 223 通过**（38 个测试文件：unit 14 + contract 2 + integration 22；含连写、正文保护、技能书库交换、任务路由与工具白名单、私有历史、上下文、写作参数与写法合并新测试） |
 | Web 与 MCP 构建 | `npm run build` | 通过 |
+| 桌面构建 | `npm run desktop:build` | 通过 |
+| Web E2E | `npm run test:e2e:web` | 8 / 8 通过（含多版连写与技能书库导入导出入口测试） |
+| 桌面 Electron E2E | `env -u ELECTRON_RUN_AS_NODE npm run test:e2e` | 6 / 6 通过（需清除本机继承的 Node 模式环境变量） |
+| 交互检查 | `npm run test:e2e:interaction` | 11 / 11 通过 |
+| 视觉布局检查 | `npm run test:visual` | 通过 |
+| Node 22.19 测试矩阵 | `npx -y node@22.19.0 scripts/run-tests.mjs` | **223 / 223 通过** |
+| 发布前打包与安装包冒烟 | `env -u ELECTRON_RUN_AS_NODE npm run release:verify` | 通过；doctor 全项、NSIS/ZIP 打包、安装包启动与 Fuses 冒烟通过；生成 `apps/desktop/release/Zhizhang-7.1.0-win-x64.exe` 与 `.zip` |
+| 性能采样 | 基准脚本 | 本轮未复跑；第 6 节保留 V5.5 历史采样，不作为 V7.1.0 性能承诺 |
 
-构建时 Vite 对 `lucide-react` 的 `"use client"` 指令给出提示，不影响产物。
+构建时 Vite 对 `lucide-react` 的 `"use client"` 指令给出提示，不影响产物。打包机未配置代码签名证书，electron-builder 跳过签名（输出未签名安装包）。
 
 ### 3.2 尚未验证
 
-- Node `22.19.0` 未在本地实测（CI 的 test 矩阵覆盖 Ubuntu / Windows × Node 22.19.0 / 24）。
-- `npm run release:verify`：NSIS / ZIP 打包、代码签名、安装包冒烟、双窗口升级与跨版本回退。
+- 本次本机打包未配置代码签名证书（签名跳过）；NSIS 安装流程、真实用户环境下的双窗口升级与跨版本回退尚未实测（已通过未打包/打包启动与 Fuses 冒烟）。
 - 跨进程断电矩阵、完整三方冲突预览、重复决策的跨客户端幂等。
 - 真实模型下的生成质量、采纳率、返工率、首字延迟与费用。所有自动化测试都使用本地确定性桩（`test/support/harness.mjs`、`test/desktop/fake-model.mjs`）。
+- V7.1.0 性能回归未在本轮复测；发布前如需性能结论，应重新运行 `bench:chapters` / `bench:workflows` 并记录机器与样本。
 
 ---
 
@@ -92,8 +100,8 @@
   - `check`（Ubuntu，Node 24）：`npm ci` → `check` → PR 类型基线防放宽 → `assets check` → `build` → `invariants --target web` → Web E2E → `test:e2e:interaction` → `test:visual` → `npm audit --omit=dev --audit-level=high`（只告警）。
   - `test`：Ubuntu / Windows × Node 22.19.0 / 24，`npm ci --engine-strict` 后 `npm test`。
   - `e2e`（Windows，Node 24）：Electron E2E。
-  - `package`（仅 `master`、标签、手动或被复用时）：桌面构建、`invariants --target desktop`、NSIS/ZIP 打包、签名核对、`check-desktop-package.mjs` 冒烟、`SHA256SUMS`。
-- **[release.yml](../.github/workflows/release.yml)**：标签 `v*` 或手动触发，复用 `ci.yml`；校验标签与包版本一致和校验和，从 `CHANGELOG.md` 的 `## <版本>` 段生成发布说明。
+  - `package`（仅 `master`、标签、手动或被复用时）：桌面构建、`invariants --target desktop`、NSIS/ZIP 打包、签名核对（提供证书时强制有效）、`check-desktop-package.mjs` 冒烟、`SHA256SUMS` 与 `RELEASE-CONDITIONS.json`；同时归档 `zhizhang-<版本>-src.zip`、`latest.yml`、`.blockmap`、`README.md`、`CHANGELOG.md`、`STATUS.md` 与 `USER-GUIDE.md`。
+- **[release.yml](../.github/workflows/release.yml)**：标签 `v*` 或手动触发，复用 `ci.yml`；校验标签与根 `package.json` 版本一致并核对 `SHA256SUMS`，从 `CHANGELOG.md` 的 `## <版本>` 段生成发布说明；上传全部归档资产后发布，带 `-` 的版本按预发行处理且不占 latest。
 - **Dependabot**：npm 与 GitHub Actions 每周检查。
 
 ---
@@ -101,6 +109,14 @@
 ## 5. 技术债与待办
 
 以下条目按优先级跟踪：**P1** 可能导致数据或行为错误，**P2** 一致性与可维护性，**P3** 工具链与文档卫生。
+
+### V7.1.0 交付边界
+
+本轮审计发现的阻断与严重问题已修复，以下边界仍按当前设计保留：
+
+- 任务路由的白名单与必读资料边界按单轮任务命令注入；后续不带任务命令的普通消息不自动继承上一轮任务路由。继续同一任务须再次发送对应任务命令。
+- 多版连写断点被阻断时保留旧记录与候选，界面提供“另开新编号”重试，不提供同一 `runId` 的强制续跑或原地删除候选；旧候选仍由作者采用、审读或另行清理。
+- 连写生成使用独立的 `serial` 写租约，候选写入走常规作品锁；同一作品不提供并发生成多个连写任务的承诺。
 
 ### P1
 

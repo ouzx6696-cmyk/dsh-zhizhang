@@ -12,6 +12,7 @@ import {
   type VoiceBaselineCard,
 } from "../domain/voice-baseline.js";
 import { resolveWorkPace } from "../context/pace-resolve.js";
+import { readWorkMeta } from "../storage/work.js";
 import type { ChapterRowView } from "../view/snapshot.js";
 import { listChapters, readChapter } from "./chapter.js";
 import { readWorkPlan } from "./plan.js";
@@ -106,10 +107,11 @@ export async function preflightBookExportInternal(
   workPath: string,
   opts: { finalOnly?: boolean; onlyFinal?: boolean; strictHygiene?: boolean } = {},
 ): Promise<InternalPreflightBundle> {
-  const [rows, pace, plan] = await Promise.all([
+  const [rows, pace, plan, meta] = await Promise.all([
     listChapters(workPath),
     resolveWorkPace(workPath).catch(() => undefined),
     readWorkPlan(workPath).catch(() => undefined),
+    readWorkMeta(workPath).catch(() => undefined),
   ]);
   const genre = plan?.card?.genre ?? "";
   const finalOnly = opts.finalOnly ?? opts.onlyFinal ?? false;
@@ -206,6 +208,7 @@ export async function preflightBookExportInternal(
       pace,
       genre,
       expectedPosition: row.position,
+      writing: meta?.writing,
     });
     const dual = inspected.dualTrack;
     if (row.position > 0 && doc.body.trim()) {

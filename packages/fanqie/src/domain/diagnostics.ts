@@ -6,10 +6,10 @@
  *  4. auditBookRefs：溢出旧章号与失效引用单点审计。
  */
 import type { Bible } from "../bible/types.js";
-import type { BookPace } from "./pace.js";
 import type { BookVolume, ChapterOutlineItem } from "./plan-schemas.js";
 import { countChineseWords } from "./chapter.js";
-import { inspectChapterDualTrack } from "./inspect.js";
+import { inspectChapterDualTrack, type DualTrackInspectOptions } from "./inspect.js";
+import { DIAGNOSTIC_RULE_VERSION } from "./rules.js";
 import {
   computeDriftTrend,
   detectCrossChapterCliches,
@@ -19,6 +19,45 @@ import {
   type DriftTrendReport,
   type SeamHomogeneityAlert,
 } from "./voice-baseline.js";
+
+/** 全书查重，筛选范围只决定哪些重题需要显示。每一处保留原题和卷号。 */
+export function inspectDuplicateTitles(
+  rows: readonly { id: string; title: string; position: number }[],
+  volumes: readonly Pick<BookVolume, "volume" | "startChapter" | "endChapter">[],
+  targetIds?: ReadonlySet<string>,
+) {
+  const groups = new Map<
+    string,
+    { chapterId: string; position: number; quote: string; volume?: number }[]
+  >();
+  for (const row of rows) {
+    const key = row.title
+      .normalize("NFKC")
+      .trim()
+      .replace(/^(?:第[零〇一二三四五六七八九十百千万两\d]+[章回节卷][\s:、.-]*)+/, "")
+      .replace(/\s/g, "");
+    if (!key || key === "未命名") continue;
+    const volume = volumes.find(
+      (v) => v.startChapter <= row.position && v.endChapter >= row.position,
+    )?.volume;
+    const group = groups.get(key) ?? [];
+    group.push({ chapterId: row.id, position: row.position, quote: row.title, volume });
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .filter(
+      (group) =>
+        group.length > 1 && (!targetIds || group.some((row) => targetIds.has(row.chapterId))),
+    )
+    .map((chapters) => ({
+      chapters,
+      crossVolume: new Set(chapters.map((c) => c.volume).filter((v) => v !== undefined)).size > 1,
+      severity: "hint",
+      ruleVersion: DIAGNOSTIC_RULE_VERSION,
+      reason: "去章号后章题重复",
+      fixHint: "核对是否有意回环，必要时突出本章独有的变化。",
+    }));
+}
 
 export interface SeamDiagnostic {
   prevChapterId: string;
@@ -62,9 +101,12 @@ export function inspectSeam(input: {
   const cleanCurr = currHead.replace(/[^\u4e00-\u9fff]/g, "");
   const windowLen = 10;
   if (cleanPrev.length >= windowLen && cleanCurr.length >= windowLen) {
-    for (let i = 0; i <= cleanCurr.length - windowLen; i += 2) {
+    const prevGrams = new Set<string>();
+    for (let i = 0; i <= cleanPrev.length - windowLen; i++)
+      prevGrams.add(cleanPrev.slice(i, i + windowLen));
+    for (let i = 0; i <= cleanCurr.length - windowLen; i++) {
       const gram = cleanCurr.slice(i, i + windowLen);
-      if (cleanPrev.includes(gram)) {
+      if (prevGrams.has(gram)) {
         issues.push({
           kind: "micro_rewind",
           detail: `检测到跨章微倒带重复片段「${gram}…」，建议去掉章题直连删重。`,
@@ -440,7 +482,7 @@ export function inspectActRadar(
     body: string;
     timeJumpWarning?: string;
   }>,
-  opts: { pace?: BookPace; genre?: string; ignoreNames?: readonly string[] } = {},
+  opts: DualTrackInspectOptions = {},
 ): ActRadarReport {
   const ordered = [...chapters].sort((a, b) => a.position - b.position);
   const { seams, homogeneityAlerts } = inspectRangeSeams(ordered);
@@ -453,10 +495,9 @@ export function inspectActRadar(
   const clicheRows = [];
   for (const ch of ordered) {
     const dt = inspectChapterDualTrack(ch.body, {
+      ...opts,
       title: ch.title,
-      pace: opts.pace,
-      genre: opts.genre,
-      ignoreNames: opts.ignoreNames,
+      expectedPosition: ch.position,
     });
     if (dt.track1.length > 0) t1Flagged += 1;
     if (dt.track2.length > 0) t2Flagged += 1;

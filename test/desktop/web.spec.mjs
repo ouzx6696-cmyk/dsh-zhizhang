@@ -345,3 +345,46 @@ test("(5) Web 模式无障碍扫描：主工作区（日/夜主题）与设置�
   await page.keyboard.press("Escape");
   await expect(tid("settings-dialog")).toHaveCount(0);
 });
+
+test("(6) 多版连写与技能书库导入导出入口可用", async () => {
+  await ensureShelfOpen(page, expect);
+  await tid("view-board").click();
+  await expect(tid("open-serial-dialog")).toBeVisible();
+  await tid("open-serial-dialog").click();
+  await expect(tid("serial-dialog")).toBeVisible();
+  await expect(tid("serial-run-id")).toHaveValue(/trial-/);
+  await tid("serial-run-id").fill("web-serial-smoke");
+  await tid("serial-start").fill("1");
+  await tid("serial-end").fill("1");
+  await tid("serial-versions").fill("2");
+  await page.getByRole("button", { name: "预演" }).click();
+  const startSerial = page.getByRole("button", { name: "开始连写" });
+  await expect(startSerial).toBeEnabled({ timeout: 10_000 });
+  await startSerial.click();
+  await expect(tid("serial-result")).toContainText("web-serial-smoke · blocked", {
+    timeout: 10_000,
+  });
+  await expect(tid("serial-result")).toContainText("已有正文或同号章");
+  await page.keyboard.press("Escape");
+  await expect(tid("serial-dialog")).toHaveCount(0);
+
+  await tid("view-hub").click();
+  await tid("hub-import-skill-library").click();
+  await expect(tid("skill-exchange-dialog")).toContainText("导入会新建作品副本");
+  await page.keyboard.press("Escape");
+  await expect(tid("skill-exchange-dialog")).toHaveCount(0);
+
+  await tid("hub-export-skill-library").click();
+  await expect(tid("skill-exchange-dialog")).toBeVisible();
+  await page.getByRole("button", { name: "预演导出" }).click();
+  await expect(tid("skill-exchange-dialog")).toContainText("雾港档案", { timeout: 10_000 });
+  await expect(tid("skill-exchange-dialog")).toContainText("章");
+  const exportConfirm = page.getByRole("button", { name: "选择位置并导出" });
+  await expect(exportConfirm).toBeEnabled();
+  const includeDrafts = page.getByLabel("包含草稿");
+  await expect(includeDrafts).not.toBeChecked();
+  await includeDrafts.check();
+  await expect(exportConfirm).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(tid("skill-exchange-dialog")).toHaveCount(0);
+});

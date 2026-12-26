@@ -1,5 +1,6 @@
 import { InkLandscape } from "../shell/InkLandscape";
 import { TrialDraft } from "./TrialDraft";
+import { SkillExchangeDialog } from "./SkillExchangeDialog";
 import React, { useMemo, useState } from "react";
 import { ArrowRight, BookOpen, FileText, Library, Plus, Search, Settings2 } from "lucide-react";
 import { COPY, DESKTOP_COPY } from "@zhizhang/ui/copy";
@@ -118,6 +119,7 @@ export function ProjectHub() {
     recent[0];
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ModeFilter>("all");
+  const [exchangeMode, setExchangeMode] = useState<"import" | "export" | null>(null);
 
   const works = useMemo(() => targets.filter((t) => t.kind === "work"), [targets]);
   const articles = useMemo(() => targets.filter((t) => t.kind === "article"), [targets]);
@@ -125,6 +127,11 @@ export function ProjectHub() {
     () => works.reduce((sum, item) => sum + (item.wordCount ?? 0), 0),
     [works],
   );
+  const exportTarget = useMemo(() => {
+    if (selected?.kind === "work") return selected.target.path;
+    if (lead?.kind === "work") return lead.target.path;
+    return works[0]?.target.path;
+  }, [selected, lead, works]);
   const totalPending = useMemo(
     () => works.reduce((sum, item) => sum + (item.pendingBible ?? 0), 0),
     [works],
@@ -170,6 +177,22 @@ export function ProjectHub() {
           </div>
           <div className="zz-row">
             <TrialDraft />
+            <Button
+              variant="ghost"
+              data-testid="hub-import-skill-library"
+              onClick={() => setExchangeMode("import")}
+            >
+              导入技能书库
+            </Button>
+            {exportTarget ? (
+              <Button
+                variant="ghost"
+                data-testid="hub-export-skill-library"
+                onClick={() => setExchangeMode("export")}
+              >
+                导出技能书库
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               data-testid="hub-open-warehouse"
@@ -340,6 +363,13 @@ export function ProjectHub() {
             </strong>
           </div>
         </section>
+        {exchangeMode ? (
+          <SkillExchangeDialog
+            mode={exchangeMode}
+            workPath={exportTarget}
+            onClose={() => setExchangeMode(null)}
+          />
+        ) : null}
       </div>
     </main>
   );

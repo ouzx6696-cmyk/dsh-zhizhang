@@ -2,20 +2,28 @@
  * 番茄长篇双轨确定性机械与卫生/生命力审计（浏览器安全、零 node:* 依赖）：
  * - 机械硬伤与格式复核线索（委托 inspect-mechanical.ts）；
  * - 轨 1（[卫生/...] 8 码，可阻断、每章一轮微创手术）；
- * - 轨 2（[生命力/...] 8 码，非阻断、仅入幕末漂移复盘）；
+ * - 轨 2（[生命力/...] 12 码，非阻断、仅入幕末漂移复盘）；
  * - 18 项 rhythm 指标、纯汉字与番茄双口径计字，兼容 “”/「」/『』/" 与 【...】 UI 交互行。
  */
-import type { BookPace } from "./pace.js";
+import { inspectStyle } from "./inspect-style.js";
 import {
-  detectLegacySoftHints,
-  detectMechanicalIssues,
-  type ChapterInspectIssue,
-} from "./inspect-mechanical.js";
+  DIALOGUE_SEGMENT_RE,
+  formatInspectHintsForReview,
+  summarizeChapterInspect,
+  type ChapterInspectReport,
+  type DiagnosticHit,
+  type DualTrackDiagnostic,
+  type DualTrackInspectOptions,
+  type DualTrackInspectReport,
+  type RhythmMetrics,
+} from "./inspect-summary.js";
+import { detectMechanicalIssues, type ChapterInspectIssue } from "./inspect-mechanical.js";
 import {
   AI_NAMES_RE,
   AI_TONE_RE,
   DASH_RE,
   DIAGNOSTIC_META,
+  DIAGNOSTIC_RULE_VERSION,
   EXCL_RE,
   FIRST_ORDER_RE,
   FOURTH_WALL_RE,
@@ -56,85 +64,19 @@ import {
   isWideParagraphMode,
   semiClassicalLimit,
   type DiagnosticCode,
-  type DiagnosticTrack,
 } from "./rules.js";
 
+export { formatInspectHintsForReview };
+export type {
+  ChapterInspectMetrics,
+  ChapterInspectReport,
+  DualTrackDiagnostic,
+  DualTrackInspectOptions,
+  DualTrackInspectReport,
+  RhythmMetrics,
+} from "./inspect-summary.js";
 export type { ChapterInspectIssue };
 
-export interface ChapterInspectMetrics {
-  hanCount: number;
-  dialogueHanCount: number;
-  dialogueRatio: number;
-  exclamationCount: number;
-  exclamationPer1k: number;
-  paragraphCount: number;
-}
-
-export interface DualTrackDiagnostic {
-  code: DiagnosticCode;
-  track: DiagnosticTrack;
-  label: string;
-  message: string;
-  line?: number;
-  lines?: number[];
-  match?: string;
-  matches?: string[];
-  value?: number;
-  threshold?: number;
-  fixHint: string;
-}
-
-export interface RhythmMetrics {
-  paraCount: number;
-  avgParaHan: number;
-  le40ParaPct: number;
-  ultraLongParaPct: number;
-  gt100ParaPct: number;
-  dialogueParaPct: number;
-  uiParaPct: number;
-  interactiveParaPct: number;
-  structColloqPer1k: number;
-  modalColloqPer1k: number;
-  semiClassicalPer10k: number;
-  secondOrderCount: number;
-  secondOrderPer1k: number;
-  aiTonePer1k: number;
-  pairedDashCount: number;
-  dashPer1k: number;
-  exclCount: number;
-  exclPer1k: number;
-}
-
-export interface DualTrackInspectReport {
-  passed: boolean;
-  hygienePassed: boolean;
-  hanCount: number;
-  fanqieCount: number;
-  hardIssues: ChapterInspectIssue[];
-  mechanicalHints: ChapterInspectIssue[];
-  track1: DualTrackDiagnostic[];
-  track2: DualTrackDiagnostic[];
-  rhythm: RhythmMetrics;
-  firstOrderMatches: string[];
-}
-
-export interface ChapterInspectReport {
-  passed: boolean;
-  metrics: ChapterInspectMetrics;
-  hardIssues: ChapterInspectIssue[];
-  softHints: ChapterInspectIssue[];
-  dualTrack?: DualTrackInspectReport;
-}
-
-export interface DualTrackInspectOptions {
-  title?: string;
-  pace?: BookPace;
-  genre?: string;
-  ignoreNames?: readonly string[];
-  expectedPosition?: number;
-}
-
-const DIALOGUE_SEGMENT_RE = /“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"/g;
 const DLG_OPEN_QUOTES = ["“", "「", "『", '"'] as const;
 
 function roundTo(value: number, digits: number): number {
@@ -145,8 +87,8 @@ function roundTo(value: number, digits: number): number {
 function makeDiag(
   code: DiagnosticCode,
   message: string,
-  extra: Omit<DualTrackDiagnostic, "code" | "track" | "label" | "message" | "fixHint"> = {},
-): DualTrackDiagnostic {
+  extra: Omit<DiagnosticHit, "code" | "track" | "label" | "message" | "fixHint"> = {},
+): DiagnosticHit {
   const meta = DIAGNOSTIC_META[code];
   return { code, track: meta.track, label: meta.label, message, fixHint: meta.fixHint, ...extra };
 }
@@ -162,7 +104,7 @@ function findAllMatches(re: RegExp, text: string): Array<{ match: string; index:
   return out;
 }
 
-/** 完整双轨审计：输出机械硬伤、轨 1 [卫生/...] 8 码、轨 2 [生命力/...] 8 码与 18 项 rhythm 指标。 */
+/** 全量检查先于展示筛选。仅作者明确启用的硬穿帮词会另列为契约硬伤。 */
 export function inspectChapterDualTrack(
   body: string,
   opts: DualTrackInspectOptions = {},
@@ -170,16 +112,23 @@ export function inspectChapterDualTrack(
   const normalized = body.replace(/\r\n?/g, "\n");
   const lines = normalized.split("\n");
   const title = (opts.title ?? "").trim();
-  const pace = opts.pace ?? "fast";
+  const pace = opts.pace ?? (opts.writing?.pace || "fast");
   const genre = (opts.genre ?? "").trim();
-  const ignored = new Set((opts.ignoreNames ?? []).map((n) => n.trim()).filter(Boolean));
+  const ignored = new Set(
+    [...(opts.ignoreNames ?? []), ...(opts.writing?.nameExemptions ?? [])]
+      .map((n) => n.trim())
+      .filter(Boolean),
+  );
   const isNonStory = Boolean(title && NON_STORY_TITLE_RE.test(title));
 
   const { hardIssues, mechanicalHints } = detectMechanicalIssues(normalized, lines);
   const { han: hanCount, fanqie: fanqieCount } = countHanAndFanqie(normalized);
 
-  const track1: DualTrackDiagnostic[] = [];
-  const track2: DualTrackDiagnostic[] = [];
+  const track1: DiagnosticHit[] = [];
+  const track2: DiagnosticHit[] = [];
+  const exemptions: DiagnosticHit[] = [];
+  let longestLine = 1,
+    longestHan = 0;
   const foHits: Array<{ line: number; match: string }> = [];
   const aiToneHits: Array<{ line: number; match: string }> = [];
   const symHits: Array<{ line: number; match: string }> = [];
@@ -223,6 +172,10 @@ export function inspectChapterDualTrack(
     proseLines.push(line);
 
     const pHan = countHan(stripped);
+    if (pHan > longestHan) {
+      longestLine = lineNo;
+      longestHan = pHan;
+    }
     if (pHan > 0) paraHans.push(pHan);
     const hasDlgQ = DLG_OPEN_QUOTES.some((q) => stripped.includes(q));
     const hasUiBox =
@@ -365,7 +318,8 @@ export function inspectChapterDualTrack(
       ? roundTo(((narrationOnly.match(SEMI_CLASSICAL_RE) ?? []).length * 10000) / totBodyHan, 1)
       : 0;
 
-  const isWide = isWideParagraphMode(pace, genre);
+  const register = `${opts.writing?.register ?? ""} ${opts.writing?.voice ?? ""}`;
+  const isWide = isWideParagraphMode(pace, genre) || /古意|古典|文言|书面/.test(register);
   const brickAvgCap = isWide ? HYGIENE_BRICK_AVG_WIDE : HYGIENE_BRICK_AVG_FAST;
   const brickTriggered =
     totBodyHan >= 400 &&
@@ -379,7 +333,7 @@ export function inspectChapterDualTrack(
         "para_brick_wall",
         `极端砖块预警（段均 ${avgParaHan} 字，>100字占 ${gt100ParaPct}%，≥80字占 ${ultraLongParaPct}%）`,
         {
-          line: 0,
+          line: longestLine,
           value: avgParaHan,
           threshold: brickAvgCap,
         },
@@ -392,7 +346,7 @@ export function inspectChapterDualTrack(
         "dash_dense",
         `成对夹注破折号偏密（本章 ${pairedDashCount} 对；正常对话打断与音效不限）`,
         {
-          line: 0,
+          line: lines.findIndex((l) => l.includes("——")) + 1,
           value: pairedDashCount,
           threshold: HYGIENE_PAIRED_DASH_MIN,
         },
@@ -400,7 +354,7 @@ export function inspectChapterDualTrack(
     );
   }
 
-  const semiCap = semiClassicalLimit(genre);
+  const semiCap = semiClassicalLimit(/古意|古典|文言/.test(register) ? "古典修仙" : genre);
   if (totBodyHan >= 800) {
     const avgParaWarn = isWide ? VITALITY_AVG_PARA_WIDE : VITALITY_AVG_PARA_FAST;
     if (paraCount >= 3 && !brickTriggered) {
@@ -426,7 +380,7 @@ export function inspectChapterDualTrack(
         );
       }
     }
-    if (structColloqPer1k < VITALITY_STRUCT_MIN) {
+    if (structColloqPer1k < VITALITY_STRUCT_MIN && !/古意|文言/.test(register)) {
       track2.push(
         makeDiag(
           "colloq_dehydration",
@@ -453,7 +407,11 @@ export function inspectChapterDualTrack(
         ),
       );
     }
-    if (paraCount >= 10 && interactiveParaPct < VITALITY_DIALOGUE_MIN) {
+    if (
+      paraCount >= 10 &&
+      interactiveParaPct < VITALITY_DIALOGUE_MIN &&
+      !/独白|日记|书信/.test(opts.writing?.carrier ?? "")
+    ) {
       track2.push(
         makeDiag(
           "low_dialogue_share",
@@ -482,6 +440,42 @@ export function inspectChapterDualTrack(
     }
   }
 
+  if (!isNonStory) {
+    for (const hit of inspectStyle(lines, opts.writing, title)) {
+      const { code, reason, ...extra } = hit;
+      const diag = makeDiag(code, reason, extra);
+      if (hit.disposition === "exempt") exemptions.push(diag);
+      else if (hit.disposition === "hard" && opts.writing?.flavor?.strict) {
+        hardIssues.push({
+          code,
+          label: "严格风味契约",
+          line: hit.line,
+          sample: hit.match,
+          detail: reason,
+        });
+      } else track2.push(diag);
+    }
+  }
+  const locate = (d: DiagnosticHit): DualTrackDiagnostic => {
+    const line = d.line ?? longestLine;
+    const raw = line === 0 ? title : (lines[line - 1] ?? "");
+    const needle = d.match ?? d.matches?.find((term) => raw.includes(term));
+    const start = needle ? Math.max(0, raw.indexOf(needle) - 32) : 0;
+    return {
+      ...d,
+      line,
+      position: opts.expectedPosition,
+      quote: raw.slice(start, start + 128),
+      ruleVersion: DIAGNOSTIC_RULE_VERSION,
+      reason: d.message,
+      severity:
+        d.disposition === "exempt"
+          ? "exempt"
+          : d.track === "hygiene" || d.disposition === "hard"
+            ? "review"
+            : "hint",
+    };
+  };
   const rhythm: RhythmMetrics = {
     paraCount,
     avgParaHan,
@@ -510,8 +504,9 @@ export function inspectChapterDualTrack(
     fanqieCount,
     hardIssues,
     mechanicalHints,
-    track1,
-    track2,
+    track1: track1.map(locate),
+    track2: track2.map(locate),
+    exemptions: exemptions.map(locate),
     rhythm,
     firstOrderMatches: [...new Set(foHits.map((h) => h.match))].sort(),
   };
@@ -524,69 +519,5 @@ export function inspectChapterText(
 ): ChapterInspectReport {
   const normalized = body.replace(/\r\n?/g, "\n");
   const dualTrack = inspectChapterDualTrack(normalized, opts);
-  const dialogueSegments = normalized.match(DIALOGUE_SEGMENT_RE) ?? [];
-  const dialogueHanCount = dialogueSegments.reduce((sum, seg) => sum + countHan(seg), 0);
-  const dialogueRatio =
-    dualTrack.hanCount > 0 ? roundTo((dialogueHanCount / dualTrack.hanCount) * 100, 1) : 0;
-
-  const exclamationCount = dualTrack.rhythm.exclCount;
-  const exclamationPer1k = roundTo(dualTrack.rhythm.exclPer1k, 1);
-
-  return {
-    passed: dualTrack.passed,
-    metrics: {
-      hanCount: dualTrack.hanCount,
-      dialogueHanCount,
-      dialogueRatio,
-      exclamationCount,
-      exclamationPer1k,
-      paragraphCount: dualTrack.rhythm.paraCount,
-    },
-    hardIssues: dualTrack.hardIssues,
-    softHints: [
-      ...dualTrack.mechanicalHints,
-      ...detectLegacySoftHints(normalized, {
-        hanCount: dualTrack.hanCount,
-        exclamationCount,
-        exclamationPer1k,
-        dialogueRatio,
-        pace: opts.pace,
-      }),
-    ],
-    dualTrack,
-  };
-}
-
-/** 将机械质检与双轨结果格式化为审读阶段参考线索，明确禁止机械全局替换。 */
-export function formatInspectHintsForReview(report: ChapterInspectReport): string {
-  const dt = report.dualTrack;
-  const track1 = dt?.track1 ?? [];
-  const track2 = dt?.track2 ?? [];
-  if (
-    report.hardIssues.length === 0 &&
-    report.softHints.length === 0 &&
-    track1.length === 0 &&
-    track2.length === 0
-  ) {
-    return "";
-  }
-  const lines: string[] = [
-    `【双轨机械质检】汉字 ${report.metrics.hanCount}（番茄约 ${dt?.fanqieCount ?? report.metrics.hanCount}）· 段均 ${dt?.rhythm.avgParaHan ?? 0} 字 · 对话段 ${dt?.rhythm.dialogueParaPct ?? report.metrics.dialogueRatio}% · 的了着 ${dt?.rhythm.structColloqPer1k ?? 0}/千`,
-  ];
-  for (const issue of report.hardIssues) {
-    lines.push(
-      `- [硬伤] ${issue.label}：${issue.detail}${issue.sample ? `（片段：${issue.sample}）` : ""}`,
-    );
-  }
-  for (const d of track1) lines.push(`- [卫生/${d.code}] ${d.message}`);
-  for (const d of track2) lines.push(`- [生命力/${d.code}] ${d.message}`);
-  for (const hint of report.softHints) {
-    lines.push(
-      `- [复核线索] ${hint.label}：${hint.detail}${hint.sample ? `（片段：${hint.sample}）` : ""}`,
-    );
-  }
-  lines.push(
-    "说明：仅 [卫生/...] 轨 1 码触发每章一轮微创审改；[生命力/...] 轨 2 码仅入幕末复盘，严禁做全局正则盲替。",
-  );
-  return lines.join("\n");
+  return summarizeChapterInspect(normalized, opts, dualTrack);
 }

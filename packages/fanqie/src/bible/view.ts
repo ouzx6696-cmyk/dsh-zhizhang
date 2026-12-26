@@ -1,3 +1,4 @@
+import { appliesAt } from "./scope.js";
 import type {
   Bible,
   BibleOp,
@@ -26,7 +27,7 @@ export function mergeUniqueStrings(base: readonly string[], extra: readonly stri
 }
 
 function isThreadOpenAt(thread: Thread, position: number): boolean {
-  if (thread.opened > position) return false;
+  if (thread.opened > position || !appliesAt(thread, position)) return false;
   let payChapter: number | undefined;
   for (const beat of thread.beats) {
     if (beat.kind === "pay" && (payChapter === undefined || beat.chapter < payChapter)) {
@@ -41,6 +42,7 @@ function isThreadOpenAt(thread: Thread, position: number): boolean {
 function normalizeStatesAt(states: readonly StateEntry[], position: number): StateEntry[] {
   const active = states.filter(
     (s) =>
+      appliesAt(s, position) &&
       s.since <= position &&
       (s.until === undefined || position < s.until) &&
       (s.evidence?.chapter ?? 0) <= position &&
@@ -89,7 +91,12 @@ function normalizeKnowledgeAt(
   const latest = new Map<string, { row: KnowledgeRow; index: number }>();
   for (let i = 0; i < knowledge.length; i++) {
     const row = knowledge[i];
-    if (row.since > position || (row.evidence?.chapter ?? 0) > position) continue;
+    if (
+      !appliesAt(row, position) ||
+      row.since > position ||
+      (row.evidence?.chapter ?? 0) > position
+    )
+      continue;
     const key = `${row.holder}\0${row.fact}`;
     const prev = latest.get(key);
     if (!prev || row.since >= prev.row.since) {
@@ -101,7 +108,7 @@ function normalizeKnowledgeAt(
 
 function activeRollupsBefore(rollups: readonly MemoryRollup[], position: number): MemoryRollup[] {
   return rollups
-    .filter((r) => r.endChapter < position)
+    .filter((r) => r.endChapter < position && appliesAt(r, position))
     .sort(
       (a, b) =>
         a.startChapter - b.startChapter || a.endChapter - b.endChapter || a.id.localeCompare(b.id),
@@ -111,12 +118,21 @@ function activeRollupsBefore(rollups: readonly MemoryRollup[], position: number)
 export function asOfBible(bible: Bible, position: number): BibleView {
   return {
     position,
-    entities: bible.entities.filter(
-      (e) =>
-        e.provenance.source !== "ledger" ||
-        e.provenance.chapter === undefined ||
-        e.provenance.chapter <= position,
-    ),
+    entities: bible.entities
+      .filter(
+        (e) =>
+          appliesAt(e, position) &&
+          (e.provenance.source !== "ledger" ||
+            e.provenance.chapter === undefined ||
+            e.provenance.chapter <= position),
+      )
+      .map((e) => {
+        if (e.hiddenCard === undefined || (e.revealAt !== undefined && e.revealAt <= position))
+          return e;
+        const visible = { ...e };
+        delete visible.hiddenCard;
+        return visible;
+      }),
     states: normalizeStatesAt(bible.states, position),
     threads: bible.threads
       .filter((t) => isThreadOpenAt(t, position))
@@ -296,7 +312,11 @@ export function applyBibleOp(bible: Bible, op: BibleOp, settlement?: SettlementK
       settlement === "update_profile"
         ? { ...op.entry, status: confirmedStatus }
         : op.entry;
-    if (nextEntry.mode === "replace") {
+    if (
+      nextEntry.mode === "replace" &&
+      appliesAt(nextEntry, nextEntry.since) &&
+      nextEntry.validUntil === undefined
+    ) {
       for (const existing of bible.states) {
         if (
           existing.entity === nextEntry.entity &&
@@ -387,7 +407,18 @@ export function applyBibleOp(bible: Bible, op: BibleOp, settlement?: SettlementK
     const clean = op.sample.trim();
     if (clean) {
       const next = [clean, ...(bible.style.voiceSamples ?? []).filter((s) => s.trim() !== clean)];
-      bible.style = { ...bible.style, voiceSamples: next.slice(0, 4) };
+      const voiceSamples = next.slice(0, 4);
+      const sources = (bible.style.nativeSamples ?? []).filter((s) =>
+        voiceSamples.includes(s.quote),
+      );
+      const nativeSamples = op.source
+        ? [{ ...op.source, quote: clean }, ...sources.filter((s) => s.quote !== clean)]
+        : sources;
+      bible.style = {
+        ...bible.style,
+        voiceSamples,
+        ...(op.source || bible.style.nativeSamples ? { nativeSamples } : {}),
+      };
     }
     return "style";
   }

@@ -10,7 +10,8 @@ import {
   type WorkbenchCommand,
 } from "../shared/contract/index.js";
 import type { WorkbenchCall } from "../shared/ipc.js";
-import { FANQIE_HANDLERS, LIBRARY_HANDLERS } from "./commands-fanqie.js";
+import { FANQIE_HANDLERS } from "./commands-fanqie.js";
+import { LIBRARY_HANDLERS } from "./commands-library.js";
 import type { CommandCtx, CommandHandler } from "./commands-shared.js";
 import { SKILLS_HANDLERS } from "./commands-skills.js";
 import { TOUTIAO_HANDLERS } from "./commands-toutiao.js";

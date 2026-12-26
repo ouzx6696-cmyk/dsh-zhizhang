@@ -1,8 +1,11 @@
+export { FLAVOR_LABELS } from "./domain/flavor.js";
+export { FANQIE_TASKS, type FanqieTaskId } from "./routes.js";
 export {
   WritingProfileSchema,
   type WritingProfile,
   STORY_TYPES,
   VOICES,
+  mergeWritingProfile,
   describeWritingProfile,
 } from "./domain/writing-profile.js";
 export { BOOK_PACES, PACE_LABELS } from "./domain/pace.js";

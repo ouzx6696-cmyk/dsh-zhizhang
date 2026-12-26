@@ -106,6 +106,15 @@ export type CognitivePhaseId = string;
 /** 单个认知阶段的隔离契约（以 Tier-3 尾注生效，不破坏 Tier 0/1 KV-Cache）。 */
 export interface CognitivePhasePolicy {
   readonly id: CognitivePhaseId;
+  /** 离开此阶段后只交接作者提供的内容，禁止回放代理的推理、工具结果及摘要。 */
+  readonly privateHistory?: boolean;
+  /** 同一上下文只允许一种对照材料，按规范化文件名匹配。 */
+  readonly exclusiveReferences?: readonly string[];
+  allowReference?(
+    reference: string,
+    target: ModeTarget | undefined,
+    genre?: string,
+  ): Promise<boolean>;
   /** 面向界面与 Tier-3 提示词的阶段名称。 */
   readonly label: string;
   /** 该阶段生效时注入用户消息尾部的简短工作铁律。 */
@@ -173,7 +182,19 @@ export interface CanvasFocusField {
   readonly description: string;
 }
 
+export interface AgentTaskRoute {
+  readonly id: string;
+  readonly skillId: string;
+  readonly phase: CognitivePhaseId;
+  readonly requiredDocs: readonly string[];
+  readonly conditionalDocs: readonly string[];
+  readonly allowedTools: readonly string[];
+  readonly deliverable: string;
+  readonly stop: string;
+}
+
 export interface ModeAgentSpec<M extends string = string> {
+  resolveTask?(command: string): AgentTaskRoute | undefined;
   mode: M;
   /** 模式显示名称。 */
   label?: string;

@@ -7,6 +7,7 @@ import type { WorkspaceRoots } from "../shared/views.js";
 import type { SkillDirs } from "./commands-skills.js";
 
 export interface CommandCtx {
+  host?: Pick<import("./platform.js").HostPlatform, "kind" | "pickDirectory" | "pickSave">;
   models?: import("./models.js").ModelServices;
   clock: Clock;
   locks: LockService;

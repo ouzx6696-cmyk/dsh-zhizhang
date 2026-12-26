@@ -24,8 +24,25 @@ const ProvenanceSchema: Parser<Provenance> = obj(
   { strict: false },
 );
 
+const basis = opt(lit("witnessed", "reported", "inferred"));
+const revision = str({ min: 1, max: 256, trim: true });
+const factScope = {
+  basis,
+  sourceRevision: opt(revision),
+  validFrom: opt(int({ min: 1 })),
+  validUntil: opt(int({ min: 1 })),
+  confirmation: opt(lit("pending", "confirmed", "invalidated")),
+};
+const sampleSource = {
+  chapter: int({ min: 1 }),
+  revision,
+  context: str({ min: 1, max: 500, trim: true }),
+};
+const sample = str({ min: 10, max: 1200, trim: true });
 const EvidenceSchema: Parser<Evidence> = obj(
   {
+    basis,
+    revision: opt(revision),
     chapter: int(),
     quote: str(),
     located: bool,
@@ -35,6 +52,10 @@ const EvidenceSchema: Parser<Evidence> = obj(
 
 const EntitySchema: Parser<Entity> = obj(
   {
+    ...factScope,
+    role: opt(lit("core", "regular", "exited")),
+    hiddenCard: opt(str({ max: 2000 })),
+    revealAt: opt(int({ min: 1 })),
     id: str({ min: 1 }),
     kind: lit("character", "item", "place", "faction", "rule", "term"),
     name: str(),
@@ -52,6 +73,7 @@ const EntitySchema: Parser<Entity> = obj(
 
 const StateEntrySchema: Parser<StateEntry> = obj(
   {
+    ...factScope,
     id: str({ min: 1 }),
     entity: str(),
     field: str(),
@@ -68,6 +90,7 @@ const StateEntrySchema: Parser<StateEntry> = obj(
 
 const ThreadSchema: Parser<Thread> = obj(
   {
+    ...factScope,
     id: str({ min: 1 }),
     title: str(),
     kind: lit("foreshadow", "mystery", "promise", "debt"),
@@ -92,6 +115,7 @@ const ThreadSchema: Parser<Thread> = obj(
 
 const KnowledgeRowSchema: Parser<KnowledgeRow> = obj(
   {
+    ...factScope,
     id: str({ min: 1 }),
     fact: str(),
     holder: str(),
@@ -106,6 +130,7 @@ const KnowledgeRowSchema: Parser<KnowledgeRow> = obj(
 
 const ChapterRecordSchema: Parser<ChapterRecord> = obj(
   {
+    ...factScope,
     chapter: str(),
     position: int(),
     revision: str(),
@@ -140,6 +165,7 @@ export const StyleContractSchema: Parser<StyleContract> = obj(
       ),
     ),
     voiceSamples: arr(str()),
+    nativeSamples: opt(arr(obj({ ...sampleSource, quote: sample }), { max: 4 })),
     conversionLocks: opt(arr(str())),
   },
   { strict: false },
@@ -147,6 +173,7 @@ export const StyleContractSchema: Parser<StyleContract> = obj(
 
 export const BibleHotStateSchema: Parser<BibleHotState> = obj(
   {
+    ...factScope,
     asOfChapter: int({ min: 0 }),
     storyClock: str(),
     timeJumpWarning: opt(str()),
@@ -164,6 +191,7 @@ export const BibleHotStateSchema: Parser<BibleHotState> = obj(
 
 export const MemoryRollupSchema: Parser<MemoryRollup> = obj(
   {
+    ...factScope,
     id: str({ min: 1 }),
     scope: lit("act", "volume"),
     volume: int({ min: 1 }),
@@ -235,7 +263,10 @@ export const BibleOpSchema: Parser<BibleOp> = (value, at = "$") => {
     );
   }
   if (head.type === "style.voice_sample") {
-    return obj({ type: lit("style.voice_sample"), sample: str({ min: 10, max: 1200 }) })(value, at);
+    return obj({ type: lit("style.voice_sample"), sample, source: opt(obj(sampleSource)) })(
+      value,
+      at,
+    );
   }
   return obj({ type: lit("chapter.record"), record: ChapterRecordSchema }, { strict: false })(
     value,

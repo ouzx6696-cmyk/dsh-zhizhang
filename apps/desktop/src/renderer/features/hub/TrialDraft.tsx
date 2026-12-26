@@ -8,7 +8,15 @@ import { useDesktop } from "../../state/store";
 import { notifyError } from "../../format";
 import { TextField } from "../workspace/TextField";
 
-type Style = "fast" | "slow" | "steady";
+type Style = "fast" | "slow" | "steady" | "layered";
+const trialTasks = [
+  ["opening", "试写开篇"],
+  ["idea", "脑洞与简介"],
+  ["scene", "打磨一场戏"],
+  ["write", "贴文续写"],
+  ["review", "只诊断"],
+] as const;
+type TrialTask = (typeof trialTasks)[number][0];
 export function TrialDraft() {
   const workspace = useDesktop((s) => s.workspace);
   const grade = useDesktop((s) => s.settings?.engine.grade ?? "standard");
@@ -17,6 +25,8 @@ export function TrialDraft() {
   const [body, setBody] = useState("");
   const [title, setTitle] = useState("");
   const [style, setStyle] = useState<Style>("steady");
+  const [task, setTask] = useState<TrialTask>("opening");
+  const prose = task === "opening" || task === "write";
   const [busy, setBusy] = useState("");
   const [options, setOptions] = useState<string[]>([]);
   const report = inspectChapterText(body, { pace: style });
@@ -31,7 +41,7 @@ export function TrialDraft() {
   async function generate() {
     setBusy("generate");
     try {
-      const result = await desktop.workbench("fanqie.trial", { idea, pace: style });
+      const result = await desktop.workbench("fanqie.trial", { idea, pace: style, task });
       setOptions((prev) => [...prev, result.body].slice(-3));
     } catch (e) {
       notifyError(e);
@@ -44,9 +54,10 @@ export function TrialDraft() {
     try {
       await createWork({
         title: title.trim(),
-        premise: idea,
+        premise: prose ? (task === "write" ? "" : idea) : body,
         grade,
-        opening: body,
+        opening: prose ? body : undefined,
+        writing: { pace: style },
         openingPace: style,
       });
       setOpen(false);
@@ -95,20 +106,51 @@ export function TrialDraft() {
                 }
                 onClick={() => void save()}
               >
-                {C.trial.saveChapter}
+                {prose ? C.trial.saveChapter : "作为构思新建作品"}
               </Button>
             </>
           }
         >
           <div className="zz-stack">
-            <p className="zz-muted">{C.trial.hint}</p>
-            <TextField
-              label={C.trial.ideaLabel}
-              testId="trial-idea"
-              value={idea}
-              onChange={setIdea}
-              placeholder={C.trial.ideaPlaceholder}
-            />
+            <p className="zz-muted">临时试写不会创建作品。可比较最近三版，关闭后清空。</p>
+            <label className="zz-brief-field">
+              此刻想做什么
+              <select
+                className="zz-input"
+                value={task}
+                disabled={!!busy}
+                onChange={(e) => {
+                  const next = trialTasks.find(([id]) => id === e.target.value);
+                  if (next) {
+                    setTask(next[0]);
+                    setOptions([]);
+                  }
+                }}
+              >
+                {trialTasks.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="zz-brief-field">
+              {task === "opening" ? C.trial.ideaLabel : "要求或原文"}
+              <textarea
+                className="zz-input"
+                data-testid="trial-idea"
+                rows={4}
+                maxLength={20000}
+                value={idea}
+                disabled={!!busy}
+                onChange={(e) => setIdea(e.target.value)}
+                placeholder={
+                  task === "opening"
+                    ? C.trial.ideaPlaceholder
+                    : "粘贴一段原文，或写下需要解决的问题"
+                }
+              />
+            </label>
             <Segmented<Style>
               label={C.trial.paceLabel}
               value={style}
@@ -117,6 +159,7 @@ export function TrialDraft() {
                 { value: "fast", label: C.trial.paceFast },
                 { value: "slow", label: C.trial.paceSlow },
                 { value: "steady", label: C.trial.paceSteady },
+                { value: "layered", label: "叠档" },
               ]}
             />
             <Button
@@ -125,12 +168,15 @@ export function TrialDraft() {
               disabled={Boolean(busy) || !idea.trim()}
               onClick={() => void generate()}
             >
-              {C.trial.generate}
+              {task === "opening" ? C.trial.generate : trialTasks.find(([id]) => id === task)?.[1]}
             </Button>
             {options.map((item, index) => (
               <div className="zz-panel-box" key={index}>
-                <p>{item}</p>
-                <Button size="sm" onClick={() => setBody(item)}>
+                <p style={{ whiteSpace: "pre-wrap" }}>{item}</p>
+                <Button
+                  size="sm"
+                  onClick={() => setBody(task === "write" ? `${idea}\n${item}` : item)}
+                >
                   {C.trial.adoptOption(index + 1)}
                 </Button>
               </div>

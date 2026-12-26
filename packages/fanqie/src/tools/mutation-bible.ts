@@ -63,6 +63,9 @@ export const BibleEntryInput = obj({
   ),
   recentHookCadence: opt(arr(str({ min: 1, max: 120 }), { max: 6 })),
   sample: opt(str({ min: 10, max: 1200 })),
+  /** voice_sample 的原生来源章节；原句须已存在于该章的已保存正文。 */
+  chapterId: opt(str({ min: 1, max: 64 })),
+  sampleContext: opt(str({ trim: true, max: 500 })),
 });
 
 export type BibleEntryArgs = Infer<typeof BibleEntryInput>;

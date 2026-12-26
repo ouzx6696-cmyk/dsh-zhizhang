@@ -169,11 +169,13 @@ export function createStorageHealth(deps: {
         const result =
           resourceKind === "article"
             ? await toutiao.recoverArticleWrites(resourceRoot, deps.locks)
-            : await replayIntents(intentHit.dir, {
-                allowedRoots: [resourceRoot],
-                lock: deps.locks,
-                resource: { kind: resourceKind, path: resourceRoot },
-              });
+            : resourceKind === "work"
+              ? await fanqie.replayProtectedWorkIntents(resourceRoot, deps.locks)
+              : await replayIntents(intentHit.dir, {
+                  allowedRoots: [resourceRoot],
+                  lock: deps.locks,
+                  resource: { kind: resourceKind, path: resourceRoot },
+                });
         if (result.conflicts.length > 0) {
           throw new AppError("storage.conflict", "部分写入意图与当前文件冲突，未自动恢复", {
             conflicts: result.conflicts,

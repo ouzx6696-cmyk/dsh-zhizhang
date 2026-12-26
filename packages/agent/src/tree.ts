@@ -116,10 +116,67 @@ export function activeMessages(conv: ConversationFile): AgentMessage[] {
   return pathNodes;
 }
 
+/**
+ * 模型提示词与压缩只使用“当前可见”的历史：私有阶段产生的代理/工具/摘要消息
+ * 仅在当前仍处于同一私有阶段时保留；作者消息始终保留。UI 仍用 activeMessages。
+ */
+function messagesForPhase(
+  conv: ConversationFile,
+  currentPhase: CognitivePhaseId | undefined,
+): AgentMessage[] {
+  const all = activeMessages(conv);
+  const toolResultsByCall = new Map<string, AgentMessage[]>();
+  for (const msg of all) {
+    if (msg.role !== "tool") continue;
+    const list = toolResultsByCall.get(msg.callId) ?? [];
+    list.push(msg);
+    toolResultsByCall.set(msg.callId, list);
+  }
+  const hiddenAssistant = new Set<string>();
+  const hiddenCalls = new Set<string>();
+  for (const msg of all) {
+    if (msg.role !== "assistant") continue;
+    const toolCalls = Array.isArray(msg.toolCalls) ? msg.toolCalls : [];
+    for (const call of toolCalls) {
+      const privateResult = (toolResultsByCall.get(call.id) ?? []).some(
+        (result) => result.role === "tool" && result.private && result.phase !== currentPhase,
+      );
+      if ((msg.private && msg.phase !== currentPhase) || privateResult) {
+        hiddenAssistant.add(msg.id);
+        for (const owned of toolCalls) hiddenCalls.add(owned.id);
+        break;
+      }
+    }
+    if (msg.private && msg.phase !== currentPhase && toolCalls.length === 0)
+      hiddenAssistant.add(msg.id);
+  }
+  return all.filter((msg) => {
+    if (msg.role === "assistant" && hiddenAssistant.has(msg.id)) return false;
+    if (msg.role === "tool" && hiddenCalls.has(msg.callId)) return false;
+    if (msg.role === "tool" && msg.private && msg.phase !== currentPhase) return false;
+    return !msg.private || (currentPhase !== undefined && msg.phase === currentPhase);
+  });
+}
+
+export function visibleMessages(conv: ConversationFile): AgentMessage[] {
+  return messagesForPhase(conv, resolveBranchCognitivePhase(conv));
+}
+
+/** 跨会话交接总是离开当前阶段，因此不携带任何私有阶段消息（作者消息仍保留）。 */
+export function handoffVisibleMessages(conv: ConversationFile): AgentMessage[] {
+  return messagesForPhase(conv, undefined);
+}
+
 /** 向当前活跃叶节点追加一条消息，并同步更新活跃分支指针。 */
 export function appendMessage(conv: ConversationFile, msg: AgentMessage): AgentMessage {
   const prevLeaf = conv.activeLeafId || undefined;
-  const linked: AgentMessage = prevLeaf ? { ...msg, parentId: prevLeaf } : { ...msg };
+  const privatePhase = conv.privateHistoryPhase;
+  const linked: AgentMessage = {
+    ...msg,
+    ...(privatePhase ? { phase: privatePhase } : {}),
+    ...(privatePhase && msg.role !== "user" ? { private: true } : {}),
+    ...(prevLeaf ? { parentId: prevLeaf } : {}),
+  };
   conv.nodes[linked.id] = linked;
   conv.activeLeafId = linked.id;
 
@@ -305,6 +362,7 @@ export function replaceActiveBranchWithSummary(
     text: summaryNode.text,
     at: summaryNode.at,
     replaced: summaryNode.replaced,
+    ...(conv.privateHistoryPhase ? { phase: conv.privateHistoryPhase, private: true } : {}),
     ...(summaryNode.pendingCards?.length ? { pendingCards: summaryNode.pendingCards } : {}),
   };
   conv.nodes[cleanSummary.id] = cleanSummary;

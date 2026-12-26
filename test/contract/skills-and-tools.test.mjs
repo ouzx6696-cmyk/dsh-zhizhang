@@ -72,8 +72,8 @@ test("builtin fanqie and toutiao SKILL.md packs validate cleanly with style over
       );
       assert.equal(
         goldenExamples.length,
-        4,
-        `revise-chapter 应包含 4 份跨题材黄金样章参考（实际：${goldenExamples.join(", ")}）`,
+        5,
+        `revise-chapter 应包含 5 份跨题材黄金样章参考（实际：${goldenExamples.join(", ")}）`,
       );
       const styles = await listStylePacks(mode, roots);
       assert.ok(styles.length >= 3, "fanqie should have style packs");

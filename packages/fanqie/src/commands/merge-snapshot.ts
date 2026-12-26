@@ -26,10 +26,16 @@ async function digest(file: string): Promise<string | null> {
   }
   return sha256(JSON.stringify(rows));
 }
-export async function backupDigest(dir: string) {
+export async function backupDigest(dir: string, prepared = false) {
   if (!(await digest(path.join(dir, "bible", "bible.json")))) throw conflict("bible.json");
   const hashes = [];
-  for (const name of ["chapters", "plan", "bible", "candidates"]) {
+  for (const name of [
+    "chapters",
+    "plan",
+    "bible",
+    "candidates",
+    ...(prepared ? ["next-candidates"] : []),
+  ]) {
     const hash = await digest(path.join(dir, name));
     if (!hash) throw conflict(name);
     hashes.push(hash);
@@ -37,7 +43,10 @@ export async function backupDigest(dir: string) {
   return sha256(JSON.stringify(hashes));
 }
 export async function verifyBackup(rec: PendingMergeRecord) {
-  if (!rec.backupHash || (await backupDigest(rec.backupDir)) !== rec.backupHash)
+  if (
+    !rec.backupHash ||
+    (await backupDigest(rec.backupDir, rec.preparedCandidates)) !== rec.backupHash
+  )
     throw conflict("合章备份");
 }
 export async function checkMergeExtras(work: string, rec: PendingMergeRecord, nextHash: string) {
@@ -58,7 +67,13 @@ export async function checkMergeExtras(work: string, rec: PendingMergeRecord, ne
       current !== old &&
       (!from ||
         current !==
-          (await digest(await resolveResourcePathAsync(rec.backupDir, "candidates", from))))
+          (await digest(
+            await resolveResourcePathAsync(
+              rec.backupDir,
+              rec.preparedCandidates ? "next-candidates" : "candidates",
+              rec.preparedCandidates ? id : from,
+            ),
+          )))
     )
       throw conflict("candidates/" + id);
   }

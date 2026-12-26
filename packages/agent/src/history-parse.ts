@@ -33,7 +33,14 @@ function parseMessage(value: unknown): AgentMessage | undefined {
   if (!isRecord(value) || typeof value.id !== "string" || !value.id.trim()) return undefined;
   const parentId =
     typeof value.parentId === "string" && value.parentId ? value.parentId : undefined;
-  const base = { id: value.id, at: num(value.at), ...(parentId ? { parentId } : {}) };
+  const phase = typeof value.phase === "string" && value.phase ? value.phase : undefined;
+  const base = {
+    id: value.id,
+    at: num(value.at),
+    ...(parentId ? { parentId } : {}),
+    ...(phase ? { phase } : {}),
+    ...(value.private === true ? { private: true } : {}),
+  };
   switch (value.role) {
     case "user":
       return { role: "user", ...base, text: text(value.text) };
@@ -270,6 +277,7 @@ export function parseConversation(
     : undefined;
   const compactionState = parseCompactionState(data.compactionState);
   const cognitivePhase = text(data.cognitivePhase).trim() || undefined;
+  const privateHistoryPhase = text(data.privateHistoryPhase).trim() || undefined;
   const revisionRounds = normalizeRevisionRounds(data.revisionRounds);
   const handoffFrom = parseHandoff(data.handoffFrom);
   const proposalDecisions = parseProposalDecisions(data.proposalDecisions);
@@ -285,6 +293,7 @@ export function parseConversation(
     ...(proposalDecisions ? { proposalDecisions } : {}),
     ...(compactionState ? { compactionState } : {}),
     ...(cognitivePhase ? { cognitivePhase } : {}),
+    ...(privateHistoryPhase ? { privateHistoryPhase } : {}),
     ...(revisionRounds ? { revisionRounds } : {}),
     ...(handoffFrom ? { handoffFrom } : {}),
     ...(warnings.length ? { parseWarnings: warnings } : {}),

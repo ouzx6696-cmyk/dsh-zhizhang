@@ -11,7 +11,8 @@ import { clipText } from "@zhizhang/core/text";
 import { defineTool, type Role, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { listChapters, parseChapterForIndex, readChapter } from "../commands/chapter.js";
 import { listLibrarySources, readLibraryCards } from "../commands/library.js";
-import { assembleChapterContext, describePreparedContext } from "../context/prepare.js";
+import { assembleChapterContext } from "../context/prepare.js";
+import { describePreparedContext } from "../context/preview.js";
 import {
   BUILTIN_TECHNIQUE_SOURCE_ID,
   isBuiltinLibrarySource,
@@ -177,6 +178,7 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
         lock: ctx.lock,
         libraryRoot,
         readonly: ctx.readonly,
+        ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
       });
       const blockers = prepared.diagnostics.blockers ?? [];
       const source = {
@@ -189,7 +191,11 @@ export function fanqieSearchTools(work: string): ToolDefinition[] {
       };
       const rendered = renderContextPacket(prepared.packet);
       const output = !args.renderText
-        ? { ...source, ...describePreparedContext(req, prepared) }
+        ? {
+            ...source,
+            ...(prepared.derivedFrom ? { previousSource: prepared.derivedFrom } : {}),
+            ...describePreparedContext(req, prepared),
+          }
         : {
             chapterId: args.chapterId,
             ...source,

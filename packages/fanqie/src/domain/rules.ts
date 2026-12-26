@@ -2,13 +2,14 @@
  * 番茄长篇规则与阈值唯一事实源（SSOT，浏览器安全、零 node:* 依赖）：
  * 经 24 本完本畅销书 / 27,000+ 章标定的检测基线：
  * - 12 条一阶套话、20 条高区分度 AI 腔调词、23 条加权二阶密度词、AI 坍缩名（含陆沉典故豁免）；
- * - 16 个标准诊断码（轨 1 八项 [卫生/...] 阻断 + 轨 2 八项 [生命力/...] 非阻断）；
+ * - 20 个标准诊断码（卫生八项、生命力十二项），另兼容历史 modal_flat；
  * - 三级题材半文言上限（15 / 40 / 80）、宽段长白名单、声线基准卡与漂移/接缝同质阈值；
  * - 汉字与番茄双口径计字（排除纯分隔线）。
  */
 import type { BookPace } from "./pace.js";
 
 export type DiagnosticTrack = "hygiene" | "vitality";
+export const DIAGNOSTIC_RULE_VERSION = "2.0.0";
 
 export const HYGIENE_CODES = [
   "first_order_cliche",
@@ -26,15 +27,19 @@ export type HygieneCode = (typeof HYGIENE_CODES)[number];
 export const VITALITY_CODES = [
   "para_thick",
   "colloq_dehydration",
-  "modal_flat",
   "semi_classical_hardening",
   "low_dialogue_share",
   "dash_overuse",
   "cliche_cross_repeat",
   "excl_overuse",
+  "flavor_clash",
+  "telegraph_staccato",
+  "report_list_style",
+  "mech_swap_repeat",
+  "ledger_in_prose",
 ] as const;
 
-export type VitalityCode = (typeof VITALITY_CODES)[number];
+export type VitalityCode = (typeof VITALITY_CODES)[number] | "modal_flat";
 
 export const ALL_DIAGNOSTIC_CODES = [...HYGIENE_CODES, ...VITALITY_CODES] as const;
 export type DiagnosticCode = HygieneCode | VitalityCode;
@@ -47,6 +52,36 @@ export interface DiagnosticCodeMeta {
 }
 
 export const DIAGNOSTIC_META: Readonly<Record<DiagnosticCode, DiagnosticCodeMeta>> = {
+  flavor_clash: {
+    code: "flavor_clash",
+    track: "vitality",
+    label: "风味冲突",
+    fixHint: "对照作者约定和说话人身份，保留有意的反差与例外。",
+  },
+  telegraph_staccato: {
+    code: "telegraph_staccato",
+    track: "vitality",
+    label: "连续电报句",
+    fixHint: "实读动作间的因果，必要时合回自然句群，保留急停、交锋和短收。",
+  },
+  report_list_style: {
+    code: "report_list_style",
+    track: "vitality",
+    label: "报告式罗列",
+    fixHint: "让利害相关者通过行动作选择。保留人物宣读的清单与规则。",
+  },
+  mech_swap_repeat: {
+    code: "mech_swap_repeat",
+    track: "vitality",
+    label: "机械替换复读",
+    fixHint: "逐处听动作和语气是否重复，保留人物口头禅与有意回环。",
+  },
+  ledger_in_prose: {
+    code: "ledger_in_prose",
+    track: "vitality",
+    label: "台账入文",
+    fixHint: "核对是否误贴创作台账。保留参与冲突的账本、金额与面板。",
+  },
   first_order_cliche: {
     code: "first_order_cliche",
     track: "hygiene",

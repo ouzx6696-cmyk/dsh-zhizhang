@@ -120,7 +120,16 @@ export function isSkillBlockedInPhase(
   policy: CognitivePhasePolicy | undefined,
   skillId: string,
   skillCommand?: string,
+  declaredPhase?: string,
+  spec?: CognitivePhaseSpec,
 ): boolean {
+  if (
+    policy &&
+    declaredPhase &&
+    policy.id !== declaredPhase &&
+    (policy.privateHistory || findPhasePolicy(spec, declaredPhase)?.privateHistory)
+  )
+    return true;
   if (!policy?.blockedSkillIds?.length) return false;
   const targets = [normalizeToken(skillId), normalizeToken(skillCommand)].filter(Boolean);
   if (targets.length === 0) return false;
@@ -128,16 +137,23 @@ export function isSkillBlockedInPhase(
   return targets.some((t) => blocked.has(t));
 }
 
+export function canonicalReference(reference: string): string {
+  const key = reference
+    .trim()
+    .replace(/\\/g, "/")
+    .toLowerCase()
+    .replace(/^\.\/+/, "")
+    .replace(/^references\/+/, "");
+  return key.endsWith(".md") ? key : `${key}.md`;
+}
+
 export function isReferenceBlockedInPhase(
   policy: CognitivePhasePolicy | undefined,
   reference: string | undefined,
 ): boolean {
   if (!policy?.blockedReferences?.length || !reference?.trim()) return false;
-  const normRef = reference
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.\/+/, "")
-    .toLowerCase();
+  const normRef = canonicalReference(reference);
+  if (normRef.split("/").includes("..")) return true;
   return policy.blockedReferences.some((pattern) => {
     const normPat = pattern
       .trim()
@@ -146,7 +162,7 @@ export function isReferenceBlockedInPhase(
       .toLowerCase();
     if (!normPat) return false;
     if (normPat.endsWith("*")) {
-      return normRef.startsWith(normPat.slice(0, -1));
+      return normRef.startsWith(normPat.slice(0, -1).replace(/^references\/+/, ""));
     }
     return normRef === normPat || normRef.endsWith(`/${normPat}`) || normRef.includes(normPat);
   });

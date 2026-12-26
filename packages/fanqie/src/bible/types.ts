@@ -5,13 +5,27 @@ export interface Provenance {
   at: string;
 }
 
+export interface FactScope {
+  basis?: "witnessed" | "reported" | "inferred";
+  sourceRevision?: string;
+  validFrom?: number;
+  /** 最后适用的章节，含本章。 */
+  validUntil?: number;
+  confirmation?: "pending" | "confirmed" | "invalidated";
+}
+
 export interface Evidence {
+  basis?: FactScope["basis"];
+  revision?: string;
   chapter: number;
   quote: string;
   located: boolean;
 }
 
-export interface Entity {
+export interface Entity extends FactScope {
+  role?: "core" | "regular" | "exited";
+  hiddenCard?: string;
+  revealAt?: number;
   id: string;
   kind: "character" | "item" | "place" | "faction" | "rule" | "term";
   name: string;
@@ -25,7 +39,7 @@ export interface Entity {
   provenance: Provenance;
 }
 
-export interface StateEntry {
+export interface StateEntry extends FactScope {
   id: string;
   entity: string;
   field: string;
@@ -45,7 +59,7 @@ export interface ThreadBeat {
   evidence?: Evidence;
 }
 
-export interface Thread {
+export interface Thread extends FactScope {
   id: string;
   title: string;
   kind: "foreshadow" | "mystery" | "promise" | "debt";
@@ -56,7 +70,7 @@ export interface Thread {
   status: "open" | "paid" | "dropped";
 }
 
-export interface KnowledgeRow {
+export interface KnowledgeRow extends FactScope {
   id: string;
   fact: string;
   holder: string;
@@ -69,7 +83,7 @@ export interface KnowledgeRow {
   evidence?: Evidence;
 }
 
-export interface ChapterRecord {
+export interface ChapterRecord extends FactScope {
   chapter: string;
   position: number;
   revision: string;
@@ -84,7 +98,18 @@ export interface ChapterRecord {
   emotion: string;
 }
 
+export interface SampleSource {
+  chapter: number;
+  revision: string;
+  context: string;
+}
+
+export interface NativeSample extends SampleSource {
+  quote: string;
+}
+
 export interface StyleContract {
+  nativeSamples?: NativeSample[];
   contract: string;
   rules: Array<{ id: string; condition: string; change: string; why: string }>;
   voiceSamples: string[];
@@ -98,7 +123,7 @@ export interface HotResourceEntry {
 }
 
 /** 单一动态热态账（<= 60 行精炼红线）：跨会话共享的"上一秒现场"与核心数值活状态。 */
-export interface BibleHotState {
+export interface BibleHotState extends FactScope {
   asOfChapter: number;
   storyClock: string;
   timeJumpWarning?: string;
@@ -110,7 +135,7 @@ export interface BibleHotState {
   updatedAt?: string;
 }
 
-export interface MemoryRollup {
+export interface MemoryRollup extends FactScope {
   id: string;
   scope: "act" | "volume";
   volume: number;
@@ -132,7 +157,7 @@ export type BibleOp =
   | { type: "chapter.record"; record: ChapterRecord }
   | { type: "rollup.upsert"; rollup: MemoryRollup }
   | { type: "hot_state.set"; hotState: BibleHotState }
-  | { type: "style.voice_sample"; sample: string };
+  | { type: "style.voice_sample"; sample: string; source?: SampleSource };
 
 export type SettlementKind = "resolve_short_term" | "settle_long_term" | "update_profile";
 

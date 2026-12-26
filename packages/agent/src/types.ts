@@ -17,11 +17,23 @@ export interface AgentToolCall {
 }
 
 export type AgentMessage =
-  | { role: "user"; id: string; parentId?: string; text: string; at: number }
+  | {
+      role: "user";
+      id: string;
+      parentId?: string;
+      text: string;
+      at: number;
+      /** 产生该消息时所在的认知阶段；离开私有阶段后仅供作者消息保留。 */
+      phase?: CognitivePhaseId;
+      /** 私有阶段产生的代理/工具消息，离开该阶段后不得回放。 */
+      private?: boolean;
+    }
   | {
       role: "assistant";
       id: string;
       parentId?: string;
+      phase?: CognitivePhaseId;
+      private?: boolean;
       text: string;
       /** 推理模型的思考过程文本（仅供界面折叠展示，跨供应商回放时不作为正文发送）。 */
       thinking?: string;
@@ -35,6 +47,8 @@ export type AgentMessage =
       role: "tool";
       id: string;
       parentId?: string;
+      phase?: CognitivePhaseId;
+      private?: boolean;
       hostText?: string;
       callId: string;
       name: string;
@@ -47,6 +61,8 @@ export type AgentMessage =
       pendingCards?: unknown[];
       id: string;
       parentId?: string;
+      phase?: CognitivePhaseId;
+      private?: boolean;
       text: string;
       at: number;
       replaced: number;
@@ -141,6 +157,8 @@ export interface ConversationFile {
   handoffFrom?: ConversationHandoff;
   /** 仅内存态：解析磁盘会话时检测到的局部损坏告警（保存时剥离）。 */
   parseWarnings?: string[];
+  /** 当前分支处于带 privateHistory 的认知阶段时记录其 id；用于标记新消息。 */
+  privateHistoryPhase?: CognitivePhaseId;
   created: string;
   updated: string;
   /** Tier 0 冻结技能索引：首轮捕获并持久化，避免中途增删用户技能破坏会话 KV-Cache。 */

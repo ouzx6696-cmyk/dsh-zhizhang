@@ -1,6 +1,6 @@
 {
   "name": "@zhizhang/desktop",
-  "version": "7.0.1",
+  "version": "7.1.0",
   "private": true,
   "license": "SEE LICENSE IN ../../LICENSE",
   "type": "module",
@@ -20,6 +20,7 @@
     "@zhizhang/toutiao": "*",
     "docx": "^9.15.3",
     "electron-updater": "^6.8.11",
+    "fflate": "0.8.4",
     "undici": "8.12.3"
   },
   "devDependencies": {

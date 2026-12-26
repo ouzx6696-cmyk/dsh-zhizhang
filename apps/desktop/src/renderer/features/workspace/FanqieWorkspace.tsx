@@ -260,12 +260,17 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
       title: chTitle,
       genre: workGenre,
       pace: state.writing?.pace || undefined,
+      writing: state.writing,
     });
     const count = dt.hardIssues.length + dt.track1.length;
-    const codes = [...new Set(dt.track1.map((d) => d.code))];
+    const codes = [
+      ...new Set([...dt.hardIssues.map((d) => d.code), ...dt.track1.map((d) => d.code)]),
+    ];
     const lines = [
       ...new Set(
-        dt.track1.map((d) => d.line).filter((n): n is number => typeof n === "number" && n > 0),
+        [...dt.hardIssues.map((d) => d.line), ...dt.track1.map((d) => d.line)].filter(
+          (n): n is number => typeof n === "number" && n > 0,
+        ),
       ),
     ];
     set({ chapterTrack1: count > 0 ? { chapterId: chId, count, codes, lines } : null });
@@ -275,6 +280,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
     state.chapter.status,
     state.chapter.title,
     state.chapter.body,
+    state.writing,
     state.writing?.pace,
     workGenre,
   ]);
@@ -369,6 +375,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
               key={JSON.stringify([target.path, comparing.chapter, comparing.candidateId])}
               request={comparing}
               pace={state.writing?.pace || undefined}
+              writing={state.writing}
             />
           </Suspense>
         ) : route.kind === "bible" ? (
@@ -383,6 +390,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 chapters={view.chapters}
                 writing={state.writing}
                 buffer={state.buffer}
+                scheduledLocks={state.scheduledLocks}
                 readonly={readonly}
                 onOpen={selectChapter}
                 onReadAct={(req) => {
@@ -399,6 +407,7 @@ export function FanqieWorkspace({ target, readonly }: { target: Target; readonly
                 workPath={target.path}
                 chapters={view.chapters}
                 request={actRead}
+                writing={state.writing}
                 readonly={readonly}
                 onClose={() => set({ route: { kind: "writing" } })}
                 onOpenChapter={selectChapter}

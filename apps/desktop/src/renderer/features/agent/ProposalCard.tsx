@@ -78,6 +78,10 @@ export function ProposalCard({ target, proposal }: { target: Target; proposal: A
       try {
         await recordProposalDecision(proposal.id, "applying", target, conversationId);
         const outcome = await applyProposal(target, proposal);
+        if (outcome?.cancelled) {
+          await recordProposalDecision(proposal.id, "pending", target, conversationId);
+          return;
+        }
         await recordProposalDecision(proposal.id, "applied", target, conversationId);
         if (outcome?.jumpBiblePending) setJumpPending(true);
         notify({

@@ -61,6 +61,7 @@ export {
   appendMessage,
   createConversationStore,
   forkAtMessage,
+  handoffVisibleMessages,
   listBranches,
   replaceActiveBranchWithSummary,
   resolveActiveBranch,
@@ -72,6 +73,7 @@ export {
   setBranchCognitivePhase,
   setBranchCompactionState,
   setBranchRevisionRounds,
+  visibleMessages,
   type ConversationStore,
 } from "./history.js";
 export {

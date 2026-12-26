@@ -160,17 +160,21 @@ jobs:
         env:
           CERTIFICATE_PROVIDED: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
         run: |
-          $exe = Get-ChildItem apps/desktop/release/*.exe | Select-Object -First 1
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $stem = "Zhizhang-$version-win-x64"
+          $exe = Get-Item -LiteralPath "apps/desktop/release/$stem.exe" -ErrorAction Stop
           $signature = Get-AuthenticodeSignature $exe.FullName
           if ($env:CERTIFICATE_PROVIDED -eq 'true' -and $signature.Status -ne 'Valid') { throw '签名校验未通过' }
-          $version = (Get-Content package.json | ConvertFrom-Json).version
           @{ version = $version; commit = $env:GITHUB_SHA; signing = $signature.Status.ToString() } | ConvertTo-Json | Set-Content apps/desktop/release/RELEASE-CONDITIONS.json
           $updateFile = 'latest.yml'
           $expectedVersion = '^version:\s*' + [regex]::Escape($version) + '\s*$'
           if (-not (Select-String -Path "apps/desktop/release/$updateFile" -Pattern $expectedVersion)) { throw '更新清单版本与构建版本不一致' }
           "ZHIZHANG_UPDATE_FILE=$updateFile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          if (-not (Select-String -Path "apps/desktop/release/$updateFile" -Pattern 'path:.*\.exe')) { throw '更新清单没有引用 NSIS 安装器' }
-          $package = Get-ChildItem apps/desktop/release/*.zip | Select-Object -First 1
+          $expectedPath = '^path:\s*' + [regex]::Escape($exe.Name) + '\s*$'
+          if (-not (Select-String -Path "apps/desktop/release/$updateFile" -Pattern $expectedPath)) { throw '更新清单未引用当前版本安装器' }
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $exe.FullName -Algorithm SHA512).Hash))
+          if (-not (Select-String -Path "apps/desktop/release/$updateFile" -Pattern ('^sha512:\s*' + [regex]::Escape($sha512) + '\s*$') -CaseSensitive)) { throw '更新清单与安装器摘要不一致' }
+          $package = Get-Item -LiteralPath "apps/desktop/release/$stem.zip" -ErrorAction Stop
           $zip = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
           try {
             foreach ($file in @('Zhizhang.exe', 'resources/app.asar', 'resources/zhizhang/scripts/zhizhang-backup.mjs')) {
@@ -184,8 +188,8 @@ jobs:
         shell: bash
         run: |
           version="$(node -p 'require("./package.json").version')"
-          mkdir -p release-artifacts
-          cp apps/desktop/release/*.exe apps/desktop/release/*.zip apps/desktop/release/*.blockmap "apps/desktop/release/$ZHIZHANG_UPDATE_FILE" apps/desktop/release/RELEASE-CONDITIONS.json release-artifacts/
+          mkdir release-artifacts
+          cp "apps/desktop/release/Zhizhang-${version}-win-x64"{.exe,.zip,.exe.blockmap} "apps/desktop/release/$ZHIZHANG_UPDATE_FILE" apps/desktop/release/RELEASE-CONDITIONS.json release-artifacts/
           cp CHANGELOG.md docs/STATUS.md docs/USER-GUIDE.md README.md release-artifacts/
           git archive --format=zip --prefix="zhizhang-${version}/" -o "release-artifacts/zhizhang-${version}-src.zip" HEAD
           (cd release-artifacts && sha256sum -- *.zip *.exe *.blockmap *.yml *.json *.md > SHA256SUMS)

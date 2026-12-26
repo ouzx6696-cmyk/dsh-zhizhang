@@ -11,7 +11,8 @@ import {
   sha256,
 } from "@zhizhang/core/fs";
 import { removeChapterIndexEntries } from "../storage/chapter-index.js";
-import { replayIntents } from "@zhizhang/core/journal";
+import { assertCurrentChapterWritable, replayProtectedWorkIntents } from "./chapter-protection.js";
+import { readWorkMeta } from "../storage/work.js";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { arr, bool, obj, opt, str } from "@zhizhang/core/schema";
 import { invalidateBibleCache } from "../bible/cache.js";
@@ -39,6 +40,7 @@ export interface PendingMergeRecord {
   intentId?: string;
   commitDone?: boolean;
   backupHash?: string;
+  preparedCandidates?: boolean;
   nextBibleHash?: string;
   rollbackStarted?: boolean;
   targets?: Array<{ file: string; hash: string }>;
@@ -75,6 +77,7 @@ const PendingMergeSchema = obj({
   intentId: opt(str({ min: 1 })),
   commitDone: opt(bool),
   backupHash: opt(str()),
+  preparedCandidates: opt(bool),
   nextBibleHash: opt(str()),
   rollbackStarted: opt(bool),
   targets: opt(arr(obj({ file: str({ min: 1 }), hash: str({ min: 1 }) }))),
@@ -126,7 +129,21 @@ function mergeConflict(record: PendingMergeRecord, file?: string) {
   );
 }
 
+async function verifyProtection(workPath: string, record: PendingMergeRecord) {
+  const meta = await readWorkMeta(workPath);
+  const affected = new Set([
+    record.keptChapterId,
+    ...record.backedUpIds,
+    ...record.writtenIds,
+    ...record.obsoleteIds,
+    ...record.removedIds,
+    ...record.renumbered.flatMap((r) => [r.from, r.to]),
+  ]);
+  for (const id of affected) await assertCurrentChapterWritable(workPath, id, meta);
+}
+
 async function verifyMergeFiles(workPath: string, record: PendingMergeRecord) {
+  await verifyProtection(workPath, record);
   if (!record.targets?.length || !record.intentId) throw mergeConflict(record);
   const conflict = await resolveResourcePathAsync(
     workPath,
@@ -195,7 +212,13 @@ export async function executeMergePostCommit(
       } else if (step === "remap_candidates") {
         await verifyBackup(record);
         await checkMergeExtras(workPath, record, nextHash);
-        await remapCandidateDirs(workPath, record.backupDir, record.removedIds, record.renumbered);
+        await remapCandidateDirs(
+          workPath,
+          record.backupDir,
+          record.removedIds,
+          record.renumbered,
+          record.preparedCandidates,
+        );
       } else {
         await checkMergeExtras(workPath, record, nextHash);
         const bibleStore = createBibleStore(lock, clock);
@@ -297,12 +320,12 @@ export async function resumePendingMerge(
     const rec = await readPendingMerge(safeBackup);
     rec.backupDir = safeBackup;
     if (!rec.targets?.length || rec.rollbackStarted) throw mergeConflict(rec);
+    await verifyProtection(workPath, rec);
     await verifyBackup(rec);
     const snapshot = await readTextIfExists(path.join(safeBackup, NEXT_BIBLE_FILE));
     if (!snapshot || sha256(snapshot) !== rec.nextBibleHash) throw mergeConflict(rec);
     const nextBible = parseSavedBible(snapshot);
     if (rec.commitDone === false) {
-      const journalDir = path.join(workPath, ".journal");
       if (rec.intentId) {
         const intentFile = await resolveResourcePathAsync(
           workPath,
@@ -314,11 +337,7 @@ export async function resumePendingMerge(
           throw classify(err);
         });
         if (intentExists?.isFile()) {
-          const result = await replayIntents(journalDir, {
-            allowedRoots: [workPath],
-            lock,
-            resource: { kind: "work", path: workPath },
-          });
+          const result = await replayProtectedWorkIntents(workPath, lock);
           if (result.conflicts.length) throw mergeConflict(rec);
         }
       }
@@ -364,6 +383,7 @@ export async function rollbackPendingMerge(
   return lock.write({ kind: "work", path: workPath }, async () => {
     const rec = await readPendingMerge(safeBackup);
     rec.backupDir = safeBackup;
+    await verifyProtection(workPath, rec);
     const plan = await prepareRollback(workPath, rec);
     if (revision !== undefined && revision !== plan.preview.revision) throw mergeConflict(rec);
     try {

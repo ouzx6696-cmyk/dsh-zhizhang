@@ -281,7 +281,7 @@ export async function select(target: Target, focus: Focus = {}, guard = true): P
 }
 
 export async function createWork(input: {
-  openingPace?: "slow" | "fast" | "steady";
+  openingPace?: "slow" | "fast" | "steady" | "layered";
   opening?: string;
   writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
   title: string;

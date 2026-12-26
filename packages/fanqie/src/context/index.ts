@@ -21,11 +21,13 @@ export {
   lintL0NativeSamples,
   type ContextCompileWarnings,
 } from "./l0-lint.js";
-export {
-  assembleChapterContext,
-  previewChapterContext,
-  type ChapterContextRequest,
-  type ContextPreviewResult,
-  type PreparedChapter,
-} from "./prepare.js";
+export { assembleChapterContext } from "./prepare.js";
+export { previewChapterContext, describePreparedContext } from "./preview.js";
+export type {
+  ChapterContextRequest,
+  ContextOptions,
+  ContextPreviewResult,
+  PreparedChapter,
+} from "./prepare-types.js";
 export { resolveWorkPace } from "./pace-resolve.js";
+export { assertContextProof, ContextProofSchema, type ContextProof } from "./proof.js";

@@ -27,6 +27,7 @@ export function SelectionToolbar({
 }) {
   const settings = useDesktop((s) => s.settings);
   const selected = useDesktop((s) => s.selected);
+  const activeChapterDoc = useDesktop((s) => s.activeChapterDoc);
   const readonly = useDesktop((s) => Boolean(s.workspace?.readonly));
   const mode = selected?.target.mode ?? "fanqie";
   const [box, setBox] = useState<SelectionBox | null>(null);
@@ -120,12 +121,39 @@ export function SelectionToolbar({
       notify({ tone: "warning", text: C.selection.voiceSampleTooShort });
       return;
     }
+    if (!activeChapterDoc || activeChapterDoc.workPath !== target.path) {
+      notify({ tone: "warning", text: "请先打开并保存本章，再收藏样段" });
+      return;
+    }
     window.getSelection()?.removeAllRanges();
     setBox(null);
     try {
+      const doc = await desktop.workbench("fanqie.chapter.get", {
+        work: target.path,
+        chapter: activeChapterDoc.chapterId,
+      });
+      const start = doc.body.indexOf(sample);
+      if (start < 0) {
+        notify({ tone: "warning", text: "当前所选文字尚未保存到本章，请保存后再收藏样段" });
+        return;
+      }
+      const context = doc.body
+        .slice(Math.max(0, start - 80), Math.min(doc.body.length, start + sample.length + 80))
+        .trim()
+        .slice(0, 500);
       const { items } = await desktop.workbench("fanqie.bible.propose", {
         work: target.path,
-        ops: [{ type: "style.voice_sample", sample }],
+        ops: [
+          {
+            type: "style.voice_sample",
+            sample,
+            source: {
+              chapter: activeChapterDoc.position,
+              revision: doc.revision,
+              context,
+            },
+          },
+        ],
         from: { source: "author", at: new Date().toISOString() },
       });
       if (items[0]) {

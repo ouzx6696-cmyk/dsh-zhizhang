@@ -7,6 +7,7 @@ import { commitIntent, makeIntentWrite } from "@zhizhang/core/journal";
 import { defaultLockService, type LockService } from "@zhizhang/core/lock";
 import { FORMAT_VERSION } from "@zhizhang/core/paths";
 import { resolveWorkPace } from "../context/pace-resolve.js";
+import { assertContextProof, type ContextProof } from "../context/proof.js";
 import { chapterPositionFromId } from "../domain/chapter.js";
 import { DEFAULT_TARGET_WORDS, gateDraft } from "../domain/draft-rules.js";
 import type { DerivedFrom, GateReport, ReviewResult } from "../domain/draft-schemas.js";
@@ -31,6 +32,7 @@ export interface StageCandidateInput {
   expectedTargetHash?: string | null;
   baselineWords?: number;
   sourceConversationId?: string;
+  contextProof?: ContextProof;
 }
 
 export interface StagedCandidateResult {
@@ -77,10 +79,24 @@ export async function stageCandidateDraft(
     if (firstHeading && firstHeading[1].trim() === cleanTitle) {
       normalizedBody = firstHeading[2].trim();
     }
+    if (input.contextProof) {
+      if (input.contextProof.requestId && input.contextProof.requestId !== input.candidateId)
+        throw new AppError("storage.conflict", "候选标识与连写凭证不一致");
+      if (input.sourceConversationId !== input.contextProof.sessionId)
+        throw new AppError("storage.conflict", "候选与上下文会话不一致，请重新装包");
+      await assertContextProof(
+        workPath,
+        input.chapterId,
+        input.contextProof,
+        "stage",
+        normalizedBody,
+      );
+    }
     const gate = gateDraft(
       { title: cleanTitle, body: normalizedBody },
       {
         targetWords,
+        writing: workMeta?.writing,
         baselineWords: input.baselineWords,
         pace,
         genre: plan?.card?.genre,
@@ -108,6 +124,7 @@ export async function stageCandidateDraft(
       {
         runId: candidateId,
         planRevision: input.expectedPlanRevision,
+        contextProof: input.contextProof,
         chapterId: input.chapterId,
         title: cleanTitle,
         wordCount: gate.wordCount,
@@ -128,10 +145,33 @@ export async function stageCandidateDraft(
       null,
       2,
     );
+    const markdown = `# ${cleanTitle}\n\n${normalizedBody}\n`;
+    const result = {
+      candidateId,
+      chapterId: input.chapterId,
+      title: cleanTitle,
+      wordCount: gate.wordCount,
+      gate,
+      filePath: mdFile,
+    };
     const writes = await Promise.all([
-      makeIntentWrite(mdFile, `# ${cleanTitle}\n\n${normalizedBody}\n`),
+      makeIntentWrite(mdFile, markdown),
       makeIntentWrite(metaFile, metaJson),
     ]);
+    if (/^serial-[a-f0-9]{32}$/.test(candidateId) && writes.some((w) => w.beforeHash !== null)) {
+      const existing = await readTextIfExists(metaFile);
+      if (existing && writes[0].beforeHash === sha256(markdown)) {
+        const prior = JSON.parse(existing);
+        if (
+          prior.bodyHash === bodyHash &&
+          prior.chapterId === input.chapterId &&
+          prior.title === cleanTitle &&
+          prior.contextProof?.branchId === input.contextProof?.branchId
+        )
+          return result;
+      }
+      throw new AppError("storage.conflict", "该连写候选已存在，已保留原稿");
+    }
     await commitIntent(
       path.join(workPath, ".journal"),
       {
@@ -143,13 +183,6 @@ export async function stageCandidateDraft(
       lock,
       { kind: "work", path: workPath },
     );
-    return {
-      candidateId,
-      chapterId: input.chapterId,
-      title: cleanTitle,
-      wordCount: gate.wordCount,
-      gate,
-      filePath: mdFile,
-    };
+    return result;
   });
 }

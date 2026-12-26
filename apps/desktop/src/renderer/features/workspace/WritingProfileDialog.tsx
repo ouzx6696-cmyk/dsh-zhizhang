@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import type { WritingProfile } from "@zhizhang/fanqie/schemas";
+import { mergeWritingProfile, type WritingProfile } from "@zhizhang/fanqie/schemas";
 import { COPY, DESKTOP_COPY as C } from "@zhizhang/ui/copy";
 import { notify } from "@zhizhang/ui/notify";
 import { Button, Dialog, Skeleton } from "@zhizhang/ui/primitives";
@@ -7,6 +7,7 @@ import { notifyError } from "../../format";
 import { desktop } from "../../state/desktop";
 import { desktopStore } from "../../state/store";
 import { WritingProfileFields } from "./WritingProfileFields";
+import { writingProfileValidationErrors } from "./writing-profile-validation";
 
 /** 目录底部常驻「本书写法」弹窗：独立调整故事类型、叙述风格、兑现节奏与作者约定。 */
 export function WritingProfileDialog({
@@ -25,6 +26,7 @@ export function WritingProfileDialog({
   const [draft, setDraft] = useState<WritingProfile>(initial ?? {});
   const [loading, setLoading] = useState(!initial);
   const [saving, setSaving] = useState(false);
+  const invalid = writingProfileValidationErrors(draft).length > 0;
 
   useEffect(() => {
     if (initial) {
@@ -52,20 +54,22 @@ export function WritingProfileDialog({
   }, [workPath, initial]);
 
   const save = async () => {
+    if (invalid) return;
     setSaving(true);
     try {
-      await desktop.workbench("fanqie.work.settings", {
+      const saved = await desktop.workbench("fanqie.work.settings", {
         work: workPath,
         writing: draft,
       });
+      const nextWriting = mergeWritingProfile(draft, saved.writing);
       desktopStore.set((s) => ({
         revisions: { ...s.revisions, rows: s.revisions.rows + 1 },
         ...(s.activeChapterDoc && s.activeChapterDoc.workPath === workPath
           ? {
               activeChapterDoc: {
                 ...s.activeChapterDoc,
-                writing: draft,
-                pace: draft.pace || undefined,
+                writing: nextWriting,
+                pace: nextWriting?.pace || undefined,
               },
             }
           : {}),
@@ -86,15 +90,19 @@ export function WritingProfileDialog({
       closeLabel={COPY.close}
       size="md"
       testId="writing-profile-dialog"
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       footer={
         <>
-          <Button onClick={onClose}>{COPY.cancel}</Button>
+          <Button onClick={onClose} disabled={saving}>
+            {COPY.cancel}
+          </Button>
           {!readonly ? (
             <Button
               variant="primary"
               loading={saving}
-              disabled={loading}
+              disabled={loading || invalid}
               data-testid="writing-profile-save"
               onClick={() => void save()}
             >

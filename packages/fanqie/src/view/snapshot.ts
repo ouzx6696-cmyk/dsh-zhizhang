@@ -20,6 +20,7 @@ export interface SerialBufferMetrics {
 }
 
 export interface FanqieSnapshotDelta {
+  scheduledLocks?: string[];
   writing?: import("../domain/writing-profile.js").WritingProfile;
   revision: string;
   full: boolean;

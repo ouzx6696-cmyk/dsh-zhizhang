@@ -4,7 +4,13 @@
   "sources": [
     {
       "id": "fanqie-skills",
-      "title": "番茄长篇标准技能包（9 项三态隔离 SKILL.md + V7.0.0 构盘、首章起笔、续写与审改手册 + 4 篇黄金样本 + 3 套风格包）",
+      "title": "番茄长篇标准技能包（9 个兼容入口、10 项任务、7 篇方法、3 篇流程、5 篇对照样章、3 套风格包）",
+      "upstream": "fanqie-workbench",
+      "version": "8.6.0",
+      "license": "LicenseRef-MITNC-1.0",
+      "copyright": "Copyright (c) 2026 ouzx6696-cmyk",
+      "licenseFile": "LICENSE",
+      "adaptation": "依据 scripts/_wb/routes.py、references/methods、references/flows 和 references/examples 适配织章工具与宿主审批；第三方拆书材料不在授权范围内。",
       "mode": "fanqie",
       "kind": "skills",
       "dest": "packages/fanqie/skills",

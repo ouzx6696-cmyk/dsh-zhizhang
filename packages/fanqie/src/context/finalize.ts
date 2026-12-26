@@ -12,6 +12,7 @@ export function finalizeContext(
   position: number,
   hasPrevious: boolean,
   ambiguous: boolean,
+  extraBlockers: readonly string[] = [],
 ) {
   const rendered = renderContextPacket(packet);
   const prefixTokens = estimateTokensRaw(rendered.system);
@@ -19,6 +20,7 @@ export function finalizeContext(
   const estimate = prefixTokens + suffixTokens;
   const overBy = Math.max(0, estimate - budget);
   const blockers: string[] = [];
+  blockers.push(...extraBlockers);
   if (overBy)
     blockers.push(
       "上下文预计超出 " + overBy + " tokens，请增大 budgetTokens 或减少可选资料后重新装包。",

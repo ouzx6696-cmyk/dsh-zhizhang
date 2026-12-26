@@ -87,6 +87,8 @@ export interface ApplyProposalResult {
   toast?: string;
   toastTone?: "success" | "warning";
   jumpBiblePending?: boolean;
+  /** 作者在确认弹窗中取消；调用方应恢复待确认，不得标记已写入。 */
+  cancelled?: boolean;
 }
 
 export async function applyProposal(
@@ -244,13 +246,27 @@ export async function applyProposal(
       const chapterIds =
         directIds.length >= 2 ? directIds : readStrings(payload, "sourceChapterIds");
       if (chapterIds.length < 2) failMissing(proposal.kind, C.proposal.missingMergeChapters);
-      await desktop.workbench("fanqie.chapter.merge", {
+      const mergeInput = {
         work: target.path,
         chapterIds,
         ...(readString(payload, "title") ? { title: readString(payload, "title") } : {}),
         ...(typeof payload.renumberSubsequent === "boolean"
           ? { renumberSubsequent: payload.renumberSubsequent }
           : {}),
+      };
+      const preview = await desktop.workbench("fanqie.chapter.previewMerge", mergeInput);
+      const { askConfirm } = await import("../../state/confirm");
+      if (
+        !(await askConfirm({
+          title: "确认合章与改号",
+          message: `保留 ${preview.keptChapterId}，并入 ${preview.removedChapterIds.join("、")}。后续编号变化 ${JSON.stringify(preview.renumbered)}`,
+          danger: true,
+        }))
+      )
+        return { cancelled: true };
+      await desktop.workbench("fanqie.chapter.merge", {
+        ...mergeInput,
+        expectedRevisions: preview.expectedRevisions,
       });
       return;
     }
@@ -315,7 +331,6 @@ export async function applyProposal(
       const targetTotalWords = readNumber(payload, "targetTotalWords");
       const patch: {
         targetWords?: number;
-        publishedThrough?: string;
         dailyTargetChars?: number;
         targetTotalWords?: number;
         grade?: "economy" | "standard" | "premium";
@@ -326,9 +341,11 @@ export async function applyProposal(
         tags?: string[];
       } = {};
       if (targetWords !== undefined) patch.targetWords = targetWords;
-      if (typeof payload.publishedThrough === "string") {
-        patch.publishedThrough = payload.publishedThrough.trim();
-      }
+      const publishedThrough =
+        typeof payload.publishedThrough === "string" ? payload.publishedThrough.trim() : undefined;
+      const scheduledLocks = Array.isArray(payload.scheduledLocks)
+        ? payload.scheduledLocks.filter((id): id is string => typeof id === "string")
+        : undefined;
       if (dailyTargetChars !== undefined) patch.dailyTargetChars = dailyTargetChars;
       if (targetTotalWords !== undefined) patch.targetTotalWords = targetTotalWords;
       if (gradeRaw === "economy" || gradeRaw === "standard" || gradeRaw === "premium") {
@@ -342,9 +359,65 @@ export async function applyProposal(
       if (profile) patch.profile = profile;
       if (typeof payload.synopsis === "string") patch.synopsis = payload.synopsis;
       if (tagsRaw.length) patch.tags = tagsRaw;
-      if (Object.keys(patch).length === 0)
+      if (
+        Object.keys(patch).length === 0 &&
+        publishedThrough === undefined &&
+        scheduledLocks === undefined
+      )
         failMissing(proposal.kind, C.proposal.missingSettingsPatch);
-      await desktop.workbench("fanqie.work.settings", { work: target.path, ...patch });
+      const current =
+        publishedThrough !== undefined || scheduledLocks !== undefined
+          ? await desktop.workbench("fanqie.work.metadata", { work: target.path })
+          : undefined;
+      const nextPub =
+        publishedThrough !== undefined ? publishedThrough : (current?.publishedThrough ?? "");
+      const nextLocks = scheduledLocks ?? current?.scheduledLocks ?? [];
+      const prevPub = current?.publishedThrough ?? "";
+      const prevLocks = current?.scheduledLocks ?? [];
+      const sameLocks =
+        JSON.stringify([...prevLocks].sort()) === JSON.stringify([...nextLocks].sort());
+      const pubChanged = publishedThrough !== undefined && nextPub !== prevPub;
+      const locksChanged = scheduledLocks !== undefined && !sameLocks;
+      if (publishedThrough !== undefined || scheduledLocks !== undefined) {
+        if (pubChanged || locksChanged) {
+          const lines: string[] = [];
+          if (pubChanged)
+            lines.push(
+              nextPub
+                ? `已发边界：${prevPub || "未设置"} → ${nextPub}`
+                : `已发边界：${prevPub || "未设置"} → 清除`,
+            );
+          if (locksChanged)
+            lines.push(
+              `定时锁章：${prevLocks.join("、") || "无"} → ${nextLocks.join("、") || "无"}`,
+            );
+          lines.push("确认后，上述范围内的章节都将受到发布保护。");
+          const { askConfirm } = await import("../../state/confirm");
+          if (
+            !(await askConfirm({
+              title: "确认发布保护范围",
+              message: lines.join("\n"),
+              danger: true,
+              confirmLabel: "确认调整",
+            }))
+          )
+            return { cancelled: true };
+        }
+      }
+      if (Object.keys(patch).length > 0)
+        await desktop.workbench("fanqie.work.settings", { work: target.path, ...patch });
+      if ((pubChanged || locksChanged) && current) {
+        await desktop.workbench("fanqie.work.protection", {
+          work: target.path,
+          publishedThrough: nextPub,
+          scheduledLocks: nextLocks,
+          confirmed: true,
+          expectedProtection: {
+            publishedThrough: prevPub,
+            scheduledLocks: prevLocks,
+          },
+        });
+      }
       return;
     }
     case "toutiao.source": {

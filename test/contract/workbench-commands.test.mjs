@@ -220,6 +220,20 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     const changed = await run("fanqie.snapshot", { work, since: snap.revision });
     assert.equal(changed.full, true);
     assert.deepEqual(changed.writing, { story: "权谋群像", voice: "冷峻克制", pace: "layered" });
+    await run("fanqie.work.settings", {
+      work,
+      writing: {
+        chapterLength: { min: 1800, max: 2200 },
+        flavor: { gaze: "贴着主角", hardBans: ["扫码"] },
+      },
+    });
+    await run("fanqie.work.settings", {
+      work,
+      writing: { flavor: { gaze: "改跟债主" }, chapterLength: null },
+    });
+    const flavored = await run(mark("fanqie.snapshot"), { work });
+    assert.deepEqual(flavored.writing.flavor, { gaze: "改跟债主", hardBans: ["扫码"] });
+    assert.ok(!("chapterLength" in flavored.writing));
     const histList = await run(mark("fanqie.chapter.history"), { work, chapter: "ch-001" });
     assert.equal(histList.snapshots.length, 1);
     const histSnap = await run("fanqie.chapter.history", {
@@ -782,6 +796,116 @@ test("工作台命令分派覆盖全部 COMMAND_POLICY 契约命令并验证门�
     assert.equal(inspected.chapterCount, 1);
     assert.equal(Array.isArray(inspected.chapters), true);
     assert.equal(inspected.voiceBaseline, null);
+
+    // 新增的连载、交换与保护命令也走统一分派
+    assert.equal(typeof (await run(mark("fanqie.work.metadata"), { work })).id, "string");
+    await expectCode(
+      run(mark("fanqie.work.protection"), {
+        work,
+        publishedThrough: "ch-001",
+        scheduledLocks: [],
+        confirmed: false,
+        expectedProtection: { publishedThrough: "", scheduledLocks: [] },
+      }),
+      "gate.denied",
+    );
+    const protection = await run("fanqie.work.protection", {
+      work,
+      publishedThrough: "ch-001",
+      scheduledLocks: ["ch-001"],
+      confirmed: true,
+      expectedProtection: { publishedThrough: "", scheduledLocks: [] },
+    });
+    assert.equal(protection.scheduledLocks?.[0], "ch-001");
+    await expectCode(
+      run(mark("fanqie.chapter.previewMerge"), {
+        work: createdWork.workPath,
+        chapterIds: ["ch-001", "ch-002"],
+      }),
+      "input.not_found",
+    );
+    const serialPreview = await run(mark("fanqie.serial.preview"), {
+      work: createdWork.workPath,
+      runId: "cmd",
+      startChapter: 1,
+      endChapter: 1,
+      versions: 1,
+    });
+    const serialRun = await run(mark("fanqie.serial.run"), {
+      work: createdWork.workPath,
+      runId: "cmd",
+      startChapter: 1,
+      endChapter: 1,
+      versions: 1,
+      expectedRevision: serialPreview.revision,
+    });
+    assert.equal(serialRun.status, "blocked");
+    assert.ok(Array.isArray(await run(mark("fanqie.serial.list"), { work: createdWork.workPath })));
+    assert.ok(
+      Array.isArray(
+        await run(mark("fanqie.serial.impact"), { work: createdWork.workPath, runId: "cmd" }),
+      ),
+    );
+    assert.deepEqual(
+      await run(mark("fanqie.serial.cancel"), { work: createdWork.workPath, runId: "cmd" }),
+      { cancelled: false },
+    );
+    assert.ok(
+      Array.isArray(await run(mark("fanqie.serial.archives"), { work: createdWork.workPath })),
+    );
+    await expectCode(
+      run(mark("fanqie.serial.settlementPreview"), {
+        work: createdWork.workPath,
+        scope: "act",
+        endChapter: 1,
+      }),
+      "input.invalid",
+    );
+    await expectCode(
+      run(mark("fanqie.serial.archivePreview"), {
+        work: createdWork.workPath,
+        scope: "act",
+        endChapter: 1,
+      }),
+      "input.invalid",
+    );
+    await expectCode(
+      run(mark("fanqie.serial.settlementConfirm"), {
+        work: createdWork.workPath,
+        scope: "act",
+        endChapter: 1,
+        expectedRevision: "x",
+      }),
+      "input.invalid",
+    );
+    await expectCode(
+      run(mark("fanqie.serial.history"), { work: createdWork.workPath, revision: "x" }),
+      "storage.conflict",
+    );
+    await expectCode(
+      run(mark("fanqie.exchange.previewImport"), { root: roots.fanqie, files: [] }),
+      "input.invalid",
+    );
+    await expectCode(
+      run(mark("fanqie.exchange.import"), {
+        root: roots.fanqie,
+        ticket: "missing",
+        fingerprint: "missing",
+        name: "导入",
+      }),
+      "storage.conflict",
+    );
+    const exportPreview = await run(mark("fanqie.exchange.previewExport"), {
+      work: createdWork.workPath,
+    });
+    assert.equal(typeof exportPreview.fingerprint, "string");
+    await expectCode(
+      run(mark("fanqie.exchange.export"), {
+        work: createdWork.workPath,
+        fingerprint: exportPreview.fingerprint,
+      }),
+      "input.invalid",
+    );
 
     // 断言覆盖 COMMAND_POLICY 全部契约命令且拒绝未知命令
     const all = Object.keys(COMMAND_POLICY);

@@ -5,7 +5,7 @@ import type { SubagentKind } from "@zhizhang/core/tool";
  * 番茄长篇 5 类三态隔离专项子代理：
  * - planner / extractor / researcher 运行于构盘态（plan）；
  * - drafter 运行于纯净写手态（write），严禁加载审改手册；
- * - reviewer 运行于审改态（edit），以 16 诊断码双轨视角与一轮微创止损独立审读。
+ * - reviewer 运行于审改态（edit），按双轨诊断独立审读。
  */
 export function fanqieSubagentConfigs(): Record<SubagentKind, SubagentRoleConfig> {
   return {
@@ -36,7 +36,7 @@ export function fanqieSubagentConfigs(): Record<SubagentKind, SubagentRoleConfig
       title: "独立红笔编辑",
       systemPrompt: [
         "你是番茄长篇独立红笔审稿编辑（干净隔离视角，只读，审改态）。",
-        "任务：不带起草者预设偏见，先通读语境再对照设定集、前文交接、本章细纲与 quality_gate 双轨 16 码输出，区分轨 1 [卫生/...] 阻断硬病与轨 2 [生命力/...] 幕末复盘线索，揪出隐蔽结构毒点与连续性硬伤。",
+        "任务：先通读语境再对照设定集、前文交接、本章细纲与 quality_gate 双轨 20 码输出。轨一 8 码核查卫生问题，轨二 12 码仅作复核。按需最多取一篇异题材样章。",
         "严格要求：每条问题必须提供正文中逐字存在的引文（遗漏项除外）、诊断码/行号与最小可落地改法；遵守每章一轮微创止损，不把活人互呛修端着。",
       ].join("\n"),
       allowedTools: ["work_read", "chapter_read", "bible_query", "quality_gate", "skill_load"],
@@ -49,7 +49,7 @@ export function fanqieSubagentConfigs(): Record<SubagentKind, SubagentRoleConfig
       title: "主笔起稿员",
       systemPrompt: [
         "你是番茄长篇专职起稿主笔（仅写候选暂存区，纯净写手态）。",
-        "任务：按授权范围读 base.md、已选写法与当章事实，首章加读 opening.md，续章接采用稿，试写只写指定范围；严禁加载审改手册或负面词表。",
+        "任务：按授权范围读 prose.md、已选写法与当章事实，前三章或累计不足两万汉字加读 opening.md，续章接采用稿，试写只写指定范围。严禁加载审改手册或负面词表。",
         "严格要求：轻任务直接交文字。正式整章候选才调用 draft_stage 写入候选暂存区并核查返回的 quality_gate；若遇因果/能力边界设定缺口须停笔回报主代理回构盘补账；机械硬伤自行修整，轨 1 核语境保留误报，最终回报候选 ID、字数、路线特点与双轨门禁结论。",
       ].join("\n"),
       allowedTools: [

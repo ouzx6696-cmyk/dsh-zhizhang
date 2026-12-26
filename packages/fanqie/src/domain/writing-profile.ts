@@ -1,4 +1,6 @@
-import { lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { AppError } from "@zhizhang/core/errors";
+import { int, lit, map, nullable, obj, opt, str, type Infer } from "@zhizhang/core/schema";
+import { describeFlavor, FlavorSchema, termList } from "./flavor.js";
 import { BOOK_PACES, PACE_LABELS, type BookPace } from "./pace.js";
 
 export const STORY_TYPES = [
@@ -13,13 +15,44 @@ export const STORY_TYPES = [
 ] as const;
 export const VOICES = ["松弛白话", "冷峻克制", "荒诞轻喜", "烟火世情", "古意白描"] as const;
 
+const words = int({ min: 500, max: 20000 });
+const chapterLength = map(obj({ min: words, max: words }), (range) => {
+  if (range.min > range.max) {
+    throw new AppError("input.invalid", "目标章长下限不能高于上限", { field: "chapterLength" });
+  }
+  return range;
+});
+
 export const WritingProfileSchema = obj({
   story: opt(lit("", ...STORY_TYPES)),
   voice: opt(lit("", ...VOICES)),
   pace: opt(lit("", ...BOOK_PACES)),
   agreement: opt(str({ trim: true, max: 600 })),
+  carrier: opt(str({ trim: true, max: 120 })),
+  register: opt(str({ trim: true, max: 120 })),
+  chapterLength: opt(nullable(chapterLength)),
+  nameExemptions: termList,
+  flavor: opt(FlavorSchema),
 });
 export type WritingProfile = Infer<typeof WritingProfileSchema>;
+
+/** 合并局部写法修改：flavor 按维度深合并；chapterLength 传 null 表示清除，落盘时不保留 null。 */
+export function mergeWritingProfile(
+  base: WritingProfile | undefined,
+  patch: WritingProfile | undefined,
+): WritingProfile | undefined {
+  if (!patch) return base;
+  const merged: WritingProfile = { ...base, ...patch };
+  if (patch.chapterLength === null) {
+    delete merged.chapterLength;
+  } else if (patch.chapterLength === undefined) {
+    if (base?.chapterLength) merged.chapterLength = base.chapterLength;
+    else delete merged.chapterLength;
+  }
+  if (base?.flavor || patch.flavor) merged.flavor = { ...base?.flavor, ...patch.flavor };
+  else delete merged.flavor;
+  return merged;
+}
 
 const storyActions: Record<(typeof STORY_TYPES)[number], string> = {
   成长经营: "让每笔收获改变下一次能做的选择，写出成本和受益人。",
@@ -51,6 +84,11 @@ export function describeWritingProfile(p?: WritingProfile): string {
     p.story && `故事类型 · ${p.story}：${storyActions[p.story]}`,
     p.voice && `叙述风格 · ${p.voice}：${voiceActions[p.voice]}`,
     p.pace && `兑现节奏 · ${PACE_LABELS[p.pace]}：${paceActions[p.pace]}`,
+    p.carrier && `载体：${p.carrier}`,
+    p.register && `语域：${p.register}`,
+    p.chapterLength && `目标章长：${p.chapterLength.min}–${p.chapterLength.max} 字`,
+    ...describeFlavor(p.flavor),
+    p.nameExemptions?.length && `人名豁免：${p.nameExemptions.join("、")}`,
     p.agreement?.trim() && `作者约定（优先）：${p.agreement.trim()}`,
   ]
     .filter(Boolean)

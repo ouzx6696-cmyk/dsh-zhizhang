@@ -131,6 +131,7 @@ export function StudioInspector({ item, readonly }: { item: TargetItem; readonly
                 embedded
                 section={inspectorTab}
                 pace={matchedChapter.pace}
+                writing={matchedChapter.writing}
                 workPath={item.target.path}
                 chapterId={matchedChapter.chapterId}
                 chapterPosition={matchedChapter.position}

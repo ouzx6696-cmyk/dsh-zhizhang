@@ -14,10 +14,13 @@ export function openingGuide(input: {
   hasSample?: boolean;
   continuing?: boolean;
   trial?: boolean;
+  previousHan?: number;
 }) {
+  const opening =
+    input.position <= 3 || (input.previousHan !== undefined && input.previousHan < 20_000);
   const route: OpeningRoute = input.trial
     ? "trial"
-    : input.continuing || input.position > 3
+    : input.continuing || !opening
       ? "continuation"
       : input.position <= 1
         ? "first"
@@ -34,5 +37,11 @@ export function openingGuide(input: {
   const voice = input.hasSample
     ? "参照作者样段的句长、停顿和称呼，不照抄原句。"
     : "保持叙述视角和人物用词一致。";
-  return { route, guide: [intent, pacing[input.pace], realism, voice].filter(Boolean).join("") };
+  const extra = opening && input.continuing ? "仍在开篇阶段，沿断点推进阅读期待，不重写起笔。" : "";
+  return {
+    route,
+    opening,
+    continuation: Boolean(input.continuing),
+    guide: [intent, extra, pacing[input.pace], realism, voice].filter(Boolean).join(""),
+  };
 }

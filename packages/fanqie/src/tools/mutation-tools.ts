@@ -10,9 +10,11 @@ import { AppError } from "@zhizhang/core/errors";
 import { arr, bool, desc, int, lit, obj, opt, str, type Infer } from "@zhizhang/core/schema";
 import { defineTool, type ToolCtx, type ToolDefinition } from "@zhizhang/core/tool";
 import { describeOpConflict, detectOpConflict } from "../bible/audit.js";
+import { readChapter } from "../commands/chapter.js";
 import { inspectPlanProposal, planRevision } from "../commands/plan-version.js";
 import { readBible } from "../commands/bible.js";
 import { TechniqueCardSchema } from "../domain/dissect.js";
+import { chapterPositionFromId } from "../domain/chapter.js";
 import { ChapterOutlineSchema } from "../domain/plan-schemas.js";
 import { WORK_SCALES } from "../storage/work.js";
 import { BibleEntryInput, buildBibleOpsFromEntries } from "./mutation-bible.js";
@@ -37,7 +39,7 @@ const ProposeMutationArgs = obj({
   title: desc(opt(str({ min: 1, max: 120 })), "提案标题，可省略自动生成"),
   bibleEntries: desc(
     opt(arr(BibleEntryInput, { max: 20 })),
-    "kind=bible.upsert 时的批量设定集条目（entity/thread/state/knowledge/rollup/hot_state/voice_sample）",
+    "kind=bible.upsert 时的批量设定集条目（entity/thread/state/knowledge/rollup/hot_state/voice_sample）；voice_sample 必须提供 chapterId，原句须已存在于该章已保存正文",
   ),
   outlines: desc(opt(arr(ChapterOutlineSchema, { max: 30 })), "kind=outline.upsert 时的批量章纲"),
   chapterId: desc(
@@ -83,7 +85,7 @@ const ProposeMutationArgs = obj({
   scale: desc(opt(lit(...WORK_SCALES)), "kind=work.settings 作品体量"),
   writing: desc(
     opt(WritingProfileSchema),
-    "kind=work.settings 长期写法，按需提交 story、voice、pace、agreement（混合题材的辅选作用与具体写法）。",
+    "kind=work.settings 长期写法，支持局部更新 story、voice、pace、carrier、register、flavor 单维度；chapterLength 传 null 可清除目标章长区间。",
   ),
   stylePack: desc(opt(str({ min: 1, max: 60 })), "kind=work.settings 垂直风格包 ID"),
   synopsis: desc(opt(str({ max: 1000 })), "kind=work.settings 作品简介"),
@@ -116,7 +118,45 @@ export function fanqieMutationTools(work: string): ToolDefinition[] {
             field: "bibleEntries",
           });
         }
+        const sampleSources = new Map<
+          number,
+          { chapter: number; revision: string; context: string }
+        >();
+        for (const [index, entry] of items.entries()) {
+          if (entry.entryType !== "voice_sample") continue;
+          const chapterId = entry.chapterId?.trim();
+          if (!chapterId)
+            throw new AppError(
+              "input.invalid",
+              "收藏原生样段需提供 chapterId，原句须已存在于该章已保存正文",
+              { field: "bibleEntries" },
+            );
+          const position = chapterPositionFromId(chapterId);
+          if (!position)
+            throw new AppError("input.invalid", "样段来源章节必须具有正文章号", {
+              chapterId,
+            });
+          const doc = await readChapter(work, chapterId);
+          const quote = (entry.sample ?? entry.summary ?? "").trim().slice(0, 1200);
+          const start = doc.body.indexOf(quote);
+          if (start < 0)
+            throw new AppError("input.invalid", `样段原句不在章节 ${chapterId} 的已保存正文中`, {
+              field: "sample",
+              chapterId,
+            });
+          const context = (
+            entry.sampleContext?.trim() ||
+            doc.body
+              .slice(Math.max(0, start - 80), Math.min(doc.body.length, start + quote.length + 80))
+              .trim()
+          ).slice(0, 500);
+          sampleSources.set(index, { chapter: position, revision: doc.meta.revision, context });
+        }
         const built = buildBibleOpsFromEntries(items, now);
+        for (const [index, source] of sampleSources) {
+          const op = built.ops[index];
+          if (op?.type === "style.voice_sample") op.source = source;
+        }
         const currentBible = await readBible(work).catch(() => undefined);
         const conflictFields: Array<{ label: string; value: string }> = [];
         if (currentBible) {

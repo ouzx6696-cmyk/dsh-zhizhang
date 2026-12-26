@@ -4,6 +4,7 @@ import type {
   BibleOp,
   ChapterRecord,
   Evidence,
+  FactScope,
   PendingItem,
   Provenance,
   StateEntry,
@@ -211,6 +212,22 @@ export function mergeChapterFrontMatter(
   };
 }
 
+function mapScope<T extends FactScope>(fact: T, mapPos: (pos: number) => number): T {
+  return {
+    ...fact,
+    ...(fact.validFrom !== undefined ? { validFrom: mapPos(fact.validFrom) } : {}),
+    ...(fact.validUntil !== undefined ? { validUntil: mapPos(fact.validUntil) } : {}),
+  };
+}
+
+function mapEntity(e: Bible["entities"][number], mapPos: (pos: number) => number) {
+  return {
+    ...mapScope(e, mapPos),
+    provenance: mapProv(e.provenance, mapPos),
+    ...(e.revealAt !== undefined ? { revealAt: mapPos(e.revealAt) } : {}),
+  };
+}
+
 function mapProv(p: Provenance, mapPos: (pos: number) => number): Provenance {
   return p.chapter !== undefined ? { ...p, chapter: mapPos(p.chapter) } : p;
 }
@@ -225,7 +242,7 @@ function mapEvidence(
 function mapStateEntry(s: StateEntry, mapPos: (pos: number) => number): StateEntry {
   const ev = mapEvidence(s.evidence, mapPos);
   return {
-    ...s,
+    ...mapScope(s, mapPos),
     since: mapPos(s.since),
     ...(s.until !== undefined ? { until: mapPos(s.until) } : {}),
     ...(ev ? { evidence: ev } : {}),
@@ -235,7 +252,7 @@ function mapStateEntry(s: StateEntry, mapPos: (pos: number) => number): StateEnt
 
 function mapThread(t: Thread, mapPos: (pos: number) => number): Thread {
   return {
-    ...t,
+    ...mapScope(t, mapPos),
     opened: mapPos(t.opened),
     ...(t.plannedPayoff !== undefined ? { plannedPayoff: mapPos(t.plannedPayoff) } : {}),
     ...(t.closedAt !== undefined ? { closedAt: mapPos(t.closedAt) } : {}),
@@ -258,7 +275,7 @@ function mapBibleOp(
     case "entity.upsert":
       return {
         type: "entity.upsert",
-        entity: { ...op.entity, provenance: mapProv(op.entity.provenance, mapPos) },
+        entity: mapEntity(op.entity, mapPos),
       };
     case "state.add":
       return { type: "state.add", entry: mapStateEntry(op.entry, mapPos) };
@@ -268,7 +285,11 @@ function mapBibleOp(
       const ev = mapEvidence(op.row.evidence, mapPos);
       return {
         type: "knowledge.set",
-        row: { ...op.row, since: mapPos(op.row.since), ...(ev ? { evidence: ev } : {}) },
+        row: {
+          ...mapScope(op.row, mapPos),
+          since: mapPos(op.row.since),
+          ...(ev ? { evidence: ev } : {}),
+        },
       };
     }
     case "chapter.record": {
@@ -276,7 +297,7 @@ function mapBibleOp(
       return {
         type: "chapter.record",
         record: {
-          ...op.record,
+          ...mapScope(op.record, mapPos),
           position: mapPos(op.record.position),
           chapter: inRange ? keptChapterId : (idMap.get(op.record.chapter) ?? op.record.chapter),
         },
@@ -288,7 +309,7 @@ function mapBibleOp(
       return {
         type: "rollup.upsert",
         rollup: {
-          ...r,
+          ...mapScope(r, mapPos),
           startChapter: start,
           endChapter: Math.max(start, mapPos(r.endChapter)),
           provenance: mapProv(r.provenance, mapPos),
@@ -298,10 +319,15 @@ function mapBibleOp(
     case "hot_state.set":
       return {
         type: "hot_state.set",
-        hotState: { ...op.hotState, asOfChapter: mapPos(op.hotState.asOfChapter) },
+        hotState: {
+          ...mapScope(op.hotState, mapPos),
+          asOfChapter: mapPos(op.hotState.asOfChapter),
+        },
       };
     case "style.voice_sample":
-      return op;
+      return op.source
+        ? { ...op, source: { ...op.source, chapter: mapPos(op.source.chapter) } }
+        : op;
   }
 }
 
@@ -321,7 +347,7 @@ function foldChapterRecords(
     const first = merged[0];
     const last = merged[merged.length - 1];
     out.push({
-      ...first,
+      ...mapScope(first, mapPos),
       position: firstPos,
       chapter: keptChapterId,
       summary:
@@ -337,7 +363,7 @@ function foldChapterRecords(
   for (const item of chapters) {
     if (item.position >= firstPos && item.position <= lastPos) continue;
     out.push({
-      ...item,
+      ...mapScope(item, mapPos),
       position: mapPos(item.position),
       chapter: idMap.get(item.chapter) ?? item.chapter,
     });
@@ -364,12 +390,21 @@ export function remapChapterRefMap(
 
   return {
     ...bible,
-    entities: bible.entities.map((e) => ({ ...e, provenance: mapProv(e.provenance, mapPos) })),
+    entities: bible.entities.map((e) => mapEntity(e, mapPos)),
+    style: bible.style.nativeSamples
+      ? {
+          ...bible.style,
+          nativeSamples: bible.style.nativeSamples.map((s) => ({
+            ...s,
+            chapter: mapPos(s.chapter),
+          })),
+        }
+      : bible.style,
     states: bible.states.map((s) => mapStateEntry(s, mapPos)),
     threads: bible.threads.map((t) => mapThread(t, mapPos)),
     knowledge: bible.knowledge.map((k) => {
       const ev = mapEvidence(k.evidence, mapPos);
-      return { ...k, since: mapPos(k.since), ...(ev ? { evidence: ev } : {}) };
+      return { ...mapScope(k, mapPos), since: mapPos(k.since), ...(ev ? { evidence: ev } : {}) };
     }),
     chapters: foldChapterRecords(bible.chapters, mapPos, idMap, keptChapterId, firstPos, lastPos),
     ...(bible.rollups
@@ -377,7 +412,7 @@ export function remapChapterRefMap(
           rollups: bible.rollups.map((r) => {
             const start = mapPos(r.startChapter);
             return {
-              ...r,
+              ...mapScope(r, mapPos),
               startChapter: start,
               endChapter: Math.max(start, mapPos(r.endChapter)),
               provenance: mapProv(r.provenance, mapPos),
@@ -386,7 +421,12 @@ export function remapChapterRefMap(
         }
       : {}),
     ...(bible.hotState
-      ? { hotState: { ...bible.hotState, asOfChapter: mapPos(bible.hotState.asOfChapter) } }
+      ? {
+          hotState: {
+            ...mapScope(bible.hotState, mapPos),
+            asOfChapter: mapPos(bible.hotState.asOfChapter),
+          },
+        }
       : {}),
     pending: bible.pending.map(mapPending),
   };

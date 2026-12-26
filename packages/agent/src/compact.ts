@@ -21,12 +21,13 @@ import {
   type StructuredCompactionState,
 } from "./compaction-state.js";
 import {
-  activeMessages,
+  handoffVisibleMessages,
   replaceActiveBranchWithSummary,
   resolveBranchCognitivePhase,
   resolveBranchCompactionState,
   setBranchCognitivePhase,
   setBranchCompactionState,
+  visibleMessages,
   type ConversationStore,
 } from "./history.js";
 import { findPhasePolicy, isSkillBlockedInPhase } from "./phase.js";
@@ -288,7 +289,7 @@ export async function compactConversation(
   options.signal?.throwIfAborted();
   const binding = ctx.binding(conversation.target.path);
   const estimateModel = options.model ?? binding.model;
-  const messages = activeMessages(conversation);
+  const messages = visibleMessages(conversation);
   const tokensBefore = contextTokens(system, messages, options.tools, estimateModel);
   const keepBudget = ctx.context().keepRecentTokens;
   const keepFrom = findSafeSplitIndex(messages, keepBudget, Boolean(options.force), estimateModel);
@@ -423,7 +424,7 @@ export async function compactConversation(
   await ctx.store.save(conversation);
   const tokensAfter = contextTokens(
     system,
-    activeMessages(conversation),
+    visibleMessages(conversation),
     options.tools,
     estimateModel,
   );
@@ -439,7 +440,7 @@ export async function buildHandoffSummary(
   options: { instructions?: string; signal?: AbortSignal } = {},
 ): Promise<string> {
   options.signal?.throwIfAborted();
-  const messages = activeMessages(conversation);
+  const messages = handoffVisibleMessages(conversation);
   const prevState = resolveBranchCompactionState(conversation);
   if (messages.length === 0) {
     return prevState

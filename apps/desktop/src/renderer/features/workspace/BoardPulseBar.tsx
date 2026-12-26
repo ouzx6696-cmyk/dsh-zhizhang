@@ -12,9 +12,11 @@ import { computeWorkLifecyclePulse } from "@zhizhang/fanqie/studio";
 import type { ChapterRowView, SerialBufferMetrics } from "@zhizhang/fanqie/view";
 import { notifyError } from "../../format";
 import { desktop } from "../../state/desktop";
+import { askConfirm } from "../../state/confirm";
 import { getCachedBible } from "../../state/resourceCache";
 import { useDesktop } from "../../state/store";
 import { TextField } from "./TextField";
+import { writingProfileValidationErrors } from "./writing-profile-validation";
 
 const SKILL_SLASH_COMMAND: Record<string, string> = {
   "takeover-book": "takeover",
@@ -30,6 +32,7 @@ export function BoardPulseBar({
   chapters,
   writing,
   buffer,
+  scheduledLocks,
   volumesCount,
   readonly,
   onTriggerSkill,
@@ -38,6 +41,7 @@ export function BoardPulseBar({
   chapters: readonly ChapterRowView[];
   writing?: WritingProfile;
   buffer?: SerialBufferMetrics;
+  scheduledLocks?: string[];
   volumesCount: number;
   readonly: boolean;
   onTriggerSkill: (skill: string, prompt: string) => void;
@@ -55,13 +59,17 @@ export function BoardPulseBar({
   const [showAllReminders, setShowAllReminders] = useState(false);
   const [pubInput, setPubInput] = useState("");
   const [dailyInput, setDailyInput] = useState("4000");
+  const [locksInput, setLocksInput] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const guard = useRequestGuard(workPath);
+  const profileErrors = writingProfileValidationErrors({ ...writing, ...profilePatch });
 
   useEffect(() => {
+    if (editing) return;
     setPublishedThrough(buffer?.publishedThrough ?? undefined);
     if (buffer?.dailyTargetChars) setDailyTargetChars(buffer.dailyTargetChars);
-  }, [buffer?.publishedThrough, buffer?.dailyTargetChars]);
+    setLocksInput(scheduledLocks ?? []);
+  }, [buffer?.publishedThrough, buffer?.dailyTargetChars, scheduledLocks, editing]);
 
   useEffect(() => {
     const isCurrent = guard();
@@ -86,34 +94,92 @@ export function BoardPulseBar({
     [chapters, publishedThrough, dailyTargetChars, bible, volumesCount],
   );
 
-  const openEditor = () => {
-    const raw = (publishedThrough ?? "").trim();
-    const matched =
-      chapters.find((c) => c.id === raw) ??
-      (/^\d+$/.test(raw) ? chapters.find((c) => c.position === Number(raw)) : undefined);
-    setPubInput(matched ? matched.id : raw);
-    setDailyInput(String(dailyTargetChars));
-    setProfilePatch({});
-    setEditing(true);
+  const openEditor = async () => {
+    try {
+      const current = await desktop.workbench("fanqie.work.metadata", { work: workPath });
+      const raw = (current.publishedThrough ?? "").trim();
+      const matched =
+        chapters.find((c) => c.id === raw) ??
+        (/^\d+$/.test(raw) ? chapters.find((c) => c.position === Number(raw)) : undefined);
+      setPubInput(matched ? matched.id : raw);
+      setDailyInput(String(current.dailyTargetChars ?? dailyTargetChars));
+      setLocksInput(current.scheduledLocks ?? []);
+      setProfilePatch({});
+      setEditing(true);
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
   const save = async () => {
     setSaving(true);
     try {
-      const parsedDaily = Number.parseInt(dailyInput, 10);
-      const nextDaily =
-        Number.isFinite(parsedDaily) && parsedDaily >= 500 && parsedDaily <= 50000
-          ? parsedDaily
-          : 4000;
+      if (profileErrors.length > 0) {
+        notify({ tone: "warning", text: profileErrors[0] });
+        return;
+      }
+      const parsedDaily = Number(dailyInput.trim());
+      if (!Number.isInteger(parsedDaily) || parsedDaily < 500 || parsedDaily > 50000) {
+        notify({ tone: "warning", text: "日更目标须为 500–50000 的整数" });
+        return;
+      }
+      const nextDaily = parsedDaily;
       const nextPub = pubInput.trim();
-      const updated = await desktop.workbench("fanqie.work.settings", {
-        work: workPath,
-        ...(Object.keys(profilePatch).length ? { writing: profilePatch } : {}),
-        publishedThrough: nextPub,
-        dailyTargetChars: nextDaily,
-      });
+      const nextLocks = locksInput;
+      const current = await desktop.workbench("fanqie.work.metadata", { work: workPath });
+      const sameLocks = (left: string[], right: string[]) =>
+        JSON.stringify([...left].sort((a, b) => a.localeCompare(b))) ===
+        JSON.stringify([...right].sort((a, b) => a.localeCompare(b)));
+      const pubChanged = nextPub !== (current.publishedThrough ?? "");
+      const locksChanged = !sameLocks(nextLocks, current.scheduledLocks ?? []);
+      const protectionChanged = pubChanged || locksChanged;
+      const settingsChanged =
+        Object.keys(profilePatch).length > 0 ||
+        nextDaily !== (current.dailyTargetChars ?? dailyTargetChars);
+      if (protectionChanged) {
+        const lines: string[] = [];
+        if (pubChanged)
+          lines.push(
+            nextPub
+              ? `已发边界：${current.publishedThrough || "未设置"} → ${nextPub}`
+              : `已发边界：${current.publishedThrough || "未设置"} → 清除`,
+          );
+        if (locksChanged)
+          lines.push(
+            `定时锁章：${(current.scheduledLocks ?? []).join("、") || "无"} → ${nextLocks.join("、") || "无"}`,
+          );
+        lines.push("确认后，上述范围内的章节都将受到发布保护。");
+        const ok = await askConfirm({
+          title: "确认发布保护范围",
+          message: lines.join("\n"),
+          danger: true,
+          confirmLabel: "确认调整",
+        });
+        if (!ok) return;
+      }
+      let updated = current;
+      if (settingsChanged) {
+        updated = await desktop.workbench("fanqie.work.settings", {
+          work: workPath,
+          ...(Object.keys(profilePatch).length ? { writing: profilePatch } : {}),
+          dailyTargetChars: nextDaily,
+        });
+      }
+      if (protectionChanged) {
+        updated = await desktop.workbench("fanqie.work.protection", {
+          work: workPath,
+          publishedThrough: nextPub,
+          scheduledLocks: nextLocks,
+          confirmed: true,
+          expectedProtection: {
+            publishedThrough: current.publishedThrough ?? "",
+            scheduledLocks: current.scheduledLocks ?? [],
+          },
+        });
+      }
       setPublishedThrough(updated.publishedThrough);
       setDailyTargetChars(updated.dailyTargetChars ?? nextDaily);
+      setLocksInput(updated.scheduledLocks ?? []);
       setEditing(false);
       notify({ tone: "success", text: C.outlineBoard.publishSaved });
     } catch (err) {
@@ -142,7 +208,7 @@ export function BoardPulseBar({
             size="sm"
             variant="ghost"
             data-testid="board-publish-settings"
-            onClick={openEditor}
+            onClick={() => void openEditor()}
           >
             {C.outlineBoard.publishSettings}
           </Button>
@@ -220,13 +286,18 @@ export function BoardPulseBar({
           closeLabel={COPY.close}
           size="sm"
           testId="publish-settings-dialog"
-          onClose={() => setEditing(false)}
+          onClose={() => {
+            if (!saving) setEditing(false);
+          }}
           footer={
             <>
-              <Button onClick={() => setEditing(false)}>{COPY.cancel}</Button>
+              <Button onClick={() => setEditing(false)} disabled={saving}>
+                {COPY.cancel}
+              </Button>
               <Button
                 variant="primary"
                 loading={saving}
+                disabled={profileErrors.length > 0}
                 data-testid="publish-settings-save"
                 onClick={() => void save()}
               >
@@ -276,6 +347,39 @@ export function BoardPulseBar({
               onChange={setDailyInput}
               testId="publish-field-daily"
             />
+            <div className="zz-field">
+              <label className="zz-field__label" htmlFor="publish-field-locks">
+                定时锁章（章节 ID）
+              </label>
+              <select
+                id="publish-field-locks"
+                className="zz-input"
+                multiple
+                size={Math.min(8, Math.max(3, chapters.length + 1))}
+                value={locksInput}
+                data-testid="publish-field-locks"
+                onChange={(event) =>
+                  setLocksInput(Array.from(event.target.selectedOptions, (option) => option.value))
+                }
+              >
+                {chapters.map((chapter) => (
+                  <option key={chapter.id} value={chapter.id}>
+                    {chapter.id} · {C.outlineBoard.chapterTag(chapter.position)} ·{" "}
+                    {chapter.title || chapter.id}
+                  </option>
+                ))}
+                {locksInput
+                  .filter((id) => !chapters.some((chapter) => chapter.id === id))
+                  .map((id) => (
+                    <option key={id} value={id}>
+                      {id}（当前章节中未找到）
+                    </option>
+                  ))}
+              </select>
+              <span className="zz-field__hint">
+                按真实章节 ID 选择；定时待发章与已发章一样，保存、重开、合章与恢复均受保护。
+              </span>
+            </div>
           </div>
         </Dialog>
       ) : null}

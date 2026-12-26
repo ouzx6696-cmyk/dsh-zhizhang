@@ -27,6 +27,7 @@ export const WorkMetaSchema = obj({
   archived: opt(bool),
   targetTotalWords: opt(int({ min: 1000, max: 20_000_000 })),
   publishedThrough: opt(str()),
+  scheduledLocks: opt(arr(str({ min: 1, max: 64 }))),
   dailyTargetChars: opt(int({ min: 500, max: 50000 })),
   synopsis: opt(str({ max: 1000 })),
   updatedAt: opt(str()),

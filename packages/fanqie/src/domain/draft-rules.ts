@@ -96,6 +96,7 @@ export function gateDraft(
     pace?: BookPace;
     genre?: string;
     ignoreNames?: readonly string[];
+    writing?: import("./writing-profile.js").WritingProfile;
     rhythmIntent?: ChapterRhythmIntent;
   } = {},
 ): GateReport {
@@ -104,8 +105,10 @@ export function gateDraft(
   const ratioMin = Math.floor(target * breath.minRatio);
   const floor = target >= breath.floorWords * 2 ? breath.floorWords : ratioMin;
   const minWords =
-    opts.minRatio !== undefined ? Math.floor(target * opts.minRatio) : Math.max(floor, ratioMin);
-  const maxWords = Math.ceil(target * (opts.maxRatio ?? breath.maxRatio));
+    opts.writing?.chapterLength?.min ??
+    (opts.minRatio !== undefined ? Math.floor(target * opts.minRatio) : Math.max(floor, ratioMin));
+  const maxWords =
+    opts.writing?.chapterLength?.max ?? Math.ceil(target * (opts.maxRatio ?? breath.maxRatio));
   const wordCount = countChineseWords(draft.body);
   const reasons: string[] = [];
   const hits: string[] = [];
@@ -143,6 +146,7 @@ export function gateDraft(
     pace: opts.pace,
     genre: opts.genre,
     ignoreNames: opts.ignoreNames,
+    writing: opts.writing,
   });
   for (const issue of inspected.hardIssues) {
     if (issue.code === "empty") continue;

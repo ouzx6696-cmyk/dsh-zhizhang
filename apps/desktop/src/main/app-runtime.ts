@@ -129,6 +129,7 @@ export async function createAppRuntime(opts: AppRuntimeOptions): Promise<AppRunt
   };
 
   const commands: CommandCtx = {
+    host: opts.host,
     models,
     clock,
     locks,

@@ -210,7 +210,9 @@ export async function executeToolBatch(
   cb: ToolBatchCallbacks,
 ): Promise<void> {
   const toolMap = new Map(tools.map((tool) => [tool.name, tool]));
-  const isReadonly = (name: string) => toolMap.get(name)?.readonly === true;
+  // Loading a manual may commit a phase transition. Respect call order within a batch.
+  const isReadonly = (name: string) =>
+    name !== "skill_load" && toolMap.get(name)?.readonly === true;
   let idx = 0;
   while (idx < toolCalls.length) {
     ctx.signal?.throwIfAborted();

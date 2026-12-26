@@ -36,6 +36,7 @@ function collectSearchTerms(opts: {
 export async function loadEarlyChaptersForContext(opts: {
   workPath: string;
   position: number;
+  boundary?: number;
   bible: Bible;
   view: BibleView;
   hits: readonly EntityHit[];
@@ -46,7 +47,10 @@ export async function loadEarlyChaptersForContext(opts: {
   indexAlreadySynced?: boolean;
   existingRows?: readonly { id: string; position: number }[];
 }): Promise<EarlyChapterDoc[]> {
-  const cutoff = opts.position - DEFAULT_EARLY_WINDOW;
+  const cutoff = Math.min(
+    opts.position - DEFAULT_EARLY_WINDOW,
+    (opts.boundary ?? opts.position) + 1,
+  );
   if (cutoff <= 1) return [];
   const maxChapters = opts.maxChapters ?? DEFAULT_MAX_EARLY_DOCS;
   const readonlyOpts = opts.readonly ? { readonly: true } : undefined;
@@ -62,7 +66,7 @@ export async function loadEarlyChaptersForContext(opts: {
     if (row.position >= 1 && row.position < cutoff) idByPos.set(row.position, row.id);
   }
   for (const ch of opts.bible.chapters) {
-    if (!posById.has(ch.chapter)) posById.set(ch.chapter, ch.position);
+    if (posById.get(ch.chapter) !== ch.position) continue;
     if (ch.position >= 1 && ch.position < cutoff) {
       summaryById.set(ch.chapter, ch.summary);
       summaryByPos.set(ch.position, ch.summary);
@@ -79,7 +83,7 @@ export async function loadEarlyChaptersForContext(opts: {
   const candidateIds: string[] = [];
   const seenIds = new Set<string>();
   const addId = (id: string) => {
-    if (!id || seenIds.has(id)) return;
+    if (!id || seenIds.has(id) || positionOfId(id) < 1) return;
     seenIds.add(id);
     candidateIds.push(id);
   };

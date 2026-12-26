@@ -82,9 +82,11 @@ function updatePending(request: CompareRequest, remaining: readonly RouteOption[
 export function CompareView({
   request,
   pace,
+  writing,
 }: {
   request: CompareRequest;
   pace?: import("@zhizhang/fanqie/studio").BookPace;
+  writing?: import("@zhizhang/fanqie/schemas").WritingProfile;
 }) {
   const [activeCandidateId, setActiveCandidateId] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -175,11 +177,13 @@ export function CompareView({
       title: sides.official.title,
       genre: workGenre,
       pace,
+      writing,
     });
     const cand = inspectChapterDualTrack(sides.candidate.body, {
       title: sides.candidate.title,
       genre: workGenre,
       pace,
+      writing,
     });
     return {
       beforeT1: off.hardIssues.length + off.track1.length,
@@ -187,7 +191,7 @@ export function CompareView({
       beforeT2: off.track2.length,
       afterT2: cand.track2.length,
     };
-  }, [sides, workGenre, pace]);
+  }, [sides, workGenre, pace, writing]);
   const changeCount = diff?.changeIndices.length ?? 0;
   const activeRow = diff && changeCount > 0 ? (diff.changeIndices[cursor % changeCount] ?? -1) : -1;
   const hunkNumberByRow = useMemo(() => {
